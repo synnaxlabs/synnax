@@ -12,24 +12,7 @@ import * as z from "zod";
 
 import { errors } from "@/errors";
 import { zod } from "@/zod";
-
-const asParseError = (e: unknown): zod.ParseError => {
-  if (!zod.ParseError.matches(e)) throw new Error("expected ParseError");
-  return e as zod.ParseError;
-};
-
-const parseExpectingError = (
-  schema: z.ZodType,
-  value: unknown,
-  opts?: zod.ParseOptions,
-): zod.ParseError => {
-  try {
-    zod.parse(schema, value, opts);
-    throw new Error("expected parse to throw");
-  } catch (e) {
-    return asParseError(e);
-  }
-};
+import { asParseError, parseExpectingError } from "@/zod/testutil";
 
 describe("zod.parse", () => {
   describe("success", () => {
@@ -336,7 +319,7 @@ describe("zod.parse", () => {
     });
 
     it("should render custom refinement messages", () => {
-      const schema = z.number().refine((n) => n > 0, { message: "must be positive" });
+      const schema = z.number().refine((n) => n > 0, { error: "must be positive" });
       expect(parseExpectingError(schema, -5).message).toBe(
         `Failed to parse value (1 issue)
 
@@ -392,6 +375,18 @@ describe("zod.parse", () => {
     "c": 3
   }`,
       );
+    });
+
+    it("should keep apart parent paths that format to the same text", () => {
+      const message = parseExpectingError(
+        z.object({
+          "a.b": z.object({ x: z.number() }),
+          a: z.object({ b: z.object({ y: z.number() }) }),
+        }),
+        { "a.b": { x: "bad" }, a: { b: { y: "worse" } } },
+      ).message;
+      expect(message).toContain(`✗ "x": "bad"  × expected number`);
+      expect(message).toContain(`✗ "y": "worse"  × expected number`);
     });
 
     it("should keep a marked array index visible past the default truncation", () => {

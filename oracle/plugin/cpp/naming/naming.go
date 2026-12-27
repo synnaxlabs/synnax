@@ -141,8 +141,6 @@ func EnumValues(enum string) string {
 
 // EnumIs returns the name of the function that reports whether a string is the value
 // of a member of the string enum enum, such as is_integration for Integration.
-func EnumIs(
-	enum string,
-) string {
+func EnumIs(enum string) string {
 	return keywords.Escape("is_" + casing.TypeSnake(enum))
 }

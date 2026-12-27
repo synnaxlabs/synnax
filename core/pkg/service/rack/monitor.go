@@ -337,12 +337,13 @@ func (m *monitor) handleChange(
 			resource.TypeProject, resource.TypeRange, resource.TypeRole,
 			resource.TypeSchematic, resource.TypeSchematicSymbol,
 			resource.TypeStatus, resource.TypeTable, resource.TypeUser,
-			resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+			resource.TypeVideo, resource.TypeView,
+			resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
 			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeSiftEnvironment,
+			resource.TypeCommit, resource.TypeSiftEnvironment,
 			resource.TypeEnumeration,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
@@ -351,6 +352,8 @@ func (m *monitor) handleChange(
 			resource.TypeSerialPort,
 			resource.TypeCANBus,
 			resource.TypeWebsocketServer,
+			resource.TypeLogixController,
+			resource.TypeRTSPCamera,
 			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		default:

@@ -10,18 +10,15 @@
 package chassis_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -36,7 +33,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		svc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
@@ -57,26 +54,5 @@ var _ = Describe("Where", Ordered, func() {
 		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w chassis.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"serial":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(chassis.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.serial.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(chassis.MatchWhere(chassis.Where{Model: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(chassis.MatchWhere, "serial")
 })

@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -377,9 +378,17 @@ func assemble(instructions ...any) []byte {
 	return out.Bytes()
 }
 
+type opcodes []wasm.Opcode
+
+func (o opcodes) String() string {
+	return strings.Join(lo.Map(o, func(op wasm.Opcode, _ int) string {
+		return op.String()
+	}), " ")
+}
+
 // opcodeMatcher is a custom Gomega matcher for comparing opcode sequences.
 type opcodeMatcher struct {
-	expected wasm.OPCodes
+	expected opcodes
 }
 
 // MatchOpcodes returns a Gomega matcher that compares two opcode sequences for
@@ -391,65 +400,23 @@ type opcodeMatcher struct {
 //	bytecode := compiler.Compile(expr)
 //	Expect(bytecode).To(MatchOpcodes(wasm.OpI32Const, wasm.OpI32Add))
 func MatchOpcodes(expected ...any) types.GomegaMatcher {
-	var opcodes wasm.OPCodes
-
-	switch len(expected) {
-	case 0:
-		return &opcodeMatcher{expected: opcodes}
-	case 1:
-		if bytes, ok := expected[0].([]byte); ok {
-			opcodes = opcodesFromBytes(bytes)
-			return &opcodeMatcher{expected: opcodes}
-		}
-		if ops, ok := expected[0].(wasm.OPCodes); ok {
-			return &opcodeMatcher{expected: ops}
-		}
-	}
-
-	bytes := assemble(expected...)
-	opcodes = opcodesFromBytes(bytes)
-	return &opcodeMatcher{expected: opcodes}
+	return &opcodeMatcher{expected: opcodesFromBytes(assemble(expected...))}
 }
 
 func (m *opcodeMatcher) Match(actual any) (success bool, err error) {
-	var actualOpcodes wasm.OPCodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	case wasm.OPCodes:
-		actualOpcodes = v
-	default:
-		return false, errors.Newf(
-			"MatchOpcodes expects []byte or wasm.OPCodes, got %T",
-			actual,
-		)
+	v, ok := actual.([]byte)
+	if !ok {
+		return false, errors.Newf("MatchOpcodes expects []byte, got %T", actual)
 	}
-
-	if len(actualOpcodes) != len(m.expected) {
-		return false, nil
-	}
-
-	for i := range actualOpcodes {
-		if actualOpcodes[i] != m.expected[i] {
-			return false, nil
-		}
-	}
-
-	return true, nil
+	return slices.Equal(opcodesFromBytes(v), m.expected), nil
 }
 
 func (m *opcodeMatcher) FailureMessage(actual any) string {
-	var actualOpcodes wasm.OPCodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	case wasm.OPCodes:
-		actualOpcodes = v
-	default:
-		return fmt.Sprintf("Expected []byte or wasm.OPCodes, got %T", actual)
+	v, ok := actual.([]byte)
+	if !ok {
+		return fmt.Sprintf("Expected []byte, got %T", actual)
 	}
+	actualOpcodes := opcodesFromBytes(v)
 
 	var b strings.Builder
 	b.WriteString("Opcodes did not match:\n")
@@ -498,21 +465,16 @@ func (m *opcodeMatcher) FailureMessage(actual any) string {
 }
 
 func (m *opcodeMatcher) NegatedFailureMessage(actual any) string {
-	var actualOpcodes wasm.OPCodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	case wasm.OPCodes:
-		actualOpcodes = v
-	default:
+	v, ok := actual.([]byte)
+	if !ok {
 		return fmt.Sprintf("Expected not to match, but got invalid type %T", actual)
 	}
+	actualOpcodes := opcodesFromBytes(v)
 
 	return "Expected opcodes not to match, but they did:\n  " + actualOpcodes.String()
 }
 
-func opcodesFromBytes(data []byte) wasm.OPCodes {
+func opcodesFromBytes(data []byte) opcodes {
 	return lo.Map(data, func(b byte, _ int) wasm.Opcode { return wasm.Opcode(b) })
 }
 

@@ -132,6 +132,15 @@ var _ = Describe("Folder", func() {
 // the service.
 func openFolder(ctx context.Context) metrics.ServiceConfig {
 	GinkgoHelper()
+	cfg := openConfig(ctx)
+	Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+	return cfg
+}
+
+// openConfig opens a node with the services that the metrics service needs, and returns
+// the config of the service.
+func openConfig(ctx context.Context) metrics.ServiceConfig {
+	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	groups := MustOpen(
 		group.OpenService(ctx, group.ServiceConfig{
@@ -161,7 +170,7 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 		Calculation:  calcs,
 		ChannelGraph: graph,
 	}))
-	cfg := metrics.ServiceConfig{
+	return metrics.ServiceConfig{
 		Status:             statuses,
 		Channel:            channels,
 		Calculation:        calcs,
@@ -172,6 +181,4 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 		Storage:            node.Storage,
 		CollectionInterval: 5 * time.Second,
 	}
-	Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
-	return cfg
 }

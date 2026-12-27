@@ -21,7 +21,7 @@ import (
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"

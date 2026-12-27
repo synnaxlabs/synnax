@@ -8,14 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { color } from "@synnaxlabs/x";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { color, type location } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -27,43 +28,51 @@ const SynnaxWrapper = createSynnaxWrapper({
 
 const NOOP = (): void => {};
 
-/**
- * Renders the built-in on a pipe of outer width tube at its handle 1, and returns its
- * node.
- */
-export const renderOnPipe = async (
+interface NodeFields extends Partial<schematic.SymbolNodeConfig> {
+  /** tube is the outer width of the pipe on handle 1, absent for no pipe. */
+  tube?: number;
+}
+
+/** Renders the built-in as a node of a schematic, and returns the node. */
+export const asNode = async (
   name: string,
-  tube: number,
-  scale?: number,
+  { tube, ...fields }: NodeFields = {},
 ): Promise<HTMLElement> => {
   const SymbolNode = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
-    scale,
+    ...fields,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
   };
-  const occupied = Node.Handle.occupiedOf([
-    {
-      key: "p",
-      source: { node: "s", param: "1" },
-      target: { node: "x", param: "1" },
-      tube: { width: tube },
-    },
-  ]);
+  const pipe = {
+    key: "p",
+    source: { node: "s", param: "1" },
+    target: { node: "x", param: "1" },
+  };
+  const occupied = Node.Handle.occupiedOf(
+    tube == null ? [] : [{ ...pipe, tube: { width: tube } }],
+  );
   const { container } = await renderThemed(
     <SynnaxWrapper>
-      <div style={{ width: 400, height: 400 }}>
+      <div style={{ width: 600, height: 500 }}>
         <ReactFlowProvider>
           <Node.Handle.OccupiedProvider value={occupied}>
             <ReactFlow
               className={CSS.B("schematic")}
               nodes={[
-                { id: "s", type: "symbol", position: { x: 100, y: 100 }, data: {} },
+                { id: "s", type: "symbol", position: { x: 200, y: 100 }, data: {} },
               ]}
               nodeTypes={nodeTypes}
               defaultViewport={{ x: 0, y: 0, zoom: 1 }}
@@ -90,19 +99,24 @@ interface DrawnProps {
 
 /** Drawn draws the built-in device with each state at its value, as a node does. */
 const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
-  const { spec } = resolveBuiltin(name, tubes, scale);
+  const { spec, cycle } = resolveBuiltin(name, tubes, scale);
   if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
+  const readings = createReadings(spec, values);
+  const paints = Node.Custom.usePaints(spec, readings, {
     builtin: true,
     nodeColor: MEDIUM,
   });
-  const readings = Object.fromEntries(
-    [...values].map(([key, value]) => [key, { value }]),
-  );
   return (
     <Node.Custom.MotionProvider>
       <Node.Primitive.Div>
-        <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
+        <Node.Custom.Drawing
+          spec={spec}
+          scale={scale}
+          cycle={cycle}
+          builtin
+          paints={paints}
+          readings={readings}
+        />
       </Node.Primitive.Div>
     </Node.Custom.MotionProvider>
   );
@@ -126,6 +140,65 @@ export const draw = async (
   return container;
 };
 
+/** INWARD points from a handle on each side into its body. */
+const INWARD: Record<location.Outer, [x: number, y: number]> = {
+  top: [0, 1],
+  bottom: [0, -1],
+  left: [1, 0],
+  right: [-1, 0],
+};
+
+/** IsWall tells if a drawing shows a wall at a point: an opaque paint on top that is
+ * not the ground. The point is depth pixels inward from the handle with the key, and
+ * offset pixels to a side of the axis of its pipe. */
+type IsWall = (key: string, depth: number, offset?: number) => boolean;
+
+/** Draws the built-in for the pipes tubes at scale, and returns where it has walls. */
+export const drawWalls = async (
+  name: string,
+  tubes: Map<string, number>,
+  scale: number = 1,
+): Promise<IsWall> => {
+  const { spec } = resolveBuiltin(name, tubes, scale);
+  if (spec == null) throw new Error(`${name} is not a built-in`);
+  const container = await draw(name, active(1), tubes, scale);
+  const svg = await vi.waitUntil(() =>
+    container.querySelector<SVGSVGElement>("svg[viewBox]"),
+  );
+  const ground = resolve("var(--pluto-gray-l0)", "fill");
+  // The top paint comes first: a shape's stroke, its fill, then the shape under it.
+  const shapes = [...svg.querySelectorAll<SVGGeometryElement>("path, circle, rect")]
+    .filter((el) => computed(el, "display") !== "none")
+    .toReversed()
+    .map((el) => ({
+      el,
+      toShape: el.getScreenCTM()!.inverse().multiply(svg.getScreenCTM()!),
+    }));
+  const { width, height } = svg.viewBox.baseVal;
+  return (key, depth, offset = 0) => {
+    const handle = spec.handles.find((h) => h.key === key);
+    if (handle == null) throw new Error(`expected handle ${key}`);
+    const { position, orientation } = handle;
+    const [dx, dy] = INWARD[orientation];
+    const at = new DOMPoint(
+      position.x * width + (dx * depth + dy * offset) / scale,
+      position.y * height + (dy * depth - dx * offset) / scale,
+    );
+    for (const { el, toShape } of shapes) {
+      const point = at.matrixTransform(toShape);
+      for (const paint of ["stroke", "fill"] as const) {
+        const color = computed(el, paint);
+        if (color === "none") continue;
+        const isPainted =
+          paint === "stroke" ? el.isPointInStroke(point) : el.isPointInFill(point);
+        if (isPainted)
+          return color !== ground && computed(el, `${paint}-opacity`) === "1";
+      }
+    }
+    return false;
+  };
+};
+
 /** Waits for the first element of container that matches selector. */
 export const find = async (container: Element, selector: string): Promise<SVGElement> =>
   await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
@@ -133,43 +206,6 @@ export const find = async (container: Element, selector: string): Promise<SVGEle
 /** @returns the values of a built-in whose active state is value. */
 export const active = (value: number): Map<string, number> =>
   new Map([["active", value]]);
-
-/** Renders the built-in as a node of a schematic, and returns the node. */
-export const asNode = async (
-  name: string,
-  fields: Partial<schematic.SymbolNodeConfig> = {},
-): Promise<HTMLElement> => {
-  const SymbolNode = Node.REGISTRY.symbol.Node;
-  const config = Node.createConfig({
-    variant: "symbol",
-    spec: { type: "builtin", name },
-    ...fields,
-  });
-  const nodeTypes: NodeTypes = {
-    symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
-    ),
-  };
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <div style={{ width: 600, height: 500 }}>
-        <ReactFlowProvider>
-          <ReactFlow
-            className={CSS.B("schematic")}
-            nodes={[
-              { id: "s", type: "symbol", position: { x: 200, y: 100 }, data: {} },
-            ]}
-            nodeTypes={nodeTypes}
-            defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-          />
-        </ReactFlowProvider>
-      </div>
-    </SynnaxWrapper>,
-  );
-  return await vi.waitUntil(() =>
-    container.querySelector<HTMLElement>(".react-flow__node"),
-  );
-};
 
 /** @returns the center of el on the page. */
 export const center = (el: Element): { x: number; y: number } => {

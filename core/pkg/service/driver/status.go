@@ -307,7 +307,8 @@ func (r ConfigReporter) Report(
 		}
 		if rErr == nil {
 			stat.Name = prev.Name
-			if prev.Details.Running && prev.Details.Rack == t.Rack {
+			if prev.Details.Running && prev.Details.Rack != nil && t.Rack != nil &&
+				*prev.Details.Rack == *t.Rack {
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +

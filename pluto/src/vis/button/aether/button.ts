@@ -18,7 +18,7 @@ export const modeZ = z.enum(MODES);
 export type Mode = z.infer<typeof modeZ>;
 
 export const buttonStateZ = z.object({
-  sink: telem.booleanSinkSpecZ.default(telem.noopBooleanSinkSpec),
+  sink: telem.numberSinkSpecZ.default(telem.noopNumericSinkSpec),
   mode: modeZ.default("fire"),
 });
 
@@ -28,7 +28,9 @@ export const buttonMethodsZ = {
 };
 
 interface InternalState {
-  sink: telem.BooleanSink;
+  sink: telem.NumberSink;
+  /** The sink that a momentary press holds at 1, until the press ends. */
+  held?: telem.NumberSink;
 }
 
 export class Button
@@ -49,17 +51,28 @@ export class Button
 
   onMouseDown(): void {
     const { mode } = this.state;
-    if (mode === "momentary") this.internal.sink.set(true);
-    else if (mode === "pulse") this.internal.sink.set(true, false);
+    const { sink } = this.internal;
+    if (mode === "momentary") {
+      this.internal.held = sink;
+      sink.set(1);
+    } else if (mode === "pulse") sink.set(1, 0);
   }
 
   onMouseUp(): void {
+    if (this.internal.held != null) return this.endHold();
     const { mode } = this.state;
-    if (mode === "fire") this.internal.sink.set(true);
-    else if (mode === "momentary") this.internal.sink.set(false);
+    if (mode === "fire") this.internal.sink.set(1);
+    else if (mode === "momentary") this.internal.sink.set(0);
+  }
+
+  private endHold(): void {
+    this.internal.held?.set(0);
+    this.internal.held = undefined;
   }
 
   override afterDelete(): void {
+    // A deleted button gets no mouse up.
+    this.endHold();
     this.internal.sink.cleanup?.();
   }
 }

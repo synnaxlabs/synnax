@@ -10,19 +10,57 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/sync/list.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
 
+namespace synnax {
+class Synnax;
+}
+
 namespace driver::pipeline::testutil {
+/// @brief the steady clock plus an offset that a spec moves ahead, so that a command
+/// gets old when the spec chooses and not when the machine is slow. It is safe for
+/// concurrent use.
+struct Clock {
+    std::shared_ptr<std::atomic<std::int64_t>>
+        offset = std::make_shared<std::atomic<std::int64_t>>(0);
+
+    /// @returns a function that reads the clock, which outlives this Clock.
+    [[nodiscard]] std::function<std::chrono::steady_clock::time_point()> now() const {
+        return [offset = this->offset] {
+            return std::chrono::steady_clock::now() +
+                   std::chrono::nanoseconds(offset->load());
+        };
+    }
+
+    /// @brief moves the clock ahead by span.
+    void advance(const x::telem::TimeSpan span) const {
+        this->offset->fetch_add(span.nanoseconds());
+    }
+
+    /// @brief sets the clock back to the steady clock.
+    void reset() const { this->offset->store(0); }
+};
+
 /// @brief the channels of each set_channels() call on a mock Streamer.
 class ChannelSets {
     std::mutex mu;
@@ -278,6 +316,26 @@ public:
     }
 };
 
+/// @brief opens writers that drop each frame, so a benchmark measures only the code in
+/// front of the Core.
+class NullWriterFactory final : public pipeline::WriterFactory {
+    class Writer final : public pipeline::Writer {
+    public:
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::NIL;
+        }
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(), x::errors::NIL};
+    }
+};
+
 class WriterFactory final : public pipeline::WriterFactory {
     std::mutex mu;
     std::shared_ptr<WriterStream> last_stream;
@@ -430,17 +488,119 @@ inline double measured_rate(
     const synnax::channel::Key index_key
 ) {
     std::vector<x::telem::Timestamp> stamps;
+    for (const auto &fr: writes.snapshot())
+        for (const auto &[key, series]: fr) {
+            if (key != index_key) continue;
+            for (size_t i = 0; i < series.size(); i++)
+                stamps.push_back(series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
+    if (stamps.size() < 2) return 0;
+    const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());
+    return static_cast<double>(stamps.size() - 1) / span.seconds();
+}
+
+/// @returns the sample rate, in Hz, of the time that writes hold for the time group at
+/// the given position, or 0 when they hold fewer than two stamps.
+inline double measured_group_rate(
+    const x::sync::List<x::telem::Frame> &writes,
+    const std::uint32_t group
+) {
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
-        if (!fr.contains(index_key)) continue;
-        for (size_t i = 0; i < fr.length(); i++)
-            stamps.push_back(
-                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
-            );
+        if (fr.times == nullptr) continue;
+        for (const auto &t: *fr.times) {
+            if (t.group != group) continue;
+            for (size_t i = 0; i < t.series.size(); i++)
+                stamps.push_back(t.series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
     }
     if (stamps.size() < 2) return 0;
     const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());
     return static_cast<double>(stamps.size() - 1) / span.seconds();
 }
+
+/// @brief commands that a spec queues while the pipeline runs.
+struct Backlog {
+    std::mutex mu;
+    std::deque<Arrival> queue;
+    bool closed = false;
+
+    /// @brief queues one frame with a value for each channel, as if it arrived age ago.
+    void push(
+        const std::vector<std::pair<synnax::channel::Key, double>> &values,
+        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
+    ) {
+        auto fr = x::telem::Frame(values.size());
+        for (const auto &[key, value]: values)
+            fr.emplace(key, x::telem::Series(value));
+        std::lock_guard lock(this->mu);
+        this->queue.push_back(
+            {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
+        );
+    }
+
+    std::optional<Arrival> pop() {
+        std::lock_guard lock(this->mu);
+        if (this->queue.empty()) return std::nullopt;
+        auto next = std::move(this->queue.front());
+        this->queue.pop_front();
+        return next;
+    }
+
+    bool is_closed() {
+        std::lock_guard lock(this->mu);
+        return this->closed;
+    }
+
+    void close() {
+        std::lock_guard lock(this->mu);
+        this->closed = true;
+    }
+};
+
+/// @brief a streamer that holds its frames with their arrival times, as the bypass
+/// streamer does.
+class BacklogStreamer final : public pipeline::Streamer {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamer(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::optional<Arrival> poll() override { return this->backlog->pop(); }
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        while (!this->backlog->is_closed()) {
+            if (auto next = this->backlog->pop())
+                return {std::move(next->frame), x::errors::NIL};
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return {x::telem::Frame(), freighter::STREAM_CLOSED};
+    }
+
+    x::errors::Error close() override { return x::errors::NIL; }
+
+    void close_send() override { this->backlog->close(); }
+
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
+};
+
+class BacklogStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamerFactory(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<BacklogStreamer>(this->backlog), x::errors::NIL};
+    }
+};
 
 // Mock implementation of pipeline::Sink for testing.
 class Sink : public pipeline::Sink {
@@ -461,11 +621,28 @@ public:
     // Counts how many times the pipeline reported missed commands.
     std::atomic<int> misses{0};
 
+    // Stores the channels of each drop that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> drops;
+
+    // Stores the channels of each skip that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> skips;
+
+    // Stores the arrival times that the pipeline gave before each write.
+    x::sync::List<ArrivalTimes> arrivals;
+
     // Counts how many times the pipeline reported a wait for the Core.
     std::atomic<int> core_waits{0};
 
     // Counts how many times the pipeline reported a reopened Core half.
     std::atomic<int> core_reopens{0};
+
+    /// @brief the clock of the pipeline, which each failed write moves ahead by
+    /// failure_time.
+    Clock clock;
+
+    /// @brief how far each failed write moves clock, so that a spec makes a command
+    /// old with no wait. Set it before the command whose write fails.
+    x::telem::TimeSpan failure_time = x::telem::TimeSpan::ZERO();
 
     Sink():
         writes(std::make_shared<x::sync::List<x::telem::Frame>>()),
@@ -477,7 +654,19 @@ public:
     ):
         writes(writes), write_errors(write_errors) {}
 
+    void arrived(const ArrivalTimes &times) override {
+        this->arrivals.push_back(times);
+    }
+
     void missed() override { ++this->misses; }
+
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        this->drops.push_back(channels);
+    }
+
+    void skipped(const std::vector<synnax::channel::Key> &channels) override {
+        this->skips.push_back(channels);
+    }
 
     x::errors::Error write(x::telem::Frame &frame) override {
         if (frame.empty()) return x::errors::NIL;
@@ -486,6 +675,7 @@ public:
         if (this->write_errors->empty()) return x::errors::NIL;
         auto err = this->write_errors->front();
         this->write_errors->erase(this->write_errors->begin());
+        if (err) this->clock.advance(this->failure_time);
         return err;
     }
 

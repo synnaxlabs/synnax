@@ -33,13 +33,10 @@ void close(freighter::Stream<Message, Message> &stream) {
     stream.close_send();
     while (!stream.receive().second) {}
 }
-}
 
-/// Sends a message and waits for the server to echo it, as a writer does for a lone
-/// frame.
-static void BM_StreamRoundTrip(benchmark::State &state) {
-    const freighter::grpc::testutil::Server server;
-    Client client(std::make_shared<freighter::grpc::Pool>(), server.target);
+/// @brief opens a stream on client, and times each message of state.range(0) bytes
+/// that it sends until the server echoes it.
+void round_trips(benchmark::State &state, Client &client) {
     const auto stream = open(client);
     Message msg;
     const std::string payload(state.range(0), 'x');
@@ -61,6 +58,15 @@ static void BM_StreamRoundTrip(benchmark::State &state) {
     }
     latency.report(state);
     close(*stream);
+}
+}
+
+/// Sends a message and waits for the server to echo it, as a writer does for a lone
+/// frame.
+static void BM_StreamRoundTrip(benchmark::State &state) {
+    const freighter::grpc::testutil::Server server;
+    Client client(std::make_shared<freighter::grpc::Pool>(), server.target);
+    round_trips(state, client);
 }
 BENCHMARK(BM_StreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
 
@@ -135,26 +141,6 @@ BENCHMARK(BM_TLSConnect)->UseRealTime();
 static void BM_TLSStreamRoundTrip(benchmark::State &state) {
     const auto server = tls_server();
     Client client(tls_pool(), server.target);
-    const auto stream = open(client);
-    Message msg;
-    const std::string payload(state.range(0), 'x');
-    x::bench::Latency latency;
-    for (auto _: state) {
-        const auto start = std::chrono::steady_clock::now();
-        msg.set_payload(payload);
-        if (const auto err = stream->send(msg)) {
-            state.SkipWithError(err.message());
-            break;
-        }
-        auto [res, err] = stream->receive();
-        latency.record(std::chrono::steady_clock::now() - start);
-        if (err) {
-            state.SkipWithError(err.message());
-            break;
-        }
-        benchmark::DoNotOptimize(res);
-    }
-    latency.report(state);
-    close(*stream);
+    round_trips(state, client);
 }
 BENCHMARK(BM_TLSStreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();

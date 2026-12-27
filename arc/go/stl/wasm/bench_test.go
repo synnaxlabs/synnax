@@ -89,6 +89,16 @@ func affineGraph() arc.Graph {
 	}
 }
 
+// parseBench returns g with its function bodies parsed.
+func parseBench(b *testing.B, g graph.Graph) graph.Graph {
+	b.Helper()
+	parsed, diagnostics := graph.Parse(g)
+	if diagnostics != nil && !diagnostics.Ok() {
+		b.Fatalf("Failed to parse graph: %s", diagnostics.String())
+	}
+	return parsed
+}
+
 func newAffineBench(b *testing.B) affineBench {
 	b.Helper()
 	ctx := context.Background()
@@ -97,7 +107,7 @@ func newAffineBench(b *testing.B) affineBench {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, nil)
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), nil)
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
@@ -136,6 +146,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	b.Helper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
+	channelState := channels.NewProgramState(nil, nil)
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	statefulMod, err := stateful.NewHost(ctx, wasmRT, seriesState, stringsState)
 	if err != nil {
@@ -155,7 +166,13 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	if err != nil {
 		b.Fatalf("Failed to create errors module: %v", err)
 	}
-	if _, err := stltime.NewHost(ctx, wasmRT, stringsState, discardReport); err != nil {
+	if _, err := stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	); err != nil {
 		b.Fatal(err)
 	}
 	guest, err := wasmRT.Instantiate(ctx, guestWASM)
@@ -176,7 +193,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
-		Channels:      channels.NewProgramState(nil),
+		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
@@ -262,7 +279,7 @@ func BenchmarkWASMNodeStringInput(b *testing.B) {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), NewGraphRoot(nil))
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
@@ -328,7 +345,7 @@ func newSharedBench(b *testing.B, count int) (affineBench, []node.Node) {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, nil)
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), nil)
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}

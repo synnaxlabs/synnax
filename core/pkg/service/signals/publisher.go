@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
@@ -52,14 +51,14 @@ type ObservablePublisherConfig struct {
 	// [OPTIONAL]
 	Name string
 	// SetChannel is the channel used to propagate set operations. Only Name and
-	// DataType need to be provided. The config will automatically set Leaseholder to
-	// Free and Virtual to true. Leave Name empty to disable the set channel; in that
-	// case sets from the observable are dropped.
+	// DataType need to be provided. The config will automatically set the key to
+	// channel.FreeKey and Virtual to true. Leave Name empty to disable the set channel;
+	// in that case sets from the observable are dropped.
 	SetChannel channel.Channel
 	// DeleteChannel is the channel used to propagate delete operations. Only Name and
-	// DataType need to be provided. The config will automatically set Leaseholder to
-	// Free and Virtual to true. Leave Name empty to disable the delete channel; in that
-	// case deletes from the observable are dropped.
+	// DataType need to be provided. The config will automatically set the key to
+	// channel.FreeKey and Virtual to true. Leave Name empty to disable the delete
+	// channel; in that case deletes from the observable are dropped.
 	DeleteChannel channel.Channel
 }
 
@@ -67,7 +66,7 @@ var _ config.Config[ObservablePublisherConfig] = ObservablePublisherConfig{}
 
 const (
 	nonVirtual = "Signals can only work with virtual free channels. Received false for %s"
-	nonFree    = "Signals can only work with free channels. Received leaseholder %s that is not equal to Free"
+	nonFree    = "Signals can only work with free channels. Received key %s"
 )
 
 // requestBufferSize keeps an observable's handler from blocking on send. Handlers run
@@ -84,10 +83,10 @@ func (c ObservablePublisherConfig) Validate() error {
 	)
 	if c.SetChannel.Name != "" {
 		v.Ternaryf(
-			"set_channel.leaseholder",
+			"set_channel.key",
 			!c.SetChannel.Free(),
 			nonFree,
-			c.SetChannel.Leaseholder,
+			c.SetChannel.Key(),
 		)
 		v.Ternaryf(
 			"set_channel.virtual", !c.SetChannel.Virtual, nonVirtual, c.SetChannel.Name,
@@ -95,10 +94,10 @@ func (c ObservablePublisherConfig) Validate() error {
 	}
 	if c.DeleteChannel.Name != "" {
 		v.Ternaryf(
-			"delete_channel.leaseholder",
+			"delete_channel.key",
 			!c.DeleteChannel.Free(),
 			nonFree,
-			c.DeleteChannel.Leaseholder,
+			c.DeleteChannel.Key(),
 		)
 		v.Ternaryf(
 			"delete_channel.virtual",
@@ -123,11 +122,11 @@ func (c ObservablePublisherConfig) Override(
 	c.Observable = override.Nil(c.Observable, other.Observable)
 	if c.SetChannel.Name != "" {
 		c.SetChannel.Virtual = true
-		c.SetChannel.Leaseholder = node.KeyFree
+		c.SetChannel.RawKey = channel.FreeKey
 	}
 	if c.DeleteChannel.Name != "" {
 		c.DeleteChannel.Virtual = true
-		c.DeleteChannel.Leaseholder = node.KeyFree
+		c.DeleteChannel.RawKey = channel.FreeKey
 	}
 	return c
 }

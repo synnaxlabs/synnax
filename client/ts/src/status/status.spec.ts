@@ -115,8 +115,8 @@ describe("Status", () => {
 
     it("should keep the stored labels on an update and ignore the carried ones", async () => {
       const [held, carried] = await client.labels.create([
-        { name: "Held", color: { type: "fixed", value: "#0000FF" } },
-        { name: "Carried", color: { type: "fixed", value: "#FF0000" } },
+        { name: `Held ${id.create()}`, color: { type: "fixed", value: "#0000FF" } },
+        { name: `Carried ${id.create()}`, color: { type: "fixed", value: "#FF0000" } },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -616,7 +616,7 @@ describe("Status", () => {
         time: TimeStamp.now(),
       });
       const l = await client.labels.create({
-        name: "dispatch",
+        name: `dispatch ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       await client.statuses.dispatch(
@@ -661,8 +661,14 @@ describe("Status", () => {
     };
     const createLabels = async () =>
       await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
     const labelsOf = async (key: status.Key) =>
       (await createTestClient().statuses.retrieve({ key })).labels.toSorted();
@@ -677,7 +683,10 @@ describe("Status", () => {
     it("should keep labels in the order they were added", async () => {
       const [l1, l2] = await createLabels();
       const [l3] = await client.labels.create([
-        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label Three ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = await createStatus();
       await client.statuses.editLabels(key, { added: [l1.key] });
@@ -705,6 +714,85 @@ describe("Status", () => {
         l2.key,
       ]);
     });
+    it("should keep showing a label edit while the Core writes the status", async () => {
+      const [l1, l2] = await createLabels();
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      const other = createTestClient();
+      onTestFinished(async () => await other.close());
+      const shown: status.Status[] = [];
+      onTestFinished(
+        client.statuses.onSet((s) => {
+          if (s.key === key) shown.push(s);
+        }),
+      );
+      // A set keeps the stored labels, so the Core writes the labels before the edit.
+      const writeMessage = async (): Promise<void> => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        const stop = client.statuses.onWrite((s) => {
+          if (s.key === key && s.message === "updated") resolve();
+        });
+        try {
+          await other.statuses.set({
+            key,
+            name: "status-edit-labels",
+            variant: "info",
+            message: "updated",
+            time: TimeStamp.now(),
+          });
+          await promise;
+        } finally {
+          stop();
+        }
+      };
+      await client.statuses.editLabels(
+        key,
+        { added: [l2.key] },
+        { onOptimistic: writeMessage },
+      );
+      expect(shown.map(({ labels }) => labels)).not.toContainEqual([l1.key]);
+      const cached = expectLive(client.statuses.watch(key).getCached());
+      expect(cached.message).toBe("updated");
+      expect(cached.labels).toEqual([l1.key, l2.key]);
+    });
+    it("should send the edits of a status in the order they were made", async () => {
+      const labels = await client.labels.create(
+        [1, 2, 3, 4, 5].map((i) => ({
+          name: `Label ${i} ${id.create()}`,
+          color: { type: "fixed" as const, value: "#E774D0" },
+        })),
+      );
+      const key = await createStatus();
+      await Promise.all(
+        labels.map(
+          async ({ key: l }) => await client.statuses.editLabels(key, { added: [l] }),
+        ),
+      );
+      const order = labels.map(({ key: l }) => l);
+      expect((await createTestClient().statuses.retrieve({ key })).labels).toEqual(
+        order,
+      );
+    });
+    it("should take a failed edit out of the cache and throw its error", async () => {
+      const [l1, l2] = await createLabels();
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await expect(
+        client.statuses.editLabels(
+          key,
+          { added: [l2.key] },
+          {
+            onOptimistic: () => {
+              throw new Error("the edit failed");
+            },
+          },
+        ),
+      ).rejects.toThrow("the edit failed");
+      expect(expectLive(client.statuses.watch(key).getCached()).labels).toEqual([
+        l1.key,
+      ]);
+      expect(await labelsOf(key)).toEqual([l1.key]);
+    });
     it("should send nothing for an empty edit", async () => {
       await expect(
         client.statuses.editLabels(`status-missing-${id.create()}`, {}),
@@ -715,8 +803,14 @@ describe("Status", () => {
   describe("setLabelsRequest", () => {
     it("should replace the labels in the same batch as a set", async () => {
       const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -797,11 +891,11 @@ describe("Status", () => {
   describe("with labels", () => {
     it("should correctly retrieve a status with labels attached", async () => {
       const label1 = await client.labels.create({
-        name: "Label 1",
+        name: `Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
       const label2 = await client.labels.create({
-        name: "Label 2",
+        name: `Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const stat = await client.statuses.set({
@@ -823,7 +917,7 @@ describe("Status", () => {
 
     it("should update a subscribed labels answer when labels change", async () => {
       const lbl = await client.labels.create({
-        name: "Membership Label",
+        name: `Membership Label ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const member = uuid.create();

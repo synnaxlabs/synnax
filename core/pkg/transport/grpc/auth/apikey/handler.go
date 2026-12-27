@@ -64,24 +64,12 @@ type (
 )
 
 var (
-	_ grpc.BackwardTranslator[apikey.CreateRequest, *grpcauth.APIKeyCreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[apikey.CreateResponse, *grpcauth.APIKeyCreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[apikey.RetrieveRequest, *grpcauth.APIKeyRetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[apikey.RetrieveResponse, *grpcauth.APIKeyRetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[apikey.DeleteRequest, *grpcauth.APIKeyDeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[apikey.RotateRequest, *grpcauth.APIKeyRotateRequest] = (*rotateRequestTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[apikey.CreateRequest, *grpcauth.APIKeyCreateRequest]      = createRequestTranslator{}
+	_ grpc.ForwardTranslator[apikey.CreateResponse, *grpcauth.APIKeyCreateResponse]     = createResponseTranslator{}
+	_ grpc.BackwardTranslator[apikey.RetrieveRequest, *grpcauth.APIKeyRetrieveRequest]  = retrieveRequestTranslator{}
+	_ grpc.ForwardTranslator[apikey.RetrieveResponse, *grpcauth.APIKeyRetrieveResponse] = retrieveResponseTranslator{}
+	_ grpc.BackwardTranslator[apikey.DeleteRequest, *grpcauth.APIKeyDeleteRequest]      = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[apikey.RotateRequest, *grpcauth.APIKeyRotateRequest]      = rotateRequestTranslator{}
 )
 
 func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {

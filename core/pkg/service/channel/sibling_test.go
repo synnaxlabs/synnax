@@ -34,8 +34,6 @@ var _ = Describe("Sibling names", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		groupSvc = gs
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
@@ -69,7 +67,7 @@ var _ = Describe("Sibling names", Ordered, func() {
 	}
 	taken := func(table, name string) types.GomegaMatcher {
 		return MatchError(MatchRegexp(
-			"a %s named '%s' already exists (in the same group|at the top level)",
+			"a %s named %s already exists( in the same group)?$",
 			table,
 			name,
 		))
@@ -142,7 +140,7 @@ var _ = Describe("Sibling names", Ordered, func() {
 	})
 
 	It("Should leave the names of other scopes alone", func(ctx SpecContext) {
-		g := group.Group{Name: "plots.v2", Scope: resource.TypeProject}
+		g := group.Group{Name: "plots.v2", Scope: resource.TypeSchematicSymbol}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())

@@ -42,9 +42,9 @@ def pool_of(labels: set[str]) -> Pool | None:
     return next((label for label in sorted(labels) if label in POOLS), None)
 
 
-POOL_INDEX = "runner_pool_time"
-# The waits change every cycle while a job waits, so they keep their own index.
-WAIT_INDEX = "runner_pool_wait_time"
+POOL_TIME = "runner_pool_time"
+# The waits change every cycle while a job waits, so they keep their own times.
+WAIT_TIME = "runner_pool_wait_time"
 TOTAL = "total"
 # The channel name of each pool. The total sums every pool.
 NAMES = (*(spec.channel for spec in POOLS.values()), TOTAL)
@@ -135,7 +135,9 @@ class PoolReport:
         a queue that was never read looks empty."""
         if not ready:
             return
-        change = on_change(POOL_INDEX, last=self.counts, current=counts, now=now) or {}
-        change |= on_change(WAIT_INDEX, last=self.waits, current=waits, now=now) or {}
-        if change and self.publisher.write(change):
+        change = [
+            *on_change(POOL_TIME, last=self.counts, current=counts, now=now),
+            *on_change(WAIT_TIME, last=self.waits, current=waits, now=now),
+        ]
+        if change and self.publisher.write_stamped(change):
             self.counts, self.waits = counts, waits

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/op"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -96,7 +97,7 @@ func run(
 ) *node.State {
 	GinkgoHelper()
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 	for key, series := range sources {
 		n := s.Node(key)
@@ -627,7 +628,7 @@ var _ = Describe("Literal inputs", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(analyzed))
 			rhsNode := s.Node("rhs")
 			*rhsNode.Output(0) = telem.NewSeriesV[float64](1)

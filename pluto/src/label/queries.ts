@@ -60,13 +60,18 @@ export const { useUpdate: useEditFor } = Flux.createUpdate<EditForParams>({
   },
 });
 
-const { useEnsure } = Flux.createRetrieve<RetrieveQuery, label.Label>({
+const retrieveSingle = Flux.createRetrieve<RetrieveQuery, label.Label>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) => await client.labels.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
     client.labels.watch(key).onChange(handler),
   getCached: ({ client, query: { key } }) => client.labels.watch(key).getCached(),
 });
+
+const { useEnsure } = retrieveSingle;
+
+/** Returns the tombstone of a deleted label, or null while it is present. */
+export const { useTombstone } = retrieveSingle;
 
 export const createFormSchema = label.labelZ.partial({ key: true });
 

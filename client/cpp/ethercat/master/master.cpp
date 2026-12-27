@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/master/proto.gen.h"
+
+#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
+#include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
 
 namespace synnax::ethercat::master {
 Client::Client(
@@ -28,7 +35,7 @@ x::errors::Error Client::create(std::vector<Master> &masters) const {
     for (const auto &m: masters) {
         auto [pb, err] = m.to_proto();
         if (err) return err;
-        *req.add_masters() = pb;
+        *req.add_masters() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ethercat/master/create", req);
     if (err) return err;
@@ -79,8 +86,11 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::ethercat_master::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(to_json(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return this->dispatch_client->send("/ethercat/master/dispatch", req).second;
 }
 

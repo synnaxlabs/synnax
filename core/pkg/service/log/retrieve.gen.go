@@ -13,11 +13,9 @@ package log
 
 import (
 	"context"
-	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -43,9 +41,9 @@ type indexes struct {
 	name             *gorp.SortedIndex[Key, *Log, string]
 	group            *gorp.KeyReference[Key, *Log, group.Key]
 	project          *gorp.KeyReference[Key, *Log, project.Key]
-	channelsChannel  *gorp.KeyReference[Key, *Log, channel.Key]
 	channelsColorKey *gorp.KeyReference[Key, *Log, color.Key]
 	search           *gorp.SearchIndex[Key, *Log]
+	sibling          *gorp.UniqueIndex[Key, *Log, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -103,52 +101,6 @@ func newIndexes() indexes {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
-					}
-				}
-				return nil
-			},
-		}),
-		channelsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Log, channel.Key]{
-			Name:     "channels.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Log) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Channels {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Channels))
-					}
-					targets = append(targets, v1.Channel)
-				}
-				return targets
-			},
-			Locate: func(e *Log, t channel.Key) []string {
-				for i4, v5 := range e.Channels {
-					if v5.Channel == t {
-						return []string{"channels", strconv.Itoa(i4), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Log, t channel.Key) {
-				e.Channels = slices.DeleteFunc(e.Channels, func(v2 ChannelEntry) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Log,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.Channels {
-					if t, ok := to[e.Channels[i3].Channel]; ok {
-						e.Channels[i3].Channel = t
 					}
 				}
 				return nil
@@ -245,6 +197,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Log records.
+func siblingOf(e *Log) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Log],
+) group.NamedTable[Key, *Log] {
+	return group.NamedTable[Key, *Log]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Log, name string) { e.Name = name },
 	}
 }
 
@@ -254,6 +232,7 @@ func (i indexes) all() []gorp.Index[Key, *Log] {
 	return []gorp.Index[Key, *Log]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -263,7 +242,6 @@ func (i indexes) references() []gorp.Reference[Key, *Log] {
 	return []gorp.Reference[Key, *Log]{
 		i.group,
 		i.project,
-		i.channelsChannel,
 		i.channelsColorKey,
 	}
 }

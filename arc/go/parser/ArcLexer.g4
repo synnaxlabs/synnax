@@ -28,7 +28,6 @@ AS          : 'as';
 SEQUENCE    : 'sequence';
 STAGE       : 'stage';
 NEXT        : 'next';
-INLINE      : 'inline';
 
 // Channel keywords
 CHAN        : 'chan';
@@ -146,6 +145,12 @@ STR_LITERAL
 
 fragment STR_PREFIX
     : 'r' | 'f' | 'rf' | 'fr'
+    ;
+
+// The path of a channel. Inside the quotes, \' is a quote, \\ is a backslash, \n is a
+// line feed, and \r is a carriage return.
+CHANNEL_PATH
+    : '\'' (~['\\\r\n] | '\\' ['\\nr])+ '\''
     ;
 
 // =============================================================================

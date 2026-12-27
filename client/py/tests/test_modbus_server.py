@@ -93,7 +93,7 @@ class TestServerClient:
 
     def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.modbus.servers.create(new_server(rack))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.modbus.servers.dispatch(created.key, rename(""))
 
     def test_dispatch_missing(self, client: sy.Synnax) -> None:

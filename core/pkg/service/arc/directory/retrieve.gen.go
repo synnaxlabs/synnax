@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -35,9 +36,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Directory, string]
-	parent *gorp.KeyReference[Key, *Directory, Key]
-	search *gorp.SearchIndex[Key, *Directory]
+	name    *gorp.SortedIndex[Key, *Directory, string]
+	parent  *gorp.KeyReference[Key, *Directory, Key]
+	project *gorp.KeyReference[Key, *Directory, project.Key]
+	search  *gorp.SearchIndex[Key, *Directory]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -75,6 +77,31 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Directory, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Directory) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Directory,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Directory](
 			"search",
 			func(e *Directory) []string {
@@ -98,6 +125,7 @@ func (i indexes) all() []gorp.Index[Key, *Directory] {
 func (i indexes) references() []gorp.Reference[Key, *Directory] {
 	return []gorp.Reference[Key, *Directory]{
 		i.parent,
+		i.project,
 	}
 }
 
@@ -225,6 +253,23 @@ func MatchParents(vals ...Key) Filter {
 func MatchHasParent(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Directory] {
 		return r.indexes.parent.FilterHolding(has)
+	}
+}
+
+// MatchProjects returns a filter for directories
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Directory] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for directories whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Directory] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

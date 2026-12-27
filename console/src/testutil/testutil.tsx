@@ -24,8 +24,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Code, Synnax } from "@synnaxlabs/pluto";
-import { type aether, eraser } from "@synnaxlabs/pluto/ether";
-import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
+import { type aether, eraser, telem } from "@synnaxlabs/pluto/ether";
+import { deep, id, type runtime, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -46,7 +46,7 @@ import {
   useLayoutEffect,
 } from "react";
 import { Provider } from "react-redux";
-import { assert } from "vitest";
+import { assert, onTestFinished } from "vitest";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Portal } from "@/platform/portal";
@@ -338,7 +338,7 @@ export const renderLinkHook = async <H,>(
 
 /**
  * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
- * @throws if the handler opens no modal.
+ * @throws if the handler does not open exactly one modal.
  */
 export const renderLinkedModal = async (
   useLink: () => (params: { client: Client; key: string }) => Promise<void>,
@@ -347,8 +347,8 @@ export const renderLinkedModal = async (
 ): Promise<void> => {
   const { handler, modals } = await renderLinkHook(useLink);
   await handler({ client, key });
+  assert.lengthOf(modals.getState(), 1);
   const [entry] = modals.getState();
-  assertDefined(entry);
   const { wrapper } = await createConsoleWrapper({ client });
   await act(async () => {
     render(
@@ -382,12 +382,29 @@ export const renderHookWithConsole = async <Result, Props>(
   return { ...renderHook(cb, { wrapper: Wrapper, ...rest }), store: resolvedStore };
 };
 
+const createRemoteFactory = (client: Client): telem.Factory => {
+  const feed = client.openFeed();
+  onTestFinished(async () => await feed.close());
+  const { channels } = client;
+  return new telem.RemoteFactory({
+    feed,
+    channels,
+    timesWithData: async (tr, key) => await client.timesWithData(tr, key),
+    now: () => TimeStamp.now(),
+  });
+};
+
 export interface CreateConsoleWrapperParams {
   client: Client | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   /** Extra Aether components merged over the default (eraser) test registry. */
   additionalRegistry?: aether.ComponentRegistry;
+  /**
+   * Serves the samples of the client's channels to components that draw them. Call it
+   * inside a test: the feed closes when that test finishes.
+   */
+  telemetry?: boolean;
   /** Defaults to a portal that cannot be reached. */
   portal?: Portal.Client;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
@@ -403,6 +420,7 @@ export const createConsoleWrapper = async ({
   preloadedState,
   store,
   additionalRegistry,
+  telemetry = false,
   portal,
   skipPermissionLoad = false,
   bindings,
@@ -421,6 +439,8 @@ export const createConsoleWrapper = async ({
   const SynnaxWrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
+    telemFactories:
+      client != null && telemetry ? [createRemoteFactory(client)] : undefined,
   });
   return {
     wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),
@@ -511,11 +531,13 @@ export interface StatusHarness {
   store: TestStore;
   /** Changes the connection status the Synnax context reports. */
   setStatus: (status?: connection.Status) => void;
+  /** Changes the client the Synnax context reports, as a change of the Core does. */
+  setClient: (client: Client | null) => void;
 }
 
 /**
  * Renders the UI the way {@link createStatusConsoleWrapper} wraps it, and lets the spec
- * change the status afterwards.
+ * change the status and the client afterwards.
  */
 export const renderWithStatus = async (
   ui: ReactElement,
@@ -523,13 +545,22 @@ export const renderWithStatus = async (
 ): Promise<StatusHarness> => {
   if (client != null) disableActEnvironment();
   const { wrapper, store } = await createConsoleWrapper({ ...args, client: null });
-  const withStatus = (current?: connection.Status): ReactElement => (
-    <Synnax.TestProvider client={client} status={current}>
-      {ui}
-    </Synnax.TestProvider>
+  const current = { client, status };
+  const wrap = (): ReactElement => (
+    <Synnax.TestProvider {...current}>{ui}</Synnax.TestProvider>
   );
-  const { rerender } = render(withStatus(status), { wrapper });
-  return { store, setStatus: (next) => rerender(withStatus(next)) };
+  const { rerender } = render(wrap(), { wrapper });
+  return {
+    store,
+    setStatus: (next) => {
+      current.status = next;
+      rerender(wrap());
+    },
+    setClient: (next) => {
+      current.client = next;
+      rerender(wrap());
+    },
+  };
 };
 
 const SessionSynnaxProvider = ({ children }: PropsWithChildren): ReactElement => {

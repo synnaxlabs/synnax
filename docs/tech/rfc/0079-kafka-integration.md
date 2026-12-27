@@ -215,15 +215,18 @@ Delivery is at least once. The writer opens with `Sync` and `AlwaysAutoPersist`,
 write acknowledgment means the samples are on disk. The consumer commits only marked
 offsets, and a batch is marked after its write is acknowledged. A write failure sets an
 error status, leaves the batch unmarked, and stops the task, so a restart resumes from
-the last acknowledged batch. A crash between the acknowledgment and the offset commit
-replays that batch, and so does a group that reassigns partitions, as after a lost
-connection. At start the task reads the last stored timestamp of each group as its
-replay boundary, and the last written timestamp becomes the boundary on every
-reassignment. Records at or before the boundary that arrive before the first record past
-it are the replay, and skip silently: under the ordering rule, each one was either
-stored or rejected with a status the first time. Any regression after that first record
-is handled as above. A record stamped by Kafka in the same millisecond as the boundary
-is indistinguishable from the replay, so a restart inside that millisecond skips it.
+the last acknowledged batch. While the disk of the Core is full, the Core streams a
+batch, stores none of it, and acknowledges it, so the task goes on and its live values
+and control never stop. The samples of that time are then not in Synnax, and Kafka still
+holds their records. A crash between the acknowledgment and the offset commit replays
+that batch, and so does a group that reassigns partitions, as after a lost connection.
+At start the task reads the last stored timestamp of each group as its replay boundary,
+and the last written timestamp becomes the boundary on every reassignment. Records at or
+before the boundary that arrive before the first record past it are the replay, and skip
+silently: under the ordering rule, each one was either stored or rejected with a status
+the first time. Any regression after that first record is handled as above. A record
+stamped by Kafka in the same millisecond as the boundary is indistinguishable from the
+replay, so a restart inside that millisecond skips it.
 
 Validation at deploy: a device of make `kafka`, a non-empty topic, at least one enabled
 field, a pointer on every enabled field, a `time_format` on every timestamp channel, at

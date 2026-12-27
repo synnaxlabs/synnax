@@ -46,3 +46,11 @@ WriteConfig struct extends task.StartConfig {
     @go marshal
     @go migrate
 }
+
+ScanConfig struct extends task.KeyedConfig {
+    @doc value  "configures the CAN scan task, which carries no settings."
+    @go entry   "can_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}

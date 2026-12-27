@@ -57,8 +57,7 @@ module fails to start with an NI-DAQmx error that says the resource is reserved.
 6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
-`dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`. Each device has
-an index channel, such as `dev1_ai_time`.
+`dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`.
 
 <Video
   id="hardware/ni/analog-read-task"
@@ -76,12 +75,7 @@ from synnax import ni
 from x import spatial
 
 dev = client.ni.devices.retrieve(key="<device key>")
-time = client.channels.create(
-    name="dev1_ai_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="tank_pressure", index=time.key, data_type=sy.DataType.FLOAT32
-)
+pressure = client.channels.create(name="tank_pressure", data_type=sy.DataType.FLOAT32)
 
 task = ni.AnalogReadTask(
     name="Tank sensors",
@@ -113,14 +107,8 @@ TypeScript does not create channels. Create them first.
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const time = await client.channels.create({
-  name: "dev1_ai_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "tank_pressure",
-  index: time.key,
   dataType: "float32",
 });
 

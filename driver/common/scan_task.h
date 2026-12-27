@@ -22,6 +22,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/status/status.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -56,19 +57,29 @@ inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.su
     "partial_scan"
 );
 
+/// @brief reads the key of the server that a status is about.
+struct ServerKey {
+    template<typename Status>
+    const auto &operator()(const Status &status) const {
+        return status.details.server;
+    }
+};
+
 /// @brief sets statuses, named after their servers. It drops each status whose server
 /// is not in current, as a server can move or go away during a slow probe.
-template<typename Server, typename Status>
+/// @param key_of reads the key of the server that a status is about.
+template<typename Server, typename Status, typename KeyOf = ServerKey>
 x::errors::Error set_server_statuses(
     const synnax::status::Client &client,
     const std::vector<Server> &current,
-    std::vector<Status> &statuses
+    std::vector<Status> &statuses,
+    const KeyOf &key_of = {}
 ) {
     std::unordered_map<std::string, const Server *> by_key;
     for (const auto &server: current)
         by_key[server.key.to_string()] = &server;
-    std::erase_if(statuses, [&by_key](Status &status) {
-        const auto it = by_key.find(status.details.server.to_string());
+    std::erase_if(statuses, [&](Status &status) {
+        const auto it = by_key.find(key_of(status).to_string());
         if (it == by_key.end()) return true;
         status.name = it->second->name;
         return false;
@@ -170,9 +181,12 @@ class ScanTask final : public task::Task, public pipeline::Base {
     const bool is_disabled;
     std::unique_ptr<Scanner> scanner;
     std::shared_ptr<task::Context> ctx;
-    /// @brief guards status, start_cmd, and stop_cmd. The scan thread and the command
-    /// thread both send the status.
+    /// @brief guards status, start_cmd, stop_cmd, and closed. The scan thread and the
+    /// command thread both send the status.
     std::mutex status_mu;
+    /// @brief true once a stop before a reconfigure starts. The task can be deleted or
+    /// moved, so it sends no more statuses.
+    bool closed = false;
     /// @brief the status of the task. It never holds a command key, so a status sent
     /// by one thread cannot answer the command of the other.
     synnax::task::Status status;
@@ -206,6 +220,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief implements send_status. Requires status_mu.
     void send_status_locked(const std::string &cmd_key) {
+        if (this->closed) return;
         this->status.time = x::telem::Timestamp::now();
         this->status.details.cmd = cmd_key;
         this->ctx->set_status(this->status);
@@ -527,12 +542,24 @@ public:
 
     using driver::pipeline::Base::stop;
 
-    void stop(bool will_reconfigure) override { driver::pipeline::Base::stop(); }
+    void stop(const bool will_reconfigure) override {
+        if (will_reconfigure) {
+            std::lock_guard lock(this->status_mu);
+            this->closed = true;
+        }
+        driver::pipeline::Base::stop();
+    }
 };
+
+/// @brief NO_RACK is returned when a scan task has no rack to scan for.
+inline const x::errors::Error NO_RACK = x::errors::Error(
+    x::errors::VALIDATION,
+    "a scan task must be on a rack"
+);
 
 /// @brief parses a scan task config of type Config from task, and returns a scan task
 /// that runs the scanner that create_scanner builds from the config. The task starts as
-/// soon as it is configured.
+/// soon as it is configured. Returns NO_RACK when task has no rack.
 /// @param create_scanner takes the parsed config and returns a
 /// std::unique_ptr<Scanner>.
 template<typename Config, typename CreateScanner>
@@ -542,6 +569,7 @@ std::pair<ConfigureResult, x::errors::Error> configure_scan(
     const CreateScanner &create_scanner
 ) {
     ConfigureResult result;
+    if (!task.rack.has_value()) return {std::move(result), NO_RACK};
     x::json::Parser parser(task.config);
     Config cfg(parser);
     if (parser.error()) return {std::move(result), parser.error()};

@@ -11,15 +11,19 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -29,15 +33,18 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		db        *cesium.DB
 		stop      func()
 		idx, data cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append(
 			[]cesium.Option{
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 			},
 			opts...,
@@ -49,15 +56,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: data, Index: idx, DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }
 	frame := func(stamps ...telem.TimeStamp) cesium.Frame {
@@ -79,6 +78,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	session := func(ctx context.Context, stamps ...telem.TimeStamp) {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    stamps[0],
@@ -110,6 +110,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	bounded := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    start,
@@ -231,6 +232,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	DescribeTable("Should keep the smallest step of an earlier write of the session",
 		func(ctx SpecContext, first telem.TimeStamp, goesOn bool) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    second(10),
@@ -297,6 +299,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			}
 			session(ctx, second(9), second(10), second(11))
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    second(13),
@@ -321,6 +324,121 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		Entry("before the next session commits", false, false),
 		Entry("after the next session commits", false, true),
 		Entry("with a full file of the clock", true, true),
+	)
+
+	// openAt opens the DB again with a clock that reads at. A writer with no start
+	// opens at that time, and seals a segment whose first sample is too old by then.
+	openAt := func(ctx context.Context, at telem.TimeStamp) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(0, int64(at)))))
+	}
+
+	DescribeTable(
+		"Should leave the time before a session with no start free for a late writer",
+		func(
+			ctx SpecContext,
+			skipsLate bool,
+			late []telem.TimeStamp,
+			live ...[]telem.TimeStamp,
+		) {
+			openAt(ctx, second(100))
+			for _, stamps := range live {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:     types,
+					Channels:  keys,
+					Clock:     idx,
+					SkipsLate: skipsLate,
+				}))
+				write(ctx, w, stamps...)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			// A second segment would start a new stretch on its own.
+			Expect(entryNames(fs, strconv.Itoa(int(idx)))).To(HaveLen(1))
+			w := bounded(ctx, late[0])
+			write(ctx, w, late...)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			of := alignments(ctx)
+			for _, stamp := range late {
+				Expect(of).To(HaveKey(stamp))
+			}
+			expectNew(of, live[len(live)-2][0], live[len(live)-1][0])
+		},
+		Entry("at an uneven pace", false,
+			[]telem.TimeStamp{second(50), second(60)},
+			[]telem.TimeStamp{second(10), second(40)}, []telem.TimeStamp{second(70)}),
+		Entry("at an uneven pace, from writers that skip late samples", true,
+			[]telem.TimeStamp{second(50), second(60)},
+			[]telem.TimeStamp{second(10), second(40)}, []telem.TimeStamp{second(70)}),
+		Entry("at an even pace, with one sample in each session", false,
+			[]telem.TimeStamp{second(13)},
+			[]telem.TimeStamp{second(10)}, []telem.TimeStamp{second(12)},
+			[]telem.TimeStamp{second(14)}),
+	)
+
+	It("Should leave the time before a session with no start free when the session "+
+		"gets its clock from a writer that closes", func(ctx SpecContext) {
+		openAt(ctx, second(100))
+		cfg := cesium.WriterConfig{
+			Types:      types,
+			Channels:   keys,
+			Clock:      idx,
+			Inheriting: true,
+		}
+		first := MustSucceed(db.OpenWriter(ctx, cfg))
+		next := MustSucceed(db.OpenWriter(ctx, cfg))
+		write(ctx, first, second(10), second(40))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(first.Close(ctx)).To(Succeed())
+		write(ctx, next, second(70))
+		MustSucceed2(next.Commit(ctx, nil))
+		late := bounded(ctx, second(50))
+		write(ctx, late, second(50), second(60))
+		MustSucceed2(late.Commit(ctx, nil))
+		Expect(late.Close(ctx)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		of := alignments(ctx)
+		Expect(of).To(HaveLen(5))
+		expectNew(of, second(40), second(70))
+	})
+
+	DescribeTable(
+		"Should store each late sample before the first one of a session with no start",
+		func(ctx SpecContext, before int) {
+			openAt(ctx, second(100))
+			session(ctx, second(10), second(40))
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
+				Channels: keys,
+				Clock:    idx,
+			}))
+			late := []telem.TimeStamp{second(50), second(60), second(65)}
+			for i, stamp := range late {
+				if i == before {
+					write(ctx, next, second(70))
+				}
+				w := bounded(ctx, stamp)
+				write(ctx, w, stamp)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			if before == len(late) {
+				write(ctx, next, second(70))
+			}
+			write(ctx, next, second(80))
+			MustSucceed2(next.Commit(ctx, nil))
+			Expect(next.Close(ctx)).To(Succeed())
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(7))
+			expectNew(of, second(65), second(70))
+			Expect(of[second(80)]).To(Equal(of[second(70)].AddSamples(1)))
+		},
+		Entry("when they all come after it", 0),
+		Entry("when one comes before it", 1),
+		Entry("when they all come before it", 3),
 	)
 
 	It(
@@ -366,11 +484,52 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		},
 	)
 
+	It("Should keep the time between two segments of one stretch after a switch "+
+		"and a reopen", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		open(ctx, cesium.WithClock(clock), cesium.WithPartSize(1),
+			cesium.WithFileSizeCap(16))
+		w := bounded(ctx, second(10))
+		write(ctx, w, second(10), second(11), second(12))
+		MustSucceed2(w.Commit(ctx, nil))
+		write(ctx, w, second(14), second(15), second(16))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		// Both commits sealed their segments. One switch writes the part.
+		Eventually(func() (bool, error) {
+			clock.Advance(25 * time.Hour)
+			return fs.Exists("0000000000000002.head")
+		}).Should(BeTrue())
+		Expect(fs.Exists(partFile)).To(BeTrue())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx)
+		of := alignments(ctx)
+		Expect(of[second(14)]).To(Equal(of[second(12)].AddSamples(1)))
+		other, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(13),
+			Bounded:  true,
+		})
+		if err == nil {
+			Expect(other.Close(ctx)).To(Succeed())
+		}
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("inside its stored data")),
+		))
+	})
+
 	It("Should refuse a writer that starts in the gap that a session that went on "+
 		"stores", func(ctx SpecContext) {
 		session(ctx, second(10), second(12), second(14))
 		session(ctx, second(16), second(18))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    second(15),
@@ -409,6 +568,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		func(ctx SpecContext) {
 			session(ctx, second(10), second(11), second(12))
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    second(13),
@@ -427,6 +587,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    second(10),
@@ -451,6 +612,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		session(ctx, second(10), second(11), second(12))
 		between := second(12) + telem.SecondTS/2
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    second(13),
@@ -471,6 +633,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	It("Should never take the gap across an ended stretch as the step of the next",
 		func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    second(10),
@@ -488,6 +651,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		"first write", func(ctx SpecContext) {
 		session(ctx, second(10), second(11))
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    second(12),
@@ -503,6 +667,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		"ends its stretch", func(ctx SpecContext) {
 		session(ctx, second(10), second(11), second(12))
 		stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    second(13),

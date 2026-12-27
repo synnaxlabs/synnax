@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ethercat_master"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -190,7 +191,7 @@ ReadBinding struct {
         @doc value     "is the channel that holds the samples of the entry."
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
     @doc value  "is the channel that a slave maps for one input entry."
@@ -305,13 +306,13 @@ WriteBinding struct {
         @doc value     "is the channel that commands the entry."
         @ref direction read
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
     state     channel.Key? {
         @doc value     "is the channel that holds the state of the entry."
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
     @doc value  "is the pair of channels that a slave maps for one output entry."
@@ -595,22 +596,6 @@ Slave struct {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
         @patch
     }
-    read_index         channel.Key?        {
-        @doc value     "is the index channel of the channels that the slave reads into."
-        @patch
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    write_state_index  channel.Key?        {
-        @doc value     """
-            is the index channel of the state channels of the slave's outputs.
-        """
-        @patch
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
         @patch
@@ -623,6 +608,17 @@ Slave struct {
         @doc value  "is the current operational status of the slave."
         @go marshal omit
         @include
+    }
+    project            project.Key?        {
+        @cpp omit
+        @doc value     """
+            is the project that holds the slave. Absent when the slave is global. A
+            slave of a master in a project is always in that project.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -659,6 +655,11 @@ Where filter Slave {
     product_code
     master
     rack
+    projects     project.Key[] {
+        @cpp omit
+        @doc value "matches the slaves in any of the given projects."
+        @pb omit
+    }
 
     @doc value         "is a filter that selects EtherCAT slaves."
     @go request_output "core/pkg/api/ethercat/slave"

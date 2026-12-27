@@ -18,13 +18,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -63,47 +60,13 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: db,
-				NameRules: map[resource.Type]group.NameRule{
-					resource.TypeChannel: channel.CheckFolderName,
-				},
-			}))
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-			statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-				Channel: node.Channel,
-				Framer:  node.Framer,
-				TS:      node.Storage.TS,
-				DB:      db,
-				HostKey: node.Identity.HostKey,
-				Status:  statusSvc,
-				Group:   groups,
-			}))
-			calcs = calctestutil.Creator{
-				DB:      db,
-				Channel: svc,
-				Calculation: MustOpen(calculation.OpenService(
-					ctx,
-					calculation.ServiceConfig{
-						DB:      db,
-						Channel: svc,
-						Framer:  node.Framer,
-					},
-				)),
-			}
-			MustOpen(graph.Open(ctx, graph.Config{
-				DB:          db,
-				Channel:     svc,
-				Calculation: calcs.Calculation,
-				Status:      statusSvc,
-				Group:       groups,
-			}))
+			s := openServices(ctx)
+			db, svc, groups = s.db, s.channel, s.groups
+			statusSvc, calcs = s.status, s.calcs
+			s.openGraph(ctx)
 		})
 		readable := func() string { return "east_" + strings.ToLower(rand.Text()) }
-		unreadable := func() string { return "Stand " + rand.Text() }
+		spaced := func() string { return "Stand " + rand.Text() }
 		// holders creates a channel with name in a new folder of each of folders, and a
 		// top-level channel with name when top. It returns the top-level channel, or a
 		// zero channel when not top.
@@ -179,11 +142,11 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 				Expect(calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1"))).
 					Error().To(MatchError(noFolder(folders, hintText(name))))
 			},
-			Entry("two folders that Arc can read", readable, readable),
-			Entry("two folders that Arc cannot read", unreadable, unreadable),
+			Entry("two folders whose paths need no quotes", readable, readable),
+			Entry("two folders whose paths need quotes", spaced, spaced),
 			Entry(
-				"a folder that Arc cannot read and one that it can read",
-				unreadable,
+				"a folder whose path needs quotes and one whose path needs none",
+				spaced,
 				readable,
 			),
 		)
@@ -191,7 +154,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		It("Should give a calculation whose top-level channel is renamed a status "+
 			"with the hint and no folder named", func(ctx SpecContext) {
 			name := "st_" + strings.ToLower(rand.Text())
-			folders := []string{readable(), unreadable()}
+			folders := []string{readable(), spaced()}
 			top := holders(ctx, name, true, folders...)
 			c := MustSucceed(calcs.Create(
 				ctx,
@@ -208,7 +171,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		It("Should give a calculation whose top-level channel is renamed to a near "+
 			"name a status with the hint and no near name", func(ctx SpecContext) {
 			name := "st_" + strings.ToLower(rand.Text())
-			folders := []string{readable(), unreadable()}
+			folders := []string{readable(), spaced()}
 			top := holders(ctx, name, true, folders...)
 			c := MustSucceed(
 				calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1")),

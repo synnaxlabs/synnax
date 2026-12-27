@@ -1304,7 +1304,28 @@ public:
             output_partial_vector(os, s.values<uint32_t>());
         else if (dt == FLOAT64_T)
             output_partial_vector(os, s.values<double>());
-        else
+        else if (dt == INT8_T) {
+            const auto values = s.values<int8_t>();
+            output_partial_vector(
+                os,
+                std::vector<int16_t>(values.begin(), values.end())
+            );
+        } else if (dt == UUID_T)
+            output_partial_vector(os, s.uuids());
+        else if (dt == BYTES_T || dt == VIDEO_T) {
+            constexpr char digits[] = "0123456789abcdef";
+            std::vector<std::string> hex;
+            for (const auto &blob: s.strings()) {
+                std::string h;
+                h.reserve(blob.size() * 2);
+                for (const unsigned char b: blob) {
+                    h += digits[b >> 4];
+                    h += digits[b & 0xF];
+                }
+                hex.push_back(std::move(h));
+            }
+            output_partial_vector(os, hex);
+        } else
             os << "unknown data type";
         os << "])";
         return os;

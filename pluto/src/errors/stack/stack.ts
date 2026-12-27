@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
+import { binary, scheduler } from "@synnaxlabs/x";
 import ErrorStackParser from "error-stack-parser";
 import type { RawSourceMap, SourceMapConsumer } from "source-map-js";
 
@@ -45,7 +45,8 @@ const readRawMap = async (mapURL: string): Promise<string> => {
   if (!mapURL.startsWith("data:")) return await fetchText(mapURL);
   const comma = mapURL.indexOf(",");
   const payload = mapURL.slice(comma + 1);
-  if (mapURL.slice(0, comma).includes("base64")) return atob(payload);
+  if (mapURL.slice(0, comma).includes("base64"))
+    return new TextDecoder().decode(binary.decodeBase64(payload));
   return decodeURIComponent(payload);
 };
 
@@ -72,13 +73,9 @@ const consumerFor = (scriptURL: string): Promise<SourceMapConsumer | null> =>
   }));
 
 /**
- * Resolves the source-map-mapped form of an Error's stack and (optionally) its React
- * component stack into clean, human-readable text. Each leg is resolved independently:
- * if a leg cannot be resolved (e.g. source maps unavailable, parser cannot recognize
- * the stack format), that leg degrades to its raw input and a warning is surfaced via
- * console.warn, while the other leg's resolved output is preserved. Silently swallowing
- * would mask real deployment problems (missing maps, broken middleware, etc.), so
- * failures are always logged.
+ * Resolves an Error's stack and, when given, its React component stack through their
+ * source maps into readable text. A leg that cannot be resolved falls back to its raw
+ * input and logs a warning, and the other leg keeps its resolved output.
  */
 export const resolve = async (
   error: Error,
@@ -107,8 +104,7 @@ const resolveFromStack = async (error: Error): Promise<string> => {
 const resolveFromComponentStack = async (componentStack: string): Promise<string> => {
   const synthetic = new Error();
   synthetic.stack = componentStack;
-  const frames = await Promise.all(ErrorStackParser.parse(synthetic).map(resolveFrame));
-  return frames.join("\n");
+  return await resolveFromStack(synthetic);
 };
 
 // A frame from a Node runtime names a file path or a Node internal module, which has no

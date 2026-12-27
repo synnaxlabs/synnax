@@ -77,7 +77,7 @@ class TestReadTask:
     ) -> None:
         """Should store a read config that the task class parses again."""
         task = task_type(
-            name="Read",
+            name=f"Read {uuid4()}",
             **_device(transport, task_targets),
             data_saving_disabled=True,
             entries=[create_read_entry(client, framing)],
@@ -87,9 +87,7 @@ class TestReadTask:
         parsed = task_type(client.tasks.retrieve(key=task.key))
         assert parsed.config.device == task.config.device
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.bus.Poll(
-            query=b"\x01", rate=sy.Rate(5)
-        )
+        assert parsed.config.entries[0].requests[0].rate == sy.Rate(5)
         assert parsed.config.entries == task.config.entries
 
 
@@ -121,7 +119,7 @@ class TestWriteTask:
         which the task class parses again."""
         target = create_write_target(client, framing)
         task = task_type(
-            name="Write",
+            name=f"Write {uuid4()}",
             **_device(transport, task_targets),
             targets=[
                 target,

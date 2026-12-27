@@ -153,15 +153,6 @@ class TestLabJackReadTask:
         input_data = test_data["data"]
         sy.labjack.ReadConfig.model_validate(input_data)
 
-    def test_read_config_defaults(self) -> None:
-        """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.labjack.ReadConfig(device=DEVICE_KEY)
-        assert config.sample_rate == sy.Rate(10)
-        assert config.stream_rate == sy.Rate(5)
-        assert config.data_saving_disabled is False
-        assert config.auto_start is False
-        assert config.channels == []
-
     def test_read_task_auto_key_generation(self) -> None:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.labjack.ReadTask(
@@ -251,13 +242,7 @@ class TestLabJackReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-labjack-read-task",
-            type="labjack_read",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-labjack-read-task")
         sy.labjack.ReadTask(created_task)
 
 
@@ -433,13 +418,7 @@ class TestLabJackWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="labjack_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.labjack.WriteTask(created_task)
         assert retrieved_task.config.device == original_task.config.device
@@ -484,7 +463,6 @@ class TestLabJackDeviceResource:
         assert device.ports.analog_input == {}
         assert device.ports.digital_output == {}
         assert device.identifier == ""
-        assert device.read_index is None
 
     def test_parses_the_port_maps(self) -> None:
         """Should parse the port maps of a device."""

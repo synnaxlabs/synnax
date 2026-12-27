@@ -90,6 +90,25 @@ describe("Channel.useDeleted", () => {
   });
 });
 
+describe("Channel.useDeletedKeys", () => {
+  it("should return only the deleted channels, and follow a delete", async () => {
+    const [kept, gone, later] = await Promise.all([
+      createChannel(),
+      createChannel(),
+      createChannel(),
+    ]);
+    await client.channels.delete(gone.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const keys = [0, kept.key, gone.key, later.key];
+    const { result } = renderHook(() => Channel.useDeletedKeys(keys), { wrapper });
+    await waitFor(() => expect([...result.current]).toEqual([gone.key]));
+    await client.channels.delete(later.key);
+    await waitFor(() =>
+      expect(new Set(result.current)).toEqual(new Set([gone.key, later.key])),
+    );
+  });
+});
+
 describe("Channel.useAnyDeleted", () => {
   it("should report a deleted channel among several", async () => {
     const [kept, gone] = await Promise.all([createChannel(), createChannel()]);

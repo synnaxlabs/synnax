@@ -159,6 +159,25 @@ describe("stack.resolve", () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([bundleURL]);
   });
 
+  it("decodes a base64 data: URL sourcemap as UTF-8", async () => {
+    const map = buildMap([
+      {
+        generated: { line: 1, column: 10 },
+        original: { line: 3, column: 6 },
+        source: "console/src/größe.ts",
+        name: "maß",
+      },
+    ]);
+    const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(map)));
+    const bundleURL = `${HOST}/data-url-utf8.js`;
+    const bundle = `var x = 1;\n//# sourceMappingURL=data:application/json;base64,${base64}\n`;
+    fixtures.push({ bundleURL, bundle, map: null });
+    const error = new Error("boom");
+    error.stack = `Error: boom\n    at yte (${bundleURL}:1:11)`;
+    const result = await stack.resolve(error, null);
+    expect(result.stack).toBe("  at maß (console/src/größe.ts:3:7)");
+  });
+
   it("keeps raw frames when the script has no sourcemap", async () => {
     const url = addFixture("no-map", null);
     const error = new Error("boom");
@@ -224,7 +243,7 @@ describe("stack.resolve", () => {
     );
     const error = new Error("boom");
     error.stack = `Error: boom\n    at yte (${url}:1:11)`;
-    // An unparseable component stack fails its leg while the error leg resolves.
+    // An unparsable component stack fails its leg while the error leg resolves.
     const result = await stack.resolve(error, "");
     expect(result.stack).toBe("  at decode (client/ts/src/channel/payload.ts:42:9)");
     expect(result.componentStack).toBe("");

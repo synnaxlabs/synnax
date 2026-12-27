@@ -53,6 +53,7 @@ var _ = Describe("Run", func() {
 
 	// newSeed returns the seed of a new ML-DSA-87 key and its public key.
 	newSeed := func() (string, *mldsa.PublicKey) {
+		GinkgoHelper()
 		priv := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
 		return base64.StdEncoding.EncodeToString(priv.Bytes()), priv.PublicKey()
 	}

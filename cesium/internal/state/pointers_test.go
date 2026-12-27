@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,7 +37,7 @@ var _ = Describe("Pointers", func() {
 		func(want []state.Pointer) {
 			ps := state.NewPointers(want...)
 			Expect(ps.Len()).To(Equal(len(want)))
-			Expect(MustBeOk(ps.Last())).To(Equal(want[len(want)-1]))
+			Expect(MustBeOK(ps.Last())).To(Equal(want[len(want)-1]))
 			var all []state.Pointer
 			for i, p := range ps.All() {
 				Expect(i).To(Equal(len(all)))
@@ -49,10 +50,91 @@ var _ = Describe("Pointers", func() {
 		Entry("several pointers", []state.Pointer{a, b, c}),
 	)
 
+	It("Should give the size of its samples", func() {
+		Expect(state.NewPointers().Size()).To(BeZero())
+		Expect(state.NewPointers(a, b, c).Size()).To(Equal(telem.Size(48)))
+	})
+
 	It("Should panic at an index that it holds no pointer at", func() {
 		ps := state.NewPointers(a, b)
 		Expect(func() { ps.At(2) }).To(Panic())
 		Expect(func() { state.NewPointers().At(0) }).To(Panic())
+	})
+
+	DescribeTable(
+		"Should find the first pointer that shares a stamp with a range",
+		func(first, last telem.TimeStamp, want state.Pointer) {
+			ps := state.NewPointers(a, b, c)
+			Expect(MustBeOK(ps.Reaching(first, last))).To(Equal(want))
+		},
+		Entry("a range that ends on a first stamp", a.First-5, a.First, a),
+		Entry("a range that starts on a last stamp", a.Last, a.Last+1, a),
+		Entry("a range over every pointer", a.First, c.Last, a),
+		Entry("a range inside a pointer", b.First, b.First, b),
+		Entry("the last pointer", c.First, c.Last, c),
+	)
+
+	DescribeTable(
+		"Should find no pointer for a range that shares no stamp with one",
+		func(first, last telem.TimeStamp) {
+			p, ok := state.NewPointers(a, b, c).Reaching(first, last)
+			Expect(ok).To(BeFalse())
+			Expect(p).To(BeZero())
+		},
+		Entry("before the first pointer", a.First-5, a.First-1),
+		Entry("between two pointers", a.Last+1, b.First-1),
+		Entry("after the last pointer", c.Last+1, c.Last+5),
+	)
+
+	DescribeTable(
+		"Should give the first pointer in time that ends at or after a stamp",
+		func(from telem.TimeStamp, want state.Pointer) {
+			// A backfill puts a pointer after later ones in the stream.
+			Expect(MustBeOK(state.NewPointers(b, c, a).Next(from))).To(Equal(want))
+		},
+		Entry("before the first pointer", a.First-5, a),
+		Entry("on a last stamp", a.Last, a),
+		Entry("between two pointers", a.Last+1, b),
+		Entry("inside a pointer", b.Last, b),
+		Entry("in the last pointer", c.Last, c),
+	)
+
+	It("Should give no pointer after the last stamp", func() {
+		_, ok := state.NewPointers(b, c, a).Next(c.Last + 1)
+		Expect(ok).To(BeFalse())
+		_, ok = state.NewPointers().Next(0)
+		Expect(ok).To(BeFalse())
+	})
+
+	Describe("Joined", func() {
+		// on returns the pointer of ten samples and bytes at offset off, with a stamp
+		// from off on for each sample.
+		on := func(domain, index, off uint32) state.Pointer {
+			return pointer(domain, index, int64(off), int64(off+9), off, 10, 10)
+		}
+		var (
+			first  = on(1, 0, 0)
+			second = on(1, 10, 10)
+			// A stretch of the clock starts after second.
+			third = on(2, 0, 20)
+			// Ten bytes and samples between third and gapped went away.
+			gapped = on(2, 20, 40)
+			last   = on(2, 30, 50)
+			// A backfill starts a stretch after last in the stream.
+			early = pointer(3, 0, -10, -1, 60, 10, 10)
+			ps    = state.NewPointers(first, second, third, gapped, last, early)
+		)
+
+		DescribeTable("Should give the pointers with no gap up to one",
+			func(p state.Pointer, want ...state.Pointer) {
+				Expect(ps.Joined(p)).To(Equal(want))
+			},
+			Entry("of the first one", first, first),
+			Entry("over the start of a stretch", third, first, second, third),
+			Entry("after a gap", gapped, gapped),
+			Entry("up to a gap", last, gapped, last),
+			Entry("after later samples", early, early),
+		)
 	})
 
 	It("Should keep its pointers when the slice it was made of changes", func() {

@@ -7,9 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
+
 import synnax as sy
 from console.case import ConsoleCase
+from console.log import Log
 from console.plot import Plot
+from framework.utils import create_channel, hold
 from x import random_name
 from x.telem import to_float
 
@@ -57,6 +61,7 @@ class CalculatedChannels(ConsoleCase):
     def run(self) -> None:
         self.test_edit_calculated_channel()
         self.test_plot_calculated_channel()
+        self.test_live_calculation_beside_input()
         self.test_erroneous_calculated_channel()
 
     def test_edit_calculated_channel(self) -> None:
@@ -124,6 +129,52 @@ class CalculatedChannels(ConsoleCase):
             )
 
         plot.close()
+
+    def test_live_calculation_beside_input(self) -> None:
+        """Test that an open log shows each new sample of a calculated channel and of
+        its input once.
+        """
+        self.log("Testing live calculated channel beside its input")
+
+        count = 10
+        input_name = f"calc_live_input_{self.suffix}"
+        calc_name = f"calc_live_{self.suffix}"
+        create_channel(self.client, name=input_name, data_type=sy.DataType.INT32)
+        self.client.calculations.create(
+            name=calc_name, expression=f"return {input_name} * 2"
+        )
+
+        log = self.console.pages.create(Log, f"Live Calc Log {self.suffix}")
+        self._cleanup_pages.append(log.page_name)
+        log.set_channel(input_name)
+        log.set_channel(calc_name)
+        assert log.wait_until_waiting_for_data(), "Log should wait for the first sample"
+
+        value = re.compile(r"\b[12]00\d{3}\b")
+
+        def shows(n: int, lines: list[str]) -> bool:
+            inputs = [value.findall(ln)[-1] for ln in lines if input_name in ln]
+            values = [value.findall(ln)[-1] for ln in lines if calc_name in ln]
+            return inputs == [str(100_000 + i) for i in range(n)] and values == [
+                str(200_000 + 2 * i) for i in range(n)
+            ]
+
+        with self.client.open_writer(
+            start=sy.Timestamp.now(), channels=input_name
+        ) as writer:
+            for i in range(count):
+                writer.write({"time": sy.Timestamp.now(), input_name: 100_000 + i})
+                if i == 0:
+                    # The log is live once it shows the first sample.
+                    lines = log.wait_for_copied_entries(until=lambda ln: shows(1, ln))
+                    assert shows(1, lines), f"Log should show one sample, got {lines!r}"
+                hold(0.1, reason="paces the writes")
+
+            lines = log.wait_for_copied_entries(until=lambda ln: shows(count, ln))
+            assert shows(count, lines), (
+                f"Log should show {count} samples of each channel once, got {lines!r}"
+            )
+        log.close()
 
     def test_erroneous_calculated_channel(self) -> None:
         """Test that erroneous calculated channel expressions are handled gracefully."""

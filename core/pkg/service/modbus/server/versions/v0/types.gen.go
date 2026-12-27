@@ -20,6 +20,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -1221,8 +1222,6 @@ type Read struct {
 	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel holds.
 	Location Location `json:"location" msgpack:"location"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -1232,7 +1231,6 @@ type Read struct {
 func (r Read) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("key", r.Key)
-	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
 	return v.Error()
@@ -1309,6 +1307,8 @@ type Server struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the server. Absent when the server is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

@@ -22,7 +22,7 @@ export const useDrifted = <Schema extends z.ZodType>(
   ctx?: Form.ContextValue<Schema>,
 ): boolean => {
   const configHash = Form.useFieldValue(formPath.configHash, { ctx });
-  const rack = Form.useFieldValue(formPath.rack, { ctx });
+  const rack = Form.useFieldValue(formPath.rack, { ctx, optional: true }) ?? undefined;
   const status = useStatus(ctx);
   return task.drifted({ configHash, rack, status });
 };
@@ -33,7 +33,7 @@ export const useDrifted = <Schema extends z.ZodType>(
  */
 export const useUndeployed = (): boolean => {
   const configHash = Form.useFieldValue(formPath.configHash);
-  const rack = Form.useFieldValue(formPath.rack);
+  const rack = Form.useFieldValue(formPath.rack, { optional: true }) ?? undefined;
   const status = useStatus();
   if (status == null) return true;
   return status.details.configHash !== configHash || status.details.rack !== rack;

@@ -181,7 +181,6 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   config,
   await configureRead(client, config.channels, {
     kind: "analogInput",
-    prefix: "ai",
     dataType: "float32",
     keyOf: getAIChannelDeviceKey,
     name: ANALOG_INPUT.name,
@@ -195,4 +194,5 @@ export const AnalogRead = Task.wrapForm({
   deployConfigZ: deployAnalogReadConfigZ,
   type: "ni_analog_read",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

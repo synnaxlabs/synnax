@@ -57,7 +57,9 @@ var _ = Describe("KV", Ordered, func() {
 		tx = DeferClose(db.OpenTx())
 	})
 
-	It("Should be able to store key-value pairs in a range", func(ctx SpecContext) {
+	// createRange creates a range from 5 to 10 seconds in tx.
+	createRange := func(ctx SpecContext) *ranger.Range {
+		GinkgoHelper()
 		r := &ranger.Range{
 			Name: "Range",
 			TimeRange: telem.TimeRange{
@@ -66,25 +68,25 @@ var _ = Describe("KV", Ordered, func() {
 			},
 		}
 		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		return r
+	}
+	// createRangeWithPair creates a range in tx that holds the pair key=value.
+	createRangeWithPair := func(ctx SpecContext) *ranger.Range {
+		GinkgoHelper()
+		r := createRange(ctx)
 		Expect(
 			kvSvc.NewWriter(tx).
 				Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "value"}),
 		).To(Succeed())
+		return r
+	}
+
+	It("Should be able to store key-value pairs in a range", func(ctx SpecContext) {
+		createRangeWithPair(ctx)
 	})
 
 	It("Should retrieve key-value pairs through a snapshot", func(ctx SpecContext) {
-		r := &ranger.Range{
-			Name: "Range",
-			TimeRange: telem.TimeRange{
-				Start: telem.TimeStamp(5 * telem.Second),
-				End:   telem.TimeStamp(10 * telem.Second),
-			},
-		}
-		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
-		Expect(
-			kvSvc.NewWriter(tx).
-				Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "value"}),
-		).To(Succeed())
+		r := createRangeWithPair(ctx)
 		Expect(tx.Commit(ctx)).To(Succeed())
 		var pairs []kv.Pair
 		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
@@ -95,18 +97,7 @@ var _ = Describe("KV", Ordered, func() {
 	})
 
 	It("Should list key-value pairs through a snapshot", func(ctx SpecContext) {
-		r := &ranger.Range{
-			Name: "Range",
-			TimeRange: telem.TimeRange{
-				Start: telem.TimeStamp(5 * telem.Second),
-				End:   telem.TimeStamp(10 * telem.Second),
-			},
-		}
-		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
-		Expect(
-			kvSvc.NewWriter(tx).
-				Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "value"}),
-		).To(Succeed())
+		r := createRangeWithPair(ctx)
 		Expect(tx.Commit(ctx)).To(Succeed())
 		var pairs []kv.Pair
 		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
@@ -119,49 +110,20 @@ var _ = Describe("KV", Ordered, func() {
 	It(
 		"Should be able to retrieve key-value pairs from a range",
 		func(ctx SpecContext) {
-			r := &ranger.Range{
-				Name: "Range",
-				TimeRange: telem.TimeRange{
-					Start: telem.TimeStamp(5 * telem.Second),
-					End:   telem.TimeStamp(10 * telem.Second),
-				},
-			}
-			Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
-			Expect(
-				kvSvc.NewWriter(tx).
-					Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "value"}),
-			).To(Succeed())
+			r := createRangeWithPair(ctx)
 			Expect(kvSvc.NewReader(tx).GetMany(ctx, r.Key, []string{"key"})).
 				To(Equal([]kv.Pair{{Range: r.Key, Key: "key", Value: "value"}}))
 		},
 	)
 
 	It("Should be able to delete key-value pairs from a range", func(ctx SpecContext) {
-		r := &ranger.Range{
-			Name: "Range",
-			TimeRange: telem.TimeRange{
-				Start: telem.TimeStamp(5 * telem.Second),
-				End:   telem.TimeStamp(10 * telem.Second),
-			},
-		}
-		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
-		Expect(
-			kvSvc.NewWriter(tx).
-				Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "value"}),
-		).To(Succeed())
+		r := createRangeWithPair(ctx)
 		Expect(kvSvc.NewWriter(tx).Delete(ctx, r.Key, "key")).To(Succeed())
 		Expect(kvSvc.NewReader(tx).List(ctx, r.Key)).To(BeEmpty())
 	})
 
 	It("Should set many key-value pairs on the range", func(ctx SpecContext) {
-		r := &ranger.Range{
-			Name: "Range",
-			TimeRange: telem.TimeRange{
-				Start: telem.TimeStamp(5 * telem.Second),
-				End:   telem.TimeStamp(10 * telem.Second),
-			},
-		}
-		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		r := createRange(ctx)
 		Expect(kvSvc.NewWriter(tx).Create(ctx, []kv.Pair{
 			{Range: r.Key, Key: "key1", Value: "value1"},
 			{Range: r.Key, Key: "key2", Value: "value2"},
@@ -208,14 +170,7 @@ var _ = Describe("KV", Ordered, func() {
 	})
 
 	It("Should be able to list all key-value pairs in a range", func(ctx SpecContext) {
-		r := &ranger.Range{
-			Name: "Range",
-			TimeRange: telem.TimeRange{
-				Start: telem.TimeStamp(5 * telem.Second),
-				End:   telem.TimeStamp(10 * telem.Second),
-			},
-		}
-		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		r := createRange(ctx)
 		kvW := kvSvc.NewWriter(tx)
 		Expect(kvW.Create(ctx, []kv.Pair{
 			{Range: r.Key, Key: "key1", Value: "value1"},

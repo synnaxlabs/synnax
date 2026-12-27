@@ -64,7 +64,7 @@ describe("deepEqual", () => {
       const b = [{ a: 1 }, { b: 2, c: [{ d: 3 }] }];
       expect(deep.equal(a, b)).toBe(true);
     });
-    it("shold return false for nested object arrays that are not equal", () => {
+    it("should return false for nested object arrays that are not equal", () => {
       const a = [{ a: 1 }, { b: 2, c: [{ d: 3 }] }];
       const b = [{ a: 1 }, { b: 2, c: [{ d: 4 }] }];
       expect(deep.equal(a, b)).toBe(false);

@@ -18,18 +18,17 @@ func _() {
 	// Re-run the stringer command to generate them again.
 	var x [1]struct{}
 	_ = x[propagatePanic-0]
-	_ = x[recoverNoErr-1]
-	_ = x[recoverErr-2]
+	_ = x[recoverErr-1]
 }
 
-const _panicPolicy_name = "propagatePanicrecoverNoErrrecoverErr"
+const _panicPolicy_name = "propagatePanicrecoverErr"
 
-var _panicPolicy_index = [...]uint8{0, 14, 26, 36}
+var _panicPolicy_index = [...]uint8{0, 14, 24}
 
 func (i panicPolicy) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_panicPolicy_index)-1 {
+	if i < 0 || i > 1 {
 		return "panicPolicy(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _panicPolicy_name[_panicPolicy_index[idx]:_panicPolicy_index[idx+1]]
 }

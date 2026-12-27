@@ -18,7 +18,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/spatial/pb/spatial.pb.h"
+namespace x::spatial::pb {
+class ClosedBounds;
+class XY;
+}
 
 namespace x::spatial {
 

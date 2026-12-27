@@ -145,10 +145,29 @@ var _ = Describe("Provision", func() {
 			resource.TypeEnumeration,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner commits", "Owner", resource.TypeCommit, access.AllActions),
+		Entry(
+			"Engineer commits",
+			"Engineer Edit Access",
+			resource.TypeCommit,
+			access.AllActions,
+		),
+		Entry(
+			"Viewer commits",
+			"Viewer",
+			resource.TypeCommit,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",
 			resource.TypeICD,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Driver enumerations",
+			"Driver Enumeration View Access",
+			resource.TypeEnumeration,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(

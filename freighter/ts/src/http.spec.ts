@@ -97,7 +97,7 @@ describe("http", () => {
       expect(err).toBeInstanceOf(Error);
       if (reported) {
         expect(onResponseError).toHaveBeenCalledTimes(1);
-        expect(onResponseError.mock.calls[0][0]).toBe(err);
+        expect(onResponseError.mock.calls[0]?.[0]).toBe(err);
       } else expect(onResponseError).not.toHaveBeenCalled();
     },
   );

@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/http_auth/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
@@ -21,9 +22,6 @@ Key = uuid {
 }
 
 ReadChannels struct {
-    index    channel.Key = 0 {
-        @doc value "is the index channel of the message's fields."
-    }
     channels map<string, channel.Key> = {} {
         @doc value """
             maps the pointer of each JSON field, and the key of each other field, to the
@@ -129,6 +127,11 @@ Server struct {
     }
     group            group.Key?                {
         @doc value "is the group the server sits in, if any."
+    }
+    project          project.Key?              {
+        @doc value """
+            is the project that holds the server. Absent when the server is global.
+        """
     }
 
     @doc value     "is a WebSocket server that a rack's Driver connects to."

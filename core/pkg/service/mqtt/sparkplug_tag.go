@@ -80,25 +80,20 @@ func (t tagID) validate() error {
 type readTag struct {
 	tagID
 	channel channel.Key
-	// index is the index channel of channel. Zero for a virtual channel.
-	index    channel.Key
+	// virtual is true when the Core does not store channel.
+	virtual  bool
 	dataType telem.DataType
 }
 
-// newReadTag validates entry, whose channel has the index channel index and the data
-// type dataType.
-func newReadTag(
-	entry SparkplugReadEntry,
-	index channel.Key,
-	dataType telem.DataType,
-) (readTag, error) {
+// newReadTag validates entry, whose channel is ch.
+func newReadTag(entry SparkplugReadEntry, ch icdv0.Channel) (readTag, error) {
 	t := readTag{
 		node:     sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
 		device:   entry.Device,
 		name:     entry.Tag,
 		channel:  entry.Channel,
-		index:    index,
-		dataType: dataType,
+		virtual:  ch.Virtual,
+		dataType: ch.DataType,
 	}
 	if err := t.validate(); err != nil {
 		return readTag{}, err
@@ -106,11 +101,13 @@ func newReadTag(
 	return t, nil
 }
 
-func (t readTag) keys() channel.Keys {
-	if t.index == 0 {
-		return channel.Keys{t.channel}
+// timeKey returns the channel whose stored samples hold the times of the tag: its own
+// channel, or zero for a virtual channel, which has no time.
+func (t readTag) timeKey() channel.Key {
+	if t.virtual {
+		return 0
 	}
-	return channel.Keys{t.index, t.channel}
+	return t.channel
 }
 
 // takesTags reports whether a channel of type dt can take the values of a tag of some
@@ -151,17 +148,23 @@ type commandTarget struct {
 
 var _ target = commandTarget{}
 
+// commandChannel returns the command channel of t, or false when t has none.
+func commandChannel(t SparkplugWriteTarget) (channel.Key, bool) {
+	c, ok := t.Command.Variant.(ChannelWriteCommand)
+	return c.Channel, ok
+}
+
 // newCommandTarget validates cfg against ch, its command channel.
 func newCommandTarget(
 	cfg SparkplugWriteTarget,
 	ch icdv0.Channel,
 ) (commandTarget, error) {
 	t := commandTarget{
-		node:    sparkplug.NodeID{Group: cfg.Group, EdgeNode: cfg.EdgeNode},
-		device:  cfg.Device,
-		name:    cfg.Tag,
-		channel: cfg.Channel,
+		node:   sparkplug.NodeID{Group: cfg.Group, EdgeNode: cfg.EdgeNode},
+		device: cfg.Device,
+		name:   cfg.Tag,
 	}
+	t.channel, _ = commandChannel(cfg)
 	if err := t.validate(); err != nil {
 		return commandTarget{}, err
 	}

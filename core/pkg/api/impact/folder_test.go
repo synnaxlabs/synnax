@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -28,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,6 +41,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
+		r     = &records{}
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 		// answer plans with the route's own response.
@@ -58,6 +60,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
+		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -78,7 +81,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -86,7 +89,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			if err := layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -99,16 +102,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		})).To(Succeed())
 		return ch
 	}
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	deleteGroups := func(keys ...group.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.DeleteGroupsChange{Groups: keys}}
 	}
@@ -212,8 +206,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Token:  planned.Token,
 		})
 		Expect(applied).To(BeZero())
-		changed, ok := errors.AsType[impact.PlanChangedError](err)
-		Expect(ok).To(BeTrue())
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Entries).To(ContainElement(impact.Entry{
 			Record: channel.ResourceID(later.Key()),
 			Effect: impact.EffectDelete,

@@ -38,6 +38,13 @@ REGISTRY = (
     ' "https://ghcr.io/v2/synnaxlabs/synnax/manifests/latest": denied: denied\n'
     "2026-12-07T10:00:01.0000000Z ##[error]Process completed with exit code 1."
 )
+REGISTRY_TIMEOUT = (
+    "2026-12-22T21:01:10.0000000Z #16 ERROR: failed to push"
+    " ghcr.io/synnaxlabs/synnax:src-80756a27: failed to authorize: DeadlineExceeded:"
+    " context deadline exceeded\n"
+    "2026-12-22T21:01:10.0000000Z ##[error]buildx failed with: failed to build: failed"
+    " to solve: DeadlineExceeded: context deadline exceeded"
+)
 RATE_LIMIT = (
     "2026-12-07T10:00:00.0000000Z gh: API rate limit exceeded for installation ID 1."
     " (HTTP 403)\n"
@@ -164,6 +171,34 @@ class TestRead:
         verdict = read(fixture("action_timeout"))
         assert (verdict.kind, verdict.reason) == ("infra", "timeout")
 
+    def test_should_skip_a_checkout_timeout_that_a_retry_recovered(self) -> None:
+        verdict = read(fixture("checkout_retried"), "The action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_skip_a_checkout_error_that_a_retry_recovered(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        failed = [
+            "2026-12-19T01:00:01.0000000Z fatal: unable to access"
+            " 'https://github.com/synnaxlabs/synnax/': Could not resolve host:"
+            " github.com",
+            "2026-12-19T01:00:01.1000000Z ##[error]The process '/usr/bin/git' failed"
+            " with exit code 128",
+        ]
+        log = "\n".join([*lines[:6], *failed, *lines[7:]])
+        notes = "The process '/usr/bin/git' failed with exit code 128\n"
+        verdict = read(log, notes)
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_call_a_timeout_of_the_last_checkout_try_infra(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        # The second try times out too, and no try follows it.
+        log = "\n".join([*lines[:13], lines[6]])
+        verdict = read(log, "The action has timed out.\nThe action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("infra", "timeout")
+        assert verdict.error == "The action has timed out."
+
     def test_should_call_a_wait_for_a_group_that_left_the_queue_collateral(
         self,
     ) -> None:
@@ -271,6 +306,123 @@ class TestRead:
         assert "test_read: AssertionError: wrong value" in error
 
 
+class TestCause:
+    def test_should_name_the_error_line_of_an_integration_test(self) -> None:
+        verdict = read(fixture("integration"))
+        cause = verdict.causes["integration task/ni_counter_read_forms"]
+        assert cause.startswith("ERROR: Locator.wait_for: InvalidSelectorError:")
+
+    def test_should_name_the_error_line_of_each_vitest_test(self) -> None:
+        causes = list(read(fixture("vitest")).causes.values())
+        assert causes == [
+            "TimeoutError: locator.hover: Timeout 14894ms exceeded.",
+            'AssertionError: expected "more" to be called 1 times, but got 2 times',
+        ]
+
+    def test_should_join_the_lines_of_a_ginkgo_failure(self) -> None:
+        [cause] = read(fixture("ginkgo")).causes.values()
+        assert cause == "[FAILED] Expected <float64>: 1 to be zero-valued"
+
+    def test_should_take_each_googletest_error_from_its_own_test(self) -> None:
+        log = "\n".join(
+            [
+                "[ RUN      ] Suite.TestAlpha",
+                "driver/x/x_test.cpp:10: Failure",
+                "Expected equality of these values:",
+                "[  FAILED  ] Suite.TestAlpha (1 ms)",
+                "[ RUN      ] Suite.TestBeta",
+                "driver/x/x_test.cpp:20: Failure",
+                "Value of: ok",
+                "Expected: true",
+                "[  FAILED  ] Suite.TestBeta (1 ms)",
+                "//driver/x:x_test                FAILED in 1.0s",
+            ]
+        )
+        causes = read(log).causes
+        assert causes["driver/x/x_test: Suite.TestAlpha"] == (
+            "Expected equality of these values:"
+        )
+        assert causes["driver/x/x_test: Suite.TestBeta"] == "Expected: true"
+
+    def test_should_not_take_the_error_of_the_next_conductor_test(self) -> None:
+        log = "\n".join(
+            [
+                "15:07:08.15 | alpha_case > EXCEPTION",
+                "15:07:08.15 | alpha_case > FAILED (❌)",
+                "15:07:09.15 | beta_case > TimeoutError: waited 5 s",
+                "15:07:09.15 | beta_case > FAILED (❌)",
+                "=" * 60,
+                "❌ group/alpha_case (1.0s)",
+                "❌ group/beta_case (1.0s)",
+                "=" * 60,
+                "TEST EXECUTION SUMMARY",
+                "=" * 60,
+            ]
+        )
+        assert read(log).causes == {
+            "integration group/beta_case": "TimeoutError: waited 5 s"
+        }
+
+    def test_should_name_the_first_error_that_github_logged(self) -> None:
+        log = (
+            "##[error]The action 'Test' has timed out after 25 minutes.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        assert read(log).error == "The action 'Test' has timed out after 25 minutes."
+
+    def test_should_name_the_last_output_line_of_the_failed_step(self) -> None:
+        assert read(fixture("support_window")).error == (
+            "The check uses TypeScript 5.8.3 5.9.3 6.0.3 7.0.2: change versions to"
+            " 5.8.3 5.9.3 6.0.3 7.0.2 7.1.2"
+        )
+
+    def test_should_not_name_the_header_of_a_step_with_no_output(self) -> None:
+        assert read(fixture("silent_step")).error == ""
+
+    def test_should_name_no_error_when_no_step_failed(self) -> None:
+        assert read("main.go:3:1: syntax error").error == ""
+
+    def test_should_name_the_error_of_the_conductor_summary(self) -> None:
+        """The summary's error line wins over an earlier error line of the case."""
+        log = fixture("hitl").replace(
+            "analog_read > FAILED (❌)",
+            "analog_read > ValueError: a channel failed to open",
+            1,
+        )
+        assert read(log).causes == {
+            "integration ni/analog_read": (
+                "ERROR: Value of ai_0 was 0.0, expected 5.0 ± 0.1"
+            )
+        }
+
+
+class TestRetried:
+    """The integration conductor runs a failed case again, and the summary marks a case
+    that passed then."""
+
+    def test_should_name_a_case_that_passed_on_retry(self) -> None:
+        verdict = read(fixture("hitl"))
+        assert [t.key() for t in verdict.tests] == ["integration ni/analog_read"]
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_name_a_retried_case_when_no_case_failed(self) -> None:
+        log = (
+            f"{RULE}\n✅ modbus/coil_write (20.0s)\n⚠️ ni/digital_write (29.0s)\n"
+            f"{RULE}\nTEST EXECUTION SUMMARY\n{RULE}\n"
+            "##[error]Missing HITL hardware: cRIO. See the job summary.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        verdict = read(log)
+        assert (verdict.kind, verdict.error) == (
+            "unknown",
+            "Missing HITL hardware: cRIO. See the job summary.",
+        )
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_not_name_a_retried_line_outside_the_summary(self) -> None:
+        assert read("⚠️ ni/digital_write is slow\n").retried == ()
+
+
 class TestReadInfra:
     def test_should_find_a_lost_runner_in_the_annotations(self) -> None:
         verdict = read("", LOST)
@@ -286,6 +438,10 @@ class TestReadInfra:
 
     def test_should_find_a_denied_registry_pull(self) -> None:
         assert read(REGISTRY).reason == "registry"
+
+    def test_should_find_a_registry_that_did_not_answer_a_push(self) -> None:
+        verdict = read(REGISTRY_TIMEOUT)
+        assert (verdict.kind, verdict.reason) == ("infra", "registry")
 
     def test_should_find_a_rate_limit(self) -> None:
         assert read(RATE_LIMIT).reason == "rate limit"

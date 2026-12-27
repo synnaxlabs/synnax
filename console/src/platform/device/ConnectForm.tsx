@@ -1,0 +1,83 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { query } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
+import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Modal } from "@synnaxlabs/lyra/modal";
+import type { Flux } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement } from "react";
+import type { z } from "zod";
+
+import {
+  ConnectFooter,
+  type ConnectFooterProps,
+} from "@/platform/device/ConnectFooter";
+import { ConnectFrame } from "@/platform/device/ConnectFrame";
+
+export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
+  extends
+    Pick<Flux.UseFormReturn<Schema>, "form" | "save" | "status" | "variant">,
+    Pick<ConnectFooterProps, "reason" | "onCancel" | "onBack">,
+    PropsWithChildren {
+  icon: Icon.ReactElement;
+  header: string[];
+  namePlaceholder: string;
+}
+
+/**
+ * The connect step of a device whose form has a `name` field. It renders the name
+ * field above the sections in its children, and a footer that saves the form. Spread
+ * the return value of the device's Flux form hook onto it.
+ */
+export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
+  form,
+  save,
+  status,
+  variant,
+  icon,
+  header,
+  namePlaceholder,
+  reason,
+  onCancel,
+  onBack,
+  children,
+}: ConnectFormProps<Schema>): ReactElement => (
+  <ConnectFrame>
+    <Modal.Header icon={icon}>{header}</Modal.Header>
+    <Modal.Body gap="large" justify="start">
+      <Form.Form<Schema> {...form}>
+        <Form.TextField
+          path={NAME_PATH}
+          showLabel={false}
+          inputProps={{ ...NAME_INPUT_PROPS, placeholder: namePlaceholder }}
+        />
+        <Form.Sections>{children}</Form.Sections>
+      </Form.Form>
+    </Modal.Body>
+    <ConnectFooter
+      reason={reason}
+      variant={variant}
+      message={status.description}
+      onConnect={() => save()}
+      onCancel={onCancel}
+      onBack={onBack}
+    />
+  </ConnectFrame>
+);
+
+const NAME_PATH = deep.path<{ name: string }>().name;
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  "aria-label": "Name",
+  autoFocus: true,
+} as const;

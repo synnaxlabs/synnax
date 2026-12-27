@@ -191,6 +191,20 @@ describe("Log toolbar channels tab", () => {
     ).toBeNull();
   });
 
+  it("offers no video channel", async () => {
+    const prefix = id.create();
+    await createChannel(DataType.FLOAT32, `${prefix}_number`);
+    await createChannel(DataType.VIDEO, `${prefix}_video`);
+    await renderChannels();
+    fireEvent.click(await screen.findByText("Add channel"));
+    const search = await screen.findByPlaceholderText("Search channels...");
+    fireEvent.change(search, { target: { value: prefix } });
+    await screen.findByRole("option", { name: new RegExp(`${prefix}_number`) });
+    expect(
+      screen.queryByRole("option", { name: new RegExp(`${prefix}_video`) }),
+    ).toBeNull();
+  });
+
   describe("drop on a row's select", () => {
     const DRAG = { dataTransfer: new DataTransfer() };
 
@@ -279,6 +293,17 @@ describe("Log toolbar channels tab", () => {
     it("should not add a channel in the log dropped on the add row", async () => {
       const a = await createChannel();
       const { key } = await renderWithSource([a], a);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      expect(dropHighlight(addRowSelect())).toBe("none");
+      fireEvent.drop(addRowSelect(), DRAG);
+      await expectAlways(async () => expect(await channelsOf(key)).toEqual([a]));
+    });
+
+    it("should not add a video channel dropped on the add row", async () => {
+      const a = await createChannel();
+      const { key } = await renderWithSource([a], await createChannel(DataType.VIDEO));
       const [aCh] = await client.channels.retrieve([a]);
       await selectOf(aCh.name);
       fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
@@ -455,13 +480,28 @@ describe("Log toolbar channels tab", () => {
     });
   });
 
-  it("removes the row of a deleted channel", async () => {
+  it("keeps the row of a deleted channel and says that it is deleted", async () => {
     const deleted = await createChannel();
-    await renderChannels([entry(deleted)]);
+    const { key } = await renderChannels([entry(deleted, { alias: "pressure" })]);
     await waitFor(() => expect(channelRows()).toHaveLength(1));
-    // The Core removes the channel from the log, so its row goes.
     await client.channels.delete(deleted);
-    await waitFor(() => expect(channelRows()).toHaveLength(0));
+    expect(await screen.findByText("Deleted channel")).toBeDefined();
+    expect(await screen.findByDisplayValue("pressure")).toBeDefined();
+    expect((await client.logs.retrieve({ key })).channels).toHaveLength(1);
+  });
+
+  it("names the channel again once one is made at its path", async () => {
+    const name = id.create();
+    const deleted = await createChannel(DataType.FLOAT32, name);
+    const { key } = await renderChannels([entry(deleted, { alias: "pressure" })]);
+    await waitFor(() => expect(channelRows()).toHaveLength(1));
+    await client.channels.delete(deleted);
+    await screen.findByText("Deleted channel");
+    const made = await createChannel(DataType.FLOAT32, name);
+    expect(await screen.findByText(name)).toBeDefined();
+    const { channels } = await client.logs.retrieve({ key });
+    expect(channels).toHaveLength(1);
+    expect(channels[0]).toMatchObject({ channel: made, alias: "pressure" });
   });
 });
 

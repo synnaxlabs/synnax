@@ -19,6 +19,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -640,11 +641,6 @@ type Device struct {
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
 	Identifier string `json:"identifier" msgpack:"identifier"`
-	// ReadIndex is the index channel of the channels that the device reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the device's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Model is the model of the device. It selects the ports the device has.
@@ -653,6 +649,8 @@ type Device struct {
 	Ports Ports `json:"ports" msgpack:"ports"`
 	// Group is the group the device sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the device. Absent when the device is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

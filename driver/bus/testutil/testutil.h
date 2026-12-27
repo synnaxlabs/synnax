@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -40,19 +42,13 @@
 #include "driver/task/task.h"
 
 namespace driver::bus::testutil {
-/// @returns a channel of dt with key that index indexes. The channel is virtual when
-/// it has no index and is not one.
-inline synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
+/// @returns a virtual channel of dt with key.
+inline synnax::channel::Channel
+channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    ch.is_virtual = index == 0 && !ch.is_index;
+    ch.is_virtual = true;
     return ch;
 }
 
@@ -93,6 +89,41 @@ text_icd(const synnax::icd::DelimitedTextField &v, const Text &text = {}) {
     return ic;
 }
 
+/// @brief adds to ic a text message whose lines hold only text, and which names no
+/// replies.
+/// @returns the write of the message, which a request or a start request sends.
+inline synnax::icd::WriteMessage
+add_line(synnax::icd::ICD &ic, const std::string &text) {
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = "request " + std::to_string(ic.messages.size());
+    m.payload = synnax::icd::TextPayload{.prefix = text};
+    ic.messages.push_back(m);
+    return {.message = m.key};
+}
+
+/// @brief adds to ic a binary message of values, one unsigned byte field with a
+/// default each, which names no replies.
+/// @returns the write of the message, which a request or a start request sends.
+inline synnax::icd::WriteMessage
+add_bytes(synnax::icd::ICD &ic, const std::vector<std::uint8_t> &values) {
+    synnax::icd::BinaryPayload p;
+    for (std::size_t i = 0; i < values.size(); i++) {
+        synnax::icd::UnsignedBinaryField f;
+        f.key = x::uuid::create();
+        f.name = "byte " + std::to_string(i);
+        f.start_bit = static_cast<std::uint16_t>(i * 8);
+        f.default_ = x::payload::Unsigned(values[i]);
+        p.fields.emplace_back(f);
+    }
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = "request " + std::to_string(ic.messages.size());
+    m.payload = p;
+    ic.messages.push_back(m);
+    return {.message = m.key};
+}
+
 /// @returns an entry that reads the field v of the message of ic into the channel
 /// with key.
 inline synnax::bus::ReadEntry read_entry(
@@ -131,6 +162,7 @@ inline synnax::bus::ReadEntry create_lines(
 ) {
     const auto v = text_field("v");
     auto ic = text_icd(v, {.framing = std::move(framing)});
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return read_entry(ic, v, key);
 }
@@ -144,18 +176,19 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
         v,
         {.icd = "controller", .message = "setpoint", .prefix = "SET"}
     );
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return write_target(ic, v, key);
 }
 
-/// @returns a write task named name that sends commands, the frames of the channel
-/// with key, through sender to the device that acquire opens.
+/// @returns a write task named name that sends commands, the frames of channel, through
+/// sender to the device that acquire opens.
 inline std::unique_ptr<common::WriteTask> write_task(
     const std::shared_ptr<task::Context> &ctx,
     const std::string &name,
     Acquire acquire,
     Sender sender,
-    const synnax::channel::Key key,
+    const synnax::channel::Channel &channel,
     std::vector<x::telem::Frame> commands
 ) {
     synnax::task::Task t;
@@ -168,11 +201,11 @@ inline std::unique_ptr<common::WriteTask> write_task(
         std::make_unique<Sink>(
             std::move(acquire),
             std::move(sender),
-            std::vector<synnax::channel::Key>{key}
+            std::vector{channel}
         ),
         std::make_shared<pipeline::testutil::WriterFactory>(),
         pipeline::testutil::simple_streamer_factory(
-            {key},
+            {channel.key},
             std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
         )
     );
@@ -193,8 +226,8 @@ struct Lines {
     }
 };
 
-/// @returns a read task named name that reads entry on ic into float64 channel 2, on
-/// index channel 1, from device, which acquire opens, and writes the frames to writes.
+/// @returns a read task named name that reads entry on ic into the stored float64
+/// channel 2 from device, which acquire opens, and writes the frames to writes.
 /// @param claims holds the claim of the task on device.
 /// @param datagram is true when each read of the device holds whole messages.
 inline std::unique_ptr<common::ReadTask> read_task(
@@ -208,9 +241,10 @@ inline std::unique_ptr<common::ReadTask> read_task(
     const bool datagram,
     const std::shared_ptr<pipeline::testutil::WriterFactory> &writes
 ) {
+    auto stored = channel(2, x::telem::FLOAT64_T);
+    stored.is_virtual = false;
     const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-        {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-        {2, channel(2, x::telem::FLOAT64_T, 1)},
+        {stored.key, stored},
     };
     auto receiver = ASSERT_NIL_P(
         Receiver::create({entry}, {ic}, channels, {}, datagram)
@@ -226,7 +260,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
             std::move(acquire),
             ASSERT_NIL_P(claims.claim(device, t)),
             std::move(receiver),
-            std::vector{channels.at(2)},
+            std::vector{stored},
             true
         ),
         writes
@@ -253,7 +287,7 @@ inline std::unique_ptr<common::WriteTask> setpoint_task(
         Sender::create(
             {write_target(ic, v, 2)},
             {ic},
-            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
+            {{2, channel(2, x::telem::FLOAT64_T)}},
             {},
             datagram
         )
@@ -265,7 +299,7 @@ inline std::unique_ptr<common::WriteTask> setpoint_task(
         name,
         std::move(acquire),
         std::move(sender),
-        2,
+        channel(2, x::telem::FLOAT64_T),
         std::move(commands)
     );
 }

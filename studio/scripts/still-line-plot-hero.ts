@@ -45,11 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.showVisualizationToolbar(session);
     const toolbar = page.locator(".console-nav__drawer.lyra--location-bottom").first();
     await session.waitFor(toolbar);
-    await session.moveTo(capture.NAV_PARK);
-    // The plot redraws at its new size on wall time, which virtual ticks outrun.
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window", { toolbar });
+    await capture.stillWindow(session, { regions: { toolbar } });
   } finally {
     await client.close();
     await world.stop();

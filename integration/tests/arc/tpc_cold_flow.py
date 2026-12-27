@@ -234,7 +234,6 @@ class TPCColdFlow(ArcCase):
         current_phase = 0
         current_status = ""
         observed_statuses: set[str] = set()
-        sequence_complete = False
 
         self.log("Monitoring phase transitions and pressure status...")
         while self.should_continue:
@@ -251,7 +250,6 @@ class TPCColdFlow(ArcCase):
 
                     if new_phase == 8:
                         self.log("Sequence complete - reached Safe phase")
-                        sequence_complete = True
                         break
 
             if new_status is not None and str(new_status) != current_status:
@@ -260,7 +258,7 @@ class TPCColdFlow(ArcCase):
                 ox_pt = self.read_tlm("ox_pt_1")
                 self.log(f"Pressure status: {current_status} (ox_pt_1={ox_pt})")
 
-        if not sequence_complete:
+        if current_phase != 8:
             self.fail(f"Test stopped unexpectedly in phase {current_phase}")
 
         self.log(f"Observed status values: {observed_statuses}")

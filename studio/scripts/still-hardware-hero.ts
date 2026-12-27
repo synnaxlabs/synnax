@@ -95,10 +95,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await session.settle(400);
     }
     await session.waitFor(capture.treeItem(page, "ni_device:", "NI PXIe-6363"));
-    await session.moveTo(capture.NAV_PARK);
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await client.close();
     await driver.stop();

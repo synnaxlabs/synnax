@@ -191,6 +191,15 @@ const create = (
 };
 
 describe("Canvas", () => {
+  describe("image", () => {
+    it("should draw the whole image, stretched to the region", () => {
+      const [canvas, fake] = create();
+      const image = {} as CanvasImageSource;
+      canvas.image(image, box.construct(10, 20, 300, 200));
+      expect(fake.drawImage).toHaveBeenCalledExactlyOnceWith(image, 10, 20, 300, 200);
+    });
+  });
+
   describe("property caching", () => {
     CACHED_PROPS.forEach((prop) => {
       const [first, second] = SAMPLE_VALUES[prop];

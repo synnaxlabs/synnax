@@ -8,14 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env, write_stubs
 
 import pull_unmergeable
 from pull_unmergeable import (
@@ -799,7 +798,7 @@ def test_gh_should_call_gh_api_without_retries(
 ) -> None:
     gh = FakeGH(tmp_path)
     gh.serve("api graphql", {"ok": True})
-    monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("PATH", stub_env(gh.bin_dir)["PATH"])
     assert json.loads(pull_unmergeable._gh("graphql", retry=False)) == {"ok": True}
     assert gh.calls() == [["api", "graphql"]]
 
@@ -813,15 +812,13 @@ def test_gh_should_send_the_given_token_as_gh_token(
     gh = FakeGH(tmp_path)
     gh.serve("api */rerun-failed-jobs", {})
     # A shim in front of the fake gh records the GH_TOKEN of each call.
-    shim = tmp_path / "shim"
-    shim.mkdir()
     tokens = tmp_path / "tokens"
-    (shim / "gh").write_text(
+    shim = (
         f'#!/usr/bin/env bash\nprintf "%s\\n" "$GH_TOKEN" >> "{tokens}"\n'
         f'exec "{gh.bin_dir}/gh" "$@"\n'
     )
-    (shim / "gh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{shim}:{os.environ['PATH']}")
+    shim_dir = write_stubs(tmp_path / "shim", {"gh": shim})
+    monkeypatch.setenv("PATH", stub_env(shim_dir)["PATH"])
     monkeypatch.setenv("GH_TOKEN", "job-token")
     pull_unmergeable._gh(
         "repos/o/r/actions/runs/7/rerun-failed-jobs", retry=False, token=token

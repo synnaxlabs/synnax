@@ -145,7 +145,7 @@ reported(const transport::Reach reach, const x::errors::Error &err = x::errors::
         x::json::Parser(statuses[0].to_json())
     );
     EXPECT_EQ(status.details.port, key);
-    EXPECT_EQ(status.details.rack, 7);
+    EXPECT_EQ(status.details.rack, 7U);
     return status;
 }
 }

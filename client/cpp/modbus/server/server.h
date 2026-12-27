@@ -22,8 +22,15 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/net/json.gen.h"
 
-#include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
-#include "core/pkg/transport/grpc/modbus/server/server.pb.h"
+namespace api::modbus_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::modbus_server {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::modbus::server {
 /// @brief the transport that creates Modbus servers.

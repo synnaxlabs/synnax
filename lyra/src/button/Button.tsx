@@ -159,7 +159,7 @@ export const Button = <E extends ElementType = "button">(
     onClick,
     onMouseDown,
     onClickDelay: TimeSpan.fromMilliseconds(onClickDelay),
-    disabled: isDisabled || preview === true,
+    disabled: isDisabled || preventClick,
   });
 
   const tabIndex =

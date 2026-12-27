@@ -212,34 +212,37 @@ var _ = Describe("X1 kind", func() {
 			Expect(res.Axes.X1.Kind).To(Equal(xValue))
 		})
 
-		It("Should drop the x1 channel of a pre-v11 plot when it does not exist", func(
-			ctx SpecContext,
-		) {
-			var id string
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				res, err := imexSvc.Import(ctx, tx, envelope(`{
+		It(
+			"Should drop the x1 channel of a pre-v11 plot that the Core never issued",
+			func(
+				ctx SpecContext,
+			) {
+				var id string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					res, err := imexSvc.Import(ctx, tx, envelope(`{
 					"version": 5,
 					"type": "lineplot",
 					"name": "Old missing",
 					"channels": {
-						"x1": 1073741824, "x2": 0, "y1": [],
+						"x1": 404, "x2": 0, "y1": [],
 						"y2": [], "y3": [], "y4": []
 					},
 					"ranges": {"x1": [], "x2": []},
 					"lines": [],
 					"rules": []
 				}`), imex.ImportOptions{Parent: proj.ResourceID()})
-				id = res.Key
-				return err
-			})).To(Succeed())
-			var res lineplot.LinePlot
-			Expect(svc.NewRetrieve().
-				Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(id)))).
-				Entry(&res).
-				Exec(ctx, db)).To(Succeed())
-			Expect(res.Channels.X1).To(BeNil())
-			Expect(res.Axes.X1.Kind).To(Equal(timeKind(lineplot.TimeModeAbsolute)))
-		})
+					id = res.Key
+					return err
+				})).To(Succeed())
+				var res lineplot.LinePlot
+				Expect(svc.NewRetrieve().
+					Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(id)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Channels.X1).To(BeNil())
+				Expect(res.Axes.X1.Kind).To(Equal(timeKind(lineplot.TimeModeAbsolute)))
+			},
+		)
 
 		It("Should refuse a current file whose kind does not match", func(
 			ctx SpecContext,

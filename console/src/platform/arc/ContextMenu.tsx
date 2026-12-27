@@ -24,7 +24,6 @@ import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
 
 /** An item of the Arc menu that a surface can replace with its own. */
 export type MenuItemKey = "edit";
@@ -65,16 +64,11 @@ export const ContextMenu = ({
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
-  const dispatch = Session.useDispatch();
   const openTab = Panel.useOpenTab();
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
   const { update: handleDelete } = Arc.useDelete({
-    beforeUpdate: async () => {
-      if (!(await confirm(arcs))) return false;
-      dispatch(Session.Arc.remove({ keys }));
-      return true;
-    },
+    beforeUpdate: async () => await confirm(arcs),
   });
   // A click on empty space, or Arcs that still load, leave nothing to act on.
   if (arcs.length === 0)

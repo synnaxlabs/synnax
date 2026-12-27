@@ -18,7 +18,7 @@ The text of every status. Where the Console shows one, and when it toasts, is in
   status that repeats reuses its key, and a local status keeps changing numbers out of
   its description, because toasts group by variant, name, message, and description. You
   MAY summarize long content (lists, paths, compiler output) in the message and give it
-  in full in the description, from `err.data`, never with the `[type]` prefix.
+  in full in the description, from `err.data()`, never with the `[type]` prefix.
 
 - Why: a line that holds the cause and the fix cannot be read at a glance.
 - Deviate when: the user writes the status text.

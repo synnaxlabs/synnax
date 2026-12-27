@@ -25,6 +25,7 @@ import {
   channelLayoutZ,
   rangeLayoutZ,
   rangeSortZ,
+  statusSortZ,
   type Type,
   type View,
 } from "@/view/types.gen";
@@ -42,7 +43,11 @@ const DOCUMENTS: Record<Type, z.ZodObject> = {
     sort: rangeSortZ,
     layout: rangeLayoutZ,
   }),
-  status: z.object({ ...BASE, where: zod.nullToUndefined(status.whereZ) }),
+  status: z.object({
+    ...BASE,
+    where: zod.nullToUndefined(status.whereZ),
+    sort: statusSortZ,
+  }),
   channel: z.object({
     ...BASE,
     where: zod.nullToUndefined(channel.whereZ),
@@ -60,8 +65,8 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a view in order. Path actions edit only the view's name, icon,
- * color, and filter, the sort and layout of a range view, and the layout of a channel
- * view.
+ * color, and filter, the sort and layout of a range view, the sort of a status view,
+ * and the layout of a channel view.
  * @throws {Error} if the view cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

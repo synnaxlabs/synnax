@@ -9,10 +9,10 @@
 
 import "@/feature/log/Controls.css";
 
-import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
@@ -25,34 +25,42 @@ import { Session } from "@/session";
 export const Controls = (): ReactElement => {
   const key = Base.useKey();
   const hold = Session.Log.useSelectHold();
-  const newLines = Base.useNewLines();
+  const unseen = Base.useUnseen();
   const dispatch = Session.useDispatch();
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
     <Vis.Controls>
-      <Button.Toggle
-        value={hold}
-        onChange={handleHoldChange}
-        size="small"
-        aria-label="Pause scrolling"
-        className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
-        tooltipLocation={location.BOTTOM_LEFT}
-        tooltip={
-          <Text.Text level="small" color={11}>
-            {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
-          </Text.Text>
-        }
-      >
-        {hold ? <Icon.Play /> : <Icon.Pause />}
-        {hold && newLines > 0 && (
-          <Badge.Badge status="success" className={CSS.BE("log-controls", "new-lines")}>
-            {`${newLines} new ${newLines === 1 ? "line" : "lines"}`}
-          </Badge.Badge>
+      <div
+        className={CSS.cls(
+          CSS.BE("log-controls", "hold"),
+          hold && Vis.CONTROLS_PINNED_CLASS,
         )}
-      </Button.Toggle>
+      >
+        <Button.Toggle
+          value={hold}
+          onChange={handleHoldChange}
+          size="small"
+          aria-label="Pause scrolling"
+          tooltipLocation={location.BOTTOM_LEFT}
+          tooltip={
+            <Text.Text level="small" color={11}>
+              {`${hold ? "Resume" : "Pause"} scrolling`}
+              <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+            </Text.Text>
+          }
+        >
+          {hold ? <Icon.Play /> : <Icon.Pause />}
+        </Button.Toggle>
+        {hold && unseen && (
+          <Status.Indicator
+            variant="success"
+            aria-label="New lines"
+            className={CSS.BE("log-controls", "unseen")}
+          />
+        )}
+      </div>
     </Vis.Controls>
   );
 };

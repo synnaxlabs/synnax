@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import type { record } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import { type Node as RFNode, ReactFlowProvider, useOptionsStore } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -28,27 +29,39 @@ const initialNodes: RFNode[] = [
   },
 ];
 
-const MEMBERS = new Map([["g1", ["m1", "m2"]]]);
+const PARENTS = new Map([
+  ["m1", "g1"],
+  ["m2", "g1"],
+]);
+
+interface SymbolProps extends Partial<Node.NodeProps<GroupBox.Config>> {
+  locked?: string[];
+  /** Called with the key of a box whose padlock a person clicks. */
+  onLock?: (key: record.Key) => void;
+}
 
 const renderSymbol = (
-  props: Partial<Node.NodeProps<GroupBox.Config>> = {},
-  members: ReadonlyMap<string, string[]> = MEMBERS,
+  { locked = [], onLock, ...props }: SymbolProps = {},
+  parents: ReadonlyMap<string, string> = PARENTS,
 ): ReturnType<typeof render> =>
   render(
     <ReactFlowProvider initialNodes={initialNodes}>
       <Haul.Provider>
-        <GroupBox.MembersProvider value={members}>
-          <div data-id="g1">
-            <GroupBox.spec.Node
-              nodeKey="g1"
-              selected={false}
-              onConfigChange={vi.fn()}
-              onLockChange={vi.fn()}
-              config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
-              {...props}
-            />
-          </div>
-        </GroupBox.MembersProvider>
+        <GroupBox.Parents.Context value={parents}>
+          <GroupBox.Locked.Context value={locked} onItem={onLock}>
+            <div data-id="g1">
+              <GroupBox.spec.Node
+                nodeKey="g1"
+                selected={false}
+                name=""
+                onNameChange={vi.fn()}
+                onConfigChange={vi.fn()}
+                config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
+                {...props}
+              />
+            </div>
+          </GroupBox.Locked.Context>
+        </GroupBox.Parents.Context>
       </Haul.Provider>
     </ReactFlowProvider>,
   );
@@ -96,16 +109,18 @@ describe("GroupBox.spec.Node", () => {
     const { container, getByText } = render(
       <ReactFlowProvider initialNodes={initialNodes}>
         <Haul.Provider>
-          <GroupBox.MembersProvider value={MEMBERS}>
+          <GroupBox.Parents.Context value={PARENTS}>
             <div data-id="g1">
               <GroupBox.spec.Node
                 nodeKey="g1"
                 selected={false}
+                name=""
+                onNameChange={vi.fn()}
                 onConfigChange={vi.fn()}
                 config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
               />
             </div>
-          </GroupBox.MembersProvider>
+          </GroupBox.Parents.Context>
           <Resize label="grow" nodes={resized({ width: 80, height: 90 })} />
           <Resize label="shrink" nodes={resized({ width: 10, height: 10 })} />
         </Haul.Provider>
@@ -139,30 +154,25 @@ describe("GroupBox.spec.Node", () => {
     const { container } = renderSymbol({
       selected: true,
       draggable: false,
-      locked: true,
+      locked: ["g1"],
     });
     expect(container.querySelector(".pluto-group-box__lock")).not.toBeNull();
   });
 
-  it("should hide the lock chip when the box cannot change its lock", () => {
-    const { container } = renderSymbol({ selected: true, onLockChange: undefined });
-    expect(container.querySelector(".pluto-group-box__lock")).toBeNull();
-  });
-
-  it("should show the open padlock while unlocked and lock on click", () => {
-    const onLockChange = vi.fn();
-    const { container } = renderSymbol({ selected: true, onLockChange });
+  it("should show the open padlock while unlocked, and report a click on it", () => {
+    const onLock = vi.fn();
+    const { container } = renderSymbol({ selected: true, locked: ["g2"], onLock });
     expect(container.querySelector(".lyra-icon--unlock")).not.toBeNull();
     expect(container.querySelector(".lyra-icon--lock")).toBeNull();
     fireEvent.click(chip(container));
-    expect(onLockChange).toHaveBeenCalledWith(true);
+    expect(onLock).toHaveBeenCalledWith("g1");
   });
 
-  it("should show the closed padlock while locked and unlock on click", () => {
-    const onLockChange = vi.fn();
-    const { container } = renderSymbol({ selected: true, locked: true, onLockChange });
+  it("should show the closed padlock while locked, and report a click on it", () => {
+    const onLock = vi.fn();
+    const { container } = renderSymbol({ selected: true, locked: ["g1"], onLock });
     expect(container.querySelector(".lyra-icon--lock")).not.toBeNull();
     fireEvent.click(chip(container));
-    expect(onLockChange).toHaveBeenCalledWith(false);
+    expect(onLock).toHaveBeenCalledWith("g1");
   });
 });

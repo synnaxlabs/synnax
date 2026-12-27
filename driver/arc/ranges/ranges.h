@@ -25,6 +25,7 @@
 #include "client/cpp/ranger/ranger.h"
 #include "x/cpp/color/color.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -35,6 +36,7 @@
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
 #include "driver/arc/reporter.h"
+#include "driver/arc/status/status.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::arc::ranges {
@@ -127,8 +129,8 @@ inline void refuse(
     });
 }
 
-/// @brief queues the create of an open range that starts now, and reports failures
-/// as warnings. Never waits for the Core.
+/// @brief queues the create of an open range that starts at start, and reports
+/// failures as warnings. Never waits for the Core.
 /// @returns the key of the new range, or "" when the name, color, or parent is not
 /// valid or the outbox refuses the create.
 inline std::string queue_create(
@@ -136,7 +138,8 @@ inline std::string queue_create(
     const std::shared_ptr<Calls> &calls,
     const std::string &name,
     const std::string &parent,
-    const std::string &color_hex
+    const std::string &color_hex,
+    const x::telem::Timestamp start
 ) {
     if (std::ranges::all_of(name, [](const unsigned char ch) {
             return std::isspace(ch) != 0;
@@ -161,10 +164,7 @@ inline std::string queue_create(
     synnax::ranger::Range r;
     r.key = x::uuid::create();
     r.name = name;
-    r.time_range = x::telem::TimeRange{
-        x::telem::Timestamp::now(),
-        x::telem::TIMESTAMP_MAX
-    };
+    r.time_range = x::telem::TimeRange{start, x::telem::TIMESTAMP_MAX};
     r.color = std::move(c);
     if (!parent.empty()) {
         auto [uid, err] = x::uuid::UUID::parse(parent);
@@ -186,13 +186,14 @@ inline std::string queue_create(
     return r.key.to_string();
 }
 
-/// @brief queues a call that sets the end of the keyed range to now, after the calls
+/// @brief queues a call that sets the end of the keyed range to end, after the calls
 /// queued before it. Never waits for the Core.
 /// @returns the key, or "" when the key is not valid or the call fails to queue.
 inline std::string queue_end(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Calls> &calls,
-    const std::string &key
+    const std::string &key,
+    const x::telem::Timestamp end
 ) {
     auto [uid, parse_err] = x::uuid::UUID::parse(key);
     if (parse_err) {
@@ -204,11 +205,7 @@ inline std::string queue_end(
         );
         return "";
     }
-    if (const auto err = outbox.end_range(
-            uid,
-            x::telem::Timestamp::now(),
-            on_done(calls, END_FAILURE_MSG)
-        )) {
+    if (const auto err = outbox.end_range(uid, end, on_done(calls, END_FAILURE_MSG))) {
         refuse(outbox, calls, END_FAILURE_MSG, err.data());
         return "";
     }
@@ -230,25 +227,6 @@ inline bool uses_ranges(
     });
 }
 
-/// @brief validates that the named param holds a string value.
-inline x::errors::Error validate_string(
-    const ::arc::types::Params &params,
-    const std::string &scope,
-    const std::string &name
-) {
-    const auto &p = params[name];
-    // A var-bound param takes its value from the variable at fire time, so the
-    // declared initial carries no contract.
-    if (p.type.kind == ::arc::types::Kind::VarRef) return x::errors::NIL;
-    const auto sv = ::arc::types::to_sample_value(p.value, p.type);
-    if (sv.has_value() && std::holds_alternative<std::string>(*sv))
-        return x::errors::NIL;
-    return x::errors::Error(
-        x::errors::VALIDATION,
-        scope + " inputs: " + name + " must be a string"
-    );
-}
-
 /// @brief Flow node for `ranges.create`. Queues an open range on every trigger and
 /// emits the new range key on Output(0). Inputs are read at fire time so var-bound
 /// params track the referenced variable's latest value.
@@ -256,14 +234,19 @@ class CreateRange : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Calls> calls;
+    x::telem::NowFunc now;
 
 public:
     CreateRange(
         ::arc::runtime::state::Node &&state,
         std::shared_ptr<::driver::outbox::Outbox> outbox,
-        std::shared_ptr<Calls> calls
+        std::shared_ptr<Calls> calls,
+        x::telem::NowFunc now
     ):
-        state(std::move(state)), outbox(std::move(outbox)), calls(std::move(calls)) {}
+        state(std::move(state)),
+        outbox(std::move(outbox)),
+        calls(std::move(calls)),
+        now(std::move(now)) {}
 
     x::errors::Error next(::arc::runtime::node::Context &ctx) override {
         const std::string key = queue_create(
@@ -271,7 +254,8 @@ public:
             this->calls,
             this->state.string_input("name"),
             this->state.string_input("parent"),
-            this->state.string_input("color")
+            this->state.string_input("color"),
+            this->now()
         );
         *this->state.output(0) = x::telem::Series(key);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
@@ -293,20 +277,26 @@ class EndRange : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Calls> calls;
+    x::telem::NowFunc now;
 
 public:
     EndRange(
         ::arc::runtime::state::Node &&state,
         std::shared_ptr<::driver::outbox::Outbox> outbox,
-        std::shared_ptr<Calls> calls
+        std::shared_ptr<Calls> calls,
+        x::telem::NowFunc now
     ):
-        state(std::move(state)), outbox(std::move(outbox)), calls(std::move(calls)) {}
+        state(std::move(state)),
+        outbox(std::move(outbox)),
+        calls(std::move(calls)),
+        now(std::move(now)) {}
 
     x::errors::Error next(::arc::runtime::node::Context &ctx) override {
         const std::string out = queue_end(
             *this->outbox,
             this->calls,
-            this->state.string_input("key")
+            this->state.string_input("key"),
+            this->now()
         );
         *this->state.output(0) = x::telem::Series(out);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
@@ -325,11 +315,19 @@ class Module : public ::arc::stl::Module, public ::arc::stl::strings::StateConsu
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Calls> calls;
     std::shared_ptr<::arc::stl::strings::State> str_state;
+    x::telem::NowFunc now;
 
 public:
     /// @param report called from the outbox thread too, until the module ends.
-    Module(std::shared_ptr<::driver::outbox::Outbox> outbox, Reporter report):
-        outbox(std::move(outbox)), calls(std::make_shared<Calls>(std::move(report))) {}
+    /// @param now the clock that stamps the start and the end of each range.
+    Module(
+        std::shared_ptr<::driver::outbox::Outbox> outbox,
+        Reporter report,
+        x::telem::NowFunc now = x::telem::Timestamp::now
+    ):
+        outbox(std::move(outbox)),
+        calls(std::make_shared<Calls>(std::move(report))),
+        now(std::move(now)) {}
 
     Module(const Module &) = delete;
     Module &operator=(const Module &) = delete;
@@ -350,11 +348,12 @@ public:
         auto outbox = this->outbox;
         auto calls = this->calls;
         auto str_state = this->str_state;
+        auto now = this->now;
         linker
             .func_wrap(
                 "ranges",
                 "create",
-                [outbox, calls, str_state](
+                [outbox, calls, str_state, now](
                     uint32_t name_h,
                     uint32_t parent_h,
                     uint32_t color_h
@@ -364,7 +363,8 @@ public:
                         calls,
                         str_state->get(name_h),
                         str_state->get(parent_h),
-                        str_state->get(color_h)
+                        str_state->get(color_h),
+                        now()
                     ));
                 }
             )
@@ -373,9 +373,9 @@ public:
             .func_wrap(
                 "ranges",
                 "end",
-                [outbox, calls, str_state](uint32_t key_h) -> uint32_t {
+                [outbox, calls, str_state, now](uint32_t key_h) -> uint32_t {
                     return str_state->create(
-                        queue_end(*outbox, calls, str_state->get(key_h))
+                        queue_end(*outbox, calls, str_state->get(key_h), now())
                     );
                 }
             )
@@ -387,23 +387,34 @@ public:
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
         if (cfg.node.type == "create") {
             for (const auto *name: {"name", "parent", "color"})
-                if (const auto
-                        err = validate_string(cfg.node.inputs, "ranges.create", name);
+                if (const auto err = status::validate_string(
+                        cfg.node.inputs,
+                        name,
+                        "ranges.create"
+                    );
                     err)
                     return {nullptr, err};
             return {
                 std::make_unique<CreateRange>(
                     std::move(cfg.state),
                     this->outbox,
-                    this->calls
+                    this->calls,
+                    this->now
                 ),
                 x::errors::NIL
             };
         }
-        if (const auto err = validate_string(cfg.node.inputs, "ranges.end", "key"); err)
+        if (const auto
+                err = status::validate_string(cfg.node.inputs, "key", "ranges.end");
+            err)
             return {nullptr, err};
         return {
-            std::make_unique<EndRange>(std::move(cfg.state), this->outbox, this->calls),
+            std::make_unique<EndRange>(
+                std::move(cfg.state),
+                this->outbox,
+                this->calls,
+                this->now
+            ),
             x::errors::NIL
         };
     }

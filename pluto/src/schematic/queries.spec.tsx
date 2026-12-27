@@ -15,7 +15,8 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { color, deep, uuid, type xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -49,7 +50,6 @@ import {
 } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
-const display = deep.path<schematic.StringDisplayNodeConfig>();
 const element = deep.path<z.infer<typeof schematic.elementConfigZ>>();
 const pipePath = deep.path<schematic.PipeEdgeConfig>();
 
@@ -58,7 +58,7 @@ const client = createTestClient();
 const createTestSchematic = async (projectKey: string): Promise<schematic.Schematic> =>
   await client.schematics.create({
     project: projectKey,
-    name: "test_schematic",
+    name: `test_schematic_${uuid.create()}`,
     nodes: [
       { key: "n1", position: { x: 0, y: 0 }, config: { variant: "tank" } },
       { key: "n2", position: { x: 10, y: 10 }, config: { variant: "tank" } },
@@ -114,7 +114,7 @@ describe("schematic queries", () => {
       const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
-        expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
+        expect(utils.queryByTestId("name")?.textContent).toBe(schem.name),
       );
     });
 
@@ -134,7 +134,7 @@ describe("schematic queries", () => {
       );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
+      expect(utils.queryByTestId("name")?.textContent).toBe(schem.name);
     });
   });
 
@@ -184,7 +184,7 @@ describe("schematic queries", () => {
       expect(result.current).toBeNull();
 
       await client.schematics.delete(doomed.key);
-      await waitFor(() => expect(result.current?.name).toBe("test_schematic"));
+      await waitFor(() => expect(result.current?.name).toBe(doomed.name));
 
       // Restoring re-creates from the corpse, which keeps the original key.
       // The read heals off the cache alone: no boundary reset, no refetch.
@@ -234,7 +234,7 @@ describe("schematic queries", () => {
       await waitFor(() => expect(caught.length).toBeGreaterThan(0));
       const error = caught[0];
       assert(Flux.DeletedError.matches(error));
-      expect(error.corpseName).toBe("test_schematic");
+      expect(error.corpseName).toBe(doomed.name);
       const corpse = query.requireCorpse(
         client.schematics.watch(doomed.key).getCached(),
       );
@@ -260,64 +260,23 @@ describe("schematic queries", () => {
       expect((result.current as { variant: string }).variant).toBe("tank");
     });
 
-    it("useNodes returns nodes for the requested keys", () => {
+    it.each([
+      ["the requested keys", ["n1", "n2"], ["n1", "n2"]],
+      ["the keys that exist", ["n1", "missing", "n2"], ["n1", "n2"]],
+      ["nothing for no keys", [], []],
+    ])("useNodes and useConfigs return %s", (_, keys, expected) => {
       const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: ["n1", "n2"] }),
+        () => ({
+          nodes: Schematic.useNodes({ key: schem.key, keys }),
+          configs: Schematic.useConfigs({ key: schem.key, keys }),
+        }),
         { wrapper: Wrapper },
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes omits missing keys without throwing", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useNodes({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
+      const { nodes, configs } = result.current;
+      expect(nodes.map((n) => n.key)).toEqual(expected);
+      expect(Array.from(configs, ([key, { variant }]) => [key, variant])).toEqual(
+        expected.map((key) => [key, "tank"]),
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes returns an empty array when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current).toEqual([]);
-    });
-
-    it("useConfigs returns a map keyed by element key", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: ["n1", "n2"] }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect((result.current.get("n1") as { variant: string }).variant).toBe("tank");
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs omits missing keys instead of shifting positions", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useConfigs({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect(result.current.has("missing")).toBe(false);
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs returns an empty map when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current.size).toBe(0);
     });
 
     it("useParentOf maps grouped nodes to their group", async () => {
@@ -426,6 +385,66 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("useElementName", () => {
+    it("should return the name of a node or a line and follow a rename", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          node: Schematic.useElementName({ key: schem.key, elKey: "n1" }),
+          line: Schematic.useElementName({ key: schem.key, elKey: "e1" }),
+          gone: Schematic.useElementName({ key: schem.key, elKey: "nope" }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(result.current.gone).toBe("");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [
+            Schematic.renameElement("nodes", "n1", "TK-1"),
+            Schematic.renameElement("edges", "e1", "FUEL-1"),
+          ],
+        });
+      });
+      await waitFor(() => {
+        const { node, line } = result.current;
+        expect({ node, line }).toEqual({ node: "TK-1", line: "FUEL-1" });
+      });
+    });
+
+    it("should render only the element that a rename changes", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const Name = ({ elKey }: { elKey: string }): ReactElement => (
+        <span>{Schematic.useElementName({ key: schem.key, elKey })}</span>
+      );
+      const { Counted, counts } = createRenderCounter();
+      const names = render(
+        <>
+          {["n1", "n2", "e1"].map((k) => (
+            <Counted key={k} id={k}>
+              <Name elKey={k} />
+            </Counted>
+          ))}
+        </>,
+        { wrapper: Wrapper },
+      );
+      const { result } = renderHook(() => Schematic.useDispatch(), {
+        wrapper: Wrapper,
+      });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key: schem.key,
+          actions: [Schematic.renameElement("nodes", "n1", "TK-1")],
+        });
+      });
+      await within(names.container).findByText("TK-1");
+      expect([...counts.keys()]).toEqual(["n1"]);
+    });
+  });
+
   describe("useCreate", () => {
     it("creates a schematic and caches it", async () => {
       const { result } = renderHook(() => Schematic.useCreate(), {
@@ -455,6 +474,19 @@ describe("schematic queries", () => {
 
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.name).toBe("created_schematic");
+    });
+
+    it("numbers a taken name and caches the stored one", async () => {
+      const name = `taken_${uuid.create()}`;
+      await client.schematics.create({ name, project: proj.key });
+      const { result } = renderHook(() => Schematic.useCreate(), { wrapper: Wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name, project: proj.key });
+      });
+      const cached = client.schematics.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toBe(`${name} (1)`);
     });
   });
 
@@ -571,7 +603,7 @@ describe("schematic queries", () => {
             key: "g",
             position: { x: -20, y: -40 },
             zIndex: -1,
-            config: { variant: "group_box", name: "" },
+            config: { variant: "group_box" },
           },
         }),
         schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
@@ -584,6 +616,67 @@ describe("schematic queries", () => {
       );
       await waitFor(() => expect(at("n2")?.position).toEqual({ x: 110, y: 10 }));
       expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
+    });
+
+    it("should refit a group box when heal removes a junction in it", async () => {
+      const tank = (
+        key: string,
+        x: number,
+        y: number,
+        parent?: string,
+      ): z.input<typeof schematic.nodeZ> => ({
+        key,
+        position: { x, y },
+        ...(parent == null ? {} : { parent }),
+        config: { variant: "tank" },
+      });
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+      ): z.input<typeof schematic.edgeZ> => ({
+        key,
+        source: { node: source, param: "1" },
+        target: { node: target, param: "1" },
+        config: pipe(),
+      });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: `test_schematic_${uuid.create()}`,
+        nodes: [
+          { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "j",
+            position: { x: 0, y: 0 },
+            parent: "g",
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "cross_junction" },
+            },
+          },
+          tank("a", -200, 0),
+          tank("b", 100, 100, "g"),
+          tank("c", 0, -200),
+        ],
+        edges: [line("p", "a", "j"), line("q", "j", "b"), line("r", "c", "j")],
+      });
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [schematic.removeEdge({ key: "r" })],
+        });
+      });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await waitFor(() => expect(at("j")).toBeUndefined());
+      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
     });
 
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
@@ -624,6 +717,7 @@ describe("schematic queries", () => {
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
       zIndex: 0,
+      name: "",
       config,
     });
     const greenTank = schematic.setNode({
@@ -720,6 +814,7 @@ describe("schematic queries", () => {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
       segments?: Schematic.Edge.Segmented.connector.Segment[];
+      bends?: xy.XY[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
     const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
@@ -840,6 +935,49 @@ describe("schematic queries", () => {
         expect(getNode("n2")?.position).toEqual({ x: 30, y: 15 });
       });
       expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
+    });
+
+    describe("a batch that reshapes a line and moves its symbols", () => {
+      const BENDS = [
+        { x: 4, y: 0 },
+        { x: 4, y: 10 },
+      ];
+      const setBends = (value: xy.XY[]) =>
+        schematic.set({ path: ["edges", "e1", "config", "bends"], value });
+      const moveBoth = () => [
+        schematic.setNodePosition({ key: "n1", position: { x: 20, y: 5 } }),
+        schematic.setNodePosition({ key: "n2", position: { x: 30, y: 15 } }),
+      ];
+
+      it("should carry the corners of a line that the batch does not reshape", async () => {
+        await dispatch(setBends(BENDS));
+        await dispatch(...moveBoth());
+        await waitFor(() =>
+          expect(getEdgeCfg()?.bends).toEqual([
+            { x: 24, y: 5 },
+            { x: 24, y: 15 },
+          ]),
+        );
+      });
+
+      it("should keep the corners that the batch sets", async () => {
+        await dispatch(setBends(BENDS));
+        const bends = [{ x: 25, y: 5 }];
+        await dispatch(...moveBoth(), setBends(bends));
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 5 }));
+        expect(getEdgeCfg()?.bends).toEqual(bends);
+      });
+
+      it("should keep the segments that the batch clears when one symbol moves", async () => {
+        await dispatch(setSegments(SEGMENTS));
+        await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+        await dispatch(
+          schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
+          setSegments([]),
+        );
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+        expect(getEdgeCfg()?.segments).toEqual([]);
+      });
     });
 
     it("preserves non-segment edge config fields when a connected node moves", async () => {
@@ -1129,11 +1267,11 @@ describe("schematic queries", () => {
     it("should replace the config when a whole write changes its variant", async () => {
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key);
-      const next = schematic.elementConfigZ.parse({ variant: "value" });
+      const next = schematic.elementConfigZ.parse({ variant: "readout" });
       act(() => result.current.form.set(element, next));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        variant: "value",
+        variant: "readout",
       });
     });
 
@@ -1239,23 +1377,12 @@ describe("schematic queries", () => {
     });
 
     it("should set the first entry of an empty list without keys", async () => {
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "test_schematic",
-        nodes: [
-          {
-            key: "n1",
-            position: { x: 0, y: 0 },
-            config: { variant: "string_display" },
-          },
-        ],
-      });
-      const { result } = await renderForm(schem.key);
-      act(() => result.current.form.set(display.tooltip[0], "line"));
+      const schem = await createTestSchematic(proj.key);
+      const { result } = await renderForm(schem.key, "e1");
+      const bend = { x: 5, y: 10 };
+      act(() => result.current.form.set(pipePath.bends[0], bend));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        tooltip: ["line"],
-      });
+      expect(await fetchStoredConfig(schem.key, "e1")).toMatchObject({ bends: [bend] });
     });
 
     it("should throw when the element is not in the schematic", async () => {
@@ -1298,7 +1425,7 @@ describe("schematic queries", () => {
       const createNozzled = async (): Promise<schematic.Schematic> =>
         await client.schematics.create({
           project: proj.key,
-          name: "nozzles",
+          name: `nozzles ${uuid.create()}`,
           nodes: [
             {
               key: "n1",

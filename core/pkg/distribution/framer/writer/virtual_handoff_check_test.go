@@ -11,7 +11,6 @@ package writer_test
 
 import (
 	"bytes"
-	"context"
 	"sync/atomic"
 	"time"
 
@@ -46,61 +45,39 @@ func (h *handoffInlet) Inlet() chan<- relay.Response {
 	return h.Stream.Inlet()
 }
 
-// leasedRecords resolves the records of leased virtual channels.
-type leasedRecords map[channel.Key]channel.Channel
-
-func (r leasedRecords) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if ch, ok := r[k]; ok {
-			records[k] = ch
-		}
-	}
-	return records, nil
-}
-
 var _ = Describe("Check: the stream order of a control handoff", func() {
 	var (
 		virtual = channel.NewKey(1, 1)
 		stored  = channel.NewKey(1, 2)
 	)
-	// open returns a writer service on a Cesium DB in memory, on the pointer log when
-	// pointerLog is true, and the inlet that its writers send their writes to. virtual
-	// is a leased virtual channel, and stored is a stored index channel.
-	open := func(ctx SpecContext, pointerLog bool) (*writer.Service, *handoffInlet) {
+	// open returns a writer service on a Cesium DB in memory, and the inlet that its
+	// writers send their writes to. virtual is a leased virtual channel, and stored is
+	// a stored channel.
+	open := func(ctx SpecContext) (*writer.Service, *handoffInlet) {
 		GinkgoHelper()
-		opts := []cesium.Option{cesium.WithFS(xfs.NewMem())}
-		if pointerLog {
-			opts = append(
-				opts,
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(logFileSize),
-			)
-		}
-		db := MustOpenContext(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithLogFileSize(logFileSize),
+			cesium.WithClockKeys(newClockKeys),
+		))
 		DeferCleanup(StartRun(db.Run))
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      cesium.ChannelKey(stored),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		db.SetRecordedClocks(nil)
 		writes := &handoffInlet{Stream: confluence.NewStream[relay.Response](10)}
 		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:                db,
-			Writes:            writes,
-			RelayStopped:      make(chan struct{}),
-			PointerLogEnabled: new(pointerLog),
-			Clock:             xtime.Real,
+			TS:           db,
+			Writes:       writes,
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(leasedRecords{virtual: {
-			Leaseholder: virtual.Lease(),
-			LocalKey:    virtual.LocalKey(),
-			DataType:    telem.Int64T,
-			Virtual:     true,
-		}})
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			storedChannel(stored),
+			virtualChannel(cesium.ChannelKey(virtual)),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 		return svc, writes
 	}
 	config := func(
@@ -116,15 +93,28 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			Sync:           new(true),
 		}
 	}
-	// streamed returns the writer of each frame in writes, in order: low for the frames
-	// that hold low, and high for the rest.
-	streamed := func(writes *handoffInlet, low telem.Series) []string {
+	// sampleAt returns a frame for w that holds one sample of key at second, whose
+	// value is the second.
+	sampleAt := func(
+		w *writer.Writer,
+		key channel.Key,
+		second telem.TimeStamp,
+	) frame.Frame {
+		GinkgoHelper()
+		if key == virtual {
+			return frame.NewUnary(key, telem.NewSeriesV(int64(second)))
+		}
+		return clockedFrame(w, channel.Keys{key}, second)
+	}
+	// streamed returns the writer of each frame of key in writes, in order: low for the
+	// frames that hold the value low, and high for the rest.
+	streamed := func(writes *handoffInlet, key channel.Key, low int64) []string {
 		GinkgoHelper()
 		var order []string
 		for len(writes.Outlet()) > 0 {
 			var res relay.Response
 			Expect(writes.Outlet()).To(Receive(&res))
-			if bytes.Equal(SeriesAt(res.Frame, 0).Data, low.Data) {
+			if bytes.Equal(DataOf(res.Frame.Get(key)), telem.NewSeriesV(low).Data) {
 				order = append(order, "low")
 			} else {
 				order = append(order, "high")
@@ -136,11 +126,9 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	DescribeTable("Should stream no write of a writer that lost control after a "+
 		"write of the writer that took it", func(
 		ctx SpecContext,
-		pointerLog bool,
 		key channel.Key,
-		lowSample, highSample telem.Series,
 	) {
-		svc, writes := open(ctx, pointerLog)
+		svc, writes := open(ctx)
 		low := MustSucceed(svc.Open(ctx, config("low", key, 100)))
 		type opened struct {
 			w   *writer.Writer
@@ -154,7 +142,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			go func() {
 				w, err := svc.Open(ctx, config("high", key, 200))
 				if err == nil {
-					_, err = w.Write(frame.NewUnary(key, highSample))
+					_, err = w.Write(sampleAt(w, key, 12))
 				}
 				highs <- opened{w: w, err: err}
 			}()
@@ -165,37 +153,18 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			}
 		}
 		writes.armed.Store(true)
-		MustSucceed(low.Write(frame.NewUnary(key, lowSample)))
+		MustSucceed(low.Write(sampleAt(low, key, 11)))
 		var high opened
 		Eventually(ctx, highs).Should(Receive(&high))
 		Expect(high.err).ToNot(HaveOccurred())
 		Expect(low.Close()).To(Succeed())
 		Expect(high.w.Close()).To(Succeed())
-		Expect(streamed(writes, lowSample)).To(Or(
+		Expect(streamed(writes, key, 11)).To(Or(
 			Equal([]string{"low", "high"}),
 			Equal([]string{"high"}),
 		))
 	},
-		Entry(
-			"a leased virtual channel",
-			false,
-			virtual,
-			telem.NewSeriesV[int64](1),
-			telem.NewSeriesV[int64](2),
-		),
-		Entry(
-			"a stored channel on the old layout",
-			false,
-			stored,
-			telem.NewSeriesSecondsTSV(11),
-			telem.NewSeriesSecondsTSV(12),
-		),
-		Entry(
-			"a stored channel on the pointer log",
-			true,
-			stored,
-			telem.NewSeriesSecondsTSV(11),
-			telem.NewSeriesSecondsTSV(12),
-		),
+		Entry("a leased virtual channel", virtual),
+		Entry("a stored channel", stored),
 	)
 })

@@ -13,8 +13,9 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { text } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
+import { useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.Edge.Config;
@@ -38,30 +39,30 @@ export const linesOf = (
 export interface LineSectionProps {
   /** The selected lines, by key. Never empty. */
   configs: Map<string, Config>;
-  /** Called with the config of every selected line, before and after the edit. */
-  onChange: (updates: Array<MultiEdit.Update<Config>>) => void;
-  /** Shown in the header, such as how many of the selected items the section edits. */
-  note?: ReactNode;
+  /** How many elements the selection holds, not counting group boxes. */
+  total: number;
 }
 
-const editorOf = ({ configs, onChange }: LineSectionProps) => {
-  const all = [...configs.values()];
-  const edit = (fn: (config: Config) => Config): void =>
-    onChange(Array.from(configs, ([key, base]) => ({ key, base, next: fn(base) })));
-  return { all, edit };
+const useLines = ({ configs, total }: LineSectionProps) => {
+  const change = useChange();
+  return {
+    all: [...configs.values()],
+    edit: (fn: (config: Config) => Config): void =>
+      change(Array.from(configs, ([key, base]) => ({ key, base, next: fn(base) }))),
+    reach: <MultiEdit.Reach count={configs.size} total={total} />,
+  };
 };
 
 /** Sets the type and width of every selected line. A field that differs shows Mixed. */
 export const LineStyleSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = editorOf(props);
-  const moving = all.filter((c) => c.variant !== "capillary");
+  const { all, edit, reach } = useLines(props);
   return (
-    <Form.Section title="Line style" actions={props.note}>
+    <Form.Section title="Line style" actions={reach}>
       <Input.Item label="Type" padHelpText={false}>
         <Schematic.Edge.Segmented.SelectVariant
           value={MultiEdit.common(all.map((c) => c.variant))}
           onChange={(variant: Schematic.Edge.Variant) =>
-            edit((c) => Schematic.Edge.Segmented.changeVariant(c, variant))
+            edit((c) => Schematic.Edge.changeVariant(c, variant))
           }
           triggerProps={MIXED_TRIGGER_PROPS}
         />
@@ -74,31 +75,24 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
           onChange={(strokeWidth) => edit((c) => ({ ...c, strokeWidth }))}
         />
       </Input.Item>
-      {moving.length > 0 && (
-        <Schematic.Edge.Segmented.GlowField
-          value={MultiEdit.common(moving.map((c) => c.glow))}
-          label={
-            moving.length === all.length
-              ? "Glow"
-              : `Glow (${moving.length} of ${all.length})`
-          }
-          onChange={(glow) =>
-            edit((c) => (c.variant === "capillary" ? c : { ...c, glow }))
-          }
-        />
-      )}
     </Form.Section>
   );
 };
 
-/** Sets the label text and size of every selected line. */
+/** Shows or hides the labels of every selected line, and sets their text and size. */
 export const LineLabelSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = editorOf(props);
+  const { all, edit, reach } = useLines(props);
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
     edit((c) => ({ ...c, label: { ...c.label, ...label } }));
   const labelText = MultiEdit.common(all.map((c) => c.label.text));
   return (
-    <Form.Section title="Line label" actions={props.note}>
+    <Form.Section title="Line label" actions={reach}>
+      <Input.Item label="Show" padHelpText={false}>
+        <Input.Switch
+          value={all[0]?.label.hidden !== true}
+          onChange={(v) => editLabel({ hidden: !v })}
+        />
+      </Input.Item>
       <Input.Item label="Text" padHelpText={false}>
         <Input.Text
           value={labelText ?? ""}
@@ -119,13 +113,13 @@ export const LineLabelSection = (props: LineSectionProps): ReactElement => {
 
 /** Tells whether the selected lines have paths that a person set, and resets them. */
 export const LineRouteSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = editorOf(props);
+  const { all, edit, reach } = useLines(props);
   const manualCount = all.filter(manualOf).length;
   return (
     <Schematic.Edge.Segmented.RouteSection
       manual={manualCount === 0 ? false : manualCount === all.length ? true : undefined}
       onReset={() => edit((c) => ({ ...c, bends: [], segments: [] }))}
-      note={props.note}
+      note={reach}
     />
   );
 };

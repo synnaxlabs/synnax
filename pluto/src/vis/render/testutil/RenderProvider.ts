@@ -17,7 +17,9 @@ import { render } from "@/vis/render";
 /** Mirrors the private context key set by `render.Context`. Kept in sync with that
  * module's `CSS.B("render-context")` so the recorder lands under the key
  * `render.Context.use` reads. */
-const RENDER_CONTEXT_KEY = CSS.B("render-context");
+const RENDER_CONTEXT_KEY = aether.createContextKey<render.Context>(
+  CSS.B("render-context"),
+);
 
 export const renderProviderStateZ = z.object({ context: z.any() });
 

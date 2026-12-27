@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -87,6 +88,10 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 			Channels: keys,
 			Clock:    idx,
 			Start:    start * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 	}
 
@@ -97,7 +102,6 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 		db := mustOpenDBOnFS(
 			ctx,
 			MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1})),
-			cesium.WithPointerLog(),
 		)
 		w := open(ctx, db, 100)
 		Expect(commitSeconds(ctx, w, keys, 100)).To(Succeed())
@@ -129,7 +133,7 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 		func(ctx SpecContext, full cesium.ChannelKey, rolls bool, then next) {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
 			fs := fullDirFS{FS: disk, full: &atomic.Uint32{}, dirs: &atomic.Bool{}}
-			opts := []cesium.Option{cesium.WithPointerLog()}
+			var opts []cesium.Option
 			if rolls {
 				// Each commit seals its segment, so the next write creates one.
 				opts = append(opts, cesium.WithFileSizeCap(1))
@@ -145,7 +149,6 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 				stop = StartRun(db.Run)
 			}
 			start()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := open(ctx, db, 10)
 			if rolls {
 				Expect(commitSeconds(ctx, w, keys, 10, 11)).To(Succeed())
@@ -186,12 +189,13 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
 			fs := fullDirFS{FS: disk, full: &atomic.Uint32{}, dirs: &atomic.Bool{}}
-			db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			db := mustOpenDBOnFS(ctx, fs)
 			fs.full.Store(idx)
 			fs.dirs.Store(true)
 			w := open(ctx, db, 10)
-			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(MatchError(syscall.ENOSPC))
+			// The first write of a key makes its directory, so the sync of the root
+			// fails before the segment write finds no room.
+			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(MatchError(errDirFault))
 			Expect(w.Close(ctx)).To(MatchError(errDirFault))
 			fs.full.Store(0)
 			fs.dirs.Store(false)

@@ -38,10 +38,7 @@ TimestampConfig struct {
 
 ChannelEntry struct {
     channel          channel.Key       {
-        @doc value     "is the channel this entry references."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete detach
+        @doc value "is the channel this entry references."
     }
     color            color.Ref?        {
         @doc value """
@@ -78,6 +75,7 @@ Log struct {
     }
     name                 string         {
         @doc value         "is a human-readable name for the log."
+        @index sibling     group project
         @index sorted
         @search
         @validate required

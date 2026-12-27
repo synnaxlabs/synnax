@@ -10,13 +10,12 @@
 import { UnexpectedError } from "@synnaxlabs/client";
 import { array, deep, type destructor, id, type observe } from "@synnaxlabs/x";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import {
   CompoundFactory,
   type CreateOptions,
   type Factory,
 } from "@/telem/aether/factory";
-import { PipelineFactory } from "@/telem/aether/pipeline";
 import type {
   Result,
   Sink,
@@ -38,13 +37,11 @@ export class Context {
     this.parent = parent;
   }
 
-  child(factories: Factory | Factory[], parent?: Context): Context {
-    const next = new CompoundFactory([
-      ...this.factory.factories,
-      ...array.toArray(factories),
-    ]);
-    next.add(new PipelineFactory(next));
-    return new Context(next, parent);
+  child(factories: Factory | Factory[]): Context {
+    return new Context(
+      new CompoundFactory([...this.factory.factories, ...array.toArray(factories)]),
+      this,
+    );
   }
 
   create<T>(spec: Spec, options?: CreateOptions): T {
@@ -57,10 +54,9 @@ export class Context {
   }
 }
 
-export const CONTEXT_KEY = "pluto-telem-context";
+export const CONTEXT_KEY = aether.createContextKey<Context>("pluto-telem-context");
 
-export const useContext = (ctx: aether.Context): Context =>
-  ctx.get<Context>(CONTEXT_KEY);
+export const useContext = (ctx: aether.Context): Context => ctx.get(CONTEXT_KEY);
 
 export const setContext = (ctx: aether.Context, prov: Context): void =>
   ctx.set(CONTEXT_KEY, prov);
@@ -72,7 +68,7 @@ export const useChildContext = (
 ): Context => {
   const tCtx = useContext(ctx);
   if (tCtx != null && prev != null && tCtx.key === prev?.parent?.key) return prev;
-  const next = tCtx.child(factories, tCtx);
+  const next = tCtx.child(factories);
   ctx.set(CONTEXT_KEY, next);
   return next;
 };

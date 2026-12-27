@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import platform
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = (
     Path(__file__).resolve().parents[3] / "integration/scripts/download_artifacts.sh"
@@ -49,17 +48,16 @@ class Runner:
         self.log.touch()
         write_stubs(scripts, {"download_run_artifacts.sh": DOWNLOAD})
         bin_dir = write_stubs(tmp_path / "bin", {"gh": "#!/usr/bin/env bash\n"})
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "HOME": str(self.home),
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_RUN_ATTEMPT": ATTEMPT,
-            "LOG": str(self.log),
-            "OS": OS,
-            "REF_RUN_ID": RUN,
-            "VERSION_SKEW": "true",
-        }
+        self.env = stub_env(
+            bin_dir,
+            HOME=str(self.home),
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_RUN_ATTEMPT=ATTEMPT,
+            LOG=str(self.log),
+            OS=OS,
+            REF_RUN_ID=RUN,
+            VERSION_SKEW="true",
+        )
 
     def run(self, artifacts: str = "") -> subprocess.CompletedProcess[str]:
         env = {**self.env, "ARTIFACTS": artifacts}

@@ -107,10 +107,10 @@ channel::InputDiscrete coil(
 /// @brief reads once into a frame with one series per reader channel.
 std::pair<x::telem::Frame, x::errors::Error>
 read_once(Reader &reader, const std::shared_ptr<device::Device> &dev) {
-    const auto chs = reader.sy_channels();
-    x::telem::Frame fr(chs.size());
-    for (const auto &ch: chs)
-        fr.emplace(ch.key, x::telem::Series(ch.data_type, 1));
+    const auto inputs = reader.inputs();
+    x::telem::Frame fr(inputs.size());
+    for (const auto *in: inputs)
+        fr.emplace(in->synnax_key, x::telem::Series(in->ch.data_type, 1));
     std::size_t offset = 0;
     auto err = reader.read(dev, fr, offset);
     return {std::move(fr), err};
@@ -361,7 +361,7 @@ TEST(RegisterReader, StringBytesSwapped) {
     auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
 
     RegisterReader reader(device::InputRegister, {input_string(1, 0, 3, true, "tag")});
-    EXPECT_EQ(reader.sy_channels().size(), 1);
+    EXPECT_EQ(reader.inputs().size(), 1);
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_EQ(fr.series->at(0).strings(), std::vector<std::string>{"ABC"});
     slave.stop();

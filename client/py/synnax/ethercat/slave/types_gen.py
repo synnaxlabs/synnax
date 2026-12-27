@@ -11,15 +11,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, status as status_
+from synnax import (
+    channel as channel_,
+    project as project_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.ethercat import master as master_
 from synnax.resource import ID
 from x import filter, telem, validate
+from x.filter import shorthand
 
 SAMPLES_RAW: Literal["raw"] = "raw"
 
@@ -237,6 +243,7 @@ class Where(BaseModel):
         product_code: Selects by product_code.
         master: Selects by master.
         rack: Selects by rack.
+        projects: Matches the slaves in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -251,6 +258,12 @@ class Where(BaseModel):
     product_code: filter.Ordered[int] | None = None
     master: filter.Set[master_.Key] | None = None
     rack: filter.Set[rack_.Key] | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -268,6 +281,7 @@ WhereInput = TypedDict(
         "product_code": filter.OrderedInput[int],
         "master": filter.SetInput[master_.Key],
         "rack": filter.SetInput[rack_.Key],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -574,12 +588,11 @@ class Slave(BaseModel):
             pick it.
         startup_parameters: Are the CoE objects the Driver writes to the slave in
             PRE-OP.
-        read_index: Is the index channel of the channels that the slave reads into.
-        write_state_index: Is the index channel of the state channels of the slave's
-            outputs.
         read_bindings: Are the channels of the input entries.
         write_bindings: Are the channels of the output entries.
         status: Is the current operational status of the slave.
+        project: Is the project that holds the slave. Absent when the slave is global. A
+            slave of a master in a project is always in that project.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -600,11 +613,10 @@ class Slave(BaseModel):
     disabled: bool = False
     op_mode: OpModeChoice | None = None
     startup_parameters: list[StartupParameter] = Field(default_factory=list)
-    read_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    write_state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     read_bindings: list[ReadBinding] = Field(default_factory=list)
     write_bindings: list[WriteBinding] = Field(default_factory=list)
     status: Status | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

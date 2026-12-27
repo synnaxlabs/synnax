@@ -10,7 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep, uuid } from "@synnaxlabs/x";
+import { deep, id, uuid } from "@synnaxlabs/x";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -48,6 +48,15 @@ describe("OffPageReferenceForm", () => {
     expect(getByText("Text")).toBeDefined();
     expect(getByText("Page")).toBeDefined();
     expect(getByText("Click mode")).toBeDefined();
+  });
+
+  it("should not offer to hide the label, which is the face of the reference", () => {
+    const { queryByText } = render(
+      <FormWrapper>
+        <OffPageReference.spec.Form />
+      </FormWrapper>,
+    );
+    expect(queryByText("Show")).toBeNull();
   });
 
   it("should render single and double click mode buttons", () => {
@@ -89,7 +98,7 @@ describe("OffPageReferenceForm", () => {
   }: PageFormFixtureArgs = {}) => {
     const client = createTestClient();
     const SynnaxWrapper = await createAsyncSynnaxWrapper({ client });
-    const proj = await client.projects.create({ name: "off_page_form" });
+    const proj = await client.projects.create({ name: `off_page_form ${id.create()}` });
     const source = await client.schematics.create({
       project: proj.key,
       name: "source",
@@ -98,13 +107,13 @@ describe("OffPageReferenceForm", () => {
     const target =
       targetType === "schematic"
         ? await client.schematics.create({ project: proj.key, name: targetName })
-        : await client.lineplots.create({ project: proj.key, name: targetName });
+        : await client.linePlots.create({ project: proj.key, name: targetName });
     const initialColor = { type: "fixed", value: "#000000" };
     let methods: Form.UseReturn<typeof CONFIG_Z> | undefined;
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const values = CONFIG_Z.parse({
         variant: "off_page_reference",
-        label: { label: "Test Label" },
+        label: { text: "Test Label" },
         fillColor: initialColor,
         page: initialPage(target.key),
       });

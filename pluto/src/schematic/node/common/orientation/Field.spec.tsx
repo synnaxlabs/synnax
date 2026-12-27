@@ -7,52 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
-import { fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { deep, location } from "@synnaxlabs/x";
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Orientation } from "@/schematic/node/common/orientation";
 import { renderForm } from "@/testutil";
 
-const path = deep.path<{ node: schematic.LabeledConfig }>();
-
-const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  const methods = Form.use({
-    values: { node: { orientation: "top", label: { orientation: "top" } } },
-  });
-  return <Form.Form {...methods}>{children}</Form.Form>;
-};
+const schema = z.object({ orientation: location.outerZ });
+const path = deep.path<z.infer<typeof schema>>();
 
 describe("Orientation.Field", () => {
-  it("should render the field with its label", () => {
-    render(<Orientation.Field path={path.node} label="Position" />, {
-      wrapper: FormWrapper,
-    });
-    expect(screen.getByText("Position")).toBeTruthy();
-  });
-
-  it("should render nothing when both the inner and outer parts hide", () => {
-    const { container } = render(
-      <Orientation.Field path={path.node} hideInner hideOuter />,
-      { wrapper: FormWrapper },
-    );
-    expect(container.innerHTML).toBe("");
-  });
-
-  it("should store the side that an arrow picks and keep the label", () => {
-    const { getByRole, value } = renderForm(
-      <Orientation.Field path={path.node} hideOuter />,
-      { node: { orientation: "top", label: { orientation: "bottom" } } },
-      z.object({ node: z.object({}).loose() }),
-    );
-    fireEvent.click(getByRole("button", { name: "Right" }));
-    expect(value(path.node)).toEqual({
-      orientation: "right",
-      label: { orientation: "bottom" },
-    });
-  });
+  it.each([
+    ["Left", "left"],
+    ["Top", "top"],
+    ["Right", "right"],
+    ["Bottom", "bottom"],
+  ] as const)(
+    "should store the orientation that the %s arrow picks",
+    (name, picked) => {
+      const orientation = picked === "top" ? "left" : "top";
+      const { getByRole, value } = renderForm(
+        <Orientation.Field path={path.orientation} />,
+        { orientation },
+        schema,
+      );
+      fireEvent.click(getByRole("button", { name }));
+      expect(value(path.orientation)).toBe(picked);
+    },
+  );
 });

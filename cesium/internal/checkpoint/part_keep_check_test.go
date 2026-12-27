@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -72,7 +73,7 @@ func partOwner(fs xfs.FS) (c *checkpoint.Owner, failed *calls, stop func() error
 func keys(fs xfs.FS, generation uint64) []uint32 {
 	GinkgoHelper()
 	h, s := MustSucceed2(checkpoint.Read(fs, generation))
-	MustSucceed(checkpoint.LoadParts(fs, h, s))
+	MustSucceed(scanParts(fs, h, s))
 	out := make([]uint32, 0, len(s.Channels))
 	for _, ch := range s.Channels {
 		out = append(out, ch.Key)
@@ -93,8 +94,8 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		c, _, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
-		// Segment 1 is gone at switch 3, so no record of the part of head 2 lives.
-		c.Head(3, withSealed(sealed(2, 20)))
+		// Switch 3 kills segment 1, so no record of the part of head 2 lives.
+		c.Head(3, withKills(withSealed(sealed(2, 20)), 3, 1))
 		Expect(stop()).To(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
 		Expect(loadIDs(fs, 2)).To(Equal([]uint64{1, 100}))
@@ -111,9 +112,14 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		c.Head(2, s)
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(keys(fs, 2)).To(Equal([]uint32{5, 6}))
-		// Key 6 is gone at switch 3. Three of the four records of the part live, so
-		// the switch keeps the part.
-		c.Head(3, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+		// A Drop of key 6 kills all its records at switch 3. Three of the four records
+		// of the part live, so the switch keeps the part.
+		dropped := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		dropped.Kills = append(
+			dropped.Kills,
+			state.Kill{Key: 6, All: true, Generation: 3},
+		)
+		c.Head(3, dropped)
 		Expect(stop()).To(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
 		Expect(keys(fs, 3)).To(Equal([]uint32{5}))
@@ -121,16 +127,54 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 	})
 
 	It("Should write a part again under a new identity when exactly half of its "+
-		"records are dead", func() {
+		"records are dead, and hand the old part to OnParted once neither of the "+
+		"last two heads names it", func() {
 		fs := xfs.NewMem()
-		c, _, stop := partOwner(fs)
+		var (
+			mu sync.Mutex
+			// dropped holds the parts that each switch dropped, in switch order.
+			dropped [][]uint64
+		)
+		failed := &calls{}
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   failed.on,
+			Executor:   goExec,
+			PartSize:   1,
+			OnParted: func(
+				_ uint64,
+				_ []state.Tag,
+				_ []state.PartRange,
+				_ []state.Part,
+				_ []state.Kill,
+				ids []uint64,
+			) {
+				mu.Lock()
+				defer mu.Unlock()
+				dropped = append(dropped, ids)
+			},
+		}))
+		stop := running(c, failed)
 		c.Head(2, withSealed(sealed(1, 10), sealed(2, 20)))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
-		c.Head(3, withSealed(sealed(2, 20)))
-		Expect(stop()).To(Succeed())
-		Expect(partNames(fs)).To(Equal([]string{"0000000000000002.part"}))
+		// Head 2 still names part 1, so a read may still use it after switch 3.
+		c.Head(3, withKills(withSealed(sealed(2, 20)), 3, 1))
+		Eventually(func() error { return readErr(fs, 3) }).Should(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
+		c.Head(4, withSealed(sealed(2, 20)))
+		Expect(stop()).To(Succeed())
+		Expect(partNames(fs)).To(Equal([]string{partFile, "0000000000000002.part"}))
+		Expect(loadIDs(fs, 4)).To(Equal([]uint64{2, 100}))
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(dropped).To(HaveLen(3))
+		Expect(dropped[0]).To(BeEmpty())
+		Expect(dropped[1]).To(BeEmpty())
+		Expect(dropped[2]).To(Equal([]uint64{1}))
 	})
 
 	It("Should remove the parts of a head that it could not write, and name only "+

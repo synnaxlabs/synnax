@@ -8,22 +8,27 @@
 # included in the file licenses/APL.txt.
 
 # Reports the Review gate commit status the main ruleset requires: a tier label, a
-# finished Sedosaur review of the head with a 5/5 score, and for review/human an
-# approval. The job itself always succeeds: a pull request that still waits gets a
-# pending status, not a failed run and its email. Relay - Pull request and Relay -
-# Review dispatch this on each change to a pull request, and Review - Sedosaur and
-# Dismiss - Sedosaur dispatch it after they write a Sedosaur check run. CI and CodeQL
-# dispatch it when their required check passes. The status trigger re-reports it when
-# CLA Assistant reports on a fork or on a Dependabot push, which Relay - Pull request
-# skips. Check - Review queue reports the gate of a merge group. Runs for one pull
-# request queue behind each other instead of cancelling, so a run never posts a verdict
-# older than one already posted. When the gate passes, a second job requests a review of
-# a review/human pull request that a bot opened, once it is ready, since no author will.
+# finished Sedosaur review of the head with a 5/5 score, for a fork an approval, and for
+# an agent pull request an agent answer to each review body from a person. The job
+# itself always succeeds: a pull request that still waits gets a pending status, not a
+# failed run and its email. Relay - Pull request and Relay - Review dispatch this on
+# each change to a pull request, and Review - Sedosaur and Dismiss - Sedosaur dispatch
+# it after they write a Sedosaur check run. CI and CodeQL dispatch it when their
+# required check passes, and Agent - Shepherd run after the agent answers a review
+# body. The status trigger re-reports it when CLA Assistant reports on a fork or on a
+# Dependabot push, which Relay - Pull request skips. Check - Review queue reports the
+# gate of a merge group, and this workflow reports it again when the gate of a queued
+# agent pull request stops passing. Runs for one pull request queue behind each other
+# instead of cancelling, so a run never posts a verdict older than one already posted.
+# When the gate passes, a second job requests a review of a review/human pull request
+# that a bot opened, once it is ready, since no author will.
 # Every trigger runs a workflow from a branch of the repository, never from the pull
 # request, and the scripts come from main, so a pull request cannot edit the gate it is
 # judged by, and a release branch gets the gate of main; no pull request code runs here.
 
 name: Check - Review
+# rerun_outage.py finds the pull request of a run by its title.
+run-name: "Check - Review${{ inputs.pr && format(' #{0}', inputs.pr) || '' }}"
 
 on:
   status:
@@ -68,6 +73,30 @@ jobs:
     steps:
       # A release branch keeps the scripts it was cut with, so they judge nothing.
       - name: Checkout the main scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the main scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the main scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
@@ -103,6 +132,7 @@ jobs:
         id: report
         if: steps.pull.outputs.skip != 'true'
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pull.outputs.number }}
         run: |
@@ -139,6 +169,14 @@ jobs:
           echo "posted status after the error: ${posted:-none}"
           [ "$posted" = "$state" ]
 
+      - name: Report the gate of a queued agent pull request again
+        if: steps.report.outputs.state != '' && steps.report.outputs.state != 'success'
+        env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pull.outputs.number }}
+        run: .github/scripts/report_queue_gates.sh "$PR"
+
   # The gate passes once the tier and Sedosaur hold, which can be hours before CI ends,
   # so the script checks the rest of a ready pull request before it asks anyone.
   request:
@@ -155,6 +193,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the main scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the main scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the main scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

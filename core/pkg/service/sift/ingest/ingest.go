@@ -13,10 +13,10 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -44,35 +44,26 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Positions maps each index channel to the time before which every sample of its
-// channels was sent.
+// Positions maps each channel to the time before which every sample of it was sent.
 type Positions map[channel.Key]telem.TimeStamp
 
-// ChannelPositions maps each data channel to the time before which every value of the
-// channel was sent.
-type ChannelPositions map[channel.Key]telem.TimeStamp
-
-// Checkpoint reports what Sift confirmed, and the channels a restart must still send.
+// Checkpoint reports what Sift confirmed.
 type Checkpoint struct {
-	// Positions holds, for each index, the time before which Sift confirmed every
-	// sample.
+	// Positions holds, for each data channel, the time before which Sift confirmed
+	// every sample.
 	Positions Positions
 	// Through is the earliest of Positions. Once Stream sends live samples, it is the
 	// latest of Positions and the last time Stream had sent every sample it received,
-	// so an idle index or an idle stream does not hold it back.
+	// so an idle channel or stream does not hold it back.
 	Through telem.TimeStamp
 	// Samples is the number of values Sift confirmed since the previous checkpoint.
 	Samples uint64
-	// Behind holds, for each data channel written without its index whose values Sift
-	// has not confirmed, the time before which Sift confirmed every value of it. It is
-	// empty while every channel arrives with its index.
-	Behind ChannelPositions
 }
 
 // Config configures an Engine.
 type Config struct {
 	alamos.Instrumentation
-	// DB reads the channels in Keys and their indexes.
+	// DB reads the channels in Keys.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -80,7 +71,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Channel resolves the channels in Keys and their indexes.
+	// Channel resolves the channels in Keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -92,10 +83,29 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Asset string
-	// Keys are the channels to send. Index channels in Keys send nothing themselves.
+	// Keys are the channels to send. The channels whose samples in TimeRange are on the
+	// same clocks share one Sift flow. A TimeRange with no end groups them by the clock
+	// of their newest sample instead.
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// TimeRange holds the stored samples that the engine sends, except the ones that
+	// Since and Fills add. Each channel goes to Sift in the one type that holds its
+	// declared type and the type of each of these samples of it.
+	//
+	// [OPTIONAL] - Defaults to every stored sample.
+	TimeRange telem.TimeRange
+	// Since holds a start before TimeRange for some of the channels. It needs each
+	// position before TimeRange that Stream gets, as a sample that does not fit the
+	// type of its channel ends the stream.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Since Positions
+	// Fills holds the stored samples that Stream sends though they precede their
+	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Fills *Fills
 	// CheckpointInterval is how long the engine sends before it waits for Sift to
 	// confirm what it sent.
 	//
@@ -114,12 +124,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1 s, doubling to at most 30 s.
 	Retry breaker.Config
-	// ChunkSize is the most index samples that one read of stored samples holds.
+	// ChunkSize is the most samples of one channel that one read of storage holds.
 	//
 	// [OPTIONAL] - Defaults to 100,000.
 	ChunkSize int64
-	// OnCheckpoint runs each time Sift confirms what the engine sent. It also runs with
-	// Samples 0 when a channel joins Behind, so that a restart still sends its values.
+	// OnCheckpoint runs each time Sift confirms what the engine sent.
 	//
 	// [REQUIRED]
 	OnCheckpoint func(ctx context.Context, cp Checkpoint) error
@@ -150,6 +159,7 @@ var DefaultConfig = Config{
 		Clock:        xtime.Real,
 	},
 	ChunkSize:  100_000,
+	TimeRange:  telem.TimeRangeMax,
 	OnRetry:    func(context.Context, error) {},
 	OnRunRetry: func(context.Context, error) {},
 }
@@ -163,6 +173,9 @@ func (c Config) Override(other Config) Config {
 	c.Conn = override.Nil(c.Conn, other.Conn)
 	c.Asset = override.String(c.Asset, other.Asset)
 	c.Keys = override.Slice(c.Keys, other.Keys)
+	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
+	c.Since = override.If(c.Since, other.Since, len(other.Since) > 0)
+	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.CheckpointInterval = override.Numeric(
 		c.CheckpointInterval,
 		other.CheckpointInterval,
@@ -216,6 +229,7 @@ var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 type Engine struct {
 	cfg     Config
 	flows   []flow
+	dropped []error
 	ingest  ingestv1.IngestServiceClient
 	configs ingestionconfigsv2.IngestionConfigServiceClient
 	runs    runsv2.RunServiceClient
@@ -233,20 +247,36 @@ type Engine struct {
 }
 
 // New returns an Engine for the channels in cfg. It contacts no Sift server. It
-// returns a validation error when a channel is virtual, has no index, or has a data
-// type Sift cannot store, and query.ErrNotFound when a channel does not exist.
+// returns a validation error when a channel is virtual or has a data type Sift cannot
+// store, and query.ErrNotFound when a channel does not exist. It leaves out each
+// channel whose samples have no one type that Sift can take (Dropped), and returns a
+// validation error when it leaves out every channel.
 func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	flows, err := loadFlows(ctx, cfg.DB, cfg.Channel, cfg.Keys)
+	if cfg.Fills == nil {
+		cfg.Fills = NewFills()
+	}
+	flows, err := loadFlows(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	since := starts(flows, cfg.Since, cfg.TimeRange.Start)
+	for _, f := range cfg.Fills.All() {
+		if s, ok := since[f.Channel]; ok {
+			since[f.Channel] = min(s, f.TimeRange.Start)
+		}
+	}
+	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange, since)
 	if err != nil {
 		return nil, err
 	}
 	return &Engine{
 		cfg:     cfg,
 		flows:   flows,
+		dropped: dropped,
 		ingest:  ingestv1.NewIngestServiceClient(cfg.Conn),
 		configs: ingestionconfigsv2.NewIngestionConfigServiceClient(cfg.Conn),
 		runs:    runsv2.NewRunServiceClient(cfg.Conn),
@@ -261,50 +291,63 @@ func Validate(
 	channels *channel.Service,
 	keys channel.Keys,
 ) error {
-	_, err := loadFlows(ctx, db, channels, keys)
+	_, err := retrieve(ctx, db, channels, keys)
 	return err
 }
 
-func loadFlows(
+// retrieve returns the channels of keys. It returns a validation error when Sift cannot
+// take one of them, and query.ErrNotFound when a key has no channel.
+func retrieve(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *channel.Service,
 	keys channel.Keys,
-) ([]flow, error) {
-	var channels, indexes []channel.Channel
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := svc.NewRetrieve().
-			Where(channel.MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		indexKeys := make(set.Set[channel.Key])
-		for _, ch := range channels {
-			if !ch.IsIndex && ch.Index() != 0 {
-				indexKeys.Add(ch.Index())
-			}
-		}
-		if len(indexKeys) == 0 {
-			return nil
-		}
-		return svc.NewRetrieve().
-			Where(channel.MatchKeys(indexKeys.Slice()...)).
-			Entries(&indexes).
-			Exec(ctx, snap)
-	}); err != nil {
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := svc.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, db); err != nil {
 		return nil, err
 	}
-	return buildFlows(channels, indexes)
+	for _, ch := range channels {
+		if err := validateChannel(ch); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateNames(ctx, db, channels); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
-// Indexes returns the keys of the index channels the engine tracks positions for.
-func (e *Engine) Indexes() channel.Keys {
-	keys := make(channel.Keys, len(e.flows))
-	for i, f := range e.flows {
-		keys[i] = f.index.Key()
+// loadFlows returns the flows of the channels of cfg.
+func loadFlows(ctx context.Context, cfg Config) ([]flow, error) {
+	channels, err := retrieve(ctx, cfg.DB, cfg.Channel, cfg.Keys)
+	if err != nil {
+		return nil, err
 	}
-	return keys
+	keys := channel.KeysFromChannels(channels)
+	var groups []channel.Keys
+	if cfg.TimeRange.End == telem.TimeStampMax {
+		groups, err = cfg.Framer.LatestClockGroups(ctx, keys)
+	} else {
+		groups, err = cfg.Framer.ClockGroups(ctx, keys, cfg.TimeRange)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buildFlows(channels, groups), nil
+}
+
+// Dropped returns a validation error for each channel that the engine leaves out,
+// because its samples have no one type that Sift can take.
+func (e *Engine) Dropped() []error { return e.dropped }
+
+// Positions returns the position of each channel that the engine sends: its own in
+// from, else start.
+func (e *Engine) Positions(from Positions, start telem.TimeStamp) Positions {
+	return starts(e.flows, from, start)
 }
 
 // Stop ends the Upload or Stream in progress, and every later one. It does not wait for
@@ -340,38 +383,33 @@ func (e *Engine) untilStop(
 	return ctx, end
 }
 
-// Upload sends the stored samples in tr. Each index starts at its position in from,
-// or at the start of tr when from has none. Upload returns nil once Sift confirms
-// every sample, and retries temporary failures from the last confirmed positions.
+// Upload sends the stored samples in tr. Each channel starts at its position, as
+// Positions returns it for from and the start of tr. Upload returns nil once Sift
+// confirms every sample, and retries temporary failures from the last confirmed
+// positions.
 //
 // After Stop, Upload waits for Sift to confirm what it sent. It returns an error that
 // wraps context.Canceled when samples are left to send, or the error that kept Sift
 // from confirming. When ctx ends, Upload ends at once and returns ctx.Err().
 func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions) error {
-	p := e.newProgress(e.positions(from, tr.Start), nil)
+	p := &progress{confirmed: e.Positions(from, tr.Start)}
 	return e.retry(ctx, p, func(ctx context.Context, r *reader) error {
 		return r.upload(ctx, tr)
 	})
 }
 
-// Stream sends the stored samples from the positions in from, then each sample as it
-// is written, until Stop. An index with no position starts at the current time. Stream
-// also sends the stored values of each channel in behind, from its position to the
-// position of its index. Stream retries temporary failures from the last confirmed
-// positions.
+// Stream sends the stored samples from the positions of the channels, then each sample
+// as it is written, until Stop. Positions returns the positions for from and the
+// current time. Stream also sends the samples of Config.Fills. It retries temporary
+// failures from the last confirmed positions.
 //
 // After Stop, Stream waits for Sift to confirm what it sent, and returns nil, or the
 // error that kept Sift from confirming. When ctx ends, Stream ends at once and returns
 // ctx.Err().
-func (e *Engine) Stream(
-	ctx context.Context,
-	from Positions,
-	behind ChannelPositions,
-) error {
-	p := e.newProgress(e.positions(from, telem.Now()), behind)
-	// Every attempt shares one streamer, so that it also marks the channels written
-	// without their index between attempts. The streamer runs on ctx, as no attempt
-	// lives as long as it does.
+func (e *Engine) Stream(ctx context.Context, from Positions) error {
+	p := &progress{confirmed: e.Positions(from, telem.Now())}
+	// Every attempt shares one streamer. It runs on ctx, as no attempt lives as long as
+	// it does.
 	l := newLive(e)
 	var (
 		wg       sync.WaitGroup
@@ -380,10 +418,7 @@ func (e *Engine) Stream(
 	wg.Go(func() { closeErr = l.run(ctx) })
 	err := e.follow(ctx, p, l)
 	wg.Wait()
-	err = errors.Combine(errors.Skip(err, errStopped), closeErr)
-	p.merge(l.take())
-	// An attempt that failed, or a stop between attempts, leaves marks unreported.
-	return errors.Combine(err, e.report(ctx, p))
+	return errors.Combine(errors.Skip(err, errStopped), closeErr)
 }
 
 // follow opens the live stream of l, then runs attempts that read from it. It stops l
@@ -413,72 +448,98 @@ func stopError(ctx context.Context, err error) error {
 	return err
 }
 
-func (e *Engine) positions(from Positions, start telem.TimeStamp) Positions {
-	p := make(Positions, len(e.flows))
-	for _, f := range e.flows {
-		pos, ok := from[f.index.Key()]
-		if !ok {
-			pos = start
-		}
-		p[f.index.Key()] = pos
-	}
-	return p
+// storedRead reads the stored samples of one channel.
+type storedRead struct {
+	it *framer.Iterator
+	// through is the time before which it has read every sample of the channel.
+	through telem.TimeStamp
 }
 
-// read calls fn with the stored samples of f in tr, one chunk of the index at a time.
-// Each frame holds every sample of channels in the time span of its chunk, so a data
-// sample always arrives with its index sample.
-func (e *Engine) read(
+// openRead opens a read of the samples of ch in tr.
+func (e *Engine) openRead(
 	ctx context.Context,
-	f flow,
-	channels []channel.Channel,
+	ch channel.Channel,
 	tr telem.TimeRange,
-	fn func(framer.Frame) error,
-) (err error) {
-	idx, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      channel.Keys{f.index.Key()},
+) (*storedRead, error) {
+	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
 		Bounds:    tr,
 		ChunkSize: e.cfg.ChunkSize,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { err = errors.Combine(err, idx.Close()) }()
-	keys := channel.KeysFromChannels(channels)
-	data, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:        keys,
-		UntimedKeys: keys,
-		Bounds:      tr,
-	})
-	if err != nil {
-		return err
+	r := &storedRead{it: it, through: tr.Start}
+	if it.SeekFirst() {
+		return r, nil
 	}
-	defer func() { err = errors.Combine(err, data.Close()) }()
-	if !idx.SeekFirst() {
-		return nil
+	if err = it.Error(); err != nil {
+		return nil, errors.Combine(err, it.Close())
 	}
-	for idx.Next(framer.IteratorAutoSpan) {
-		fr := idx.Value()
-		span := timeRange(fr.Get(f.index.Key()).Series)
-		data.SetBounds(span)
-		if data.SeekFirst() && data.Next(span.Span()) {
-			fr = fr.Extend(data.Value())
-		} else if err = data.Error(); err != nil {
-			return err
-		}
-		if err = fn(fr); err != nil {
-			return err
-		}
-	}
-	return nil
+	r.through = tr.End
+	return r, nil
 }
 
-// timeRange returns the time range from the first to just after the last timestamp in
-// series.
-func timeRange(series []telem.Series) telem.TimeRange {
-	return telem.TimeRange{
-		Start: series[0].ValueAt[telem.TimeStamp](0),
-		End:   series[len(series)-1].ValueAt[telem.TimeStamp](-1) + 1,
+// read calls fn with the stored samples of channels in tr, one chunk at a time. Each
+// frame holds every sample of channels before through that no earlier frame held, with
+// the stamps of its clock. A frame can also hold samples that an earlier frame held,
+// and samples from through on, which a later frame holds again. It holds at most about
+// one chunk of each channel, whatever their rates.
+func (e *Engine) read(
+	ctx context.Context,
+	channels []channel.Channel,
+	tr telem.TimeRange,
+	fn func(fr keyed, through telem.TimeStamp) error,
+) (err error) {
+	reads := make([]*storedRead, 0, len(channels))
+	defer func() {
+		for _, r := range reads {
+			err = errors.Combine(err, r.it.Close())
+		}
+	}()
+	for _, ch := range channels {
+		r, err := e.openRead(ctx, ch, tr)
+		if err != nil {
+			return err
+		}
+		reads = append(reads, r)
+	}
+	var (
+		data = set.New(channel.KeysFromChannels(channels)...)
+		rest = make(keyed)
+		sent = tr.Start
+	)
+	for {
+		// The channel that has read the least time holds the others back.
+		r := slices.MinFunc(reads, func(a, b *storedRead) int {
+			return cmp.Compare(a.through, b.through)
+		})
+		if r.through > sent {
+			if len(rest) > 0 {
+				if err := fn(rest, r.through); err != nil {
+					return err
+				}
+				rest = rest.from(r.through, data)
+			}
+			sent = r.through
+		}
+		if r.through >= tr.End {
+			return nil
+		}
+		if !r.it.Next(framer.IteratorAutoSpan) {
+			if err := r.it.Error(); err != nil {
+				return err
+			}
+			r.through = tr.End
+			continue
+		}
+		for key, series := range newKeyed(r.it.Value()) {
+			rest[key] = append(rest[key], series...)
+			// The iterator ends a chunk at the stamp of the next sample of the channel.
+			if n := len(series); n > 0 && data.Contains(key) {
+				r.through = min(tr.End, max(r.through, series[n-1].TimeRange.End))
+			}
+		}
 	}
 }
 
@@ -496,14 +557,14 @@ func (e *Engine) retry(
 	}
 	for {
 		confirms := p.confirms
-		err := e.attempt(ctx, p, read)
+		stopped, err := e.attempt(ctx, p, read)
 		if err == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if e.stopped() {
+		if stopped {
 			return err
 		}
 		if p.confirms > confirms {
@@ -515,6 +576,9 @@ func (e *Engine) retry(
 				zap.String("asset", e.cfg.Asset),
 			)
 			continue
+		}
+		if errors.Is(err, errConversion) || errors.Is(err, errNoClock) {
+			return err
 		}
 		permanent, err := classify(err)
 		if permanent {
@@ -545,16 +609,21 @@ func (e *Engine) backOff(ctx context.Context, brk *breaker.Breaker) bool {
 // attempt runs read, which hands batches to a sender that runs on ctx, so that Sift can
 // confirm what was sent after Stop ends the ctx of read. The sender then gets
 // StopTimeout. The failure of one side ends the other. The error of the sender wins.
+// stopped reports whether Stop came before the attempt ended. Only then can err be the
+// result of the stop, so the caller must not read the stop again to judge err.
 func (e *Engine) attempt(
 	ctx context.Context,
 	p *progress,
 	read func(context.Context, *reader) error,
-) error {
+) (stopped bool, err error) {
 	readCtx, endRead := e.untilStop(ctx)
 	defer endRead(nil)
 	id, _, err := e.ingestionConfig(readCtx)
 	if err != nil {
-		return stopError(readCtx, err)
+		if e.stopped() {
+			return true, errStopped
+		}
+		return false, err
 	}
 	sendCtx, endSend := context.WithCancelCause(ctx)
 	defer endSend(nil)
@@ -580,15 +649,14 @@ func (e *Engine) attempt(
 	defer wg.Wait()
 	err = r.run(readCtx, read)
 	wg.Wait()
-	p.merge(r.marks)
-	p.merge(r.fresh)
-	for b := range batches {
-		p.merge(b.marked)
-	}
+	stopped = e.stopped()
 	if sendErr != nil {
-		return sendErr
+		return stopped, sendErr
 	}
-	return stopError(readCtx, err)
+	if err != nil && stopped {
+		return true, errStopped
+	}
+	return stopped, err
 }
 
 // ingestionConfig returns the IDs of the Sift ingestion config for the engine's flows
@@ -655,140 +723,55 @@ func (e *Engine) ingestionConfig(
 	return e.configID, e.assetID, nil
 }
 
-// progress is what Sift confirmed and which channels arrived without their index.
-// Attempts share it. Only the sender of an attempt touches it while the attempt runs.
+// progress is what Sift confirmed. Attempts share it. Only the sender of an attempt
+// touches it while the attempt runs.
 type progress struct {
 	confirmed Positions
-	// confirmedValues holds, for each data channel, the time after the last value Sift
-	// confirmed.
-	confirmedValues map[channel.Key]telem.TimeStamp
-	unindexed       marks
 	// reported is the Through of the last checkpoint.
 	reported telem.TimeStamp
-	// unreported is set once a channel is marked, until OnCheckpoint reports it.
-	unreported bool
 	// confirms counts the checkpoints Sift confirmed.
 	confirms int
 }
 
-// newProgress starts from confirmed, with the channels in behind marked at their
-// positions.
-func (e *Engine) newProgress(confirmed Positions, behind ChannelPositions) *progress {
-	p := &progress{
-		confirmed:       confirmed,
-		confirmedValues: make(map[channel.Key]telem.TimeStamp),
-		unindexed:       make(marks),
+// stampAt returns the stamp at alignment al in stamps, and false when stamps does not
+// hold al.
+func stampAt(stamps telem.Series, al telem.Alignment) (telem.TimeStamp, bool) {
+	if !stamps.AlignmentBounds().Contains(al) {
+		return 0, false
 	}
-	for _, f := range e.flows {
-		index := f.index.Key()
-		for _, ch := range f.channels {
-			p.confirmedValues[ch.Key()] = confirmed[index]
-			if pos, ok := behind[ch.Key()]; ok {
-				p.confirmedValues[ch.Key()] = pos
-				p.unindexed.mark(index, ch.Key())
-			}
-		}
-	}
-	return p
+	i := int(al.SampleIndex() - stamps.Alignment.SampleIndex())
+	return stamps.ValueAt[telem.TimeStamp](i), true
 }
 
-// merge marks the channels in m.
-func (p *progress) merge(m marks) {
-	for index, keys := range m {
-		for key := range keys {
-			if p.unindexed.mark(index, key) {
-				p.unreported = true
-			}
-		}
-	}
-}
-
-// behind returns the confirmed value position of each marked channel.
-func (p *progress) behind() ChannelPositions {
-	var b ChannelPositions
-	for _, keys := range p.unindexed {
-		for key := range keys {
-			if b == nil {
-				b = make(ChannelPositions)
-			}
-			b[key] = p.confirmedValues[key]
-		}
-	}
-	return b
-}
-
-// report reports the confirmed positions with the marked channels once a channel was
-// marked since the last report, so that a restart still sends the values of a channel
-// that Sift never confirms.
-func (e *Engine) report(ctx context.Context, p *progress) error {
-	if !p.unreported {
-		return nil
-	}
-	if err := e.cfg.OnCheckpoint(ctx, Checkpoint{
-		Positions: maps.Clone(p.confirmed),
-		// The earliest position is the Through of a run that reported nothing.
-		Through: max(p.reported, slices.Min(slices.Collect(maps.Values(p.confirmed)))),
-		Behind:  p.behind(),
-	}); err != nil {
-		return err
-	}
-	p.unreported = false
-	return nil
-}
-
-// marks holds, for each index, the data channels that arrived live without it.
-type marks map[channel.Key]set.Set[channel.Key]
-
-// mark marks ch for index, and reports whether it was not marked.
-func (m marks) mark(index, ch channel.Key) bool {
-	if m[index] == nil {
-		m[index] = set.New[channel.Key]()
-	}
-	if m[index].Contains(ch) {
-		return false
-	}
-	m[index].Add(ch)
-	return true
-}
-
-// markUnindexed marks the channels of each flow that fr holds without the index of the
-// flow. Their timestamps are only in storage.
-func (m marks) markUnindexed(flows []flow, fr keyed) {
-	for _, f := range flows {
-		if len(fr[f.index.Key()]) > 0 {
-			continue
-		}
-		for _, ch := range f.channels {
-			if len(fr[ch.Key()]) > 0 {
-				m.mark(f.index.Key(), ch.Key())
-			}
-		}
-	}
-}
-
-// stored reports whether storage holds a value of ch at or after ts.
-func (e *Engine) stored(
+// storedThrough reports whether the last series of ch in storage reaches the alignment
+// end on clock.
+func (e *Engine) storedThrough(
 	ctx context.Context,
 	ch channel.Key,
-	ts telem.TimeStamp,
+	clock uint32,
+	end telem.Alignment,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:        channel.Keys{ch},
 		UntimedKeys: channel.Keys{ch},
-		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Bounds:      telem.TimeRangeMax,
+		ChunkSize:   1,
 	})
 	if err != nil {
 		return false, err
 	}
 	defer func() { err = errors.Combine(err, it.Close()) }()
-	found = it.SeekFirst() && it.Next(framer.IteratorAutoSpan)
+	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
+		for _, s := range it.Value().Get(ch).Series {
+			found = found || (s.Clock == clock && s.AlignmentBounds().Upper >= end)
+		}
+	}
 	return found, it.Error()
 }
 
 // live holds the frames a streamer receives until the engine sends them. It never
 // blocks the streamer. While no attempt forwards frames, and once one falls behind, it
-// drops each frame and keeps the marks of its channels that arrived without their
-// index. run owns the streamer.
+// drops each frame, whose samples a read of storage then sends. run owns the streamer.
 type live struct {
 	engine *Engine
 	// opens carries the requests of ready to run.
@@ -801,8 +784,7 @@ type live struct {
 	// behind is set when frames closes because the engine fell behind.
 	behind bool
 	// closed is set once the streamer closes.
-	closed  bool
-	dropped marks
+	closed bool
 }
 
 func newLive(e *Engine) *live {
@@ -810,7 +792,6 @@ func newLive(e *Engine) *live {
 		engine:   e,
 		opens:    make(chan chan opening),
 		stopping: make(chan struct{}),
-		dropped:  make(marks),
 	}
 }
 
@@ -824,13 +805,10 @@ func (l *live) err() error {
 	return errors.New("the live stream closed unexpectedly")
 }
 
-// forward returns the marks of the dropped frames, and a channel that receives each
-// later frame until drop.
-func (l *live) forward() (<-chan framer.Frame, marks) {
+// forward returns a channel that receives each later frame until drop.
+func (l *live) forward() <-chan framer.Frame {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	dropped := l.dropped
-	l.dropped = make(marks)
 	frames := make(chan framer.Frame, liveBuffer)
 	l.behind = false
 	if l.closed {
@@ -838,50 +816,32 @@ func (l *live) forward() (<-chan framer.Frame, marks) {
 	} else {
 		l.frames = frames
 	}
-	return frames, dropped
+	return frames
 }
 
-// drop stops sending frames to the channel that forward returned, which may be nil. It
-// returns the marks of the frames left in it and of the dropped frames.
-func (l *live) drop(frames <-chan framer.Frame) marks {
+// drop stops sending frames to the channel that forward returned, if any.
+func (l *live) drop() {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.frames != nil {
 		close(l.frames)
 		l.frames = nil
 	}
-	l.mu.Unlock()
-	m := l.take()
-	if frames != nil {
-		for fr := range frames {
-			m.markUnindexed(l.engine.flows, newKeyed(fr))
-		}
-	}
-	return m
-}
-
-// take returns the marks of the dropped frames and forgets them.
-func (l *live) take() marks {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	m := l.dropped
-	l.dropped = make(marks)
-	return m
 }
 
 func (l *live) receive(fr framer.Frame) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.frames != nil {
-		select {
-		case l.frames <- fr:
-			return
-		default:
-			l.behind = true
-			close(l.frames)
-			l.frames = nil
-		}
+	if l.frames == nil {
+		return
 	}
-	l.dropped.markUnindexed(l.engine.flows, newKeyed(fr))
+	select {
+	case l.frames <- fr:
+	default:
+		l.behind = true
+		close(l.frames)
+		l.frames = nil
+	}
 }
 
 func (l *live) end() {
@@ -898,10 +858,8 @@ func (l *live) end() {
 type streamer struct {
 	requests *confluence.Stream[framer.StreamerRequest]
 	routines io.Closer
-	// acked closes once the streamer opens or closes. err is set before, when it
-	// closes first.
+	// acked closes once the streamer opens or closes.
 	acked chan struct{}
-	err   error
 }
 
 // close waits for the streamer to exit after it ends its requests. An exit caused by
@@ -920,9 +878,9 @@ type opening struct {
 	err      error
 }
 
-// ready asks run for a streamer and waits until it opens or ctx ends. It returns the
-// error of the streamer that it replaces, or of the open. It must not be called after
-// stop.
+// ready asks run for a streamer and waits until it opens or closes, or ctx ends. It
+// returns the error of the streamer that it replaces, or of the open. It must not be
+// called after stop.
 func (l *live) ready(ctx context.Context) error {
 	opened := make(chan opening)
 	l.opens <- opened
@@ -932,7 +890,7 @@ func (l *live) ready(ctx context.Context) error {
 	}
 	select {
 	case <-o.streamer.acked:
-		return o.streamer.err
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -976,9 +934,9 @@ func (l *live) serve(ctx context.Context, s *streamer) (*streamer, error) {
 // open. The streamer stops when ctx ends.
 func (l *live) open(ctx context.Context) (*streamer, error) {
 	e := l.engine
-	keys := make(channel.Keys, 0)
+	keys := make(channel.Keys, 0, len(e.flows))
 	for _, f := range e.flows {
-		keys = append(keys, f.keys()...)
+		keys = append(keys, channel.KeysFromChannels(f.channels)...)
 	}
 	fs, err := e.cfg.Framer.NewStreamer(
 		ctx,
@@ -1008,14 +966,11 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 	l.mu.Lock()
 	l.closed = false
 	l.mu.Unlock()
-	sCtx.Go(func(ctx context.Context) error {
+	sCtx.Go(func(context.Context) error {
 		defer l.end()
-		if _, ok := <-responses.Outlet(); !ok {
-			s.err = errors.Join(
-				errors.New("the live stream closed before opening"),
-				ctx.Err(),
-			)
-		}
+		// A streamer that closes before its ack fails the attempt as any closed
+		// streamer does.
+		<-responses.Outlet()
 		close(s.acked)
 		for res := range responses.Outlet() {
 			l.receive(res.Frame)

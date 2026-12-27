@@ -15,6 +15,13 @@ import type { ReactElement } from "react";
 import { Symbol } from "@/feature/schematic/symbol";
 import { Session } from "@/session";
 
+/**
+ * useSelected returns the selected elements that the schematic still holds. An undo or
+ * another person can remove an element that the session still selects.
+ */
+export const useSelected = (): string[] =>
+  Schematic.useExistingKeys({ keys: Session.Schematic.useSelectSelected() });
+
 // Group boxes come only from grouping, so a change of symbol skips them.
 export const useChangeableSymbols = (
   selected: string[],
@@ -22,10 +29,7 @@ export const useChangeableSymbols = (
   const configs = Schematic.useConfigs({ keys: selected });
   const out = new Map<string, Schematic.Node.Config>();
   configs.forEach((config, key) => {
-    if (
-      Schematic.Node.isConfig(config) &&
-      config.variant !== Schematic.Node.GroupBox.VARIANT
-    )
+    if (Schematic.Node.isConfig(config) && !Schematic.Node.GroupBox.isConfig(config))
       out.set(key, config);
   });
   return out;
@@ -54,8 +58,7 @@ export const useSymbolName = (
     const name = ref.type === "builtin" ? Schematic.Node.builtinLabel(ref.name) : null;
     return { symbol, name: name ?? "Missing symbol" };
   }
-  const spec = Schematic.Node.resolveSpec(symbol);
-  return { symbol, name: spec.label ?? spec.name };
+  return { symbol, name: Schematic.Node.resolveSpec(symbol).name };
 };
 
 /**

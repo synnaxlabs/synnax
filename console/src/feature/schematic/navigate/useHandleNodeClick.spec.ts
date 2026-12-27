@@ -26,16 +26,20 @@ import { renderHookWithConsole, resolveFocusedTab, type TestStore } from "@/test
 
 interface RenderNavigateParams {
   configs?: Record<string, schematic.NodeConfig>;
+  /** The names of the nodes, by node key. */
+  names?: Record<string, string>;
   editable?: boolean;
 }
 
 const renderNavigateHook = async ({
   configs = {},
+  names = {},
   editable = false,
 }: RenderNavigateParams) => {
   const source = await createSchematic({
     nodes: Object.entries(configs).map(([key, config]) => ({
       key,
+      name: names[key],
       position: { x: 0, y: 0 },
       config,
     })),
@@ -60,7 +64,6 @@ const offPageConfig = (
 ): schematic.NodeConfig =>
   schematic.offPageReferenceNodeConfigZ.parse({
     variant: "off_page_reference",
-    label: { label: "Target Ref" },
     page,
     ...overrides,
   });
@@ -86,46 +89,23 @@ const expectNotOpened = async (store: TestStore, key: string): Promise<void> => 
 };
 
 describe("Navigate.useHandleNodeClick", () => {
-  it("navigates to the referenced schematic on double click", async () => {
-    const target = await createSchematic({ name: uniqueName("target") });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "schematic", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
+  const args = async () => ({
+    project: await testProjectKey(),
+    name: uniqueName("target"),
   });
 
-  it("navigates to a referenced line plot", async () => {
-    const target = await client.lineplots.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
+  it.each<{ type: schematic.Page["type"]; create: () => Promise<{ key: string }> }>([
+    { type: "schematic", create: createSchematic },
+    {
+      type: "lineplot",
+      create: async () => await client.linePlots.create(await args()),
+    },
+    { type: "log", create: async () => await client.logs.create(await args()) },
+    { type: "table", create: async () => await client.tables.create(await args()) },
+  ])("navigates to a referenced $type on double click", async ({ type, create }) => {
+    const target = await create();
     const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "lineplot", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
-  });
-
-  it("navigates to a referenced log", async () => {
-    const target = await client.logs.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "log", key: target.key }) },
-    });
-    act(() => result.current.handler("n1", true));
-    await expectNavigatedTo(store, target);
-  });
-
-  it("navigates to a referenced table", async () => {
-    const target = await client.tables.create({
-      project: await testProjectKey(),
-      name: uniqueName("target"),
-    });
-    const { result, store } = await renderNavigateHook({
-      configs: { n1: offPageConfig({ type: "table", key: target.key }) },
+      configs: { n1: offPageConfig({ type, key: target.key }) },
     });
     act(() => result.current.handler("n1", true));
     await expectNavigatedTo(store, target);
@@ -218,6 +198,7 @@ describe("Navigate.useHandleNodeClick", () => {
   it("raises an error status naming the reference when the target is missing", async () => {
     const { result } = await renderNavigateHook({
       configs: { n1: offPageConfig({ type: "schematic", key: uuid.create() }) },
+      names: { n1: "Target Ref" },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -235,6 +216,7 @@ describe("Navigate.useHandleNodeClick", () => {
   it("raises an error status naming the page type when a typed target is missing", async () => {
     const { result } = await renderNavigateHook({
       configs: { n1: offPageConfig({ type: "lineplot", key: uuid.create() }) },
+      names: { n1: "Target Ref" },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -249,14 +231,9 @@ describe("Navigate.useHandleNodeClick", () => {
     );
   });
 
-  it("leaves the name empty when the reference has no label", async () => {
+  it("names the kind of the symbol when the reference has no name", async () => {
     const { result } = await renderNavigateHook({
-      configs: {
-        n1: offPageConfig(
-          { type: "table", key: uuid.create() },
-          { label: { label: "" } },
-        ),
-      },
+      configs: { n1: offPageConfig({ type: "table", key: uuid.create() }) },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -264,7 +241,7 @@ describe("Navigate.useHandleNodeClick", () => {
         result.current.notifications.statuses.some(
           (st) =>
             st.variant === "error" &&
-            st.name === "" &&
+            st.name === "Off page" &&
             st.message === "Failed to open table",
         ),
       ).toBe(true),

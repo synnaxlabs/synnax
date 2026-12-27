@@ -49,7 +49,10 @@ class TestServerClient:
     ) -> None:
         """Should refuse a maximum message size of zero and keep the stored one."""
         created = client.websocket.servers.create(new_websocket_server(rack))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="max_message_size: must be greater than or equal to 1",
+        ):
             client.websocket.servers.dispatch(
                 created.key,
                 websocket.server.set(
@@ -61,11 +64,9 @@ class TestServerClient:
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        index, y, cmd = create_channels(client)
+        y, cmd = create_channels(client)
         created = client.websocket.servers.create(new_websocket_server(rack))
-        reads: dict[str, JsonValue] = {
-            "a#m": {"index": index.key, "channels": {"/y": y.key}}
-        }
+        reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
         writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}
         client.websocket.servers.dispatch(
             created.key,
@@ -80,15 +81,13 @@ class TestServerClient:
         )
         stored = client.websocket.servers.retrieve(created.key)
         assert stored.reads == {
-            "a#m": websocket.server.ReadChannels(
-                index=index.key, channels={"/y": y.key}
-            )
+            "a#m": websocket.server.ReadChannels(channels={"/y": y.key})
         }
         assert stored.writes == {"t#f": websocket.server.WriteChannel(channel=cmd.key)}
 
     def test_create_connection(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the transport, path, query, login, and headers of a server."""
-        token = client.secrets.create(name="Feed token", value="abc").key
+        token = client.secrets.create(name=f"Feed token {uuid4()}", value="abc").key
         server = new_websocket_server(rack)
         server.transport = sy.tls.PlaintextTransport()
         server.path = "/stream"
@@ -107,7 +106,9 @@ class TestServerClient:
         """Should refuse a login that names a secret the Core does not hold."""
         server = new_websocket_server(rack)
         server.auth = auth.BearerAuth(token=uuid4())
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"auth: secret \S+ does not exist"
+        ):
             client.websocket.servers.create(server)
 
 

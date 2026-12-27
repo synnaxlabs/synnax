@@ -203,10 +203,10 @@ var _ = Describe("Planned delete breaker 2", func() {
 				Exec(ctx, tx)
 		}
 	}
-	channelExists := func(ctx SpecContext, k uint32) bool {
+	channelExists := func(ctx SpecContext) bool {
 		GinkgoHelper()
 		return MustSucceed(channels.NewRetrieve().
-			Where(gorp.MatchKeys[uint32, *b2Channel](k)).
+			Where(gorp.MatchKeys[uint32, *b2Channel](1)).
 			Exists(ctx, db))
 	}
 
@@ -216,7 +216,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Entry(&b2Task{Key: "t", Reads: []uint32{1}, Plotted: []uint32{1}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(planThenDelete(ctx, deleteTask(ctx, "t"))).To(Succeed())
-		Expect(channelExists(ctx, 1)).To(BeFalse())
+		Expect(channelExists(ctx)).To(BeFalse())
 	})
 
 	It("Should delete once removing the Restrict holder cascades a planned Detach "+
@@ -228,7 +228,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Entry(&b2Plot{Key: "p", Task: "t", Plotted: []uint32{1}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(planThenDelete(ctx, deleteTask(ctx, "t"))).To(Succeed())
-		Expect(channelExists(ctx, 1)).To(BeFalse())
+		Expect(channelExists(ctx)).To(BeFalse())
 		Expect(plots.NewRetrieve().
 			Where(gorp.MatchKeys[string, *b2Plot]("p")).
 			Exists(ctx, db)).To(BeFalse())
@@ -245,7 +245,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Holder:    gorp.Target{Table: "task", Key: "late"},
 			Reference: "reads",
 		}))
-		Expect(channelExists(ctx, 1)).To(BeTrue())
+		Expect(channelExists(ctx)).To(BeTrue())
 	})
 
 	It("Should detach a holder that the transaction writes after the plan", func(
@@ -292,7 +292,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
 		Expect(s.Channel).To(Equal(uint32(2)))
-		Expect(channelExists(ctx, 1)).To(BeFalse())
+		Expect(channelExists(ctx)).To(BeFalse())
 	})
 
 	It("Should delete once the transaction drops a Restrict link after the plan",
@@ -303,7 +303,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Expect(planThenDelete(ctx, func(tx gorp.Tx) error {
 				return tasks.NewCreate().Entry(&b2Task{Key: "t"}).Exec(ctx, tx)
 			})).To(Succeed())
-			Expect(channelExists(ctx, 1)).To(BeFalse())
+			Expect(channelExists(ctx)).To(BeFalse())
 			Expect(tasks.NewRetrieve().
 				Where(gorp.MatchKeys[string, *b2Task]("t")).
 				Exists(ctx, db)).To(BeTrue())

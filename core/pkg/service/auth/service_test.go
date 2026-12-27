@@ -327,9 +327,11 @@ var _ = Describe("Service", func() {
 				) {
 					// Authenticate reads the time after its read and before the new
 					// hash.
+					// The clock read of the service calls this, so the offset keeps
+					// a failure on this line.
 					onNow = func() {
 						onNow = nil
-						Expect(endSessions(ctx, session.Key)).To(Succeed())
+						ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
 					}
 					Expect(svc.Authenticate(ctx, token)).Error().
 						To(MatchError(auth.ErrInvalidToken))
@@ -419,10 +421,12 @@ var _ = Describe("Service", func() {
 					DB:    db,
 					Clock: clock,
 				}))
-				expires := telem.NewTimeStamp(clock.Now().Add(idle))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle)},
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					k, token, err := keys.NewWriter(tx).
-						Create(ctx, alice, "ci", expires)
+						Create(ctx, alice, "ci", expiry)
 					key, keyToken = k.Key, token
 					return err
 				})).To(Succeed())
@@ -550,9 +554,11 @@ var _ = Describe("Service", func() {
 				session, token := logIn(ctx)
 				clock.Advance(idle / 2)
 				// Authenticate reads the time after its read and before its write.
+				// The clock read of the service calls this, so the offset keeps a
+				// failure on this line.
 				onNow = func() {
 					onNow = nil
-					Expect(endSessions(ctx, session.Key)).To(Succeed())
+					ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
 				}
 				MustSucceed(svc.Authenticate(ctx, token))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
@@ -640,11 +646,13 @@ var _ = Describe("Service", func() {
 				authenticators.APIKey = keys
 			})
 			It("Should end its sessions once the key expires", func(ctx SpecContext) {
-				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle / 2)},
+				}
 				var token string
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					_, token, err = keys.NewWriter(tx).
-						Create(ctx, alice, "expiring", expires)
+						Create(ctx, alice, "expiring", expiry)
 					return err
 				})).To(Succeed())
 				session, sessionToken := MustSucceed2(svc.LogIn(ctx, auth.Proof{

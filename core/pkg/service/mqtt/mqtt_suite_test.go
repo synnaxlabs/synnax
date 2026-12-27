@@ -20,7 +20,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
 	"github.com/mochi-mqtt/server/v2/listeners"
@@ -29,6 +31,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -62,6 +65,7 @@ var (
 	db             *gorp.DB
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
+	calcSvc        *calculation.Service
 	channelSvc     *channel.Service
 	framerSvc      *framer.Service
 	statusSvc      *status.Service
@@ -69,6 +73,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
@@ -110,6 +115,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	core := testutil.NewNode(ctx)
 	host = core.Identity.HostKey
 	db = core.DB
+	controlSvc = core.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -141,7 +147,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groups,
 	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
 		Framer:  core.Framer,
@@ -160,6 +166,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -264,6 +271,8 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
+// OnSubscribed implements mochi.Hook. The broker calls it, so the offset keeps a
+// failure on this line.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
@@ -272,8 +281,10 @@ func (h *subscribeHook) OnSubscribed(
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {
-		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
-			To(Succeed())
+		ExpectWithOffset(
+			0,
+			b.server.Publish(early.topic, []byte(early.payload), false, 0),
+		).To(Succeed())
 	}
 	// Mochi sends the retained messages of an inline subscription without
 	// OnRetainPublished.
@@ -321,16 +332,24 @@ type connectHook struct {
 
 func (h *connectHook) ID() string { return "connect" }
 
-func (h *connectHook) Provides(b byte) bool { return b == mochi.OnConnect }
+func (h *connectHook) Provides(b byte) bool {
+	return b == mochi.OnConnect || b == mochi.OnSessionEstablish
+}
+
+// OnSessionEstablish runs only for a client that authenticated. A stopped client that
+// did not yet read its DISCONNECT sends its last will, so a refused client must not
+// stop it.
+func (h *connectHook) OnSessionEstablish(cl *mochi.Client, _ packets.Packet) {
+	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {
+		old.Stop(packets.ErrSessionTakenOver)
+		h.broker.listener.awaitServed(old.Net.Conn)
+	}
+}
 
 func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	if h.broker.refusing.Load() {
 		h.broker.refused.Add(1)
 		return packets.ErrServerUnavailable
-	}
-	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {
-		old.Stop(packets.ErrSessionTakenOver)
-		h.broker.listener.awaitServed(old.Net.Conn)
 	}
 	h.broker.mu.Lock()
 	defer h.broker.mu.Unlock()
@@ -658,6 +677,35 @@ var _ = Describe("Test broker", func() {
 			b.stop()
 		}()
 		Eventually(stopped).Should(BeClosed())
+	})
+
+	It("Should keep a client through a refused connect with its ID", func() {
+		b := startBrokerWith(brokerOptions{username: "operator", password: "valve-7"})
+		b.collect("will")
+		connect := func(password string) (paho.Client, paho.Token) {
+			GinkgoHelper()
+			c := paho.NewClient(paho.NewClientOptions().
+				AddBroker("tcp://127.0.0.1:"+strconv.Itoa(b.port)).
+				SetClientID("edge").
+				SetUsername("operator").
+				SetPassword(password).
+				SetProtocolVersion(4).
+				SetAutoReconnect(false).
+				SetWill("will", "dead", 1, false))
+			token := c.Connect()
+			Expect(token.WaitTimeout(5 * time.Second)).To(BeTrue())
+			return c, token
+		}
+		held, token := connect("valve-7")
+		Expect(token.Error()).To(Succeed())
+		refused, token := connect("wrong")
+		Expect(token.Error()).To(
+			MatchError(ContainSubstring("not Authorized")),
+		)
+		Expect(refused.IsConnectionOpen()).To(BeFalse())
+		Expect(b.collected()).To(BeEmpty())
+		Expect(b.clientCount()).To(Equal(1))
+		held.Disconnect(250)
 	})
 
 	It("Should stop after every other cleanup of the spec", func() {

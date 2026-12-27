@@ -15,7 +15,7 @@ see `docs/agents/testing.md`.
 ## Structure conventions
 
 Model new Arc tests on the existing ones — they are the source of truth for API and
-style: `inline_bodies.py` (inline `stage {}`/`sequence {}` bodies, nesting),
+style: `bodies_in_place.py` (`stage {}`/`sequence {}` bodies in place, nesting),
 `stl_math.py` (shared-trigger pattern, `@dataclass` case lists), `stage_routing.py` /
 `thermal_monitor.py` (sequence/stage transitions).
 

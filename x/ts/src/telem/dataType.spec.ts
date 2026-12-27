@@ -30,7 +30,7 @@ describe("DataType", () => {
     const { cases } = JSON.parse(readFileSync(VECTORS_URL, "utf-8")) as {
       cases: Array<{ a: string; b: string; widened?: string; error?: boolean }>;
     };
-    it("should hold every pair of data types", () => expect(cases).toHaveLength(256));
+    it("should hold every pair of data types", () => expect(cases).toHaveLength(289));
     cases.forEach(({ a, b, widened, error }) =>
       it(`should widen ${a} and ${b}`, () => {
         const [da, db] = [new DataType(a), new DataType(b)];
@@ -68,6 +68,7 @@ describe("DataType", () => {
       [DataType.BYTES, 14],
       [DataType.JSON, 15],
       [DataType.BOOLEAN, 16],
+      [DataType.VIDEO, 17],
     ];
     CODES.forEach(([dt, code]) =>
       it(`should map ${dt.toString()} to code ${code} and back`, () => {
@@ -76,7 +77,7 @@ describe("DataType", () => {
       }),
     );
     it("should give no data type to a code with no data type", () => {
-      [0, 17, 255].forEach((code) => expect(DataType.fromCode(code)).toBeUndefined());
+      [0, 18, 255].forEach((code) => expect(DataType.fromCode(code)).toBeUndefined());
     });
   });
 
@@ -89,6 +90,9 @@ describe("DataType", () => {
     });
     it("should return true for BYTES", () => {
       expect(DataType.BYTES.isVariable).toBe(true);
+    });
+    it("should return true for VIDEO", () => {
+      expect(DataType.VIDEO.isVariable).toBe(true);
     });
     it("should return false for BOOLEAN", () => {
       expect(DataType.BOOLEAN.isVariable).toBe(false);
@@ -222,6 +226,7 @@ describe("DataType", () => {
       { input: "uuid", expected: "uuid", short: "uuid" },
       { input: "json", expected: "json", short: "json" },
       { input: "bytes", expected: "bytes", short: "bytes" },
+      { input: "video", expected: "video", short: "video" },
     ];
 
     testCases.forEach(({ input, expected, short }) => {

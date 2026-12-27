@@ -88,6 +88,11 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		// whichever spec was running. An unclosed DB is still caught through its other
 		// long-lived goroutines (e.g. pebble's cleanupManager.mainLoop).
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/record.NewLogWriter"),
+		// A lumberjack file logger starts a goroutine on its first write that nothing
+		// stops, also after Close.
+		gleak.IgnoringTopFunction(
+			"gopkg.in/natefinch/lumberjack%2ev2.(*Logger).millRun",
+		),
 		// A large commit to a shared DB starts flushes, compactions, and table stats
 		// jobs that can outlast the spec. Each job ends by itself, and closing the DB
 		// waits for it.

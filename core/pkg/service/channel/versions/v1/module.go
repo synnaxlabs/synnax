@@ -23,21 +23,18 @@ import (
 
 // ModuleReads returns each two-segment name in the text of src that no call follows and
 // whose head names a module in the scope that a v0.62 Core gave src: an import of a
-// program, or each module of ambient for a graph body. It parses src and each format
-// string placeholder with cfg as a v0.62 Core parsed them. A text that does not parse
-// reads nothing, and a calculation reads no module, since a v0.62 Core imported none
-// for it.
+// program, or each module of ambient for a graph body. A text that does not parse reads
+// nothing, and a calculation reads no module, since a v0.62 Core imported none for it.
 func ModuleReads(
 	src Source,
-	cfg parser.Config,
 	ambient []*symbol.Symbol,
 ) ([]parser.Name, error) {
-	reads := &memberReads{modules: make(set.Set[string]), cfg: cfg}
+	reads := &memberReads{modules: make(set.Set[string])}
 	var tree antlr.Tree
 	switch src.Form {
 	case FormCalculation:
 	case FormBody:
-		if block, diag := parser.ParseBlock(src.Text, cfg); diag == nil {
+		if block, diag := parser.ParseBlock(src.Text); diag == nil {
 			tree = block
 		}
 		for _, s := range ambient {
@@ -46,7 +43,7 @@ func ModuleReads(
 			}
 		}
 	case FormProgram, FormModule:
-		if t, diag := text.Parse(text.Text{Raw: src.Text}, cfg); diag == nil {
+		if t, diag := text.Parse(text.Text{Raw: src.Text}); diag == nil {
 			tree = t.AST
 			for _, imp := range parser.Imports(t.AST) {
 				reads.modules.Add(imp.Alias)
@@ -64,7 +61,6 @@ func ModuleReads(
 type memberReads struct {
 	parser.BaseArcParserListener
 	modules set.Set[string]
-	cfg     parser.Config
 	names   []parser.Name
 }
 
@@ -103,7 +99,7 @@ func (m *memberReads) VisitTerminal(node antlr.TerminalNode) {
 		if !seg.IsPlaceholder {
 			continue
 		}
-		if expr, diag := parser.ParseExpression(seg.Text, m.cfg); diag == nil {
+		if expr, diag := parser.ParseExpression(seg.Text); diag == nil {
 			antlr.ParseTreeWalkerDefault.Walk(m, expr)
 		}
 	}

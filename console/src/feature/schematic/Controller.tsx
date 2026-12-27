@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Control, Schematic, User } from "@synnaxlabs/pluto";
+import { schematic } from "@synnaxlabs/client";
+import { type Control, Schematic } from "@synnaxlabs/pluto";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { Framer } from "@/platform/framer";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 export interface ControllerProps extends PropsWithChildren {}
@@ -19,22 +20,23 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
   const key = Schematic.useKey();
   const authority = Session.Schematic.useSelectAuthority();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
-  const canCommand = Framer.useCanCommand();
   const name = Schematic.useName();
   const dispatch = Session.useDispatch();
-  const { data: userName } = User.useResultName({});
-  const controlName = userName != null ? `${name} (${userName})` : name;
+  const { colors } = Session.Schematic.useSelectLegend();
   const handleStatusChange = (status: Control.Status) =>
     dispatch(Session.Schematic.setControlStatus({ key, status }));
   return (
-    <Control.Controller
-      onStatusChange={handleStatusChange}
-      name={controlName}
+    <Vis.Controller
+      name={name}
+      source={schematic.resourceID(key)}
       authority={authority}
-      disabled={isCurrentlyEditable || !canCommand}
+      editable={isCurrentlyEditable}
+      onStatusChange={handleStatusChange}
     >
-      {children}
-    </Control.Controller>
+      <Schematic.Control.Provider colors={colors}>
+        {children}
+      </Schematic.Control.Provider>
+    </Vis.Controller>
   );
 };
 Controller.displayName = "Schematic.Controller";

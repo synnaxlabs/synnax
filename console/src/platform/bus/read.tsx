@@ -38,7 +38,10 @@ const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.ent
 
 const useRedeployTooltip = () => {
   const entries = PForm.useFieldValue(ENTRIES);
-  return ICD.useRedeployTooltip(entries.map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    entries.map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export interface CreateReadParams<
@@ -47,11 +50,6 @@ export interface CreateReadParams<
 > {
   device: DeviceModule<D>;
   schemas: ReadSchemas<Config>;
-  /**
-   * Hides the start request and the poll of each entry, for a device that sends on its
-   * own.
-   */
-  requestsUnsupported?: boolean;
   /** The type of identifier that each message needs, such as a CAN ID. */
   identifier?: icd.IdentifierType;
 }
@@ -63,15 +61,11 @@ export interface CreateReadParams<
 export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
-  requestsUnsupported = false,
   identifier,
 }: CreateReadParams<D, Config>) => {
   const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
     <ICD.RequireIdentifier type={identifier}>
-      <ICD.Entries
-        device={{ name: dev.name, read: device.channels.of(dev).read }}
-        requestsUnsupported={requestsUnsupported}
-      />
+      <ICD.Entries device={{ name: dev.name, read: device.channels.of(dev).read }} />
     </ICD.RequireIdentifier>
   );
   return createForm({

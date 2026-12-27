@@ -7,41 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable
-from typing import Concatenate, ParamSpec, TypeVar
-
-from console.layout import LayoutClient
 from console.page import PageType
 from console.task.channels.counter import Counter
 from console.task.ni import NITask
 
-_Channel = TypeVar("_Channel", bound=Counter)
-_P = ParamSpec("_P")
 
-
-class CounterRead(NITask):
+class CounterRead(NITask[Counter]):
     """NI Counter Read Task automation interface."""
 
     page_type: PageType = "ni_counter_read"
     pluto_label: str = ".console-task-configure--ni_counter_read"
-
-    def add_channel(
-        self,
-        name: str,
-        chan_type: Callable[Concatenate[LayoutClient, str, str, _P], _Channel],
-        device: str,
-        dev_name: str | None = None,
-        *args: _P.args,
-        **kwargs: _P.kwargs,
-    ) -> _Channel:
-        """Add a counter read channel to the task.
-
-        :param name: The channel name.
-        :param chan_type: The channel class. It must be valid for counter read tasks.
-        :param device: The device identifier.
-        :param dev_name: The device name. Defaults to the first 12 characters of name.
-        :param args: Channel-specific configuration.
-        :param kwargs: Channel-specific configuration.
-        :returns: The created channel.
-        """
-        return self._add_channel(name, chan_type, device, dev_name, *args, **kwargs)

@@ -22,9 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,13 +39,15 @@ type CertConfig struct {
 // Config is the parsed configuration for a single listener. It is resolved into a
 // server.Listener once the security provider is available.
 type Config struct {
-	Address   address.Address
+	Address   net.Address
 	Cert      CertConfig
 	Advertise bool
 	Name      string
 	// Loopback binds the listener to the loopback interface only, so no other machine
 	// can reach it.
 	Loopback bool
+	// PlainLoopback also serves a client on this computer without TLS.
+	PlainLoopback bool
 }
 
 // isLoopbackHost reports whether a Loopback listener accepts the host.
@@ -53,18 +55,19 @@ func isLoopbackHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1"
 }
 
-// Validate implements config.Config with the per-listener rules: a non-empty address,
-// a loopback host on a loopback listener, and PEM paths only on the file source.
+// Validate implements config.Config with the per-listener rules: a host and a port, a
+// loopback host on a loopback listener, and PEM paths only on the file source.
 // Setting a cert or key path on any other source is a silent misconfiguration;
 // remaining per-source rules are enforced at build time.
 func (c Config) Validate() error {
 	v := validate.New()
-	v.NotEmptyString("address", c.Address)
+	v.NotEmptyString("address.host", c.Address.Host)
+	v.Ternary("address.port", c.Address.Port == nil, "a listener requires a port")
 	v.Ternaryf(
 		"loopback",
-		c.Loopback && !isLoopbackHost(c.Address.Host()),
+		c.Loopback && !isLoopbackHost(c.Address.Host),
 		"a loopback listener must use the host localhost or 127.0.0.1, not %q",
-		c.Address.Host(),
+		c.Address.Host,
 	)
 	v.Ternaryf(
 		"cert",
@@ -78,20 +81,28 @@ func (c Config) Validate() error {
 // source builds the certificate source this listener selects, handing each strategy
 // only its own inputs: file gets the PEM paths (falling back to the node certificate
 // when the listener sets none), auto and tailscale get the listener host. The node-wide
-// filesystem and CA authority are injected, not read from the listener config.
+// filesystem and CA authority are injected, not read from the listener config. It
+// returns validate.ErrValidation when the node certificate is not usable.
 func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 	switch c.Cert.Source {
 	case file.SourceType:
 		certPath, keyPath := c.Cert.Cert, c.Cert.Key
 		if certPath == "" && keyPath == "" {
+			if _, err := ca.Loader.LoadNodeTLS(); err != nil {
+				return nil, errors.Mark(err, validate.ErrValidation)
+			}
 			certPath, keyPath = ca.Config().AbsoluteNodeCertPath(),
 				ca.Config().AbsoluteNodeKeyPath()
 		}
 		return file.NewSource(fs, certPath, keyPath)
 	case auto.SourceType:
-		return auto.NewSource(ca, c.Address)
+		return auto.NewSource(auto.Config{
+			Instrumentation: ca.Config().Instrumentation,
+			CA:              ca,
+			Host:            c.Address.Host,
+		})
 	case tailscale.SourceType:
-		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host())
+		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host)
 	default:
 		return nil, errors.Newf("unknown certificate source %q", c.Cert.Source)
 	}
@@ -109,17 +120,18 @@ func (cs Configs) Validate() error {
 		return v.Error()
 	}
 	advertised := 0
-	seen := make(set.Set[address.Address], len(cs))
+	seen := make(set.Set[string], len(cs))
 	for i, c := range cs {
 		field := fmt.Sprintf("listeners[%d]", i)
 		v.Exec(func() error { return validate.PathedError(c.Validate(), field) })
+		addr := net.HostPort(c.Address, 0)
 		v.Ternaryf(
 			field+".address",
-			seen.Contains(c.Address),
+			seen.Contains(addr),
 			"duplicate listener address %q",
-			c.Address,
+			addr,
 		)
-		seen.Add(c.Address)
+		seen.Add(addr)
 		if c.Advertise {
 			advertised++
 		}
@@ -145,8 +157,8 @@ func (cs Configs) ValidateAdvertiseSource() error {
 	return v.Error()
 }
 
-// AdvertiseIndex returns the index of the listener the embedded Driver dials: the one
-// marked advertise, or the first when none is marked.
+// AdvertiseIndex returns the index of the listener the embedded Driver connects to: the
+// one marked advertise, or the first when none is marked.
 func (cs Configs) AdvertiseIndex() int {
 	for i, c := range cs {
 		if c.Advertise {
@@ -161,7 +173,7 @@ func (cs Configs) advertised() Config { return cs[cs.AdvertiseIndex()] }
 
 // AdvertiseAddress returns the configured address of the advertised listener. Its port
 // is 0 when the operating system chooses the port at bind time.
-func (cs Configs) AdvertiseAddress() address.Address { return cs.advertised().Address }
+func (cs Configs) AdvertiseAddress() net.Address { return cs.advertised().Address }
 
 // Loopback reports whether every listener binds the loopback interface only.
 func (cs Configs) Loopback() bool {
@@ -171,6 +183,56 @@ func (cs Configs) Loopback() bool {
 		}
 	}
 	return true
+}
+
+// plainHost returns the PlainLoopbackHost of the listener.
+func (c Config) plainHost() (host string, ok bool) {
+	return server.Listener{
+		Address:       c.Address,
+		Loopback:      c.Loopback,
+		PlainLoopback: c.PlainLoopback,
+	}.PlainLoopbackHost()
+}
+
+// DriverConnection is how the embedded Driver connects to the Core.
+type DriverConnection struct {
+	// Address is the address that the Driver connects to.
+	Address net.Address
+	// TrustAnchorsPEM holds the certificates that the Driver verifies the Core against:
+	// the Core CA and the node certificate. It is empty when Insecure is set.
+	TrustAnchorsPEM []byte
+	// Insecure is true when the Driver connects without TLS.
+	Insecure bool
+}
+
+// DriverConnection returns how the embedded Driver connects to the advertised listener,
+// which bound the address bound. When the listener has a PlainLoopbackHost, the Driver
+// connects there without TLS, so it needs no certificate, and records also while the
+// clock of the computer is wrong or the CA has ended. lc supplies the Core CA. insecure
+// is true for a Core without TLS.
+func (cs Configs) DriverConnection(
+	bound net.Address,
+	insecure bool,
+	lc cert.LoaderConfig,
+) (DriverConnection, error) {
+	if insecure {
+		return DriverConnection{Address: bound, Insecure: true}, nil
+	}
+	if host, ok := cs.advertised().plainHost(); ok {
+		return DriverConnection{
+			Address:  net.Address{Host: host, Port: bound.Port},
+			Insecure: true,
+		}, nil
+	}
+	l, err := cert.NewLoader(lc)
+	if err != nil {
+		return DriverConnection{}, err
+	}
+	anchors, err := l.TrustAnchorsPEM()
+	if err != nil {
+		return DriverConnection{}, err
+	}
+	return DriverConnection{Address: bound, TrustAnchorsPEM: anchors}, nil
 }
 
 // Listener is a resolved listener: the server.Listener that the Core binds, and the
@@ -184,9 +246,10 @@ type Listener struct {
 // Resolve resolves each listener config into a Listener, backing every secure listener
 // with a TLS config from its certificate source. fc supplies the node-wide filesystem
 // and CA authority. It fails when the advertised listener serves a certificate that
-// does not cover the advertised host, or that chains to no Core trust anchor when
-// hasDriver is set. A Tailscale advertised listener is never probed, since tailscaled
-// guarantees the certificate covers its FQDN.
+// does not cover the advertised host, or when hasDriver is set and the embedded Driver
+// cannot verify the certificate that it needs: see DriverConnection. A Tailscale
+// advertised listener is never probed, since tailscaled guarantees the certificate
+// covers its FQDN.
 func (cs Configs) Resolve(
 	p security.Provider,
 	fc cert.FactoryConfig,
@@ -208,67 +271,73 @@ func (cs Configs) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	advertised := cs.advertised().Address
+	advertised := cs.AdvertiseIndex()
 	for i, c := range cs {
 		src, err := c.source(fs, ca)
 		if err != nil {
 			return nil, err
 		}
-		if c.Address == advertised && c.Cert.Source != tailscale.SourceType {
-			if err = p.VerifyCertHost(src, advertised.Host()); err != nil {
+		if i == advertised && c.Cert.Source != tailscale.SourceType {
+			if err = p.VerifyCertHost(src, c.Address.Host); err != nil {
 				return nil, errors.Wrapf(
 					err,
 					"advertised listener %q serves a certificate that does not cover that host; no client can verify it",
-					c.Address,
+					net.HostPort(c.Address, 0),
 				)
 			}
-			if hasDriver {
+			if _, plain := c.plainHost(); hasDriver && !plain {
 				if err = p.VerifyCertTrustAnchors(src); err != nil {
 					return nil, errors.Wrapf(
 						err,
 						"advertised listener %q serves a certificate outside the Core's trust anchors; the embedded Driver cannot verify it. Serve the node certificate, use the %q source, or start with --no-driver",
-						c.Address,
+						net.HostPort(c.Address, 0),
 						auto.SourceType,
 					)
 				}
 			}
 		}
 		out[i] = Listener{
-			Address:  c.Address,
-			TLS:      p.TLSConfigFor(src),
-			Loopback: c.Loopback,
-			Source:   src,
+			Address:       c.Address,
+			TLS:           p.TLSConfigFor(src),
+			Loopback:      c.Loopback,
+			PlainLoopback: c.PlainLoopback,
+			Source:        src,
 		}
 	}
 	return out, nil
 }
 
-// Parse reads the polymorphic listen configuration. A scalar address yields a single
-// file-source listener serving the node certificate, identical to the
-// pre-multi-listener behavior. A list yields one listener per entry.
-func Parse() (Configs, error) {
-	switch v := viper.Get(FlagListen).(type) {
+// Parse reads the polymorphic listen configuration in v. A scalar address yields a
+// single file-source listener serving the node certificate, identical to the
+// pre-multi-listener behavior. A list yields one listener per entry. It ignores a key
+// that it does not know, so an older Core can read the configuration of a newer one.
+func Parse(v *viper.Viper) (Configs, error) {
+	switch listen := v.Get(FlagListen).(type) {
 	case string:
-		return Configs{scalar(v)}, nil
+		return scalar(listen)
 	case nil:
-		return Configs{scalar(viper.GetString(FlagListen))}, nil
+		return scalar(v.GetString(FlagListen))
 	case []any:
-		return parseList(v)
+		return parseList(v, listen)
 	default:
-		return nil, errors.Newf("invalid listen configuration of type %T", v)
+		return nil, errors.Newf("invalid listen configuration of type %T", listen)
 	}
 }
 
-func scalar(addr string) Config {
-	return Config{
-		Address:   address.Address(addr),
+func scalar(s string) (Configs, error) {
+	addr, err := net.Parse(s)
+	if err != nil {
+		return nil, errors.Wrapf(err, "invalid --%s", FlagListen)
+	}
+	return Configs{{
+		Address:   addr,
 		Cert:      CertConfig{Source: file.SourceType},
 		Advertise: true,
-	}
+	}}, nil
 }
 
-func parseList(items []any) (Configs, error) {
-	if err := rejectGlobalCertFlags(); err != nil {
+func parseList(v *viper.Viper, items []any) (Configs, error) {
+	if err := rejectGlobalCertFlags(v); err != nil {
 		return nil, err
 	}
 	configs := make(Configs, len(items))
@@ -277,17 +346,22 @@ func parseList(items []any) (Configs, error) {
 		if !ok {
 			return nil, errors.Newf("listen[%d] must be an object", i)
 		}
+		addr, err := net.Parse(asString(m, "address"))
+		if err != nil {
+			return nil, errors.Wrapf(err, "invalid listen[%d].address", i)
+		}
 		c := asMap(m, "cert")
 		configs[i] = Config{
-			Address: address.Address(asString(m, "address")),
+			Address: addr,
 			Cert: CertConfig{
 				Source: asString(c, "source"),
 				Cert:   asString(c, "cert"),
 				Key:    asString(c, "key"),
 			},
-			Advertise: asBool(m, "advertise"),
-			Name:      asString(m, "name"),
-			Loopback:  asBool(m, "loopback"),
+			Advertise:     asBool(m, "advertise"),
+			Name:          asString(m, "name"),
+			Loopback:      asBool(m, "loopback"),
+			PlainLoopback: asBool(m, "plain-loopback"),
 		}
 	}
 	return configs, nil
@@ -297,16 +371,16 @@ func parseList(items []any) (Configs, error) {
 // that configures the single node certificate. The node cert flags bind with defaults,
 // so only a non-default value counts as set. --certs-dir and the CA flags stay legal:
 // they locate the Core CA and the node certificate that the Core loads at startup.
-func rejectGlobalCertFlags() error {
+func rejectGlobalCertFlags(v *viper.Viper) error {
 	var offenders []string
-	if viper.GetBool(cmdcert.FlagAutoCert) {
+	if v.GetBool(cmdcert.FlagAutoCert) {
 		offenders = append(offenders, "--"+cmdcert.FlagAutoCert)
 	}
-	nodeCert := viper.GetString(cmdcert.FlagNodeCert)
+	nodeCert := v.GetString(cmdcert.FlagNodeCert)
 	if nodeCert != "" && nodeCert != cert.DefaultLoaderConfig.NodeCertPath {
 		offenders = append(offenders, "--"+cmdcert.FlagNodeCert)
 	}
-	nodeKey := viper.GetString(cmdcert.FlagNodeKey)
+	nodeKey := v.GetString(cmdcert.FlagNodeKey)
 	if nodeKey != "" && nodeKey != cert.DefaultLoaderConfig.NodeKeyPath {
 		offenders = append(offenders, "--"+cmdcert.FlagNodeKey)
 	}

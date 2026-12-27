@@ -24,6 +24,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
@@ -34,8 +35,81 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/icd/pb/icd.pb.h"
-#include "core/pkg/service/icd/pb/icd.pb.h"
+namespace api::icd::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+class Sample;
+class ShapesRequest;
+class ShapesResponse;
+}
+
+namespace service::icd::pb {
+class BaseField;
+class BinaryBaseField;
+class BinaryField;
+class BinaryFieldFloatPayload;
+class BinaryFieldIntegerPayload;
+class BinaryFieldUnsignedPayload;
+class Checksum;
+class Framing;
+class FramingCobsPayload;
+class FramingDelimitedPayload;
+class FramingFixedPayload;
+class FramingSlipPayload;
+class FramingSyncPayload;
+class HTTPParameter;
+class HTTPRequest;
+class ICD;
+class Identifier;
+class IdentifierCanPayload;
+class IdentifierFieldPayload;
+class JSONBaseField;
+class JSONBaseMatch;
+class JSONField;
+class JSONFieldBooleanPayload;
+class JSONFieldBytesPayload;
+class JSONFieldFloatPayload;
+class JSONFieldIntegerPayload;
+class JSONFieldJsonPayload;
+class JSONFieldStringPayload;
+class JSONFieldTimestampPayload;
+class JSONFieldUnsignedPayload;
+class JSONFieldUuidPayload;
+class JSONMatch;
+class JSONMatchBooleanPayload;
+class JSONMatchFloatPayload;
+class JSONMatchIntegerPayload;
+class JSONMatchPresentPayload;
+class JSONMatchStringPayload;
+class JSONMatchUnsignedPayload;
+class Message;
+class Payload;
+class PayloadBinaryPayload;
+class PayloadJsonPayload;
+class PayloadTextPayload;
+class RawValue;
+class RawValueIntegerPayload;
+class RawValueUnsignedPayload;
+class States;
+class TextBaseField;
+class TextField;
+class TextFieldDelimitedPayload;
+class TextFieldTaggedPayload;
+class TimestampDefault;
+class TimestampDefaultConstantPayload;
+class TimestampDefaultNowPayload;
+class Transport;
+class TransportFastPacketPayload;
+class TransportFramePayload;
+class TransportJ1939Payload;
+class UUIDDefault;
+class UUIDDefaultConstantPayload;
+class UUIDDefaultRandomPayload;
+class Where;
+class Word;
+}
 
 namespace synnax::icd {
 
@@ -50,17 +124,23 @@ struct ReadBinding;
 struct WriteBaseBinding;
 struct States;
 struct ShapesResponse;
+struct HTTPParameter;
 struct Checksum;
 struct Order;
 struct TextBaseField;
 struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
+struct HTTPRequest;
 struct RetrieveRequest;
 struct WriteMessage;
 struct Message;
 struct ICD;
 struct RetrieveResponse;
+
+constexpr const char *HTTP_PARAMETER_LOCATION_HEADER = "header";
+constexpr const char *HTTP_PARAMETER_LOCATION_QUERY = "query";
+constexpr const char *HTTP_PARAMETER_LOCATION_PATH = "path";
 
 constexpr const char *CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = "crc16_ccitt_false";
 constexpr const char *CHECKSUM_ALGORITHM_CRC_16_MODBUS = "crc16_modbus";
@@ -389,6 +469,63 @@ to_proto(const RawValue &value);
 std::pair<RawValue, x::errors::Error>
 raw_value_from_proto(const ::service::icd::pb::RawValue &pb);
 
+/// @brief FrameTransport sends the message in one CAN frame.
+struct FrameTransport {
+    std::string type = "frame";
+
+    static FrameTransport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportFramePayload;
+    [[nodiscard]] std::pair<::service::icd::pb::TransportFramePayload, x::errors::Error>
+    to_proto() const;
+    static std::pair<FrameTransport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportFramePayload &pb);
+};
+
+/// @brief J1939Transport sends the message as a J1939 parameter group: in one CAN
+/// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+/// protocol joins. The message takes the identifier of the group, not of the frames
+/// that carry its parts.
+struct J1939Transport {
+    std::string type = "j1939";
+
+    static J1939Transport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportJ1939Payload;
+    [[nodiscard]] std::pair<::service::icd::pb::TransportJ1939Payload, x::errors::Error>
+    to_proto() const;
+    static std::pair<J1939Transport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportJ1939Payload &pb);
+};
+
+/// @brief FastPacketTransport sends the message as an NMEA 2000 fast packet, which
+/// splits up to 223 bytes over several CAN frames.
+struct FastPacketTransport {
+    std::string type = "fast_packet";
+
+    static FastPacketTransport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportFastPacketPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::TransportFastPacketPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<FastPacketTransport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportFastPacketPayload &pb);
+};
+
+/// @brief Transport is how a message crosses a CAN bus.
+using Transport = std::variant<FrameTransport, J1939Transport, FastPacketTransport>;
+
+Transport parse_transport(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Transport &value);
+[[nodiscard]] std::pair<::service::icd::pb::Transport, x::errors::Error>
+to_proto(const Transport &value);
+std::pair<Transport, x::errors::Error>
+transport_from_proto(const ::service::icd::pb::Transport &pb);
+
 /// @brief Where is a filter that selects ICDs.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -663,6 +800,32 @@ struct ShapesResponse {
     from_proto(const ::api::icd::pb::ShapesResponse &pb);
 };
 
+/// @brief HTTPParameter is a header, query, or path parameter of an HTTP request.
+struct HTTPParameter {
+    /// @brief key is the unique identifier for the parameter within its message. It is
+    /// unique among the keys of the fields of the message too, so a write binding can
+    /// fill it.
+    FieldKey key;
+    /// @brief name is the header name, the query parameter name, or the name between
+    /// braces in the path.
+    std::string name;
+    /// @brief location is the part of the request that carries the parameter.
+    std::string location = HTTP_PARAMETER_LOCATION_HEADER;
+    /// @brief default_ is the value that the request sends when the task gives none.
+    /// When absent, a path parameter needs a value from the task, and a header or a
+    /// query parameter with no value from the task is not sent.
+    std::optional<std::string> default_;
+
+    static HTTPParameter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::HTTPParameter;
+    [[nodiscard]] std::pair<::service::icd::pb::HTTPParameter, x::errors::Error>
+    to_proto() const;
+    static std::pair<HTTPParameter, x::errors::Error>
+    from_proto(const ::service::icd::pb::HTTPParameter &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -695,6 +858,8 @@ struct CANIdentifier {
     /// @brief mask is the bit mask applied to both identifiers before matching. When
     /// absent the identifiers must match exactly.
     std::optional<std::uint32_t> mask;
+    /// @brief transport is how the message crosses the bus.
+    Transport transport = Transport{std::in_place_type<FrameTransport>};
 
     static CANIdentifier parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -815,10 +980,10 @@ struct BinaryBaseField : public BaseField {
 struct ReadMessage {
     /// @brief message is the key of the ICD message to read.
     MessageKey message;
-    /// @brief index is the key of the field whose channel indexes the others. Absent
+    /// @brief time is the key of the field that gives the time of the message. Absent
     /// when the task stamps samples on arrival, or with the timestamp of the Kafka
     /// record.
-    std::optional<FieldKey> index;
+    std::optional<FieldKey> time;
     /// @brief bindings are the fields the task reads. A field with no binding is not
     /// read.
     std::vector<ReadBinding> bindings = {};
@@ -865,6 +1030,31 @@ WriteBinding parse_write_binding(x::json::Parser parser);
         value
     );
 }
+
+/// @brief HTTPRequest is the HTTP request whose body is a message.
+struct HTTPRequest {
+    /// @brief method is the HTTP method of the request.
+    std::string method = ::x::http::METHOD_GET;
+    /// @brief path is the URL path after the base path of the server. A name between
+    /// braces takes the value of the path parameter with that name.
+    std::string path = "";
+    /// @brief parameters are the headers, query parameters, and path parameters of the
+    /// request.
+    std::vector<HTTPParameter> parameters = {};
+    /// @brief idempotent is true when the server takes a request sent twice as one, so
+    /// a task may send it again after the server may have acted on it. A GET, HEAD,
+    /// PUT, or DELETE request is idempotent whatever this value is.
+    bool idempotent = false;
+
+    static HTTPRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::HTTPRequest;
+    [[nodiscard]] std::pair<::service::icd::pb::HTTPRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<HTTPRequest, x::errors::Error>
+    from_proto(const ::service::icd::pb::HTTPRequest &pb);
+};
 
 /// @brief DelimitedFraming ends each frame with a delimiter.
 struct DelimitedFraming {
@@ -1439,6 +1629,15 @@ struct Message {
     /// @brief cycle_time is the send cycle that the protocol states for the message.
     /// When absent the protocol states none.
     std::optional<::x::telem::TimeSpan> cycle_time;
+    /// @brief replies are the keys of the messages of the ICD that answer the message
+    /// when a task sends it as a request. Empty when no message answers it.
+    std::vector<MessageKey> replies = {};
+    /// @brief reply_time is the longest time that the device takes to answer the
+    /// message. When absent a task waits 100 ms.
+    std::optional<::x::telem::TimeSpan> reply_time;
+    /// @brief http is the HTTP request that sends the message as its body. Set when an
+    /// HTTP task sends the message.
+    std::optional<HTTPRequest> http;
 
     static Message parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

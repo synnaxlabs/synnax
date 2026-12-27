@@ -77,14 +77,19 @@ func (c *content) writeAt(p []byte, off int64) {
 }
 
 // put writes p in block b of c at the offset in. It replaces a shared block with a new
-// block that holds p and the bytes of the old block around it.
+// block that holds p and the bytes of the old block around it. Zeros leave a nil block
+// nil.
 func (c *content) put(b int64, in int, p []byte) {
 	if c.owns(b) {
 		copy(c.blocks[b][in:], p)
 		return
 	}
+	old := c.blocks[b]
+	if old == nil && bytes.Equal(p, zeros[:len(p)]) {
+		return
+	}
 	block := new([blockSize]byte)
-	if old := c.blocks[b]; old != nil {
+	if old != nil {
 		*block = *old
 	}
 	copy(block[in:], p)

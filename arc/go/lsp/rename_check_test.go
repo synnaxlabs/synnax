@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -44,7 +43,7 @@ var _ = Describe("Check: a rename of one of two channels that share a name", fun
 				Renameable: true,
 			}
 		}
-		server = MustSucceed(lsp.New(lsp.Config{
+		server, _ = SetupTestServer(lsp.Config{
 			NewRoot: func() *symbol.Symbol {
 				return NewRoot(StaticResolver{
 					channel("pt_01", 8),
@@ -56,8 +55,7 @@ var _ = Describe("Check: a rename of one of two channels that share a name", fun
 				renamed = append(renamed, sym.ID)
 				return nil
 			},
-		}))
-		server.SetClient(&MockClient{})
+		})
 		OpenArcDocument(server, ctx, docURI, `func test() {
     x f32 := pt_01 + 1.0
     y := stand.pt_01 * 2.0
@@ -82,7 +80,6 @@ var _ = Describe("Check: a rename of one of two channels that share a name", fun
 				Position:     at,
 				NewName:      "pt_02",
 			}))
-			Expect(result).ToNot(BeNil())
 			Expect(result.Changes[docURI]).To(Equal(edits))
 			Expect(renamed).To(Equal([]int{key}))
 		},

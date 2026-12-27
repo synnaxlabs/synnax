@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/certificate/json.gen.h"
 #include "client/cpp/certificate/types.gen.h"
 #include "client/cpp/secret/json.gen.h"
@@ -23,8 +21,22 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/certificate/pb/certificate.pb.h"
-#include "core/pkg/transport/grpc/certificate/certificate.pb.h"
+namespace api::certificate::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::certificate {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class RefreshRequest;
+}
 
 namespace synnax::certificate {
 /// @brief Freighter retrieve transport.
@@ -47,6 +59,13 @@ using RefreshClient = freighter::
 /// @brief Freighter delete transport.
 using DeleteClient = freighter::
     UnaryClient<grpc::certificate::DeleteRequest, google::protobuf::Empty>;
+
+/// @brief the options of Client::create.
+struct CreateOptions {
+    /// @brief whether a certificate whose name is taken gets the first free number,
+    /// such as "Plant CA (1)". Without it, a taken name is a VALIDATION error.
+    bool rename_if_taken = false;
+};
 
 /// @brief Client for reading and writing certificates in the Core.
 class Client {
@@ -80,10 +99,14 @@ public:
     /// certificate, with its key and details.
     /// @param private_key_pem the PEM private key of a stored certificate, which the
     /// Core saves as a secret that the certificate uses. Empty for none.
-    /// @returns an error that matches VALIDATION when a certificate with the key
-    /// exists.
-    [[nodiscard]] x::errors::Error
-    create(Certificate &certificate, const std::string &private_key_pem = "") const;
+    /// @param options the options of the create.
+    /// @returns an error that matches VALIDATION when a certificate with the key or
+    /// the name exists.
+    [[nodiscard]] x::errors::Error create(
+        Certificate &certificate,
+        const std::string &private_key_pem = "",
+        const CreateOptions &options = {}
+    ) const;
 
     /// @brief renames the certificate with the given key, and the secret of its
     /// private key.

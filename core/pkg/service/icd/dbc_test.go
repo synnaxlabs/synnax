@@ -298,6 +298,17 @@ BA_ "CANFD_BRS" BO_ 256 1;
  "reserved","J1939PG";
 BA_DEF_DEF_ "VFrameFormat" "J1939PG";
 `
+	// nmeaTransport declares the attributes that CSS Electronics marks fast packets
+	// with.
+	nmeaTransport := `BA_DEF_ "BusType" STRING ;
+BA_DEF_ "ProtocolType" STRING ;
+BA_DEF_ BO_ "TransportProtocolType" STRING ;
+BA_DEF_DEF_ "BusType" "CAN";
+BA_DEF_DEF_ "ProtocolType" "";
+BA_DEF_DEF_ "TransportProtocolType" "";
+BA_ "BusType" "CAN";
+BA_ "ProtocolType" "J1939";
+`
 	DescribeTable("Should match a J1939 message by its parameter group number",
 		func(ctx SpecContext, body string, id, mask uint32) {
 			data := []byte(dbcHeader + body)
@@ -306,9 +317,10 @@ BA_DEF_DEF_ "VFrameFormat" "J1939PG";
 				"M",
 			)
 			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{
-				ID:       id,
-				Extended: true,
-				Mask:     new(mask),
+				ID:        id,
+				Extended:  true,
+				Mask:      new(mask),
+				Transport: icd.Transport{Variant: icd.FrameTransport{}},
 			}))
 		},
 		Entry("ignoring the priority and source address of a PDU2 message",
@@ -337,6 +349,68 @@ BA_ "ProtocolType" "J1939";
 `, uint32(0x0CF00400), uint32(0x03FFFF00)),
 	)
 
+	DescribeTable(
+		"Should choose the transport of a message",
+		func(ctx SpecContext, body string, transport icd.TransportVariant, fd bool) {
+			data := []byte(dbcHeader + body)
+			ms := MustSucceed(importFile(ctx, icd.ImportFormatDBC, data))
+			id := canIdentifier(messageNamed(ms, "M"))
+			Expect(id.Transport.Variant).To(Equal(transport))
+			Expect(id.Fd).To(Equal(fd))
+			Expect(problemsOf(icd.ICD{Name: "Engine", Messages: ms})).To(BeEmpty())
+		},
+		Entry("J1939 for a group longer than 8 bytes by its VFrameFormat",
+			`BO_ 2566834688 M: 39 Ecu
+ SG_ A : 304|8@1+ (1,0) [0|255] "" Ecu
+
+`+j1939Formats, icd.J1939Transport{}, false),
+		Entry("J1939 for a group longer than 8 bytes by the ProtocolType",
+			`BO_ 2566834688 M: 1785 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+BA_DEF_ "ProtocolType" STRING ;
+BA_ "ProtocolType" "J1939";
+`, icd.J1939Transport{}, false),
+		Entry("one frame for a group of 8 bytes",
+			`BO_ 2566834688 M: 8 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+`+j1939Formats, icd.FrameTransport{}, false),
+		Entry("one CAN FD frame for a group on a CAN FD bus",
+			`BO_ 2566834688 M: 39 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+BA_DEF_ "BusType" STRING ;
+BA_DEF_ "ProtocolType" STRING ;
+BA_ "BusType" "CAN FD";
+BA_ "ProtocolType" "J1939";
+`, icd.FrameTransport{}, true),
+		Entry("one CAN FD frame for a long standard message in a J1939 file",
+			`BO_ 256 M: 39 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+BA_DEF_ "ProtocolType" STRING ;
+BA_ "ProtocolType" "J1939";
+`, icd.FrameTransport{}, true),
+		Entry("a fast packet by its TransportProtocolType",
+			`BO_ 2381841918 M: 43 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+`+nmeaTransport+`BA_ "TransportProtocolType" BO_ 2381841918 "NMEATP";
+`, icd.FastPacketTransport{}, false),
+		Entry("a fast packet of 8 bytes by its TransportProtocolType",
+			`BO_ 2381841918 M: 8 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+`+nmeaTransport+`BA_ "TransportProtocolType" BO_ 2381841918 "NMEATP";
+`, icd.FastPacketTransport{}, false),
+		Entry("J1939 for a long NMEA 2000 group with no TransportProtocolType",
+			`BO_ 2381841918 M: 43 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+`+nmeaTransport, icd.J1939Transport{}, false),
+	)
+
 	It(
 		"Should match a standard message in a J1939 file exactly",
 		func(ctx SpecContext) {
@@ -348,7 +422,10 @@ BA_ "ProtocolType" "J1939";
 				MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
 				"M",
 			)
-			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{ID: 0x100}))
+			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{
+				ID:        0x100,
+				Transport: icd.Transport{Variant: icd.FrameTransport{}},
+			}))
 		},
 	)
 
@@ -367,8 +444,9 @@ BA_ "VFrameFormat" BO_ 2364539904 1;
 				"M",
 			)
 			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{
-				ID:       0x0CF00400,
-				Extended: true,
+				ID:        0x0CF00400,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.FrameTransport{}},
 			}))
 		},
 	)
@@ -385,7 +463,12 @@ BO_ %d M2: 8 Ecu
 			messages := MustSucceed(importFile(ctx, icd.ImportFormatDBC, data))
 			for name, id := range map[string]uint32{"M1": first, "M2": second} {
 				Expect(canIdentifier(messageNamed(messages, name))).To(Equal(
-					icd.CANIdentifier{ID: id, Extended: true, Mask: new(mask)},
+					icd.CANIdentifier{
+						ID:        id,
+						Extended:  true,
+						Mask:      new(mask),
+						Transport: icd.Transport{Variant: icd.FrameTransport{}},
+					},
 				))
 			}
 		},

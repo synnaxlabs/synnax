@@ -30,6 +30,9 @@ NPORT = "nport"
 """The Moxa NPort serial server of the HITL station. Only one test at a time uses its
 ports."""
 
+CAN = "can"
+"""The CAN bus of the HITL station. Only one test at a time opens its adapters."""
+
 SERVER_2 = "server 2"
 """The Linux tower of the HITL station, synnax-server-2. Only one Driver at a time runs
 on it."""

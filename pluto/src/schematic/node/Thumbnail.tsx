@@ -21,12 +21,10 @@ const OUTLINES: Partial<Record<Variant, string>> = {
   gauge: "M4 16A8.5 8.5 0 1 1 16 16M10 10L14 6",
   input: `${FIELD}M6 7V13`,
   off_page_reference: "M1 4H13L19 10L13 16H1Z",
+  readout: `${FIELD}M13 4V16`,
   select: `${FIELD}M7 9L10 12L13 9`,
   setpoint: `${FIELD}M5 10H15M12 7L15 10L12 13`,
-  state_indicator: `${FIELD}M8 10A2.5 2.5 0 1 1 3 10A2.5 2.5 0 1 1 8 10M12 10H16`,
-  string_display: `${FIELD}M5 10H15`,
   text_box: "M2 5H18M2 10H18M2 15H12",
-  value: `${FIELD}M13 4V16`,
 };
 
 export interface ThumbnailProps {

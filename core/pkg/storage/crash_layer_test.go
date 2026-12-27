@@ -19,7 +19,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -98,6 +100,12 @@ const (
 	layerData  cesium.ChannelKey = 2
 )
 
+// layerTypes are the data types of the channels that layerEngine writes.
+var layerTypes = testutil.Types(
+	testutil.Channel{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
+	testutil.Channel{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
+)
+
 // layerEngine maps each commit to samples of one Cesium channel and then to one key of
 // the key-value store, with both stores of a storage layer on one disk.
 type layerEngine struct {
@@ -109,34 +117,16 @@ type layerEngine struct {
 func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, error) {
 	counted := writesFS{FS: fs, writes: w}
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: "data",
-		Version: "0.0.0",
-		KVFS:    pebblefs.New(counted),
-		TSFS:    counted,
+		Dirname:     "data",
+		Version:     "0.0.0",
+		KVFS:        pebblefs.New(counted),
+		TSFS:        counted,
+		LogFileSize: LogFileSize,
 	})
 	if err != nil {
 		return nil, err
 	}
-	e := &layerEngine{fs: fs, layer: layer, stop: GoRun(ctx, layer.Run)}
-	// A crash in the first create can keep the index without the data channel, so the
-	// open creates each channel that the disk lacks.
-	var missing []cesium.Channel
-	for _, ch := range []cesium.Channel{
-		{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
-		{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
-	} {
-		_, err = layer.TS.RetrieveChannel(ctx, ch.Key)
-		switch {
-		case errors.Is(err, cesium.ErrChannelNotFound):
-			missing = append(missing, ch)
-		case err != nil:
-			return nil, errors.Join(err, e.Close(ctx))
-		}
-	}
-	if err = layer.TS.CreateChannel(ctx, missing...); err != nil {
-		return nil, errors.Join(err, e.Close(ctx))
-	}
-	return e, nil
+	return &layerEngine{fs: fs, layer: layer, stop: GoRun(ctx, layer.Run)}, nil
 }
 
 func recordKey(id uint64) []byte {
@@ -152,6 +142,7 @@ func (e *layerEngine) write(
 ) error {
 	w, err := e.layer.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: fr.KeysSlice(),
+		Types:    layerTypes,
 		Clock:    layerIndex,
 		Start:    start,
 	})

@@ -95,10 +95,13 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   if (item == null) return null;
   const { kind, name, locked, pinned } = item;
   const movable = kind === "symbol" || kind === "group";
-  const renameActions =
-    movable && config != null ? Schematic.Layers.renameOf(itemKey, config) : undefined;
   const rename =
-    renameActions == null ? undefined : (n: string) => dispatch(renameActions(n));
+    kind === "lines"
+      ? undefined
+      : (n: string) =>
+          dispatch(
+            Schematic.renameElement(kind === "line" ? "edges" : "nodes", itemKey, n),
+          );
   const handleMouseEnter = () =>
     highlight(kind === "lines" ? (item.lines ?? []) : [itemKey]);
   const handleMouseLeave = () => highlight([]);

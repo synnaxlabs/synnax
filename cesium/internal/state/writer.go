@@ -12,14 +12,13 @@ package state
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
@@ -29,8 +28,13 @@ import (
 )
 
 var (
+	// ErrWriteConflict is returned when a write overlaps existing data.
+	ErrWriteConflict = errors.Wrap(
+		validate.ErrValidation,
+		"write overlaps with existing data in database",
+	)
 	// errConflict is the error of a writer open or a commit that reaches stored data.
-	errConflict = errors.Wrap(domain.ErrWriteConflict, "write conflict")
+	errConflict = errors.Wrap(ErrWriteConflict, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
 	ErrExhausted = errors.New("alignment numbers are exhausted")
@@ -60,13 +64,22 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Clock uint32
+	// Continuing rechecks a clock from PickClocks, with the rule of an idle pick when
+	// Idle is set. Include Clock in Keys.
+	//
+	// [OPTIONAL]
+	Continuing bool
+	// Offers are the offers that PickClocks took when it picked Clock.
+	//
+	// [OPTIONAL]
+	Offers []Offer
 	// Start is the first stamp that the writer may write.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Idle opens the writer with claims that hold no time until ClaimFrom gives them a
-	// start. Start then only picks the open segments that the open takes over. A second
-	// writer that is not bounded still fails to open on a key of an idle one.
+	// start. Start then selects the clock and open segments. A second writer that is
+	// not bounded still fails to open on a key of an idle one.
 	//
 	// [OPTIONAL]
 	Idle bool
@@ -76,7 +89,7 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Bounded bool
 	// Inheriting opens the writer with no claim on a key that another writer that is
-	// not bounded holds, so that a handoff can give it the key. Without Inheriting, the
+	// not bounded holds, so that a move can give it the key. Without Inheriting, the
 	// open fails on such a key.
 	//
 	// [OPTIONAL]
@@ -90,6 +103,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
+	// OnReclaimable is called after a delete that leaves an open segment of the writer
+	// that SealReclaimable takes. It runs on a step of the owner, so it must return at
+	// once.
+	//
+	// [OPTIONAL]
+	OnReclaimable func()
 }
 
 // claim is the time range that a writer may write on one key, or that a delete holds. A
@@ -98,19 +117,34 @@ type WriterConfig struct {
 type claim struct {
 	w          *Writer
 	start, end telem.TimeStamp
-	bounded    bool
-	pinned     bool
+	// since is the first stamp that w can store at since it got the claim. start can go
+	// back before it, to the start of a stretch that w was in before.
+	since   telem.TimeStamp
+	bounded bool
+	pinned  bool
 	// idle is true until ClaimFrom of its writer. An idle claim holds no time.
 	idle bool
 	// withheld is true only inside a call that keeps the claim over samples that its
 	// writer has not committed.
 	withheld bool
+	// cuts is true for a claim of BeginCuts, which deletes and writers wait for.
+	cuts bool
 	// released closes when the delete of a claim with no writer releases it.
 	released chan struct{}
 }
 
+// live reports whether c is the claim or the pin of a writer that is not bounded.
+func (c *claim) live() bool { return c.w != nil && !c.bounded }
+
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return !c.idle && first <= c.end && last >= c.start
+}
+
+// blocks reports whether c blocks d, the claim of a delete of the key of c. The end of
+// a pin moves over the stamps that its writer commits against, so a pin that starts
+// before the end of d blocks it when d is a claim of BeginCuts.
+func (c *claim) blocks(d *claim) bool {
+	return c.reaches(d.start, d.end) || d.cuts && c.pinned && c.start <= d.end
 }
 
 // claimed returns the time range from start to the stamp end, which runs to the end of
@@ -156,18 +190,20 @@ type Writer struct {
 	done chan error
 	// commit is the request of each Commit. The owner's answer is its last use of it.
 	commit commitRequest
-	// ended is the request of each Ended, as commit is of each Commit.
-	ended endedRequest
-	// next is the alignment that Publish set last. It is atomic because the owner reads
-	// it for the Cursor of another writer while the writer writes.
-	next atomic.Uint64
+	// pre holds the preloads of the call in progress.
+	pre preloads
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
-	// last holds the last pointer of the segment of each key that w sealed last. A
-	// commit in the next segment of the key can go on with it.
+	// last holds the last pointer of the segment of each key that w claims and sealed
+	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
+	// withheld holds the keys that the last commit of w withheld.
+	withheld []uint32
+	// sealing holds each segment that w sealed in view and whose Seal may not be
+	// durable yet, in the order of the seals. A take back takes them back too.
+	sealing []*segEntry
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
@@ -179,9 +215,43 @@ type Writer struct {
 	// they stored in it.
 	stretch uint32
 	from    telem.TimeStamp
+	// gained is the latest start of a claim that w got from or after another writer, or
+	// zero with none.
+	gained telem.TimeStamp
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
+}
+
+// lastOf returns the pointer that w stored last for key: the last one in the segment
+// that it holds, or in the one that it sealed last when it stored none since.
+func (w *Writer) lastOf(key uint32) (Pointer, bool) {
+	if seg, ok := w.held[key]; ok {
+		if p, some := seg.vis.Pointers.Last(); some {
+			return p, true
+		}
+	}
+	p, ok := w.last[key]
+	return p, ok
+}
+
+// withheldFrom returns the first stamp that a sample which the last commit of w
+// withheld can have, or telem.TimeStampMax when it withheld none.
+func (w *Writer) withheldFrom() telem.TimeStamp {
+	from := telem.TimeStampMax
+	for _, key := range w.withheld {
+		c, ok := w.claims[key]
+		if !ok {
+			continue
+		}
+		start := c.start
+		// Time can go back between two stretches, but not inside one.
+		if p, some := w.lastOf(key); some && p.Alignment.DomainIndex() == w.stretch {
+			start = max(start, p.Last+1)
+		}
+		from = min(from, start)
+	}
+	return from
 }
 
 // call queues r for the owner and waits for its error.
@@ -192,76 +262,74 @@ func (w *Writer) call(r request) error {
 	return wait(w.s, w.done)
 }
 
-type openRequest struct {
-	w *Writer
-	// released is that of the delete claim that the open waits for, or nil when the
-	// open ran. The owner sets it before it answers.
-	released <-chan struct{}
+// CheckOpen checks admission without taking claims or segments. Set Clock to zero to
+// check the data keys before a lease.
+func (s *State) CheckOpen(ctx context.Context, cfg WriterConfig) error {
+	_, err := s.requestOpen(ctx, cfg, true)
+	return err
 }
 
-func (r *openRequest) fail(err error) { r.w.done <- err }
-
-func (r *openRequest) run(s *State) {
-	var err error
-	r.released, err = s.openWriter(r.w)
-	r.w.done <- err
-}
-
-// OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
+// OpenWriter opens a writer of cfg. It returns ErrClockTaken when a clock selected by
+// PickClocks can no longer continue. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
 // cfg.Drops dropped one of its keys. When its claim of a key it writes or of its clock
 // reaches the claim of a delete, it waits until the delete releases it and tries again.
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
 // inside the claim of another writer, or when the writer is not bounded and another
-// writer that is not bounded holds the key. An idle writer waits for no delete, and its
-// start is not checked. An inheriting writer gets no claim on such a key instead, and
+// writer that is not bounded holds the key. An idle writer skips delete waits and
+// stored range checks. An inheriting writer gets no claim on such a key instead, and
 // Unclaimed returns the refusal of its writes of that key. The writer takes over each
 // open segment of its claimed keys that no writer holds, when it has the same clock,
 // type, and version, and every commit of it is durable. The open queues until Run runs
 // it: when ctx ends first, or during a wait, OpenWriter returns the error of ctx, and
 // the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
+	return s.requestOpen(ctx, cfg, false)
+}
+
+func (s *State) requestOpen(
+	ctx context.Context,
+	cfg WriterConfig,
+	checkOnly bool,
+) (*Writer, error) {
 	w := &Writer{
+		pre:       preloads{ordered: true},
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
-		claims:    map[uint32]*claim{},
-		held:      map[uint32]*segEntry{},
-		types:     map[uint32]uint8{},
-		last:      map[uint32]Pointer{},
+		types:     make(map[uint32]uint8, len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
+	}
+	if !checkOnly {
+		w.claims = map[uint32]*claim{}
+		w.held = map[uint32]*segEntry{}
+		w.last = map[uint32]Pointer{}
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
 	}
-	for {
-		r := &openRequest{w: w}
-		if err := waitFor(ctx, s, r, w.done); err != nil {
-			return nil, err
-		}
-		if r.released == nil {
-			return w, nil
-		}
-		select {
-		case <-r.released:
-		case <-s.exit:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if err := s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
+		return s.openWriter(w, checkOnly)
+	}); err != nil {
+		return nil, err
 	}
+	return w, nil
 }
 
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
-func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
-	released, err := s.admit(w, start, end)
-	if err != nil || released != nil {
+	keys := slices.Collect(maps.Keys(w.types))
+	if !checkOnly || w.cfg.Clock != 0 {
+		keys = append(keys, w.cfg.Clock)
+	}
+	released, err := s.admit(w, keys, start, end)
+	if err != nil || released != nil || checkOnly {
 		return released, err
 	}
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue
@@ -274,6 +342,7 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 			w:       w,
 			start:   start,
 			end:     end,
+			since:   start,
 			bounded: w.cfg.Bounded,
 			pinned:  !written,
 			idle:    w.cfg.Idle && written,
@@ -284,6 +353,7 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
+	s.reserveForOpen(len(w.types))
 	return nil, nil
 }
 
@@ -298,8 +368,16 @@ func (w *Writer) claimFrom(start telem.TimeStamp) (telem.TimeStamp, telem.TimeSt
 // admit checks a claim of w from start to end as an open of w does. It returns the
 // released channel of a delete claim that the claim reaches, before it checks the
 // stored data that the delete changes.
-func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, error) {
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+func (s *State) admit(
+	w *Writer,
+	keys []uint32,
+	start, end telem.TimeStamp,
+) (<-chan struct{}, error) {
+	if w.cfg.Continuing && (s.core.dropped[w.cfg.Clock] > w.cfg.Drops ||
+		!s.core.canContinue(w.cfg.Clock, start) ||
+		w.cfg.Idle && !s.core.endsWithKeys(w.cfg.Clock, keys, w.cfg.Offers)) {
+		return nil, ErrClockTaken
+	}
 	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
 		return nil, err
 	}
@@ -308,9 +386,14 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 	}
 	if !w.cfg.Idle {
 		for _, key := range keys {
-			if released := s.deleting(key, start, end); released != nil {
+			if released := s.core.deleting(key, start, end); released != nil {
 				return released, nil
 			}
+		}
+	}
+	if _, written := w.types[w.cfg.Clock]; !written {
+		if released := s.cutting(w.cfg.Clock, start); released != nil {
+			return released, nil
 		}
 	}
 	return nil, s.checkReach(w, start, end)
@@ -318,10 +401,23 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 
 // deleting returns the released channel of a delete claim on key that reaches start to
 // end, or nil.
-func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{} {
-	if ch := s.core.channels[key]; ch != nil {
+func (c *core) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{} {
+	if ch := c.channels[key]; ch != nil {
 		for _, o := range ch.claims {
 			if o.w == nil && o.reaches(start, end) {
+				return o.released
+			}
+		}
+	}
+	return nil
+}
+
+// cutting returns the released channel of a claim of BeginCuts on clock that can take
+// out stamps against which a writer from start, with a pin on clock, commits, or nil.
+func (s *State) cutting(clock uint32, start telem.TimeStamp) <-chan struct{} {
+	if ch := s.core.channels[clock]; ch != nil {
+		for _, o := range ch.claims {
+			if o.cuts && start <= o.end {
 				return o.released
 			}
 		}
@@ -336,66 +432,98 @@ func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{}
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
 		held, err := s.checkKeyReach(w, k.Key, start, end)
-		if err != nil {
-			return err
+		if err == nil && held != nil && !w.cfg.Inheriting {
+			err = held
 		}
-		if held != nil && !w.cfg.Inheriting {
-			return held
+		if err != nil {
+			return s.missingFirst(w, err)
 		}
 		if held != nil {
 			w.unclaimed[k.Key] = held
 		}
 	}
-	return nil
+	return s.missingFirst(w, nil)
+}
+
+// missingFirst returns errMissing in place of err, the refusal of a step of w, when the
+// preload of w lacks records that the step needs, since those records can change the
+// refusal.
+func (s *State) missingFirst(w *Writer, err error) error {
+	if w.pre.missing {
+		return errMissing
+	}
+	return err
 }
 
 // checkKeyReach returns an error when w, which claims key from start to end, starts
 // inside the stored data of key, or when w is bounded and its claim reaches the claim
 // of another writer on it. When w is not bounded and another writer that is not bounded
-// holds key, it returns that writer's refusal of w as held.
+// holds key, it returns that writer's refusal of w as held, and an inheriting w then
+// skips the check of the stored data.
 func (s *State) checkKeyReach(
 	w *Writer,
 	key uint32,
 	start, end telem.TimeStamp,
 ) (held, err error) {
-	if !w.cfg.Idle {
-		if err = s.checkStored(key, start); err != nil {
+	if !w.cfg.Bounded {
+		if o := s.holder(w, key); o != nil {
+			held = reachError(o, key, start, end)
+		}
+	}
+	// An inheriting w gets the key after its stored data.
+	if !w.cfg.Idle && (held == nil || !w.cfg.Inheriting) {
+		if err = s.checkStored(w, key, start); err != nil {
 			return nil, err
 		}
 	}
 	ch := s.core.channels[key]
-	if ch == nil {
-		return nil, nil
+	if ch == nil || !w.cfg.Bounded || w.cfg.Idle {
+		return held, nil
 	}
 	for _, o := range ch.claims {
-		switch {
-		case o.pinned, o.w == nil, o.w == w:
-		case w.cfg.Bounded:
-			if !w.cfg.Idle && o.reaches(start, start) {
-				return nil, reachError(o, key, start, end)
-			}
-		case !o.bounded:
-			held = reachError(o, key, start, end)
+		if !o.pinned && o.w != nil && o.w != w && o.reaches(start, start) {
+			return nil, reachError(o, key, start, end)
 		}
 	}
-	return held, nil
+	return nil, nil
 }
 
-// checkStored returns an error that wraps validate.ErrValidation when start lies inside
-// the stored data of key.
-func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
+// holder returns the claim on key of a writer other than w that is not bounded, or nil.
+func (s *State) holder(w *Writer, key uint32) *claim {
 	ch := s.core.channels[key]
 	if ch == nil {
 		return nil
 	}
-	if r, ok := ch.occupied(start, start); ok {
+	for _, o := range ch.claims {
+		if !o.pinned && !o.bounded && o.w != nil && o.w != w {
+			return o
+		}
+	}
+	return nil
+}
+
+// startAfter returns the start of the claim on key that w takes from another writer, or
+// after one closed: the start of w, or the end of the newest stored sample of the key
+// when that is later.
+func (w *Writer) startAfter(key uint32) telem.TimeStamp {
+	return max(w.cfg.Start, w.s.core.channel(key).last()+1)
+}
+
+// checkStored returns an error that wraps validate.ErrValidation when start lies inside
+// the stored data of key. It leaves out the part records that w.pre lacks.
+func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error {
+	ch := s.core.channels[key]
+	if ch == nil {
+		return nil
+	}
+	if p, ok := w.pre.overlaps(ch, start, start); ok {
 		return errors.Wrapf(
 			errConflict,
 			"writer of key %d starts at %d, inside its stored data from %d to %d",
 			key,
 			start,
-			r.Start,
-			r.Pointer.Last,
+			p.First,
+			p.Last,
 		)
 	}
 	return nil
@@ -440,6 +568,10 @@ func (c *core) liveIntent(keys []uint32) error {
 // commits are all durable, and whose last stamp is before the start of w, with the
 // clock, data type, and version of w. It takes the segment whose last pointer ends the
 // stretch that the clock keeps, so w can go on with that stretch, or else the first.
+//
+// When w does not write its clock, its commits can go on with a stretch of another
+// writer, and then cover the time since the last pointer of the segment. So the key
+// must store nothing between that pointer and the start.
 func (s *State) takeOver(w *Writer) {
 	for key, t := range w.types {
 		if _, ok := w.unclaimed[key]; !ok {
@@ -453,12 +585,14 @@ func (s *State) takeOver(w *Writer) {
 func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStamp) {
 	kept := s.core.stretches[w.cfg.Clock]
 	end := telem.NewAlignment(kept.Number, kept.Next)
+	_, clocked := w.types[w.cfg.Clock]
 	var taken *segEntry
 	for _, seg := range s.core.channels[key].segs {
 		if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
-			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version ||
+			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version(t) ||
 			!seg.dur.created || seg.dur.length != seg.vis.Length ||
-			!endsBefore(seg.vis, start) {
+			!endsBefore(seg.vis, start) ||
+			(!clocked && s.core.channels[key].storesAfter(seg.vis, start)) {
 			continue
 		}
 		if taken == nil {
@@ -487,30 +621,34 @@ func endsBefore(seg Segment, at telem.TimeStamp) bool {
 	return !ok || p.Last < at
 }
 
+// storesAfter returns true when c can store a sample after the last stamp of seg, which
+// is before at, and before at. Parts give only the newest stamp of c, so it also
+// returns true when they hold a sample at or after at.
+func (c *keyEntry) storesAfter(seg Segment, at telem.TimeStamp) bool {
+	p, ok := seg.Pointers.Last()
+	if !ok {
+		return false
+	}
+	i := after(c.next.order, at-1)
+	return c.next.PartedLast > p.Last ||
+		(i > 0 && c.visible(c.next.order[i-1]).Last > p.Last)
+}
+
 // Held returns the open segment that w holds for key, and false when it holds none. It
 // returns the error of a failed or closed state.
 func (w *Writer) Held(key uint32) (Segment, bool, error) {
-	r := &heldRequest{w: w, key: key}
-	if err := w.call(r); err != nil {
-		return Segment{}, false, err
-	}
-	return r.seg, r.ok, nil
-}
-
-type heldRequest struct {
-	w   *Writer
-	key uint32
-	seg Segment
-	ok  bool
-}
-
-func (r *heldRequest) fail(err error) { r.w.done <- err }
-
-func (r *heldRequest) run(*State) {
-	if seg, ok := r.w.held[r.key]; ok {
-		r.seg, r.ok = seg.vis, true
-	}
-	r.w.done <- nil
+	var (
+		held Segment
+		ok   bool
+	)
+	err := w.ask(func() error {
+		var seg *segEntry
+		if seg, ok = w.held[key]; ok {
+			held = seg.vis
+		}
+		return nil
+	})
+	return held, ok, err
 }
 
 type segmentRequest struct {
@@ -596,7 +734,7 @@ func (s *State) newSegment(r *segmentRequest) {
 	seg := &segEntry{key: r.key, holder: r.w, vis: Segment{
 		ID:       id,
 		Clock:    r.w.cfg.Clock,
-		Version:  s.cfg.Version,
+		Version:  s.cfg.Version(r.dataType),
 		DataType: r.dataType,
 	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
 	s.core.addSegment(seg)
@@ -647,7 +785,40 @@ func (s *State) reserveAhead() {
 			leading,
 		)
 	}
-	if next == l {
+	s.appendReserve(next, before)
+}
+
+// reserveForOpen appends a Reserve at the open of a writer of keys when none is in
+// flight and the room below the durable limits is less than a segment of each key,
+// one more, and an alignment number. The Reserve gives out at most laterBlock values,
+// so the first write of a writer of more than 1,023 keys can still wait for a second
+// one. The open does not wait for the Reserve.
+func (s *State) reserveForOpen(keys int) {
+	l := s.core.limits
+	if s.core.reserved != l {
+		return
+	}
+	next, before := l, s.blocks
+	if room(s.nextID, l.Segments) < uint64(keys)+1 {
+		s.blocks.segments++
+		next.Segments = max(l.Segments, s.nextID) +
+			min(max(firstBlock, uint64(keys)+1), laterBlock)
+	}
+	leading := uint64(telem.LeadingDomain)
+	if l.Alignments < leading && room(s.nextAlign, l.Alignments) == 0 {
+		s.blocks.alignments++
+		next.Alignments = min(
+			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			leading,
+		)
+	}
+	s.appendReserve(next, before)
+}
+
+// appendReserve appends a Reserve that raises the limits to next, unless next equals
+// the durable limits. A refusal of it restores the blocks to before.
+func (s *State) appendReserve(next Limits, before blocks) {
+	if next == s.core.limits {
 		return
 	}
 	s.core.reserved, s.refusedBlocks = next, before
@@ -687,6 +858,8 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
+	s.endCheck(r.records, r.err)
+	s.endReplace(r.records, r.err)
 	reserve := false
 	var e log.Entry
 	for _, rec := range r.records {
@@ -721,9 +894,9 @@ func (r *refusedRequest) run(s *State) {
 // refused delete ends, with err. The first refused Seal of a segment that no writer
 // holds and no pointer uses goes back to the log at once, in an entry that may use the
 // delete reserve, since it frees a file. The state logs any other refused Seal again
-// with the delete that empties its segment, or else in the first entry of the next log.
-// A refused Seal of a key with a live delete intent waits for the Drop of the key.
-// Refused returns at once.
+// with a delete that empties its segment or leaves it worth a rewrite, or else in the
+// first entry of the next log. A refused Seal of a key with a live delete intent waits
+// for the Drop of the key. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -738,12 +911,15 @@ func (w *Writer) NewAlignment() (uint32, error) {
 	return uint32(r.number), nil
 }
 
-// Backfill names a record of a Commit and a channel of it that held a later sample.
+// Backfill names a record of a Commit and a channel that may hold a later sample.
 type Backfill struct {
 	// Commit is the index of the record in the commits of the call.
 	Commit int
 	// Key is the key of the channel.
 	Key uint32
+	// Uncertain means that only the upper bound in parts is later. Check the parts
+	// for a later sample before reporting a history change.
+	Uncertain bool
 }
 
 type commitRequest struct {
@@ -768,26 +944,35 @@ func (r *commitRequest) run(s *State) {
 // time. After the first commit of w, commit each stretch that w took before w takes the
 // next. Commit returns an error that wraps validate.ErrValidation when a record
 // overlaps stored data of a key, a claim.HeldError of the key, which also wraps
-// validate.ErrValidation, when a record reaches the claim of another writer or a
-// delete, or when the stamps that it needs of the clock reach the claim of a delete,
-// and another error when a record breaks a value rule.
+// validate.ErrValidation, when a record reaches the claim of another writer, and
+// another error when a record breaks a value rule. When a record, or a stamp of the
+// clock that it needs, reaches the claim of a delete, Commit waits until that delete
+// ends and tries again.
 //
-// For each record, Commit returns the channels that already held a sample after its
-// last stamp, in the order of commits and of their slots. A later sample of the same
-// call does not count. The result is valid until the next Commit.
+// Commit returns the channels that may already hold a sample after each record, in
+// commit and slot order. Later samples of this call do not count. The result is valid
+// until the next Commit.
 func (w *Writer) Commit(
 	withheld []uint32,
 	commits ...*log.Commit,
 ) ([]Backfill, error) {
-	w.commit = commitRequest{
-		w:         w,
-		withheld:  withheld,
-		commits:   commits,
-		backfills: w.commit.backfills,
-	}
-	err := w.call(&w.commit)
-	w.commit.withheld, w.commit.commits = nil, nil
-	if err != nil {
+	if err := w.s.retry(context.Background(), func() (<-chan struct{}, error) {
+		w.commit = commitRequest{
+			w:         w,
+			withheld:  withheld,
+			commits:   commits,
+			backfills: w.commit.backfills,
+		}
+		err := w.s.preloaded(&w.pre, func() error { return w.call(&w.commit) })
+		w.commit.withheld, w.commit.commits = nil, nil
+		if err == nil {
+			return nil, nil
+		}
+		if deleting, ok := errors.AsType[deletingError](err); ok {
+			return deleting.released, nil
+		}
+		return nil, err
+	}); err != nil {
 		return nil, err
 	}
 	return w.commit.backfills, nil
@@ -819,6 +1004,13 @@ func (w *Writer) enters(number uint32, first telem.TimeStamp) bool {
 	}
 }
 
+// deletingError is the answer to a commit that reaches the claim of a delete, which
+// closes released when it ends.
+type deletingError struct{ released <-chan struct{} }
+
+// Error implements error.
+func (deletingError) Error() string { return "commit reaches a delete in flight" }
+
 // grown is the visible view of a segment that the records of a commit in check leave.
 // changed is true once a record grows it.
 type grown struct {
@@ -847,7 +1039,7 @@ func (s *State) grownView(seg *segEntry) *grown {
 }
 
 // checkVisible checks c against the views that the records before it leave, and grows
-// those views by c.
+// those views by c. It leaves out the stored data whose part records w.pre lacks.
 func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if err := s.core.checkCommit(c); err != nil {
 		return err
@@ -873,25 +1065,13 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			first = min(first, p.Last+1)
 		}
 		ch := s.core.channels[seg.key]
-		// The claim of an open writer names its holder, so it comes before the stored
-		// data that the writer committed.
-		for _, o := range ch.claims {
-			if o.w != w && !o.pinned && o.reaches(first, last) {
-				return errors.Wrapf(
-					o.held(seg.key, claimed(first, last), true),
-					"commit of key %d from %d to %d reaches the claim of %s from %d",
-					seg.key,
-					first,
-					last,
-					o.owner(),
-					o.start,
-				)
-			}
+		if err := ch.checkClaims(w, first, last); err != nil {
+			return err
 		}
-		if r, ok := ch.occupied(first, last); ok {
+		if p, ok := w.pre.overlaps(ch, first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, r.Start,
-				r.Pointer.Last)
+				"its stored data from %d to %d", seg.key, first, last, p.First,
+				p.Last)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
@@ -907,33 +1087,70 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if _, written := w.types[clock]; written {
 		return nil
 	}
-	// The pin of the clock keeps a delete from the stamps of the commit only when it
-	// reaches them before the delete claims them.
-	for _, o := range s.core.channels[clock].claims {
-		if o.w == nil && o.reaches(telem.TimeStamp(c.First), last) {
-			return errors.Wrapf(
-				o.held(clock, claimed(telem.TimeStamp(c.First), last), true),
-				"commit against the stamps of clock %d from %d to %d reaches the "+
-					"claim of a delete from %d",
-				clock,
-				c.First,
-				last,
-				o.start,
-			)
-		}
+	if err := s.core.channels[clock].checkDeleteClaims(
+		telem.TimeStamp(c.First),
+		last,
+	); err != nil {
+		return err
 	}
-	return s.checkStamps(clock, c)
+	return s.checkStamps(w, c)
 }
 
-// checkStamps refuses c, a commit of data against the stored stamps of clock, unless
-// the visible pointers of clock hold a stamp for each of its samples, with its first
-// and last stamps at its ends.
-func (s *State) checkStamps(clock uint32, c *log.Commit) error {
+// checkClaims refuses a commit of w to c from first to last when it reaches the claim
+// of another writer, and returns a deletingError when it reaches that of a delete. The
+// claim of an open writer names its holder, so it comes before the stored data that the
+// writer committed.
+func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
+	for _, o := range c.claims {
+		if o.w == w || o.pinned || !o.reaches(first, last) {
+			continue
+		}
+		if o.w == nil {
+			return deletingError{released: o.released}
+		}
+		return errors.Wrapf(
+			o.held(c.next.Key, claimed(first, last), true),
+			"commit of key %d from %d to %d reaches the claim of %s from %d",
+			c.next.Key,
+			first,
+			last,
+			o.owner(),
+			o.start,
+		)
+	}
+	return nil
+}
+
+// checkDeleteClaims returns a deletingError when a commit against the stamps of the
+// clock c from first to last reaches the claim of a delete. The pin of the clock keeps
+// a delete from the stamps of the commit only when it reaches them before the delete
+// claims them.
+func (c *keyEntry) checkDeleteClaims(first, last telem.TimeStamp) error {
+	for _, o := range c.claims {
+		if o.w == nil && o.reaches(first, last) {
+			return deletingError{released: o.released}
+		}
+	}
+	return nil
+}
+
+// checkStamps refuses c, a commit of w against the stored stamps of its clock, unless
+// the visible pointers of the clock hold a stamp for each of its samples, with its
+// first and last stamps at its ends. It passes c when w.pre lacks the part records of
+// the clock.
+func (s *State) checkStamps(w *Writer, c *log.Commit) error {
+	clock := w.cfg.Clock
 	a, first, last := telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
 		telem.TimeStamp(c.Last)
-	if ch := s.core.channels[clock]; ch != nil &&
-		ch.holds(s.core.segments, a, c.Samples, first, last, false) {
-		return nil
+	if ch := s.core.channels[clock]; ch != nil {
+		pl, loaded := w.pre.of(ch, first, last)
+		if !loaded {
+			return nil
+		}
+		ok, old := ch.holds(s.core.segments, a, c.Samples, first, last, false, pl)
+		if ok {
+			return s.checkShared(w, c, old)
+		}
 	}
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
@@ -947,6 +1164,40 @@ func (s *State) checkStamps(clock uint32, c *log.Commit) error {
 	)
 }
 
+// checkShared refuses c, a commit of w, when a key of c holds a sample at one of the
+// alignments of c in a pointer that reaches old, the span of the pointers of unchecked
+// clock segments that hold the stamps of c. Such a pointer of the key can end below the
+// stamp of one of its samples, so the time test of checkVisible misses it. It skips
+// each key whose part records w.pre lacks, so that one load brings them all.
+func (s *State) checkShared(w *Writer, c *log.Commit, old span) error {
+	if old.first > old.last {
+		return nil
+	}
+	a := telem.Alignment(c.Alignment)
+	for _, slot := range c.Slots {
+		ch := s.core.channels[s.core.segments[slot.Segment].key]
+		pl, loaded := w.pre.of(ch, old.first, old.last)
+		if !loaded {
+			continue
+		}
+		if p, ok := ch.sharing(a, c.Samples, old, pl); ok {
+			return errors.Wrapf(
+				errConflict,
+				"commit of %d samples at alignment %d: key %d holds the sample at "+
+					"alignment %d in its pointer from %d to %d, on clock stamps with no "+
+					"check yet",
+				c.Samples,
+				uint64(a),
+				ch.next.Key,
+				uint64(max(a, p.Alignment)),
+				p.First,
+				p.Last,
+			)
+		}
+	}
+	return nil
+}
+
 // commitVisible makes the records of r visible when each passes its check, and fills
 // the backfills of r. It changes nothing when one fails.
 func (s *State) commitVisible(r *commitRequest) error {
@@ -955,9 +1206,12 @@ func (s *State) commitVisible(r *commitRequest) error {
 	last := telem.TimeStampMin
 	for _, c := range commits {
 		if err := s.checkVisible(w, c); err != nil {
-			return err
+			return s.missingFirst(w, err)
 		}
 		last = max(last, telem.TimeStamp(c.Last))
+	}
+	if w.pre.missing {
+		return errMissing
 	}
 	// entered is the start of the earliest stretch that the commits go into.
 	entered := telem.TimeStampMax
@@ -970,10 +1224,13 @@ func (s *State) commitVisible(r *commitRequest) error {
 		}
 	}
 	w.withhold(r.withheld)
+	w.withheld = append(w.withheld[:0], r.withheld...)
 	for _, cl := range w.claims {
 		switch {
-		case cl.pinned || cl.withheld:
-			cl.start, cl.withheld = min(cl.start, entered), false
+		case cl.withheld:
+			cl.start, cl.withheld = min(cl.start, entered, w.from), false
+		case cl.pinned:
+			cl.start = min(cl.start, entered)
 		case entered < telem.TimeStampMax:
 			cl.start = w.from
 		default:
@@ -992,8 +1249,18 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
-			if s.core.channels[seg.key].visSpan.last > telem.TimeStamp(c.Last) {
-				r.backfills = append(r.backfills, Backfill{Commit: i, Key: seg.key})
+			if start.first < w.gained {
+				cl := w.claims[seg.key]
+				cl.start = min(cl.start, start.first)
+				cl.since = min(cl.since, start.first)
+			}
+			ch, last := s.core.channels[seg.key], telem.TimeStamp(c.Last)
+			if ch.last() > last {
+				r.backfills = append(r.backfills, Backfill{
+					Commit:    i,
+					Key:       seg.key,
+					Uncertain: ch.visSpan.last <= last,
+				})
 			}
 		}
 	}
@@ -1017,38 +1284,17 @@ func (s *State) publishGrown() {
 	}
 }
 
-type sealRequest struct {
-	w    *Writer
-	key  uint32
-	seal log.Seal
-}
-
-func (r *sealRequest) fail(err error) { r.w.done <- err }
-
-func (r *sealRequest) run(s *State) {
-	seg, ok := r.w.held[r.key]
-	if !ok {
-		r.w.done <- errors.Wrapf(
-			validate.ErrValidation,
-			"writer holds no open segment of key %d",
-			r.key,
-		)
-		return
-	}
-	r.seal = s.sealVisible(r.w, seg)
-	s.core.channels[r.key].publish()
-	r.w.done <- nil
-}
-
 // sealVisible seals seg in the visible view, takes it from w, and returns its Seal,
 // which w logs.
 func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
-	if p, ok := seg.vis.Pointers.Last(); ok {
-		w.last[seg.key] = p
-	}
+	w.keepLast(seg)
+	w.sealing = slices.DeleteFunc(w.sealing, func(o *segEntry) bool {
+		return !s.sealPending(o)
+	})
+	w.sealing = append(w.sealing, seg)
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -1060,40 +1306,48 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 // the Seal that the caller logs. It returns an error that wraps validate.ErrValidation
 // when w holds no open segment of key.
 func (w *Writer) Seal(key uint32) (log.Seal, error) {
-	r := &sealRequest{w: w, key: key}
-	if err := w.call(r); err != nil {
-		return log.Seal{}, err
-	}
-	return r.seal, nil
-}
-
-type sealEmptyRequest struct {
-	w     *Writer
-	seals []log.Seal
-}
-
-func (r *sealEmptyRequest) fail(err error) { r.w.done <- err }
-
-func (r *sealEmptyRequest) run(s *State) {
-	for _, seg := range r.w.held {
-		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 {
-			r.seals = append(r.seals, s.sealVisible(r.w, seg))
-			s.core.channels[seg.key].publish()
+	var seal log.Seal
+	err := w.ask(func() error {
+		seg, ok := w.held[key]
+		if !ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"writer holds no open segment of key %d",
+				key,
+			)
 		}
-	}
-	sortSeals(r.seals)
-	r.w.done <- nil
+		seal = w.s.sealVisible(w, seg)
+		w.s.core.channels[key].publish()
+		return nil
+	})
+	return seal, err
 }
 
-// SealEmpty seals each open segment that w holds with committed bytes but no visible
-// pointer, as a delete that empties the segment leaves it, and returns their Seals,
-// which the caller logs.
-func (w *Writer) SealEmpty() ([]log.Seal, error) {
-	r := &sealEmptyRequest{w: w}
-	if err := w.call(r); err != nil {
-		return nil, err
-	}
-	return r.seals, nil
+// SealReclaimable seals each open segment that w holds, but not for a key of keep, when
+// deletes left it with no visible pointer, or with enough dead bytes for a rewrite. It
+// returns their Seals, which the caller logs, in rising order of segment, and the keys
+// of keep with such a segment.
+func (w *Writer) SealReclaimable(keep set.Set[uint32]) ([]log.Seal, []uint32, error) {
+	var (
+		seals []log.Seal
+		kept  []uint32
+	)
+	err := w.ask(func() error {
+		for _, seg := range w.held {
+			switch {
+			case !w.s.core.shrinks(seg):
+			case keep.Contains(seg.key):
+				kept = append(kept, seg.key)
+			default:
+				seals = append(seals, w.s.sealVisible(w, seg))
+				w.s.core.channels[seg.key].publish()
+			}
+		}
+		sortSeals(seals)
+		slices.Sort(kept)
+		return nil
+	})
+	return seals, kept, err
 }
 
 // Taken is the time range of the samples of a key that a take back took out of the
@@ -1105,34 +1359,17 @@ type Taken struct {
 	TimeRange telem.TimeRange
 }
 
-type takeBackRequest struct {
-	w *Writer
-	// unknown is true when the log may hold the entry that the take back covers.
-	unknown bool
-	seals   []log.Seal
-	taken   []Taken
-}
-
-func (r *takeBackRequest) fail(err error) { r.w.done <- err }
-
-func (r *takeBackRequest) run(s *State) {
-	r.seals, r.taken = s.takeBack(r.w, r.unknown)
-	r.w.done <- nil
-}
-
 // TakeBack takes the samples that no durable record covers out of the visible view of
-// every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs, and the samples it took, in key order. It also takes
-// such samples out of each segment of a writer that pins the clock of w and needs the
-// stamps that w took back, and returns them with its own. A segment with no durable
-// Create leaves the state for OnDead instead. A writer calls it after a failed segment
-// sync or a refused entry, with no entry of its own in the log queue.
+// every segment that w holds, and of every segment that w sealed with a Seal that is
+// not durable yet, seals each at its durable length, and returns their Seals, which
+// the caller logs, and the samples it took, in key order. It returns no Seal that the
+// state holds after a refusal. It also takes such samples out of each segment of a
+// writer that pins the clock of w and needs the stamps that w took back, and returns
+// them with its own. A segment with no durable Create leaves the state for OnDead
+// instead. A writer calls it after a failed segment sync or a refused entry, with no
+// entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
-	r := &takeBackRequest{w: w}
-	if err := w.call(r); err != nil {
-		return nil, nil, err
-	}
-	return r.seals, r.taken, nil
+	return w.takeBack(false)
 }
 
 // TakeBackUnknown takes back as TakeBack does after a failed log sync, which leaves
@@ -1141,23 +1378,51 @@ func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 // the replay at the next start names it or the orphan pass removes it. No Seal goes to
 // the log.
 func (w *Writer) TakeBackUnknown() ([]Taken, error) {
-	r := &takeBackRequest{w: w, unknown: true}
-	if err := w.call(r); err != nil {
-		return nil, err
-	}
-	return r.taken, nil
+	_, taken, err := w.takeBack(true)
+	return taken, err
+}
+
+// takeBack takes back as TakeBack does, or as TakeBackUnknown when the log may hold the
+// entry that the take back covers.
+func (w *Writer) takeBack(unknown bool) ([]log.Seal, []Taken, error) {
+	var (
+		seals []log.Seal
+		taken []Taken
+	)
+	err := w.ask(func() error {
+		seals, taken = w.s.takeBack(w, unknown)
+		return nil
+	})
+	return seals, taken, err
 }
 
 func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 	var (
-		seals = make([]log.Seal, 0, len(w.held))
-		taken []Taken
+		seals   = make([]log.Seal, 0, len(w.held)+len(w.sealing))
+		taken   []Taken
+		sealing = w.sealing
 	)
+	// The sealed segments come first, in the order of their seals, so the last pointer
+	// of each key ends at its newest segment.
+	w.sealing = nil
+	for _, seg := range sealing {
+		if !s.sealPending(seg) {
+			continue
+		}
+		if tr, ok := undurable(seg); ok {
+			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
+		}
+		seals = s.takeBackSealed(w, seg, unknown, seals)
+	}
 	for _, seg := range w.held {
 		if tr, ok := undurable(seg); ok {
 			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
 		}
 		seals = s.takeBackSegment(w, seg, unknown, seals)
+	}
+	if unknown {
+		// No Seal goes to the log, so none is pending.
+		w.sealing = nil
 	}
 	taken = append(taken, s.pullBack(w, taken)...)
 	sortSeals(seals)
@@ -1208,13 +1473,65 @@ func (s *State) takeBackSegment(
 		ch.toDurable(seg)
 		seals = append(seals, s.sealVisible(w, seg))
 	}
-	ch.checkViews()
-	if gone {
-		ch.publishCut()
-	} else {
-		ch.publish()
-	}
+	ch.publishBack(gone)
 	return seals
+}
+
+// sealPending reports whether seg, which a writer sealed in view, is still in the state
+// with no durable Seal.
+func (s *State) sealPending(seg *segEntry) bool {
+	return !seg.dur.sealed && s.core.segments[seg.vis.ID] == seg
+}
+
+// takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
+// back to its durable view, keeps it sealed there, and appends its Seal at the durable
+// length to seals. It appends none when unknown is true or the state holds a refused
+// Seal of seg, which the state then logs at the new length. A segment with no durable
+// Create leaves the state instead, unless unknown is true.
+func (s *State) takeBackSealed(
+	w *Writer,
+	seg *segEntry,
+	unknown bool,
+	seals []log.Seal,
+) []log.Seal {
+	ch := s.core.channels[seg.key]
+	gone := seg.vis.Length > seg.dur.length
+	if !seg.dur.created && !unknown {
+		s.discard(seg)
+	} else {
+		ch.toDurable(seg)
+		resealDurable(w, ch, seg)
+		if !unknown && !seg.sealDue {
+			seals = append(seals, log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
+			w.sealing = append(w.sealing, seg)
+		}
+	}
+	ch.publishBack(gone)
+	return seals
+}
+
+// resealDurable puts seg, a segment of ch that w sealed in view and that is back at its
+// durable view, back in the sealed views, and keeps its last pointer for the next
+// segment of w.
+func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
+	ch.reseal(seg)
+	w.keepLast(seg)
+}
+
+// keepLast keeps the last pointer of seg, which w sealed, for the next segment of its
+// key. It keeps none for a key that w gave to another writer, which can store samples
+// after that pointer before w claims the key again.
+func (w *Writer) keepLast(seg *segEntry) {
+	if _, claims := w.claims[seg.key]; !claims {
+		return
+	}
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 }
 
 func sortSeals(seals []log.Seal) {
@@ -1235,7 +1552,7 @@ type switchRequest struct{ generation uint64 }
 // a refused one: the new log can hold the Drop of the key first, and the Drop takes the
 // segments out.
 func (r *switchRequest) run(s *State) {
-	snap := s.core.snapshot()
+	snap := s.core.switchHead(r.generation)
 	var (
 		seals []log.Seal
 		kept  []*segEntry
@@ -1319,7 +1636,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 func (s *State) discard(seg *segEntry) {
 	s.core.channels[seg.key].remove(seg)
 	s.core.removeSegment(seg)
-	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
+	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key, File: seg.vis.File})
 }
 
 // Switch queues the switch of the state to the log of generation, which the log owner
@@ -1332,31 +1649,6 @@ func (s *State) discard(seg *segEntry) {
 // for a later writer to take over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
-}
-
-type closeRequest struct {
-	w    *Writer
-	kept Stretch
-}
-
-func (r *closeRequest) fail(err error) { r.w.done <- err }
-
-func (r *closeRequest) run(s *State) {
-	for key, c := range r.w.claims {
-		ch := s.core.channels[key]
-		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
-	}
-	s.unpin(r.w)
-	for _, seg := range r.w.held {
-		seg.holder = nil
-	}
-	if o, ok := s.core.stretches[r.w.cfg.Clock]; r.kept.Number != 0 &&
-		(!ok || r.kept.Last > o.Last) {
-		s.core.stretches[r.w.cfg.Clock] = r.kept
-	}
-	clear(r.w.held)
-	clear(r.w.claims)
-	r.w.done <- nil
 }
 
 // Stretch is the stretch of a clock that a later writer session may go on with.
@@ -1386,37 +1678,36 @@ func (w *Writer) extends(s Stretch) bool {
 	return ok && endsAt(seg.vis, telem.NewAlignment(s.Number, s.Next))
 }
 
-type continueRequest struct {
-	w         *Writer
-	first     telem.TimeStamp
-	samples   int64
-	stretch   Stretch
-	continues bool
-}
-
-func (r *continueRequest) fail(err error) { r.w.done <- err }
-
-func (r *continueRequest) run(s *State) {
-	kept := s.core.stretches[r.w.cfg.Clock]
-	delete(s.core.stretches, r.w.cfg.Clock)
-	if uint64(kept.Next)+uint64(r.samples) <= math.MaxUint32 {
-		r.stretch = kept
+// continueStretch answers Continue in one step of the owner.
+func (s *State) continueStretch(
+	w *Writer,
+	first telem.TimeStamp,
+	samples int64,
+) (Stretch, bool, error) {
+	var stretch Stretch
+	kept := s.core.stretches[w.cfg.Clock]
+	if uint64(kept.Next)+uint64(samples) <= math.MaxUint32 {
+		stretch = kept
 	}
-	gap := r.stretch.Last + 1
-	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
-		s.free(r.w, gap, r.first-1)
-	if r.continues {
-		r.w.number = r.stretch.Number
-		for _, c := range r.w.claims {
+	gap := stretch.Last + 1
+	continues := stretch.continues(first) && w.extends(stretch) &&
+		s.free(w, gap, first-1)
+	if continues && w.pre.missing {
+		return Stretch{}, false, errMissing
+	}
+	delete(s.core.stretches, w.cfg.Clock)
+	if continues {
+		w.number = stretch.Number
+		for _, c := range w.claims {
 			c.start = min(c.start, gap)
 		}
 	}
-	r.w.done <- nil
+	return stretch, continues, nil
 }
 
 // free returns true when no stored pointer of a key of w, and no claim of another
-// writer or of a delete on it, reaches [first, last]. A pin of a writer of data on its
-// clock guards only against a delete, so it does not count.
+// writer or of a delete on it, reaches [first, last]. It skips pins and part records
+// that w.pre lacks.
 func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 	if first > last {
 		return true
@@ -1426,7 +1717,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 		if ch == nil {
 			continue
 		}
-		if _, ok := ch.overlaps(first, last, false); ok {
+		if _, ok := w.pre.overlaps(ch, first, last); ok {
 			return false
 		}
 		for _, o := range ch.claims {
@@ -1445,266 +1736,300 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 // writer or of a delete lies between them. The claims of w then start right after that
 // last stamp. The clock keeps no stretch until the next CloseKeeping.
 func (w *Writer) Continue(first telem.TimeStamp, n int64) (Stretch, bool, error) {
-	r := &continueRequest{w: w, first: first, samples: n}
-	if err := w.call(r); err != nil {
-		return Stretch{}, false, err
-	}
-	return r.stretch, r.continues, nil
+	var (
+		stretch   Stretch
+		continues bool
+	)
+	err := w.s.preloaded(&w.pre, func() error {
+		return w.ask(func() (err error) {
+			stretch, continues, err = w.s.continueStretch(w, first, n)
+			return err
+		})
+	})
+	return stretch, continues, err
 }
 
-// Publish records a as the alignment of the next stamp of the clock that w writes, for
-// the Cursor of another writer. A zero a records none. It does not wait for the owner.
-func (w *Writer) Publish(a telem.Alignment) { w.next.Store(uint64(a)) }
-
-type cursorRequest struct {
-	w      *Writer
-	at     telem.TimeStamp
-	cursor telem.Alignment
-	ok     bool
+// passClaim moves the claim of w on key, which both writers list, to to.
+func passClaim(w, to *Writer, key uint32) {
+	c := w.claims[key]
+	start, end := to.claimFrom(to.startAfter(key))
+	refusal := heldBy(
+		to,
+		key,
+		claimed(start, end),
+		claimed(c.start, c.end),
+		false,
+	)
+	w.unclaimed[key] = refusal
+	c.w, c.start, c.end, c.since, c.idle = to, start, end, start, to.cfg.Idle
+	to.gained = max(to.gained, start)
+	to.claims[key] = c
+	delete(w.claims, key)
+	delete(to.unclaimed, key)
 }
 
-func (r *cursorRequest) fail(err error) { r.w.done <- err }
-
-func (r *cursorRequest) run(s *State) {
-	if ch := s.core.channels[r.w.cfg.Clock]; ch != nil {
-		for _, c := range ch.claims {
-			if c.w != nil && c.w != r.w && !c.pinned && c.reaches(r.at, r.at) {
-				r.cursor = telem.Alignment(c.w.next.Load())
-				r.ok = r.cursor != 0
-				break
-			}
-		}
-	}
-	r.w.done <- nil
-}
-
-// Cursor returns the alignment of the next stamp of the other writer whose claim on the
-// clock of w reaches at, as that writer published it, and true. It returns false when
-// no such writer published one.
-func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
-	r := &cursorRequest{w: w, at: at}
-	if err := w.call(r); err != nil {
-		return 0, false, err
-	}
-	return r.cursor, r.ok, nil
-}
-
-type endedRequest struct {
-	w      *Writer
-	number uint32
-	gap    telem.TimeRange
-	ended  bool
-}
-
-func (r *endedRequest) fail(err error) { r.w.done <- err }
-
-func (r *endedRequest) run(s *State) {
-	r.ended = s.core.stretches[r.w.cfg.Clock].Number != r.number
-	if ch := s.core.channels[r.w.cfg.Clock]; r.ended && ch != nil {
-		for _, c := range ch.claims {
-			if c.w == nil || c.pinned {
-				continue
-			}
-			if c.w.number == r.number ||
-				(!r.gap.IsZero() && c.reaches(r.gap.Start, r.gap.End-1)) {
-				r.ended = false
-				break
-			}
-		}
-	}
-	r.w.done <- nil
-}
-
-// Ended returns true when no writer of the clock of w can stamp the stretch with
-// alignment number n again, and none claims a time in gap: no open writer of the clock
-// took n last, and the clock keeps no stretch n for its next session. A later open or
-// handoff can still claim a time in gap. A zero gap holds no time. A writer that ends
-// its stretch counts as a writer of n until it takes another number, so Ended can
-// return false for a stretch that has ended, but never true for one that has not.
-func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
-	w.ended = endedRequest{w: w, number: n, gap: gap}
-	if err := w.call(&w.ended); err != nil {
-		return false, err
-	}
-	return w.ended.ended, nil
-}
-
-type handToRequest struct {
-	w, to *Writer
-	// released is that of the delete claim that the move waits for, and moved is true
-	// once the claims of w moved. The owner sets both before it answers.
-	released <-chan struct{}
-	moved    bool
-}
-
-func (r *handToRequest) fail(err error) { r.w.done <- err }
-
-func (r *handToRequest) run(s *State) {
-	var err error
-	r.released, r.moved, err = s.handTo(r.w, r.to)
-	r.w.done <- err
-}
-
-// handTo moves every claim of w, and each open segment that w holds, to to, which
-// claims them from its start, or from its ClaimFrom while it is idle, after the checks
-// of an open of to. It moves nothing when w holds a pin or is bounded, when to does not
-// write a key of w or claims it, or when a segment of w does not end before the start
-// of to.
-func (s *State) handTo(w, to *Writer) (<-chan struct{}, bool, error) {
+// moveTo moves the claims of MoveTo. It returns the released channel of a delete claim
+// that the move has to wait for, and false when it moves nothing.
+func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
 	// Another writer that is not bounded can claim the keys of a bounded w, and the
 	// move would then give each key two claims that are not bounded.
-	if w.pin != nil || w.cfg.Bounded {
+	if w.cfg.Bounded || to.cfg.Bounded {
 		return nil, false, nil
 	}
-	if err := s.core.liveIntent(slices.Collect(maps.Keys(w.claims))); err != nil {
+	if err := s.core.liveIntent(keys); err != nil {
 		return nil, false, err
 	}
-	start, end := to.claimFrom(to.cfg.Start)
-	for key := range w.claims {
-		_, writes := to.types[key]
-		if _, claims := to.claims[key]; !writes || claims {
+	for _, key := range keys {
+		c, ok := w.claims[key]
+		if !ok || c.pinned {
+			return nil, false, nil
+		}
+		if _, ok = to.claims[key]; ok {
 			return nil, false, nil
 		}
 		if to.cfg.Idle {
 			continue
 		}
-		if released := s.deleting(key, start, end); released != nil {
+		start, end := to.claimFrom(to.startAfter(key))
+		if released := s.core.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
-		if err := s.checkStored(key, start); err != nil {
-			return nil, false, err
+	}
+	for _, key := range keys {
+		start := to.startAfter(key)
+		passClaim(w, to, key)
+		delete(w.last, key)
+		if _, held := to.held[key]; !held {
+			s.takeOverKey(to, key, to.types[key], start)
 		}
 	}
-	for _, seg := range w.held {
-		if !endsBefore(seg.vis, start) {
-			return nil, false, nil
-		}
-	}
-	for key, c := range w.claims {
-		w.unclaimed[key] = heldBy(
-			to,
-			key,
-			claimed(start, end),
-			claimed(c.start, c.end),
-			false,
-		)
-		c.w, c.start, c.end, c.bounded = to, start, end, to.cfg.Bounded
-		c.idle = to.cfg.Idle
-		to.claims[key] = c
-		delete(to.unclaimed, key)
-	}
-	clear(w.claims)
-	for key, seg := range w.held {
-		seg.holder = to
-		to.held[key] = seg
-	}
-	clear(w.held)
 	return nil, true, nil
 }
 
-// HandTo moves every claim of w, and each open segment that w holds, to to, which
-// writes each key of w and claims it from its start, or from its ClaimFrom while it is
-// idle. It checks and waits as an open of to does, and returns the errors of that open.
-// It returns false, and moves nothing, when w holds a pin or is bounded, when to does
-// not write a key of w or claims it, or when a segment of w does not end before the
-// start of to. After a move, Unclaimed returns the refusal of a write of each moved key
-// on w. Neither writer may be in use during HandTo.
-func (w *Writer) HandTo(ctx context.Context, to *Writer) (bool, error) {
-	for {
-		r := &handToRequest{w: w, to: to}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
-			return false, err
-		}
-		if r.released == nil {
-			return r.moved, nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return false, ctx.Err()
-		}
+// MoveTo moves the claim of w on each of keys to to, a writer of another clock that
+// lists them and claims none of them, as an inheriting open of to does. Each claim
+// starts at the start of to, or after the newest stored sample of the key when that is
+// later, or at the ClaimFrom of to while it is idle. w keeps the open segment of each
+// key, which it still seals or releases at Close. When to holds no open segment of a
+// key, it takes one over as an open does. MoveTo waits for deletes, and fails on a live
+// delete intent, as an open of to does. It never fails for stored data: each commit of
+// to checks it. It returns false, and moves nothing, when w or to is bounded, when w
+// does not claim one of keys, or when to claims one. After a move, Unclaimed returns
+// the refusal of a write of each moved key on w. Neither writer may be in use during
+// MoveTo.
+func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
+	var moved bool
+	err := w.s.admitted(ctx, nil, w.done, func() (<-chan struct{}, error) {
+		var (
+			released <-chan struct{}
+			err      error
+		)
+		released, moved, err = w.s.moveTo(w, to, keys)
+		return released, err
+	})
+	return moved, err
+}
+
+// claimFree gives w a claim on each of keys that no other writer holds, after it waits
+// as an open of w does, and renews the refusal of each other one.
+func (s *State) claimFree(
+	w *Writer,
+	keys []uint32,
+) (claimed []uint32, released <-chan struct{}, err error) {
+	if err = s.core.liveIntent(keys); err != nil {
+		return nil, nil, err
 	}
+	for _, key := range keys {
+		start, end := w.claimFrom(w.startAfter(key))
+		if o := s.holder(w, key); o != nil {
+			w.unclaimed[key] = reachError(o, key, start, end)
+			continue
+		}
+		if !w.cfg.Idle {
+			if released = s.core.deleting(key, start, end); released != nil {
+				return nil, released, nil
+			}
+		}
+		claimed = append(claimed, key)
+	}
+	for _, key := range claimed {
+		ch := s.core.channel(key)
+		start, end := w.claimFrom(w.startAfter(key))
+		c := &claim{w: w, start: start, end: end, since: start, idle: w.cfg.Idle}
+		w.gained = max(w.gained, start)
+		w.claims[key] = c
+		ch.claims = append(ch.claims, c)
+		delete(w.unclaimed, key)
+		s.takeOverKey(w, key, w.types[key], start)
+	}
+	return claimed, nil, nil
+}
+
+// ClaimFree claims each of keys, which w writes and does not claim, that no other
+// writer holds now, and returns those. Each claim starts at the start of w, or after
+// the newest stored sample of the key when that is later. ClaimFree waits for deletes,
+// and fails on a live delete intent, as an open of w does. It never fails for stored
+// data: each commit of w checks it. It takes over the open segment of each key that it
+// claims, as an open does. Unclaimed then returns the current refusal of each other
+// key.
+func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error) {
+	var claimed []uint32
+	err := w.s.admitted(ctx, nil, w.done, func() (<-chan struct{}, error) {
+		var (
+			released <-chan struct{}
+			err      error
+		)
+		claimed, released, err = w.s.claimFree(w, keys)
+		return released, err
+	})
+	return claimed, err
+}
+
+// ClockHeld returns the refusal of a TakeClock of w at first by another writer that
+// holds the clock, or nil when none holds it.
+func (w *Writer) ClockHeld(first telem.TimeStamp) (held, err error) {
+	err = w.ask(func() error {
+		if o := w.s.holder(w, w.cfg.Clock); o != nil {
+			start, end := w.claimFrom(first)
+			held = reachError(o, w.cfg.Clock, start, end)
+		}
+		return nil
+	})
+	return held, err
 }
 
 // Unclaimed returns the refusal of a write of key, which another writer claims, or nil
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
 
-type claimFromRequest struct {
-	w     *Writer
-	first telem.TimeStamp
-	// released is that of the delete claim that the claim waits for, or nil when the
-	// claim ran. The owner sets it before it answers.
-	released <-chan struct{}
-}
-
-func (r *claimFromRequest) fail(err error) { r.w.done <- err }
-
-func (r *claimFromRequest) run(s *State) {
-	r.released = s.claimFrom(r.w, r.first)
-	r.w.done <- nil
-}
-
-// claimFrom gives the idle claims of w the start first, or returns the released channel
-// of a delete claim that one of them would reach.
-func (s *State) claimFrom(w *Writer, first telem.TimeStamp) <-chan struct{} {
+// claimFrom gives the idle claims of w the start first, and moves each claim of w that
+// starts after first back to first. It returns the released channel of a delete claim
+// that one of them would reach, or the refusal of a move that reaches the claim of
+// another writer that is not bounded.
+func (s *State) claimFrom(
+	w *Writer,
+	first telem.TimeStamp,
+) (<-chan struct{}, error) {
 	start, end := w.claimFrom(first)
 	for key, c := range w.claims {
+		from, to := start, end
 		if !c.idle {
+			if first >= c.start {
+				continue
+			}
+			from, to = first, c.start-1
+		}
+		if released := s.core.deleting(key, from, to); released != nil {
+			return released, nil
+		}
+	}
+	for key, c := range w.claims {
+		if c.idle || first >= c.start {
 			continue
 		}
-		if released := s.deleting(key, start, end); released != nil {
-			return released
+		if o := s.holder(w, key); o != nil && o.reaches(first, c.start-1) {
+			return nil, reachError(o, key, first, c.start-1)
 		}
 	}
 	for _, c := range w.claims {
 		if c.idle {
-			c.start, c.end, c.idle = start, end, false
+			c.start, c.end, c.since, c.idle = start, end, start, false
+			continue
 		}
+		c.start, c.since = min(c.start, first), min(c.since, first)
 	}
-	// A later HandTo gives w the claims of another writer from here.
-	w.cfg.Start, w.cfg.Idle = first, false
-	return nil
+	// A later MoveTo gives w the claims of another writer from here.
+	if w.cfg.Idle || first < w.cfg.Start {
+		w.cfg.Start, w.cfg.Idle = first, false
+	}
+	return nil, nil
 }
 
 // ClaimFrom gives the claims of w, which opened idle, the start first. Call it before
 // the first write of w, so that no other writer can commit over samples that w has not
-// committed. It waits for each delete that the claims would reach. A claim that reaches
-// the claim of another writer, or stored data, fails the commit of w that reaches it.
+// committed. For a writer that has a start, it moves each claim that starts after first
+// back to first, so a first write before the start holds its time. It waits for each
+// delete that the claims would reach. A move that reaches the claim of another writer
+// that is not bounded fails with a claim.HeldError of the key, and changes nothing. A
+// claim that reaches a bounded claim of another writer, or stored data, fails the
+// commit of w that reaches it.
 func (w *Writer) ClaimFrom(ctx context.Context, first telem.TimeStamp) error {
-	for {
-		r := &claimFromRequest{w: w, first: first}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
-			return err
+	return w.s.admitted(ctx, nil, w.done, func() (<-chan struct{}, error) {
+		return w.s.claimFrom(w, first)
+	})
+}
+
+// TakenError is the refusal of samples whose time range reaches stored data, or the
+// claim of a bounded writer.
+type TakenError struct {
+	// Key is the channel that holds the data or the claim.
+	Key uint32
+	// First and Last are the ends of the data or the claim.
+	First, Last telem.TimeStamp
+}
+
+func (e TakenError) Error() string {
+	return fmt.Sprintf(
+		"%s: key %d is taken from %d to %d", errConflict, e.Key, e.First, e.Last,
+	)
+}
+
+func (TakenError) Unwrap() error { return errConflict }
+
+// room returns the first stamp after last that stored data of a key of w or the claim
+// of a bounded writer on one holds, or telem.TimeStampMax when there is none. It
+// returns a TakenError when one of them reaches the range from first to last.
+func (s *State) room(w *Writer, first, last telem.TimeStamp) (telem.TimeStamp, error) {
+	room := telem.TimeStampMax
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
 		}
-		if r.released == nil {
-			return nil
+		for _, o := range ch.claims {
+			if !o.bounded || o.pinned || o.idle || o.w == nil || o.w == w {
+				continue
+			}
+			if o.reaches(first, last) {
+				return 0, TakenError{Key: key, First: o.start, Last: o.end}
+			}
+			if o.start > last {
+				room = min(room, o.start)
+			}
 		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return ctx.Err()
+		if ch.last() < first {
+			continue
 		}
+		if p, ok := w.pre.overlaps(ch, first, last); ok {
+			return 0, s.missingFirst(w, TakenError{
+				Key: key, First: p.First, Last: p.Last,
+			})
+		}
+		room = min(room, w.pre.next(ch, first, last))
 	}
+	return room, s.missingFirst(w, nil)
 }
 
-type takeClockRequest struct {
-	w        *Writer
-	first    telem.TimeStamp
-	dataType uint8
-	// released is that of the delete claim that the take waits for, or nil when the
-	// take ran. The owner sets it before it answers.
-	released <-chan struct{}
-}
-
-func (r *takeClockRequest) fail(err error) { r.w.done <- err }
-
-func (r *takeClockRequest) run(s *State) {
-	var err error
-	r.released, err = s.takeClock(r.w, r.first, r.dataType)
-	r.w.done <- err
+// ClaimFor is ClaimFrom for a write of samples from first to last. It returns the first
+// stamp after last that stored data of a key of w, or the claim of a bounded writer on
+// one, holds, or telem.TimeStampMax. While w holds its claims, no other writer stores
+// data before that stamp. ClaimFor fails with a TakenError, and moves no claim, when
+// such data or such a claim reaches the time of the write.
+func (w *Writer) ClaimFor(
+	ctx context.Context,
+	first, last telem.TimeStamp,
+) (telem.TimeStamp, error) {
+	var room telem.TimeStamp
+	if err := w.s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
+		var err error
+		if room, err = w.s.room(w, first, last); err != nil {
+			return nil, err
+		}
+		return w.s.claimFrom(w, first)
+	}); err != nil {
+		return 0, err
+	}
+	return room, nil
 }
 
 // takeClock claims the clock of w from first, after the checks of an open of the clock
@@ -1719,18 +2044,18 @@ func (s *State) takeClock(
 		return nil, err
 	}
 	start, end := w.claimFrom(first)
-	if released := s.deleting(w.cfg.Clock, start, end); released != nil {
+	if released := s.core.deleting(w.cfg.Clock, start, end); released != nil {
 		return released, nil
 	}
 	held, err := s.checkKeyReach(w, w.cfg.Clock, start, end)
 	if err == nil {
 		err = held
 	}
-	if err != nil {
+	if err = s.missingFirst(w, err); err != nil {
 		return nil, err
 	}
 	w.pin = w.claims[w.cfg.Clock]
-	c := &claim{w: w, start: start, end: end, bounded: w.cfg.Bounded}
+	c := &claim{w: w, start: start, end: end, since: start, bounded: w.cfg.Bounded}
 	w.claims[w.cfg.Clock] = c
 	ch := s.core.channel(w.cfg.Clock)
 	ch.claims = append(ch.claims, c)
@@ -1751,30 +2076,9 @@ func (w *Writer) TakeClock(
 	first telem.TimeStamp,
 	dataType uint8,
 ) error {
-	for {
-		r := &takeClockRequest{w: w, first: first, dataType: dataType}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
-			return err
-		}
-		if r.released == nil {
-			return nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
-type unpinRequest struct{ w *Writer }
-
-func (r *unpinRequest) fail(err error) { r.w.done <- err }
-
-func (r *unpinRequest) run(s *State) {
-	s.unpin(r.w)
-	r.w.done <- nil
+	return w.s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
+		return w.s.takeClock(w, first, dataType)
+	})
 }
 
 // unpin releases the pin of w, when it holds one.
@@ -1791,37 +2095,43 @@ func (s *State) unpin(w *Writer) {
 // Unpin releases the pin of the clock that w kept at TakeClock. Call it once the
 // commits of w before TakeClock, and their stamps, are durable. A later Unpin, and an
 // Unpin of a writer with no pin, change nothing.
-func (w *Writer) Unpin() error { return w.call(&unpinRequest{w: w}) }
+func (w *Writer) Unpin() error {
+	return w.ask(func() error {
+		w.s.unpin(w)
+		return nil
+	})
+}
 
 // Close releases the claims and the pin of w, and the open segments it holds, which a
 // later writer may take over. Call it once the last entry of w is durable.
-func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+func (w *Writer) Close() error { return w.CloseKeeping(Stretch{}) }
 
 // CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
 // later session to go on with, unless s has no number or the clock keeps a stretch
 // whose last stamp is not before that of s. Call it only when every alignment of s that
 // w gave out is committed.
 func (w *Writer) CloseKeeping(s Stretch) error {
-	return w.call(&closeRequest{w: w, kept: s})
+	return w.ask(func() error {
+		w.s.closeWriter(w, s)
+		return nil
+	})
 }
 
-type claimedRequest struct {
-	snap    *Snapshot
-	claimed set.Set[uint32]
-	done    chan error
-}
-
-func (r *claimedRequest) fail(err error) { r.done <- err }
-
-func (r *claimedRequest) run(s *State) {
-	r.snap = s.core.snapshot()
-	r.claimed = set.New[uint32]()
-	for _, key := range r.snap.Intents {
-		if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
-			r.claimed.Add(key)
-		}
+func (s *State) closeWriter(w *Writer, kept Stretch) {
+	for key, c := range w.claims {
+		ch := s.core.channels[key]
+		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 	}
-	r.done <- nil
+	s.unpin(w)
+	for _, seg := range w.held {
+		seg.holder = nil
+	}
+	if o, ok := s.core.stretches[w.cfg.Clock]; kept.Number != 0 &&
+		(!ok || kept.Last > o.Last) {
+		s.core.stretches[w.cfg.Clock] = kept
+	}
+	clear(w.held)
+	clear(w.claims)
 }
 
 // Claimed returns the durable state, as Snapshot does, and the keys of its intents that
@@ -1829,12 +2139,18 @@ func (r *claimedRequest) run(s *State) {
 // a delete claims. It reads both at one point, so a writer that closes after its last
 // entry is durable shows in one of them.
 func (s *State) Claimed() (*Snapshot, set.Set[uint32], error) {
-	r := &claimedRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, nil, err
-	}
-	return r.snap, r.claimed, nil
+	var (
+		snap    *Snapshot
+		claimed set.Set[uint32]
+	)
+	err := s.ask(func() error {
+		snap, claimed = s.core.snapshot(), set.New[uint32]()
+		for _, key := range snap.Intents {
+			if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
+				claimed.Add(key)
+			}
+		}
+		return nil
+	})
+	return snap, claimed, err
 }

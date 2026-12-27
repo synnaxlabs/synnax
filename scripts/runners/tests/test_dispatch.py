@@ -9,13 +9,11 @@
 
 from pathlib import Path
 
-import pytest
 import synnax as sy
 
-from common import Channels, channel_name
-from conftest import ChannelStore, Client, Streamer
+from common import channel_name
+from conftest import ChannelStore, Client, Streamer, disabled_log
 from dispatch import READ_TIMEOUT, REFRESH, Handlers, Listener
-from log import Log
 from registry import RunnerRegistry
 
 FIRST = "ubuntu-build-bot-i-0f44"
@@ -57,21 +55,9 @@ def listener(client: Core, *, registry: Path, commands: Handlers) -> Listener:
     return Listener(
         client=client,
         commands=commands,
-        log=Log(
-            client=client,
-            channels=Channels(client=client, enabled=False),
-            channel="log",
-        ),
+        log=disabled_log(client),
         registry=registry,
     )
-
-
-@pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the listener sleeps for, which take no time."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
 
 
 class TestListener:

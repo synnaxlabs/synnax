@@ -10,9 +10,6 @@
 package lsp_test
 
 import (
-	"strings"
-	"time"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
@@ -102,13 +99,6 @@ var _ = Describe("Hover", func() {
 			uint32(4),
 			"authority",
 			"control authority",
-		),
-		Entry(
-			"inline",
-			"stage main() { inline watch(500) }",
-			uint32(15),
-			"inline",
-			"Runs a copy of a stage or sequence in this place",
 		),
 	)
 
@@ -1011,14 +1001,13 @@ func add() {a i32, b i32} i32 {
 		It(
 			"should provide hover for global variables from GlobalResolver",
 			func(ctx SpecContext) {
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, symbol.Symbol{
 						Name: "myGlobal",
 						Type: types.I32(),
 						Kind: symbol.KindVariable,
 					})
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				OpenArcDocument(
 					server,
@@ -1034,8 +1023,9 @@ func add() {a i32, b i32} i32 {
 		)
 
 		Describe("Dashed names", func() {
-			newServer := func(allowDashedNames bool) *lsp.Server {
-				server := MustSucceed(lsp.New(lsp.Config{
+			newServer := func() *lsp.Server {
+				GinkgoHelper()
+				server, _ := SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(
 							nil,
@@ -1056,29 +1046,14 @@ func add() {a i32, b i32} i32 {
 							},
 						)
 					},
-					AllowDashedNames: allowDashedNames,
-				}))
-				server.SetClient(&MockClient{})
+				})
 				return server
 			}
 
-			It("should hover the whole dashed name", func(ctx SpecContext) {
-				server = newServer(true)
-				OpenArcDocument(
-					server,
-					ctx,
-					uri,
-					"func test() i32 {\n    return ox-pt-1\n}",
-				)
-				hover := Hover(server, ctx, uri, 1, 15)
-				Expect(hover).ToNot(BeNil())
-				Expect(HoverContents(hover)).To(ContainSubstring("ox-pt-1"))
-			})
-
 			It(
-				"should split a dashed name when dashed names are off",
+				"should read a name with a dash as a subtraction",
 				func(ctx SpecContext) {
-					server = newServer(false)
+					server = newServer()
 					OpenArcDocument(
 						server,
 						ctx,
@@ -1095,7 +1070,7 @@ func add() {a i32, b i32} i32 {
 			DescribeTable(
 				"should split where the lexer splits",
 				func(ctx SpecContext, expr string, char uint32) {
-					server = newServer(true)
+					server = newServer()
 					OpenArcDocument(
 						server,
 						ctx,
@@ -1114,25 +1089,10 @@ func add() {a i32, b i32} i32 {
 				Entry("before a spaced minus", "pt - 1", uint32(11)),
 			)
 
-			It(
-				"should look up a name with many dashes in linear time",
-				func(ctx SpecContext) {
-					server = newServer(true)
-					name := strings.Repeat("a-", 10_000) + "a"
-					OpenArcDocument(server, ctx, uri, name)
-					start := time.Now()
-					Expect(Hover(server, ctx, uri, 0, uint32(len(name)-1))).To(BeNil())
-					Expect(
-						time.Since(start),
-					).To(BeNumerically("<", 100*time.Millisecond))
-				},
-				SpecTimeout(10*time.Second),
-			)
-
 			DescribeTable(
 				"should not resolve a unit suffix as a symbol",
 				func(ctx SpecContext, expr string, char uint32) {
-					server = newServer(true)
+					server = newServer()
 					OpenArcDocument(
 						server,
 						ctx,
@@ -1150,12 +1110,11 @@ func add() {a i32, b i32} i32 {
 
 	Describe("Qualified Module Identifiers", func() {
 		It("Should provide hover for qualified module function", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{
+			server, _ = SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil)
 				},
-			}))
-			server.SetClient(&MockClient{})
+			})
 
 			content := "import time\n\nfunc test() i64 {\n    return time.now()\n}"
 			OpenArcDocument(server, ctx, uri, content)
@@ -1165,12 +1124,11 @@ func add() {a i32, b i32} i32 {
 		})
 
 		It("Should not provide hover for invalid module prefix", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{
+			server, _ = SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil)
 				},
-			}))
-			server.SetClient(&MockClient{})
+			})
 
 			content := "func test() {\n    fake.nonexistent()\n}"
 			OpenArcDocument(server, ctx, uri, content)
@@ -1196,10 +1154,9 @@ func add() {a i32, b i32} i32 {
 				sources := map[string]string{
 					"lib.m": "\n\n// returns one\nexport func f() i64 {\n    return 1\n}",
 				}
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-				}))
-				server.SetClient(&MockClient{})
+				})
 				content := "import lib.m\n\n// unrelated note\n\n" +
 					"interval(period=100ms) -> m.f()"
 				OpenArcDocument(server, ctx, uri, content)
@@ -1216,10 +1173,9 @@ func add() {a i32, b i32} i32 {
 				sources := map[string]string{
 					"lib": "export func fa() {}\nfunc fb() {}",
 				}
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-				}))
-				server.SetClient(&MockClient{})
+				})
 				content := "import (lib)\n\nfunc test() {\n    lib.fa()\n}"
 				OpenArcDocument(server, ctx, uri, content)
 				hover := Hover(server, ctx, uri, 3, 5) // l|ib
@@ -1445,14 +1401,13 @@ func add() {a i32, b i32} i32 {
 		)
 
 		It("should tokenize channel variables as channel type", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 				return NewRoot(nil, symbol.Symbol{
 					Name: "sensorData",
 					Type: types.Chan(types.F64()),
 					Kind: symbol.KindChannel,
 				})
-			}}))
-			server.SetClient(&MockClient{})
+			}})
 
 			OpenArcDocument(server, ctx, uri, "func test() { x := sensorData }")
 			tokens := SemanticTokens(server, ctx, uri)

@@ -51,3 +51,11 @@ class WriteConfig(task.StartConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class ScanConfig(task.KeyedConfig):
+    """Configures the CAN scan task, which carries no settings."""
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)

@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -19,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,6 +30,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			db             *cesium.DB
 			idx, num, str  cesium.ChannelKey
 			keys, readKeys []cesium.ChannelKey
+			types          map[cesium.ChannelKey]telem.DataType
 		)
 		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
@@ -38,17 +39,16 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			return strings.Repeat(prefix, n%7) + strconv.Itoa(n)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, xfs.NewMem())
 			idx, num = GenerateChannelKey(), GenerateChannelKey()
 			str = GenerateChannelKey()
 			keys = []cesium.ChannelKey{idx, num, str}
 			readKeys = []cesium.ChannelKey{num, str}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: num, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-			)).To(Succeed())
+			types = testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: num, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+			)
 		})
 		// write writes the samples from to to with prefix in one writer, in commits of
 		// per samples.
@@ -58,6 +58,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				Channels: keys,
 				Clock:    idx,
 				Start:    telem.TimeStamp(from) * telem.SecondTS,
+				Types:    types,
 			}))
 			for start := from; start <= to; start += per {
 				var (
@@ -116,6 +117,10 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 					Channels: readKeys,
 				}))
 			}
+			// A read that stays open across each delete and write reads the newest
+			// state at each seek.
+			kept := openIter()
+			DeferCleanup(func() { Expect(kept.Close()).To(Succeed()) })
 			reads := []func() ([]int64, []string){
 				func() ([]int64, []string) {
 					return samples(MustSucceed(db.Read(
@@ -129,6 +134,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 					defer func() { Expect(iter.Close()).To(Succeed()) }()
 					return readIter(iter)
 				},
+				func() ([]int64, []string) { return readIter(kept) },
 			}
 			wantNums := make([]int64, 0, 10)
 			wantStrs := make([]string, 0, 10)
@@ -151,21 +157,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				wantStrs = append(wantStrs, value("a", n))
 			}
 			expectRead(wantNums, wantStrs)
-			// A delete that cuts the stamps of the clock of an open read freezes the
-			// read: it keeps the samples of its last load until it closes.
-			held := openIter()
-			DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
-			first := slices.Clone(wantNums)
-			firstStrs := slices.Clone(wantStrs)
-			expectHeld := func() {
-				GinkgoHelper()
-				nums, strs := readIter(held)
-				Expect(nums).To(Equal(first))
-				Expect(strs).To(Equal(firstStrs))
-			}
-			expectHeld()
-
-			Expect(db.DeleteTimeRange(ctx, keys, (12 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (12 * telem.SecondTS).Range(
 				16*telem.SecondTS,
 			))).To(Succeed())
 			write(ctx, "bbb", 12, 15, 3)
@@ -173,18 +165,15 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				wantNums[n-10], wantStrs[n-10] = int64(3000+n), value("bbb", n)
 			}
 			expectRead(wantNums, wantStrs)
-			expectHeld()
 
-			Expect(db.DeleteTimeRange(ctx, keys, (10 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (10 * telem.SecondTS).Range(
 				20*telem.SecondTS,
 			))).To(Succeed())
 			expectRead(nil, nil)
-			expectHeld()
 			write(ctx, "c", 10, 19, 2)
 			for n := 10; n <= 19; n++ {
 				wantNums[n-10], wantStrs[n-10] = int64(1000+n), value("c", n)
 			}
 			expectRead(wantNums, wantStrs)
-			expectHeld()
 		})
 	})

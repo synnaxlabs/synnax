@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { scale, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -413,17 +413,17 @@ describe("against a live Core", () => {
   const client = createTestClient();
 
   it("should produce calendar ticks from timestamps read off the Core", async () => {
-    const [index, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const start = new TimeStamp(new Date(2026, 7, 24));
     const end = new TimeStamp(new Date(2026, 8, 5));
     const step = TimeSpan.hours(6).valueOf();
     const timestamps: bigint[] = [];
     for (let t = start.valueOf(); t < end.valueOf(); t += step) timestamps.push(t);
     const values = timestamps.map((_, i) => Math.sin(i / 8));
-    await client.write(start, { [index.key]: timestamps, [data.key]: values });
+    await client.write(start, { time: timestamps, [data.key]: values });
 
-    const frame = await client.read(new TimeRange(start, end), [index.key]);
-    const series = frame.get(index.key);
+    const frame = await client.read(new TimeRange(start, end), [data.key]);
+    const series = frame.time(data.key);
     expect(series.length).toBe(timestamps.length);
 
     const ticks = axis.newTickFactory({ type: "time" }).create({

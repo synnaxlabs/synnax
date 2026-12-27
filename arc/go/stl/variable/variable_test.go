@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/variable"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -56,7 +57,7 @@ func registerState(ctx SpecContext) *node.ProgramState {
 		}},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(analyzed))
 }
 
@@ -103,7 +104,7 @@ func exprReadState(ctx SpecContext) *node.ProgramState {
 		},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(analyzed))
 }
 
@@ -434,7 +435,7 @@ var _ = Describe("Variable", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				ss = MustSucceed(node.New(analyzed))
 				sv, sf = ss.Node("v"), ss.Node("f")
 			})
@@ -613,7 +614,7 @@ var _ = Describe("Variable", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				ps := MustSucceed(node.New(analyzed))
 				vNode, feeder := ps.Node("v"), ps.Node("d")
 				cfg := node.Config{

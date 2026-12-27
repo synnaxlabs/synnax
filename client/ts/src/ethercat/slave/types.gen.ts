@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { etherCATMaster } from "@/ethercat/master";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -448,6 +449,7 @@ export type Where = {
   productCode?: filter.Ordered<z.ZodNumber>;
   master?: filter.Set<typeof etherCATMaster.keyZ>;
   rack?: filter.Set<typeof rack.keyZ>;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -465,6 +467,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     master: filter.setZ(etherCATMaster.keyZ).optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** projects matches the slaves in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -626,18 +630,17 @@ const slaveZSchema = z.object({
   opMode: zod.nullToUndefined(opModeChoiceZ),
   /** startupParameters are the CoE objects the Driver writes to the slave in PRE-OP. */
   startupParameters: startupParameterZ.array().default(() => []),
-  /** readIndex is the index channel of the channels that the slave reads into. */
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  /**
-   * writeStateIndex is the index channel of the state channels of the slave's outputs.
-   */
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** readBindings are the channels of the input entries. */
   readBindings: readBindingZ.array().default(() => []),
   /** writeBindings are the channels of the output entries. */
   writeBindings: writeBindingZ.array().default(() => []),
   /** status is the current operational status of the slave. */
   status: statusZ.optional(),
+  /**
+   * project is the project that holds the slave. Absent when the slave is global. A
+   * slave of a master in a project is always in that project.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type SlaveZSchema = typeof slaveZSchema;
 export interface SlaveZ extends SlaveZSchema {}

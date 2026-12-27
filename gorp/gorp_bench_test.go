@@ -232,40 +232,16 @@ func BenchmarkRetrieveByKeys(b *testing.B) {
 	b.Run("int32_key_no_table", func(b *testing.B) {
 		b.Run("n=1", func(b *testing.B) {
 			db := setupBenchDB(b)
-			ctx := b.Context()
 			keys := populateEntries(b, db, 1)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				var results []benchEntry
-				if err := gorp.BindValues(
-					gorp.NewRetrieve[int32, *benchEntry]().
-						Where(gorp.MatchKeys[int32, *benchEntry](keys...)),
-					&results,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchRetrieveKeys(b, db, gorp.NewRetrieve[int32, *benchEntry], keys)
 		})
 	})
 	b.Run("int32_key", func(b *testing.B) {
 		for _, size := range crudSizes {
 			b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 				t, db := openBenchTable[int32, *benchEntry](b)
-				ctx := b.Context()
 				keys := populateEntries(b, db, size)
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					var results []benchEntry
-					if err := gorp.BindValues(
-						t.NewRetrieve().
-							Where(gorp.MatchKeys[int32, *benchEntry](keys...)),
-						&results,
-					).Exec(ctx, db); err != nil {
-						b.Fatal(err)
-					}
-				}
+				benchRetrieveKeys(b, db, t.NewRetrieve, keys)
 			})
 		}
 	})
@@ -273,23 +249,31 @@ func BenchmarkRetrieveByKeys(b *testing.B) {
 		for _, size := range crudSizes {
 			b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 				t, db := openBenchTable[string, *benchStringEntry](b)
-				ctx := b.Context()
 				keys := populateStringEntries(b, db, size)
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					var results []benchStringEntry
-					if err := gorp.BindValues(
-						t.NewRetrieve().
-							Where(gorp.MatchKeys[string, *benchStringEntry](keys...)),
-						&results,
-					).Exec(ctx, db); err != nil {
-						b.Fatal(err)
-					}
-				}
+				benchRetrieveKeys(b, db, t.NewRetrieve, keys)
 			})
 		}
 	})
+}
+
+// benchRetrieveKeys times a retrieve of keys from db into a slice of values.
+func benchRetrieveKeys[K gorp.Key, T any, E interface {
+	*T
+	gorp.Entry[K]
+}](b *testing.B, db *gorp.DB, newRetrieve func() gorp.Retrieve[K, E], keys []K) {
+	b.Helper()
+	ctx := b.Context()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var results []T
+		if err := gorp.BindValues(
+			newRetrieve().Where(gorp.MatchKeys[K, E](keys...)),
+			&results,
+		).Exec(ctx, db); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 // BenchmarkRetrieveByKey exercises the single-entry Retrieve path

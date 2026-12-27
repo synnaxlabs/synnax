@@ -11,6 +11,7 @@ import "@/platform/multiedit/Sections.css";
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Notation, Staleness } from "@synnaxlabs/pluto";
 import { notation } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
@@ -37,7 +38,7 @@ export const ColorsSection = ({
   </Form.Section>
 );
 
-export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
+export interface StalenessSectionProps extends SectionProps {
   /** The timeout in nanoseconds. */
   timeout?: number;
   /** Whether the timeouts differ across the elements, so the field shows Mixed. */
@@ -45,16 +46,14 @@ export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
   onTimeoutChange: (value: number) => void;
 }
 
-/** Edits the staleness timeout of several elements, below the fields in children. */
+/** Edits the staleness timeout of several elements. */
 export const StalenessSection = ({
-  children,
   timeout,
   mixed = false,
   onTimeoutChange,
   actions,
 }: StalenessSectionProps): ReactElement => (
   <Form.Section title="Staleness" actions={actions}>
-    {children}
     <Input.Item label="Timeout" align="start" padHelpText={false}>
       <Input.TimeSpan
         inline
@@ -103,3 +102,18 @@ export const NumberFormatSection = ({
     </Input.Item>
   </Form.Section>
 );
+
+export interface ReachProps {
+  /** How many elements the section edits. */
+  count: number;
+  /** How many elements the selection holds. */
+  total: number;
+}
+
+/** Tells how many of the selected elements a section edits, when not all of them. */
+export const Reach = ({ count, total }: ReachProps): ReactElement | null =>
+  count < total ? (
+    <Text.Text level="small" color={9}>
+      {count} of {total}
+    </Text.Text>
+  ) : null;

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -28,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -100,7 +100,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged records of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Pump station")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedRecordsKVKey(key))).Error().
@@ -116,7 +117,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(records[0].ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Pump station"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("pump"))
 		},
@@ -136,7 +137,7 @@ var _ = Describe("ICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		level := MustBeOk(p, ok).Fields[0]
+		level := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -162,11 +163,7 @@ var _ = Describe("WriteICDMigration", func() {
 	)
 	BeforeEach(func() {
 		names, asked = map[uuid.UUID]string{}, nil
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		ins = alamos.New("test", alamos.WithLogger(MustSucceed(alamos.NewLogger(
-			alamos.LoggerConfig{ZapLogger: zap.New(core)},
-		))))
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		lookup = func(
 			_ context.Context,
 			_ gorp.Tx,
@@ -222,7 +219,8 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should move the staged channels of each config into targets of an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedChannelsKVKey(key))).Error().
@@ -237,7 +235,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(t.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(t.Message.Message).To(Equal(ic.Messages[0].Key))
 			Expect(logs.FilterMessage("changed a Kafka task field to v1").All()).To(
@@ -271,7 +269,7 @@ var _ = Describe("WriteICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		value := MustBeOk(p, ok).Fields[0]
+		value := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

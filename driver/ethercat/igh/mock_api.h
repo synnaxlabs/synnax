@@ -238,6 +238,8 @@ public:
     mutable int resets = 0;
     mutable bool released = false;
     mutable bool deactivated = false;
+    /// @brief how many SDO uploads got no master, which libethercat dereferences.
+    mutable int uploads_without_master = 0;
     /// @brief the times that master_application_time got, in call order.
     mutable std::vector<uint64_t> app_times;
     /// @brief the times that master_sync_reference_clock_to got, in call order.
@@ -549,7 +551,7 @@ public:
     }
 
     int master_sdo_upload(
-        ec_master_t *,
+        ec_master_t *master,
         uint16_t position,
         uint16_t index,
         uint8_t sub_index,
@@ -558,6 +560,10 @@ public:
         size_t *result_size,
         uint32_t *abort_code
     ) const override {
+        if (master == nullptr) {
+            this->uploads_without_master++;
+            return -EFAULT;
+        }
         const auto &slave = this->slaves.at(position);
         if (reading(slave)) return -EIO;
         const std::pair key{index, sub_index};

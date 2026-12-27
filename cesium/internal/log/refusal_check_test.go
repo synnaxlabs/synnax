@@ -18,23 +18,28 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Log refusal check", func() {
-	// start starts a log whose next log is never ready, so it refuses what does not fit
-	// in it, and returns its close, which expects Run to return nil.
+	// start starts a log whose next log fails each Prepare, as on a full disk, so it
+	// refuses what does not fit in it, and returns its close, which expects Run to
+	// return nil.
 	start := func() (*log.Log, func()) {
 		GinkgoHelper()
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
-		l := MustSucceed(log.Start(log.Config{
-			FS:            fs,
-			Executor:      goExec,
-			OnDurable:     noDurable,
-			OnRefused:     func([]log.Record, error) {},
-			Prepare:       func(uint64) {},
+		var l *log.Log
+		l = MustSucceed(log.Start(log.Config{
+			FS:        fs,
+			Executor:  goExec,
+			OnDurable: noDurable,
+			OnRefused: func([]log.Record, error) {},
+			Prepare: func(next uint64) {
+				go l.Prepared(next, errors.New("no space for the next log"))
+			},
 			OnSwitched:    func(uint64) {},
 			DB:            db,
 			Generation:    generation,

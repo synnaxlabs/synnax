@@ -15,6 +15,7 @@ export { actions } from "@/actions";
 export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
+export { avatar } from "@/avatar";
 export { batch } from "@/batch";
 export { bus } from "@/bus";
 export { calculation } from "@/calculation";
@@ -41,6 +42,7 @@ export {
   ContiguityError,
   ControlError,
   DisconnectedError,
+  DiskFullError,
   ExpiredLicenseError,
   ExpiredTokenError,
   InProgressError,
@@ -80,12 +82,14 @@ export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
 export { impact } from "@/impact";
+export { installation } from "@/installation";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";
 export { license } from "@/license";
 export { lineplot } from "@/lineplot";
 export { log } from "@/log";
+export { logix } from "@/logix";
 export { modbus } from "@/modbus";
 export { mqtt } from "@/mqtt";
 export { ni } from "@/ni";
@@ -98,6 +102,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
+export { rtsp } from "@/rtsp";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
 export { serial } from "@/serial";
@@ -109,7 +114,9 @@ export { tcp } from "@/tcp";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
+export { video } from "@/video";
 export { view } from "@/view";
+export { vis } from "@/vis";
 export { websocket } from "@/websocket";
 export {
   type CertificateProblem,
@@ -128,7 +135,9 @@ export {
   type CrudeTimeSpan,
   type CrudeTimeStamp,
   DataType,
+  decodeVideoSample,
   Density,
+  encodeVideoSample,
   MultiSeries,
   Rate,
   Series,
@@ -139,6 +148,8 @@ export {
   type TimestampFormat,
   type TimeZone,
   type TypedArray,
+  VideoCodec,
+  type VideoSample,
 } from "@synnaxlabs/x";
 
 export type Policy = access.policy.Policy;

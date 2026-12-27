@@ -108,6 +108,16 @@ class TestRackClient:
         finally:
             client.racks.rename(rack.key, rack.name)
 
+    def test_set_group_embedded(self, client: sy.Synnax) -> None:
+        """Should return the new group of the embedded rack after a set_group."""
+        rack = client.racks.retrieve_embedded_rack()
+        g = client.groups.create(str(uuid4()), scope="device")
+        try:
+            client.racks.set_group(rack.key, g.key)
+            assert client.racks.retrieve_embedded_rack().group == g.key
+        finally:
+            client.racks.set_group(rack.key, rack.group)
+
     def test_retrieve_by_name_multiple_found(self, client: sy.Synnax) -> None:
         """Should raise when more than one rack has the name"""
         name = str(uuid4())
@@ -122,6 +132,13 @@ class TestRackClient:
         """Should delete a rack"""
         rack = client.racks.create(name="test")
         client.racks.delete([rack.key])
+        with pytest.raises(sy.NotFoundError):
+            client.racks.retrieve(key=rack.key)
+
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a rack by one key that is not in a list"""
+        rack = client.racks.create(name="test")
+        client.racks.delete(rack.key)
         with pytest.raises(sy.NotFoundError):
             client.racks.retrieve(key=rack.key)
 
@@ -147,7 +164,7 @@ class TestRackClient:
         """Should raise a validation error if tasks are attached to the rack"""
         rack = client.racks.create(name="test")
         client.tasks.create(
-            name="test",
+            name=f"test {uuid4()}",
             rack=rack.key,
             type="pagerduty_alert",
             config={"routing_key": str(create_routing_key())},

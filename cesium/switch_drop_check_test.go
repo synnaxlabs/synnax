@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -97,8 +98,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 		open := func(fs xfs.FS, opts ...cesium.Option) (*cesium.DB, func() error) {
 			GinkgoHelper()
 			db := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithClock(clock),
 			}, opts...)...))
@@ -107,6 +107,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+			awaitSwitchArmed(clock)
 			return db, shut
 		}
 		db, shut := open(
@@ -125,25 +126,17 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			releaseSteps()
 			frames.unhold()
 		})
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		Expect(commitOn(
+			ctx, db, idx, telem.SecondTS,
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
+			),
 		)).To(Succeed())
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{idx, data},
-			Clock:    idx,
-			Start:    telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV[int64](1, 2, 3),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
 
 		// The removal of data asks the state for the claims, then waits in the sync of
 		// the directory, before it logs the Drop.

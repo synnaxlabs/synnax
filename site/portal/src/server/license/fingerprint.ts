@@ -104,12 +104,18 @@ export const refresh = (held: string[], request: string[]): string[] => {
   return unique.unique([...request, ...kept]);
 };
 
+const LINK_PROTOCOLS = new Set(["http:", "https:"]);
+
 /**
  * read parses a fingerprint pasted on its own or inside the activation link a Core
  * prints. Throws as {@link parse} does.
  */
 export const read = (text: string): string[] => {
   const trimmed = text.trim();
+  // A URL parser drops line breaks, so a list of hashes on lines can parse as a URL
+  // whose scheme is the first hashes.
   if (!URL.canParse(trimmed)) return parse(trimmed);
-  return parse(new URL(trimmed).searchParams.get("fingerprint") ?? "");
+  const link = new URL(trimmed);
+  if (!LINK_PROTOCOLS.has(link.protocol)) return parse(trimmed);
+  return parse(link.searchParams.get("fingerprint") ?? "");
 };

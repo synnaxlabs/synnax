@@ -35,19 +35,16 @@ export const formatValue = (value: unknown): string => {
 
 const QUOTE_REGEX = /["\t,\r\n]|^\s|\s$/;
 
-const FORMULA_PREFIXES = "=+-@\t\r";
+const FORMULA_REGEX = /^[=+\-@\t\r]/;
 
 const NUMBER_REGEX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-const isFormula = (field: string): boolean =>
-  field.length > 0 &&
-  FORMULA_PREFIXES.includes(field.charAt(0)) &&
-  !NUMBER_REGEX.test(field);
-
 // A field that already starts with ' also gets the guard when formula text follows its
 // leading ' characters, so removeFormulaGuard gives back the original field.
-const needsFormulaGuard = (field: string): boolean =>
-  isFormula(field.replace(/^'+/, ""));
+const needsFormulaGuard = (field: string): boolean => {
+  const bare = field.replace(/^'+/, "");
+  return FORMULA_REGEX.test(bare) && !NUMBER_REGEX.test(bare);
+};
 
 const quoteField = (field: string): string => `"${field.replace(/"/g, '""')}"`;
 

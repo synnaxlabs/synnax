@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -19,42 +18,10 @@ const LIQUID = "var(--pluto-gray-l4)";
 const BODY = "pluto-iso__body";
 const LEVEL = "pluto-iso__level";
 const DETAIL = "pluto--detail";
-const ACTIVE = "active";
-const VALUE = "value";
 
-/**
- * GRAY fills the body of an ISO symbol while it is active. A built-in shows white as
- * the theme's brightest ink, and at 55% that ink reads as a mid gray on the ground of
- * either theme.
- */
-const GRAY: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff8c") },
-};
-
-const BODY_PART: schematic.symbol.Part = {
-  key: "body",
-  name: "Body",
-  selectors: [`.${BODY}`],
-};
-
-const SOLID_PART: schematic.symbol.Part = {
-  key: "solid",
-  name: "Solid",
-  selectors: [`.${Custom.SOLID}`],
-};
-
-const DETAIL_PART: schematic.symbol.Part = {
-  key: "detail",
-  name: "Detail",
-  selectors: [`.${DETAIL}`],
-};
-
-const SOLID_LOOK: schematic.symbol.Look = {
-  key: "solid",
-  part: "solid",
-  fill: Custom.NODE,
-};
+const BODY_PART = Sketch.part("body", "Body", BODY);
+const DETAIL_PART = Sketch.part("detail", "Detail", DETAIL);
+const SOLID_LOOK = Custom.createSolidLook(Custom.NODE);
 
 const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g;
 
@@ -95,26 +62,34 @@ const encloses = (sub: string): boolean => {
   return Math.hypot(x - sx, y - sy) < 0.05;
 };
 
-// fill puts a shape in the body, filled with the ground, keeping its classes.
-const fill = (tag: string, attrs: string, end: string): string => {
+// fill puts a shape in the body, filled with the ground, keeping its classes. The body
+// of a symbol that shows its state is empty until a look tints it, over a copy of the
+// shape that holds the ground.
+const fill = (tag: string, attrs: string, end: string, shows: boolean): string => {
   const classed = /\sclass="/.test(attrs)
     ? attrs.replace(/\sclass="/, ` class="${BODY} `)
     : `${attrs} class="${BODY}"`;
-  return `<${tag}${classed} fill="${Sketch.GROUND}"${end === "/" ? " /" : ""}>`;
+  const close = end === "/" ? " /" : "";
+  if (!shows) return `<${tag}${classed} fill="${Sketch.GROUND}"${close}>`;
+  const ground = attrs.replace(/\sclass="[^"]*"/, "");
+  return (
+    `<${tag}${ground} fill="${Sketch.GROUND}" stroke="none" />` +
+    `<${tag}${classed} fill="none" fill-opacity="${Sketch.ACTIVE_FILL}"${close}>`
+  );
 };
 
 /**
  * restyle returns one of Pluto's drawings in the look of the ISO set. Each part of a
  * shape that bounds an area, sets no fill of its own, and is not a detail line fills
- * with the ground and joins the body, which fills gray while the symbol is active. A
- * path splits into the subpaths that bound an area and the strokes that do not, so a
- * casing fills and the lines on it stay lines. Solid shapes keep the symbol's color.
+ * with the ground and joins the body, which fills while the symbol is active. A path
+ * splits into the subpaths that bound an area and the strokes that do not, so a casing
+ * fills and the lines on it stay lines. Solid shapes keep the symbol's color.
  */
-const restyle = (svg: string): string =>
+const restyle = (svg: string, shows: boolean): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
     if (/\sfill=/.test(attrs) || attrs.includes(DETAIL) || tag === "polyline")
       return shape;
-    if (tag !== "path") return fill(tag, attrs, end);
+    if (tag !== "path") return fill(tag, attrs, end, shows);
     const subpaths = (/\sd="([^"]*)"/.exec(attrs)?.[1] ?? "")
       .split(/(?=[Mm])/)
       .map((sub) => sub.trim())
@@ -124,28 +99,25 @@ const restyle = (svg: string): string =>
     if (area.length === 0) return shape;
     const withD = (d: string[]): string =>
       attrs.replace(/\sd="[^"]*"/, ` d="${d.join("")}"`);
-    if (strokes.length === 0 || end !== "/") return fill(tag, attrs, end);
-    return `${fill(tag, withD(area), end)}<${tag}${withD(strokes)} />`;
+    if (strokes.length === 0 || end !== "/") return fill(tag, attrs, end, shows);
+    return `${fill(tag, withD(area), end, shows)}<${tag}${withD(strokes)} />`;
   });
 
-/** STROKE_STATE strokes a drawing of lines alone gray while it is active, as it has no
- * body to fill. */
-const STROKE_STATE: schematic.symbol.Look = {
-  key: "active",
-  when: { type: "equals", state: ACTIVE, values: [1] },
-  stroke: GRAY,
-};
-
-/** @returns a look that fills part gray while the active state is value. */
-export const createFill = (
+/**
+ * @returns the looks that fill part while active is value, in the symbol's color. A
+ * symbol with no color fills in the theme's ink, as its strokes draw.
+ */
+export const createFills = (
   value: number,
   part: string = BODY_PART.key,
-): schematic.symbol.Look => ({
-  key: part,
-  part,
-  when: { type: "equals", state: ACTIVE, values: [value] },
-  fill: GRAY,
-});
+): schematic.symbol.Look[] => {
+  const when = Custom.whenActive(value);
+  // Node paint sets nothing on a symbol with no color, so the ink under it shows.
+  return [
+    { key: `${part}_ink`, part, when, fill: { type: "theme", role: "key" } },
+    { key: part, part, when, fill: Custom.NODE },
+  ];
+};
 
 export interface CreateParams extends Pick<
   Custom.BuiltinParams,
@@ -163,8 +135,9 @@ export interface CreateParams extends Pick<
 /**
  * @returns the spec of an ISO symbol: Pluto's own drawing in the symbol's color, filled
  * with the ground. A symbol with a family takes its states, commands, and click, and
- * shows its state with a gray fill, or a gray stroke when it is all lines, in place of
- * the colors of its entries. Its detail lines are a part that a copy of it can paint.
+ * shows its state with a fill in that color in place of the colors of its entries, so
+ * its drawing needs a shape that bounds an area. Its detail lines are a part that a
+ * copy of it can paint.
  */
 export const create = ({
   svg,
@@ -173,24 +146,23 @@ export const create = ({
   fills,
   ...rest
 }: CreateParams): schematic.symbol.Spec => {
-  const markup = restyle(svg);
-  const solid = markup.includes(Custom.SOLID);
   const shows = family != null;
-  const body = markup.includes(BODY);
+  const markup = restyle(svg, shows);
+  const solid = markup.includes(Custom.SOLID);
   return Custom.createBuiltin({
     ...rest,
     svg: markup,
     family,
     parts: [
-      ...(shows && body ? [BODY_PART] : []),
-      ...(solid ? [SOLID_PART] : []),
+      ...(shows ? [BODY_PART] : []),
+      ...(solid ? [Custom.SOLID_PART] : []),
       ...(markup.includes(DETAIL) ? [DETAIL_PART] : []),
       ...parts,
     ],
     looks: [
       Custom.NODE_STROKE_LOOK,
       ...(solid ? [SOLID_LOOK] : []),
-      ...(shows ? (fills ?? [body ? createFill(1) : STROKE_STATE]) : []),
+      ...(shows ? (fills ?? createFills(1)) : []),
     ],
   });
 };
@@ -268,10 +240,6 @@ const vesselHandles = (v: Vessel): schematic.symbol.Handle[] => {
   ];
 };
 
-const LEVEL_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
 /**
  * @returns the spec of an ISO vessel. Its number state holds its level, and its liquid
  * fills gray up to it from the bottom, under an ink line at the surface. The line is a
@@ -292,15 +260,15 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
   return Custom.createBuiltin({
     svg,
     handles: vesselHandles(v),
-    parts: [SOLID_PART, { key: "level", name: "Level", selectors: [`.${LEVEL}`] }],
-    states: LEVEL_STATES,
+    parts: [Custom.SOLID_PART, Sketch.part("level", "Level", LEVEL)],
+    states: Custom.VALUE_STATES,
     looks: [
       Custom.NODE_STROKE_LOOK,
       SOLID_LOOK,
       {
         key: "level",
         part: "level",
-        motion: { type: "level", state: VALUE, side: "bottom" },
+        motion: { type: "level", state: Custom.VALUE, side: "bottom" },
       },
     ],
   });

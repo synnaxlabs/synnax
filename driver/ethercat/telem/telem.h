@@ -275,6 +275,29 @@ public:
     }
 };
 
+/// @brief copies the bits of one entry from src to dest. Bits outside the entry keep
+/// their values.
+/// @param dest pointer to the first byte of the entry in the image to change.
+/// @param src pointer to the first byte of the entry in the image to copy.
+/// @param bit_offset bit offset within the first byte (0-7).
+/// @param bit_length total bit length of the entry.
+inline void copy_pdo(
+    uint8_t *dest,
+    const uint8_t *src,
+    const uint8_t bit_offset,
+    const uint8_t bit_length
+) {
+    const int end = bit_offset + bit_length;
+    for (int i = 0; 8 * i < end; ++i) {
+        const int lo = i == 0 ? bit_offset : 0;
+        const int hi = std::min(8, end - 8 * i);
+        const auto in_entry = static_cast<uint8_t>(
+            ((1u << hi) - 1) & ~((1u << lo) - 1)
+        );
+        dest[i] = static_cast<uint8_t>((dest[i] & ~in_entry) | (src[i] & in_entry));
+    }
+}
+
 /// @brief writes a sample value to a byte buffer as a PDO value. Bits outside the
 /// entry keep their values.
 /// @param dest pointer to the start of the PDO data in the buffer.
@@ -318,7 +341,15 @@ inline void write_pdo_from_value(
     }
 
     if (bit_length == 24) {
-        const auto src_val = x::telem::cast<uint32_t>(casted);
+        uint32_t src_val = 0;
+        if (data_type.matches({x::telem::FLOAT32_T, x::telem::FLOAT64_T})) {
+            // A float type on a 24-bit entry holds an unsigned integer. Saturate it,
+            // since a float outside the range of uint32_t has no defined conversion.
+            constexpr double MAX = 0x00FFFFFF;
+            const auto v = x::telem::cast<double>(casted);
+            src_val = static_cast<uint32_t>(v > 0 ? std::min(v, MAX) : 0);
+        } else
+            src_val = x::telem::cast<uint32_t>(casted);
         const uint32_t masked_val = src_val & 0x00FFFFFF;
 
         if (bit_offset > 0) {

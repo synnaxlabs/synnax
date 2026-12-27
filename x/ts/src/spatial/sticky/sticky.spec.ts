@@ -419,7 +419,6 @@ describe("sticky", () => {
       test(`calculate ${i}`, () => {
         const result = sticky.calculate({ position, element, container });
         expect(result).not.toBeNull();
-        if (result == null) return;
         expect(result.x).toBeCloseTo(expected.x, 2);
         expect(result.y).toBeCloseTo(expected.y, 2);
         expect(result.root).toEqual(expected.root);
@@ -561,7 +560,6 @@ describe("sticky", () => {
             upperThreshold,
           });
           expect(result).not.toBeNull();
-          if (result == null) return;
           expect(result.x).toBeCloseTo(expected.x, 2);
           expect(result.y).toBeCloseTo(expected.y, 2);
           expect(result.root).toEqual(expected.root);

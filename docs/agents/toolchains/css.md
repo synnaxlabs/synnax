@@ -1,7 +1,7 @@
 # CSS
 
-Rules for the stylesheets in Lyra, Pluto, the Console, and the sites. Each rule names
-the check that enforces it, or says that review enforces it.
+Rules for the stylesheets in Lyra, Pluto, the Console, the Core management tool, and the
+sites. Each rule names the check that enforces it, or says that review enforces it.
 
 ## Files and class names
 
@@ -9,13 +9,14 @@ the check that enforces it, or says that review enforces it.
   imports a stylesheet; the build rejects one.
 - Class names are BEM with a package prefix: a block (`lyra-btn`), an element
   (`lyra-btn__icon`), and a modifier (`lyra-btn--outlined`, or a shared `lyra--small`).
-  Lyra uses `lyra`, Pluto uses `pluto`, and the Console uses `console`. TSX builds them
-  with `CSS.B`, `CSS.BE`, `CSS.BM`, `CSS.BEM`, and `CSS.M`. A Lyra helper such as
-  `CSS.selected` emits a Lyra modifier in every package.
+  Lyra uses `lyra`, Pluto uses `pluto`, the Console uses `console`, and the Core
+  management tool uses `manager`. TSX builds them with `CSS.B`, `CSS.BE`, `CSS.BM`,
+  `CSS.BEM`, and `CSS.M`. A Lyra helper such as `CSS.selected` emits a Lyra modifier in
+  every package.
 - Custom properties keep the `pluto` prefix in every package (`--pluto-gray-l8`).
 - `selector-class-pattern` rejects a name that breaks the pattern, and
-  `synnax/no-unknown-class` rejects a `lyra-`, `pluto-`, or `console-` class that no
-  code emits.
+  `synnax/no-unknown-class` rejects a `lyra-`, `pluto-`, `console-`, or `manager-` class
+  that no code emits.
 - Style another package's markup through your own class, passed as `className`, and the
   custom properties that package documents. `synnax/no-foreign-class` rejects a class
   that only another package emits.
@@ -26,9 +27,9 @@ the check that enforces it, or says that review enforces it.
 ## Cascade layers
 
 - `configs/vite/src/layers.ts` holds the layer order. The Console and the Pluto specs
-  use `plutoLayers`: `lyra.base`, `lyra.components`, `vendor`, `pluto`. The sites and
-  the Lyra specs use `lyraLayers`. App CSS stays unlayered. A later layer wins, and
-  unlayered CSS beats every layer, whatever the specificity.
+  use `plutoLayers`: `lyra.base`, `lyra.components`, `vendor`, `pluto`. The sites, the
+  Core management tool, and the Lyra specs use `lyraLayers`. App CSS stays unlayered. A
+  later layer wins, and unlayered CSS beats every layer, whatever the specificity.
 - `lyra.base` holds `lyra/src/theming/base.css` and the theme files: element defaults
   and tokens only. Any component rule beats them. A modifier rule goes in the stylesheet
   of the component that emits it, never in `base.css`.

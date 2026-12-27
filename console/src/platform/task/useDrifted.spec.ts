@@ -64,6 +64,13 @@ describe("useDrifted", () => {
     expect(result.current.value).toBe(true);
   });
 
+  it("should drift when a running task left its rack", async () => {
+    const values = newValues({});
+    delete values.rack;
+    const { result } = await renderTaskFormHook(values, (ctx) => Task.useDrifted(ctx));
+    expect(result.current.value).toBe(true);
+  });
+
   it("should never drift when the task is not running", async () => {
     const { result } = await renderTaskFormHook(
       newValues({ running: false, taskHash: EDITED }),

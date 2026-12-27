@@ -1363,13 +1363,26 @@ var _ = Describe("Binary Operations", func() {
 		It("Should compile string equality to bool", func(bCtx SpecContext) {
 			bytecode, exprType := compileWithAnalyzer(bCtx, `"a" == "a"`, nil)
 			Expect(exprType).To(Equal(types.Bool()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI32Const, int32(0), OpI32Const, int32(1),
+				OpCall, uint32(0),
+				OpI32Const, int32(1), OpI32Const, int32(1),
+				OpCall, uint32(0),
+				OpCall, uint32(1),
+			))
 		})
 
 		It("Should compile string inequality to bool", func(bCtx SpecContext) {
 			bytecode, exprType := compileWithAnalyzer(bCtx, `"a" != "b"`, nil)
 			Expect(exprType).To(Equal(types.Bool()))
-			Expect(bytecode).ToNot(BeEmpty())
+			Expect(bytecode).To(MatchOpcodes(
+				OpI32Const, int32(0), OpI32Const, int32(1),
+				OpCall, uint32(0),
+				OpI32Const, int32(1), OpI32Const, int32(1),
+				OpCall, uint32(0),
+				OpCall, uint32(1),
+				OpI32Eqz,
+			))
 		})
 	})
 

@@ -22,14 +22,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -78,16 +79,7 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			},
 		}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			Framer:  node.Framer,
-			TS:      node.Storage.TS,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, node, db, groups)
 		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *display]{
 			DB:   db,
 			Name: "display",
@@ -184,7 +176,7 @@ var _ = Describe("Service", Ordered, func() {
 		})
 	})
 
-	Describe("PrepareRename", func() {
+	Describe("Prepare of Rename", func() {
 		It("Should return no pass when it fails to read the text of a holder", func(
 			ctx SpecContext,
 		) {
@@ -209,11 +201,11 @@ var _ = Describe("Service", Ordered, func() {
 					context.Context,
 					gorp.Snapshot,
 					resource.ID,
-				) (string, bool, error) {
+				) (resolver.Text, bool, error) {
 					if failing.Load() {
-						return "", false, errRead
+						return resolver.Text{}, false, errRead
 					}
-					return "x := " + ch.Name, true, nil
+					return resolver.Text{Source: "x := " + ch.Name}, true, nil
 				},
 			}
 			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
@@ -224,7 +216,9 @@ var _ = Describe("Service", Ordered, func() {
 				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
 			}))
 			failing.Store(true)
-			Expect(failingSvc.PrepareRename(ctx, ch.Key(), UniqueChannelName())).
+			Expect(failingSvc.Prepare(
+				ctx, failingSvc.Rename(ch.Key(), UniqueChannelName()),
+			)).
 				Error().To(MatchError(errRead))
 		})
 	})
@@ -313,7 +307,7 @@ var _ = Describe("Service", Ordered, func() {
 				_, err := svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, planned.Token)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				entryOf(later, g.Name+"."+later.Name),
 			))
@@ -333,7 +327,7 @@ var _ = Describe("Service", Ordered, func() {
 					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
 					return err
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(
 					changed.Plan,
@@ -432,6 +426,33 @@ var _ = Describe("Service", Ordered, func() {
 		})
 	})
 
+	Describe("TombstoneEntries", func() {
+		It("Should list each tombstone with its path", func(ctx SpecContext) {
+			outer := createFolder(ctx, nil)
+			inner := createFolder(ctx, &outer)
+			dead := create(ctx, UniqueChannelName(), inner)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			Expect(svc.TombstoneEntries(ctx, db, dead.Key())).
+				To(Equal([]impact.Entry{{
+					Record: dead.ResourceID(),
+					Effect: impact.EffectDelete,
+					Path:   new(outer.Name + "." + inner.Name + "." + dead.Name),
+				}}))
+		})
+
+		It("Should list nothing for no keys", func(ctx SpecContext) {
+			Expect(svc.TombstoneEntries(ctx, db)).To(BeEmpty())
+		})
+
+		It("Should fail for a channel with no tombstone", func(ctx SpecContext) {
+			live := create(ctx, UniqueChannelName(), createFolder(ctx, nil))
+			Expect(svc.TombstoneEntries(ctx, db, live.Key())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Ungroup", func() {
 		createNamedFolder := func(
 			ctx SpecContext,
@@ -505,6 +526,117 @@ var _ = Describe("Service", Ordered, func() {
 			}
 			return keys
 		}
+
+		Describe("The plan of a taken name", func() {
+			planUngroup := func(
+				ctx SpecContext,
+				allowed func(resource.ID) (bool, error),
+				folders ...group.Group,
+			) (impact.Plan, error) {
+				keys := make([]group.Key, len(folders))
+				for i, f := range folders {
+					keys[i] = f.Key
+				}
+				return svc.PlanUngroup(ctx, db, keys, nil, allowed)
+			}
+
+			It("Should refuse a child folder whose name the parent holds", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				name := UniqueChannelName()
+				createNamedFolder(ctx, name, f)
+				create(ctx, name, p)
+				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
+					"name: a channel named " + name +
+						" already exists in the same group",
+				))
+			})
+
+			It("Should refuse a channel whose name the parent holds", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				create(ctx, held.Name, f)
+				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
+					"name: a channel named " + held.Name +
+						" already exists in the same group",
+				))
+			})
+
+			It("Should refuse a channel and a folder of one name from two folders",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f, g := createFolder(ctx, &p), createFolder(ctx, &p)
+					name := UniqueChannelName()
+					create(ctx, name, f)
+					createNamedFolder(ctx, name, g)
+					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
+						"name: a group named " + name +
+							" already exists in the same group",
+					))
+				},
+			)
+
+			It("Should plan a member named like a folder that the ungroup deletes",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f := createFolder(ctx, &p)
+					create(ctx, f.Name, f)
+					MustSucceed(planUngroup(ctx, nil, f))
+				},
+			)
+
+			It("Should plan an ungrouped folder inside another with a taken name",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f := createFolder(ctx, &p)
+					name := UniqueChannelName()
+					create(ctx, name, p)
+					inner := createNamedFolder(ctx, name, f)
+					MustSucceed(planUngroup(ctx, nil, f, inner))
+				},
+			)
+
+			It("Should refuse the apply of a name that is taken after the plan", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				ch := create(ctx, UniqueChannelName(), f)
+				plan := MustSucceed(planUngroup(ctx, nil, f))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						Rename(ctx, held.Key(), ch.Name, false)
+				})).To(Succeed())
+				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
+					"0.name: a channel named " + ch.Name +
+						" already exists in the same group",
+				))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
+			})
+
+			It("Should plan a name whose holder is hidden, and refuse the apply", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				ch := create(ctx, held.Name, f)
+				plan := MustSucceed(planUngroup(ctx, func(
+					id resource.ID,
+				) (bool, error) {
+					return id != channel.ResourceID(held.Key()), nil
+				}, f))
+				Expect(ungroup(ctx, plan.Token, f.Key)).Error().
+					To(MatchError(validate.ErrValidation))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
+			})
+		})
 
 		Describe("PlanUngroup", func() {
 			It("Should list each tombstone that drops, with its current path", func(
@@ -783,7 +915,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"named '"+name+"' already exists in the same group",
+						"named "+name+" already exists in the same group",
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))
@@ -804,7 +936,7 @@ var _ = Describe("Service", Ordered, func() {
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
 				create(ctx, dead.Name, p)
 				_, err := ungroup(ctx, planned.Token, g.Key)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
 					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
 				}))
@@ -822,7 +954,7 @@ var _ = Describe("Service", Ordered, func() {
 					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 					renameFolder(ctx, renamed(g, parent))
 					_, err := ungroup(ctx, planned.Token, g.Key)
-					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+					changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 					Expect(
 						changed.Plan,

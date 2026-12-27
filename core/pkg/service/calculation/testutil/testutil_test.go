@@ -12,7 +12,6 @@ package testutil_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -72,19 +71,10 @@ var _ = Describe("Creator", Ordered, func() {
 					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
-				Expect(out.Leaseholder).To(Equal(node.KeyFree))
-				var stored channel.Channel
+				Expect(out.Key().Free()).To(BeTrue())
 				Expect(creator.Channel.NewRetrieve().
 					Where(channel.MatchKeys(out.Key())).
-					Entry(&stored).
-					Exec(ctx, creator.DB)).To(Succeed())
-				var index channel.Channel
-				Expect(creator.Channel.NewRetrieve().
-					Where(channel.MatchKeys(out.Index())).
-					Entry(&index).
-					Exec(ctx, creator.DB)).To(Succeed())
-				Expect(index.Name).To(Equal(name + "_time"))
-				Expect(index.IsIndex).To(BeTrue())
+					Exists(ctx, creator.DB)).To(BeTrue())
 			},
 		)
 		It(
@@ -136,33 +126,6 @@ var _ = Describe("Creator", Ordered, func() {
 		)
 		It("Should create nothing for no calculations", func(ctx SpecContext) {
 			Expect(creator.CreateMany(ctx, nil)).To(BeEmpty())
-		})
-	})
-
-	Describe("Indexes", func() {
-		It(
-			"Should return the index channel of each output in order",
-			func(ctx SpecContext) {
-				outs := MustSucceed(creator.CreateMany(ctx, []Calculation{
-					{
-						Name:       channeltestutil.UniqueChannelName(),
-						Expression: "return " + input,
-					},
-					{
-						Name:       channeltestutil.UniqueChannelName(),
-						Expression: "return " + input,
-					},
-				}))
-				indexes := MustSucceed(creator.Indexes(ctx, outs))
-				Expect(channel.KeysFromChannels(indexes)).
-					To(Equal(channel.Keys{outs[0].Index(), outs[1].Index()}))
-				Expect(indexes).To(HaveEach(HaveField("IsIndex", BeTrue())))
-				Expect(channeltestutil.Names(indexes)).
-					To(Equal([]string{outs[0].Name + "_time", outs[1].Name + "_time"}))
-			},
-		)
-		It("Should return no channels for no outputs", func(ctx SpecContext) {
-			Expect(creator.Indexes(ctx, nil)).To(BeEmpty())
 		})
 	})
 })

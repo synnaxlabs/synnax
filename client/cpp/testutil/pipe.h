@@ -9,13 +9,16 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -51,6 +54,8 @@ class CorePipe {
     static void close_socket(const Socket s) { close(s); }
 #endif
     static constexpr int BUFFER_SIZE = 16384;
+    /// @brief the size of the HTTP/2 preface that a client sends before its frames.
+    static constexpr size_t PREFACE_SIZE = 24;
     static constexpr size_t FRAME_HEADER_SIZE = 9;
     static constexpr uint8_t DATA_FRAME = 0x0;
     static constexpr uint8_t HEADERS_FRAME = 0x1;
@@ -125,6 +130,49 @@ class CorePipe {
         }
     };
 
+    /// @brief follows the HTTP/2 frames that one client sends, so a stall counts the
+    /// frames of calls that it drops and not the pings and flow control frames that
+    /// gRPC sends on its own.
+    struct ClientFrames {
+        size_t preface_left = PREFACE_SIZE;
+        std::array<uint8_t, FRAME_HEADER_SIZE> header{};
+        size_t header_read = 0;
+        size_t payload_left = 0;
+        /// @brief the HEADERS frames read, one for each call.
+        size_t calls = 0;
+
+        /// @returns the number of HEADERS and DATA frames whose header ends in the
+        /// size bytes at data.
+        size_t call_frames(const uint8_t *data, size_t size) {
+            size_t found = 0;
+            while (size > 0) {
+                size_t n = 0;
+                if (this->preface_left > 0) {
+                    n = std::min(size, this->preface_left);
+                    this->preface_left -= n;
+                } else if (this->payload_left > 0) {
+                    n = std::min(size, this->payload_left);
+                    this->payload_left -= n;
+                } else {
+                    n = std::min(size, FRAME_HEADER_SIZE - this->header_read);
+                    std::copy_n(data, n, this->header.begin() + this->header_read);
+                    this->header_read += n;
+                    if (this->header_read == FRAME_HEADER_SIZE) {
+                        this->header_read = 0;
+                        this->payload_left = this->header[0] << 16 |
+                                             this->header[1] << 8 | this->header[2];
+                        const uint8_t type = this->header[3];
+                        if (type == HEADERS_FRAME || type == DATA_FRAME) found++;
+                        if (type == HEADERS_FRAME) this->calls++;
+                    }
+                }
+                data += n;
+                size -= n;
+            }
+            return found;
+        }
+    };
+
     /// @brief readies the socket library for the life of the pipe.
     struct Startup {
         Startup() {
@@ -156,6 +204,7 @@ class CorePipe {
     std::atomic<bool> stalled{false};
     std::atomic<size_t> held_count{0};
     std::atomic<size_t> lost_count{0};
+    std::atomic<size_t> call_count{0};
     std::mutex mu;
     std::vector<Socket> sockets;
     std::vector<std::shared_ptr<Connection>> connections;
@@ -172,11 +221,17 @@ class CorePipe {
 
     void pump(const Socket from, const Socket to) {
         std::array<char, BUFFER_SIZE> buf{};
+        ClientFrames frames;
         while (true) {
             const auto n = recv(from, buf.data(), BUFFER_SIZE, 0);
             if (n <= 0) break;
+            const auto call_frames = frames.call_frames(
+                reinterpret_cast<const uint8_t *>(buf.data()),
+                static_cast<size_t>(n)
+            );
+            this->call_count += std::exchange(frames.calls, 0);
             if (this->stalled) {
-                this->lost_count++;
+                this->lost_count += call_frames;
                 continue;
             }
             if (send(to, buf.data(), n, 0) != n) break;
@@ -339,8 +394,13 @@ public:
         this->stalled = true;
     }
 
-    /// @returns the number of reads from clients that a stall dropped.
+    /// @returns the number of HEADERS and DATA frames of calls that a stall dropped
+    /// from clients. Pings and flow control frames do not count.
     [[nodiscard]] size_t lost() const { return this->lost_count; }
+
+    /// @returns the number of gRPC calls that clients began. Each writer, iterator, and
+    /// unary request is one call.
+    [[nodiscard]] size_t calls() const { return this->call_count; }
 
     /// @returns the number of connections held since hold or stall.
     [[nodiscard]] size_t held() const { return this->held_count; }

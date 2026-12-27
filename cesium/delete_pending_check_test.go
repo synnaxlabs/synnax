@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -20,7 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,19 +33,15 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			stop           func()
 			idx, data, str cesium.ChannelKey
 			keys           []cesium.ChannelKey
+			types          map[cesium.ChannelKey]telem.DataType
 		)
 		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 		open := func(ctx context.Context) {
 			GinkgoHelper()
-			db = MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-			))
+			db = DeferCloseContext(
+				openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2))),
+			)
 			stop = StartRun(db.Run)
 		}
 		BeforeEach(func(ctx SpecContext) {
@@ -55,12 +50,11 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			str = GenerateChannelKey()
 			keys = []cesium.ChannelKey{idx, data, str}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-			)).To(Succeed())
+			types = testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+			)
 		})
 		// text is the string of the sample at second n, whose length changes with n.
 		text := func(n int64) string {
@@ -106,28 +100,24 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			return sec*telem.SecondTS + ns
 		}
 
-		DescribeTable("Should refuse a delete only when it reaches a sample that is "+
-			"not durable, and keep the samples it deletes out after the sync and "+
-			"the next Open",
+		DescribeTable("Should leave each sample that is not durable, and the newest "+
+			"durable one before it when the range reaches past that, and keep the "+
+			"samples it deletes out after the sync and the next Open",
 			func(
 				ctx SpecContext,
 				synced bool,
 				tr telem.TimeRange,
-				held telem.TimeRange,
+				left []int64,
 				want []int64,
 			) {
+				Expect(commitOn(
+					ctx, db, idx, 5*telem.SecondTS, types, frame(5, 6),
+				)).To(Succeed())
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
-					Start:    5 * telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, frame(5, 6), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-				w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    types,
 				}))
 				if synced {
 					MustSucceed2(w.Write(ctx, frame(10), nil))
@@ -139,36 +129,23 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				}
 				MustSucceed2(w.Commit(ctx, nil))
 				// The writer moves its claim to the new stretch, so only the samples
-				// that are not durable can refuse the delete.
+				// that are not durable end the range early.
 				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				if held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
-						To(Succeed())
-					Expect(values(ctx)).To(Equal(want))
-				} else {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
-						To(SatisfyAll(
-							MatchError(func(err error) bool {
-								_, ok := errors.AsType[cesium.HeldError](err)
-								return ok
-							}, "a held refusal"),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: time range %v: held by another writer",
-								data,
-								held,
-							))),
-							MatchError(ContainSubstring("reaches samples of another "+
-								"writer that are not durable")),
-						))
-					Expect(values(ctx)).To(Equal([]int64{5, 6, 10, 11, 20, 21}))
+				remove := func() error {
+					return db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data, str},
+						nil,
+						tr,
+					)
 				}
+				Expect(remove()).To(Succeed())
+				Expect(values(ctx)).To(Equal(left))
 				Expect(w.Sync(ctx)).To(Succeed())
-				if !held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
-						To(Succeed())
-				}
+				Expect(values(ctx)).To(Equal(left))
+				Expect(remove()).To(Succeed())
 				Expect(values(ctx)).To(Equal(want))
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(values(ctx)).To(Equal(want))
@@ -180,37 +157,37 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			Entry("that ends at the first sample that is not durable",
 				false,
 				telem.TimeRange{Start: at(5, 0), End: at(10, 0)},
-				telem.TimeRange{},
+				[]int64{10, 11, 20, 21},
 				[]int64{10, 11, 20, 21},
 			),
 			Entry("that ends just after the first sample that is not durable",
 				false,
 				telem.TimeRange{Start: at(5, 0), End: at(10, 1)},
-				telem.TimeRange{Start: at(10, 0), End: at(10, 1)},
+				[]int64{6, 10, 11, 20, 21},
 				[]int64{11, 20, 21},
 			),
 			Entry("that starts at the last sample that is not durable",
 				false,
 				telem.TimeRange{Start: at(11, 0), End: at(12, 0)},
-				telem.TimeRange{Start: at(11, 0), End: at(11, 1)},
+				[]int64{5, 6, 10, 11, 20, 21},
 				[]int64{5, 6, 10, 20, 21},
 			),
 			Entry("that starts just after the last sample that is not durable",
 				false,
 				telem.TimeRange{Start: at(11, 1), End: at(12, 0)},
-				telem.TimeRange{},
+				[]int64{5, 6, 10, 11, 20, 21},
 				[]int64{5, 6, 10, 11, 20, 21},
 			),
 			Entry("that ends just after the durable part of a pointer",
 				true,
 				telem.TimeRange{Start: at(5, 0), End: at(10, 1)},
-				telem.TimeRange{},
+				[]int64{11, 20, 21},
 				[]int64{11, 20, 21},
 			),
 			Entry("that starts at the last sample past the durable part of a pointer",
 				true,
 				telem.TimeRange{Start: at(11, 0), End: at(12, 0)},
-				telem.TimeRange{Start: at(11, 0), End: at(11, 1)},
+				[]int64{5, 6, 10, 11, 20, 21},
 				[]int64{5, 6, 10, 20, 21},
 			),
 		)

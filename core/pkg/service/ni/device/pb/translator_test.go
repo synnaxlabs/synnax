@@ -79,26 +79,23 @@ var _ = Describe("Translator", func() {
 			Hardware:     newHardware(),
 			Identifier:   new("mod1"),
 			AnalogInput: device.AnalogInputPorts{
-				Index:       new(channel.Key(1)),
 				Temperature: new(channel.Key(2)),
 				Channels:    map[uint16]channel.Key{3: 4},
 			},
 			AnalogOutput: map[uint16]device.AnalogOutputChannels{
 				1: {
-					StateIndex: new(channel.Key(5)),
-					Command:    new(channel.Key(6)),
-					State:      new(channel.Key(7)),
+					Command: new(channel.Key(6)),
+					State:   new(channel.Key(7)),
 				},
 			},
 			CounterInput: map[uint16]device.CounterInputChannels{
-				2: {Index: new(channel.Key(8)), Channel: new(channel.Key(9))},
+				2: {Channel: new(channel.Key(9))},
 			},
 			DigitalInput: map[uint16]device.DigitalInputChannels{
-				0: {Index: new(channel.Key(10)), Lines: map[uint8]channel.Key{7: 11}},
+				0: {Lines: map[uint8]channel.Key{7: 11}},
 			},
 			DigitalOutput: map[uint16]device.DigitalOutputChannels{
 				1: {
-					StateIndex: new(channel.Key(12)),
 					Lines: map[uint8]channel.CommandStatePair{
 						255: {
 							Command: 13,

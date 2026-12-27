@@ -31,11 +31,7 @@ var _ = Describe("Written", func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		channels = openChannels(ctx, node)
-		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
+		svc = openCalculations(ctx, node, channels)
 	})
 	virtual := func() channel.Channel {
 		return channel.Channel{

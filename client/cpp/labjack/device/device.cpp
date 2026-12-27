@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/labjack/device/proto.gen.h"
+
+#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
+#include "core/pkg/transport/grpc/labjack/device/device.pb.h"
 
 namespace synnax::labjack::device {
 Client::Client(
@@ -28,7 +35,7 @@ x::errors::Error Client::create(std::vector<Device> &devices) const {
     for (const auto &dev: devices) {
         auto [pb, err] = dev.to_proto();
         if (err) return err;
-        *req.add_devices() = pb;
+        *req.add_devices() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/labjack/device/create", req);
     if (err) return err;
@@ -79,8 +86,11 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::labjack_device::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(to_json(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return this->dispatch_client->send("/labjack/device/dispatch", req).second;
 }
 

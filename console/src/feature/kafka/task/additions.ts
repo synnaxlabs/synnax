@@ -64,8 +64,8 @@ export interface Addition {
   appended?: icd.JSONField[];
   /** The Kafka keys of the new records that read the message. */
   recordKeys: string[];
-  /** The key of the field that indexes the message. Absent when Kafka stamps it. */
-  index?: icd.FieldKey;
+  /** The key of the field that times the message. Absent when Kafka stamps it. */
+  time?: icd.FieldKey;
   /** The keys of the fields of the message that the records read. */
   fields: icd.FieldKey[];
 }
@@ -100,13 +100,13 @@ export interface Reads {
 
 /** @returns what a record reads in each of its JSON messages. */
 const messageReads = (record: ReadRecord, held: icd.Message[]): MessageRead[] =>
-  record.messages.flatMap(({ message, bindings }, read): MessageRead[] => {
+  record.messages.flatMap(({ message, time, bindings }, read): MessageRead[] => {
     const found = held.find(({ key }) => key === message);
     if (found == null) return [];
     const { name, payload } = found;
     if (payload.format !== "json") return [];
     const bound = new Set(bindings.map(({ field }) => field));
-    const fields = payload.fields.filter(({ key }) => bound.has(key));
+    const fields = payload.fields.filter(({ key }) => key === time || bound.has(key));
     return [
       {
         read,
@@ -258,8 +258,8 @@ export const takenPointers = (shape: json.Shape, reads: Reads): Set<string> => {
 };
 
 /**
- * @returns the fields that a click on a shape picks: each one but its index that a key
- * of the shape does not read. A shape that is not extendable picks none.
+ * @returns the fields that a click on a shape picks: each one but its timestamp that a
+ * key of the shape does not read. A shape that is not extendable picks none.
  */
 export const defaultPicks = (shape: json.Shape, reads: Reads): Set<string> => {
   if (!isExtendable(shape, reads)) return new Set();
@@ -304,13 +304,16 @@ const matchOf = ({ present }: json.Shape): Pick<icd.JSONPayload, "match"> =>
 
 const readOf = (
   message: icd.Message,
-  index: icd.FieldKey | undefined,
+  time: icd.FieldKey | undefined,
   fields: icd.FieldKey[],
 ): icd.ReadMessage =>
   icd.readMessageZ.parse({
     message: message.key,
-    index,
-    bindings: fields.map((field) => ({ field })),
+    time,
+    bindings: ICD.fieldsToBind(
+      fields.map((key) => ({ key })),
+      time,
+    ).map(({ key }) => ({ field: key })),
   });
 
 /** The fields that messages gain in one add and the forms do not hold yet, by key. */
@@ -333,7 +336,7 @@ const holderOf = (
 
 /**
  * @returns an addition whose records read the message of fit for the free keys of
- * shape. The records read the picked and carried fields, indexed by the timestamp of
+ * shape. The records read the picked and carried fields, timed by the timestamp of
  * the shape. The message gains each of those fields that it lacks.
  * @param appends - What messages gain in this add. The fields that the message gains
  * join it.
@@ -370,14 +373,14 @@ const reuse = (
   });
   gained.push(...appended);
   const fields = holds();
-  const index = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
+  const time = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
   return {
     message,
     shape: json.shapeKey(shape),
     reused: true,
     appended,
     recordKeys,
-    ...(index == null ? {} : { index }),
+    ...(time == null ? {} : { time }),
     fields: unique.unique(read.flatMap((f) => holderOf(fields, f, stamp)?.key ?? [])),
   };
 };
@@ -468,7 +471,7 @@ export const createAdditions = (
       const own = named.get(f);
       return own == null ? [] : [own];
     });
-    const index = fields.find(({ pointer }) => pointer === shape.index)?.key;
+    const time = fields.find(({ pointer }) => pointer === shape.index)?.key;
     const ofTarget = map.getOrInsert(made, target?.icd, () => []);
     const message: icd.Message = {
       key: uuid.create(),
@@ -477,6 +480,7 @@ export const createAdditions = (
         ...ofTarget,
       ]),
       payload: { format: "json", fields, ...matchOf(shape) },
+      replies: [],
     };
     ofTarget.push(message);
     return [
@@ -485,7 +489,7 @@ export const createAdditions = (
         message,
         shape: json.shapeKey(shape),
         recordKeys,
-        ...(index == null ? {} : { index }),
+        ...(time == null ? {} : { time }),
         fields: fields.map(({ key }) => key),
       },
     ];
@@ -506,10 +510,10 @@ interface KeyReads {
  */
 export const createRecords = (additions: Addition[], home?: icd.Key): ReadRecord[] => {
   const reads = new Map<string, KeyReads>();
-  for (const { icd: named, message, recordKeys, index, fields } of additions) {
+  for (const { icd: named, message, recordKeys, time, fields } of additions) {
     const icdKey = named ?? home;
     if (icdKey == null) throw new Error(`No ICD holds the message ${message.name}`);
-    const read = readOf(message, index, fields);
+    const read = readOf(message, time, fields);
     for (const recordKey of recordKeys) {
       const rec = map.getOrInsert(reads, recordKey, (): KeyReads => ({
         icd: icdKey,
@@ -607,11 +611,11 @@ const readHeld = (
     })),
   );
   const fields = holds();
-  const index = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
+  const time = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
   const bound = read.flatMap((f) => holderOf(fields, f, stamp)?.key ?? []);
   draft.reads.push({
     record: record.key,
-    read: readOf(message, index, unique.unique(bound)),
+    read: readOf(message, time, unique.unique(bound)),
   });
   return true;
 };
@@ -770,11 +774,12 @@ const createKindMessage = (
       taken,
     ),
     payload: { format: "json", fields, ...matchOf(shape) },
+    replies: [],
   };
-  const index = fields.find(({ pointer }) => pointer === shape.index)?.key;
+  const time = fields.find(({ pointer }) => pointer === shape.index)?.key;
   const read = readOf(
     message,
-    index,
+    time,
     fields.map(({ key }) => key),
   );
   return { icd: record.icd, message, read, records: [] };

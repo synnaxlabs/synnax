@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,6 +98,41 @@ func (f logSpaceFile) WriteAt(p []byte, off int64) (int, error) {
 	return f.File.WriteAt(p, off)
 }
 
+// cowFS stands for a copy-on-write disk with no free block while full is true: it
+// refuses each write to a log file, in the delete reserve too.
+type cowFS struct {
+	xfs.FS
+	full *atomic.Bool
+}
+
+func (f cowFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return cowFS{FS: sub, full: f.full}, nil
+}
+
+func (f cowFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".log") {
+		return file, err
+	}
+	return cowFile{File: file, full: f.full}, nil
+}
+
+type cowFile struct {
+	xfs.File
+	full *atomic.Bool
+}
+
+func (f cowFile) WriteAt(p []byte, off int64) (int, error) {
+	if f.full.Load() {
+		return 0, syscall.ENOSPC
+	}
+	return f.File.WriteAt(p, off)
+}
+
 // rootFS calls onRemove before each removal in the root of a database, and onSync in
 // place of each sync of the root, when they are set.
 type rootFS struct {
@@ -137,6 +173,7 @@ var _ = Describe("A full log", func() {
 			Channels: []cesium.ChannelKey{key},
 			Clock:    key,
 			Start:    telem.TimeStamp(i) * telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 		})
 	}
 	// write writes, commits, and syncs the sample of key at i seconds.
@@ -194,16 +231,38 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		refused := fill(ctx, db, key)
 		full.Store(false)
 		heals(ctx, db, key, refused)
+	})
+
+	It("Should keep a channel whose delete a full copy-on-write disk refuses, and "+
+		"delete it with no restart once the disk has space", func(ctx SpecContext) {
+		var full atomic.Bool
+		db := mustOpenDBOnFS(
+			ctx,
+			cowFS{FS: xfs.NewMem(), full: &full},
+		)
+		key := GenerateChannelKey()
+		w := MustSucceed(open(ctx, db, key, 1))
+		Expect(write(ctx, w, key, 1)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		full.Store(true)
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(MatchError(syscall.ENOSPC))
+		Expect(db.Keys()).To(ContainElement(
+			SatisfyAll(HaveField("Key", key), HaveField("Deleted", false)),
+		))
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series).
+			To(ConsistOf(MatchSeriesDataV(telem.SecondTS)))
+		full.Store(false)
+		Eventually(func() error {
+			return db.Delete([]cesium.ChannelKey{key})
+		}).WithTimeout(10 * time.Second).Should(Succeed())
+		Expect(db.Keys()).ToNot(ContainElement(
+			SatisfyAll(HaveField("Key", key), HaveField("Deleted", false)),
+		))
 	})
 
 	It("Should take writes in the live log when the disk fills at the header of the "+
@@ -213,13 +272,8 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
 			next, err := mem.Stat(log.Name(2))
@@ -231,7 +285,7 @@ var _ = Describe("A full log", func() {
 		Expect(mem.Exists(log.Name(2))).To(BeFalse())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
-		crashed := mustOpenDBOnFS(ctx, image, cesium.WithPointerLog())
+		crashed := mustOpenDBOnFS(ctx, image)
 		fr := MustSucceed(crashed.Read(ctx, telem.TimeRangeMax, key))
 		Expect(fr.Get(key).Len()).To(BeEquivalentTo(refused - 1))
 		full.Store(false)
@@ -254,13 +308,8 @@ var _ = Describe("A full log", func() {
 					removal.Do(func() { copied <- xfs.CopyDir(mem, image, "") })
 				}
 			}}, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
 			info, err := mem.Stat(next)
@@ -285,11 +334,10 @@ var _ = Describe("A full log", func() {
 				loss.Do(func() { copied <- xfs.CopyDir(image, lost, "") })
 				return nil
 			}}, full: &full},
-			cesium.WithPointerLog(),
 		)
 		Eventually(copied).Should(Receive(BeNil()))
 		Expect(xfs.WriteFile(lost, next, removed)).To(Succeed())
-		after := mustOpenDBOnFS(ctx, lost, cesium.WithPointerLog())
+		after := mustOpenDBOnFS(ctx, lost)
 		Expect(MustSucceed(after.Read(ctx, telem.TimeRangeMax, key))).
 			To(MatchFrame(MustSucceed(
 				restarted.Read(ctx, telem.TimeRangeMax, key),
@@ -299,7 +347,7 @@ var _ = Describe("A full log", func() {
 	It("Should refuse to open after a clean stop when the root does not sync, as a "+
 		"removed next log could come back", func(ctx SpecContext) {
 		mem := xfs.NewMem()
-		db := openDBOnFS(ctx, mem, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, mem)
 		StartRun(db.Run)()
 		Expect(db.Close(ctx)).To(Succeed())
 		refused := errors.New("the root does not sync")
@@ -307,10 +355,10 @@ var _ = Describe("A full log", func() {
 			ctx,
 			"",
 			cesium.WithFS(rootFS{FS: mem, onSync: func() error { return refused }}),
-			cesium.WithPointerLog(),
+			heldIdentity(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 		)).Error().To(MatchError(refused))
-		mustOpenDBOnFS(ctx, mem, cesium.WithPointerLog())
+		mustOpenDBOnFS(ctx, mem)
 	})
 
 	It("Should free the file of a segment that a delete emptied while a writer held "+
@@ -326,14 +374,8 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full, freed: &freed},
-			cesium.WithPointerLog(),
 		)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		first := MustSucceed(open(ctx, db, idx, 1))
 		Expect(write(ctx, first, idx, 1)).To(Succeed())
 		Expect(first.Close(ctx)).To(Succeed())
@@ -351,11 +393,74 @@ var _ = Describe("A full log", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idx},
+			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Expect(next.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
+		Expect(next.Close(ctx)).To(Succeed())
 		Eventually(full.Load).WithTimeout(10 * time.Second).Should(BeFalse())
 		heals(ctx, db, filler, refused)
 		Expect(mem.Exists(log.Name(2))).To(BeTrue())
+	})
+
+	It("Should go on with a live writer after a delete of most of its open file, and "+
+		"free the space once the log has room", func(ctx SpecContext) {
+		var full atomic.Bool
+		full.Store(true)
+		mem, errs := xfs.NewMem(), &errorLog{}
+		db := mustOpenDBOnFS(ctx, logSpaceFS{FS: mem, full: &full}, errs.handler())
+		idx, filler := GenerateChannelKey(), GenerateChannelKey()
+		// The stamps fill 3 blocks of their file, and the delete takes 2 of them.
+		const n, cut = 3 << 13, 2 << 13
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		}
+		w := MustSucceed(open(ctx, db, idx, 1))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(stamps)), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Sync(ctx)).To(Succeed())
+		files := func() []string {
+			GinkgoHelper()
+			var out []string
+			for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
+				if strings.HasSuffix(info.Name(), ".seg") {
+					out = append(out, info.Name())
+				}
+			}
+			return out
+		}
+		old := files()
+		Expect(old).To(HaveLen(1))
+		refused := fill(ctx, db, filler)
+		Eventually(w.SyncDue()).ShouldNot(Receive())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{idx},
+			nil,
+			stamps[0].Range(stamps[cut]),
+		)).To(Succeed())
+		Eventually(w.SyncDue()).Should(Receive())
+		Expect(w.Sync(ctx)).To(Succeed())
+		Eventually(errs.sent).Should(ContainElement(SatisfyAll(
+			MatchError(ContainSubstring("rewrite of segment")),
+			MatchError(ContainSubstring("log file is full")),
+		)))
+		// A later signal can start another pass, whose new file stays until the log
+		// refuses its Replace too.
+		Eventually(files).Should(Equal(old))
+
+		full.Store(false)
+		heals(ctx, db, filler, refused)
+		Eventually(files).Should(SatisfyAll(HaveLen(1), Not(Equal(old))))
+		Expect(write(ctx, w, idx, n+1)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		got := make([]telem.TimeStamp, 0, n)
+		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
+			Get(idx).Series {
+			got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(got).To(Equal(
+			append(slices.Clone(stamps[cut:]), telem.TimeStamp(n+1)*telem.SecondTS),
+		))
 	})
 })

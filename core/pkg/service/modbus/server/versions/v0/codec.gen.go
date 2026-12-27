@@ -14,6 +14,7 @@ package v0
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -292,7 +293,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 	if err := rv.Location.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.Uint32(uint32(rv.Index))
 	w.Uint32(uint32(rv.Channel))
 	return nil
 }
@@ -305,13 +305,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	}
 	if err = rv.Location.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rv.Index = channel.Key(rawV)
 	}
 	{
 		rawV, err := r.Uint32()
@@ -424,6 +417,12 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -496,6 +495,19 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
 		}
 	}
 	return nil

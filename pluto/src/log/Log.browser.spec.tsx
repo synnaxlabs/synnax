@@ -17,25 +17,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { Log } from "@/log";
 import { log } from "@/log/aether";
-import { createAsyncSynnaxWrapper } from "@/testutil";
-
-// Stands in for the worker-side log and keeps each state the Log sends it.
-const createRecorder = () => {
-  const states: unknown[] = [];
-  class Recorder extends aether.Leaf<typeof log.logStateZ> {
-    static readonly TYPE = log.Log.TYPE;
-    override schema = log.logStateZ;
-
-    override afterUpdate(): void {
-      states.push(this.state);
-    }
-  }
-  return { registry: { [Recorder.TYPE]: Recorder }, last: () => states.at(-1) };
-};
+import { aetherTest, createAsyncSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 
@@ -59,12 +45,13 @@ const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement =
 
 describe("Log", () => {
   let wrapper: FC<PropsWithChildren>;
-  let recorder: ReturnType<typeof createRecorder>;
+  let recorder: aetherTest.Recorded<typeof log.logStateZ>;
   beforeEach(async () => {
-    recorder = createRecorder();
+    recorder = aetherTest.createRecorder(log.Log.TYPE, log.logStateZ);
     const Synnax = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: recorder.registry,
+      renderContext: canvasTest.record(),
     });
     wrapper = ({ children }) => (
       <Synnax>
@@ -103,11 +90,15 @@ describe("Log", () => {
   });
 
   describe("channel drop", () => {
-    const renderLog = async (editable: boolean, held = false) => {
+    const renderLog = async (
+      editable: boolean,
+      held = false,
+      dataType: DataType = DataType.STRING,
+    ) => {
       const project = await client.projects.create({ name: `log_${uuid.create()}` });
       const ch = await client.channels.create({
         name: id.create(),
-        dataType: DataType.STRING,
+        dataType,
         virtual: true,
       });
       const created = await client.logs.create({
@@ -169,6 +160,16 @@ describe("Log", () => {
       await waitFor(async () => {
         const { channels } = await client.logs.retrieve(key);
         expect(channels.map((e) => e.channel)).toEqual([channel]);
+      });
+    });
+
+    it("should take no video channel", async () => {
+      const { key, area } = await renderLog(true, false, DataType.VIDEO);
+      fireEvent.dragEnter(area, DRAG);
+      expect(dropHighlight(area)).toBe("none");
+      fireEvent.drop(area, DRAG);
+      await expectAlways(async () => {
+        expect((await client.logs.retrieve(key)).channels).toEqual([]);
       });
     });
 

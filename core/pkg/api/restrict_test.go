@@ -26,11 +26,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -182,18 +183,7 @@ var _ = Describe("Restrict", func() {
 					Create(ctx, &dev); err != nil {
 					return err
 				}
-				tsk = task.Task{
-					Name: "modbus_read",
-					Type: "modbus_read",
-					Config: msgpack.EncodedJSON{
-						"device": dev.Key,
-						"channels": []any{map[string]any{
-							"type":    "coil",
-							"key":     "coil-1",
-							"channel": ch.Key(),
-						}},
-					},
-				}
+				tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 				return svc.Task.NewWriter(tx).Create(ctx, &tsk)
 			})).To(Succeed())
 			u := MustSucceed(
@@ -255,31 +245,33 @@ var _ = Describe("Restrict", func() {
 		)
 	})
 
-	Describe("A delete that an NI device the user cannot see refuses", func() {
+	Describe("A delete that an RTSP camera the user cannot see refuses", func() {
 		var (
 			token string
-			index channel.Channel
-			dev   nidevice.Device
+			live  channel.Channel
+			cam   camera.Camera
 		)
 		BeforeEach(func(ctx SpecContext) {
-			index = channel.Channel{
+			live = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float32T,
+				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &index)
+				return svc.Channel.NewWriter(tx).Create(ctx, &live)
 			})).To(Succeed())
-			dev = nidevice.Device{
-				Rack:         svc.Rack.EmbeddedKey,
-				Name:         "PXI-6255",
-				Serial:       new(uuid.New().String()),
-				ResourceName: uuid.New().String(),
-				Model:        "PXI-6255",
-				AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
-			}
+			host := rack.Rack{Name: "Cameras", Integrations: []rack.Integration{"rtsp"}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NI.Devices.NewWriter(tx).Create(ctx, &dev)
+				return svc.Rack.NewWriter(tx).Create(ctx, &host)
+			})).To(Succeed())
+			cam = camera.Camera{}
+			cam.SetDefaults()
+			cam.Rack = host.Key
+			cam.Name = "Test Stand Camera"
+			cam.Address = net.Address{Host: "camera.example.com"}
+			cam.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: live.Key()}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.RTSP.Cameras.NewWriter(tx).Create(ctx, &cam)
 			})).To(Succeed())
 			u := MustSucceed(
 				rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
@@ -293,7 +285,7 @@ var _ = Describe("Restrict", func() {
 				svc.User,
 				u.Key,
 				[]access.Action{access.ActionRetrieve, access.ActionDelete},
-				channel.ResourceID(index.Key()),
+				channel.ResourceID(live.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "secret"}
 			hash := MustSucceed(svc.Password.Hash(creds.Password))
@@ -310,26 +302,26 @@ var _ = Describe("Restrict", func() {
 		deleteOf := func() apiimpact.Change {
 			return apiimpact.Change{
 				Variant: apiimpact.DeleteChange{
-					Records: []resource.ID{channel.ResourceID(index.Key())},
+					Records: []resource.ID{channel.ResourceID(live.Key())},
 				},
 			}
 		}
 
-		DescribeTable("Should not name the device",
+		DescribeTable("Should not name the camera",
 			func(send func() error) {
 				Expect(send()).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"cannot delete channel "+index.Name+" because the ni_device "+
-							"that uses it as its analog_input.index is not visible to "+
-							"you; ask someone who can see it to remove the use",
+						"cannot delete channel "+live.Name+" because the rtsp_camera "+
+							"that uses it as its reads.channel is not visible to you; ask "+
+							"someone who can see it to remove the use",
 					)),
-					Not(MatchError(ContainSubstring(dev.Key.String()))),
+					Not(MatchError(ContainSubstring(cam.Key.String()))),
 				))
 			},
 			Entry("on the channel delete route", func() error {
 				return post(token, "/api/v1/channel/delete", apichannel.DeleteRequest{
-					Keys: channel.Keys{index.Key()},
+					Keys: channel.Keys{live.Key()},
 				}, nil)
 			}),
 			Entry("on an apply with no plan", func() error {

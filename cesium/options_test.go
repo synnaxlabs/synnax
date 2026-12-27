@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,11 +27,13 @@ import (
 
 var _ = Describe("Log delete reserve", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 		}, opts...)...)
 	}
 
@@ -106,8 +109,8 @@ var _ = Describe("Log delete reserve", func() {
 			Expect(logs).To(BeNumerically(">=", 1))
 		})
 
-	It("Should sync a writer once its records pass 4 times a delete reserve that is "+
-		"set", func(ctx SpecContext) {
+	It("Should fire SyncDue of a writer once its records pass 4 times a delete "+
+		"reserve that is set", func(ctx SpecContext) {
 		largest := &atomic.Int64{}
 		fs = largestLogWriteFS{FS: fs, largest: largest}
 		db := MustSucceed(open(
@@ -118,20 +121,20 @@ var _ = Describe("Log delete reserve", func() {
 		stop := StartRun(db.Run)
 		const clock cesium.ChannelKey = 1
 		keys := []cesium.ChannelKey{clock}
-		channels := []cesium.Channel{
+		channels := []testutil.Channel{
 			{Key: clock, IsIndex: true, DataType: telem.TimestampT},
 		}
 		for key := cesium.ChannelKey(2); key <= 100; key++ {
 			keys = append(keys, key)
-			channels = append(channels, cesium.Channel{
+			channels = append(channels, testutil.Channel{
 				Key:      key,
 				Index:    clock,
 				DataType: telem.Int64T,
 			})
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    testutil.Types(channels...),
 			Clock:    clock,
 			Start:    telem.SecondTS,
 		}))
@@ -145,6 +148,11 @@ var _ = Describe("Log delete reserve", func() {
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
+			}
 		}
 		Expect(largest.Load()).To(
 			BeNumerically("<", log.EntryLimitAt(log.DeleteReserve)),

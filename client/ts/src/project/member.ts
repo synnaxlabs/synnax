@@ -14,20 +14,20 @@ import type { batch } from "@/batch";
 import type { group } from "@/group";
 import type { Key } from "@/project/types.gen";
 
-/** A visualization, which belongs to a project. */
+/** A record that belongs to a project, such as a visualization or a panel. */
 export interface Member {
   project?: Key;
 }
 
-/** The typed lines of a visualization Where that match by project. */
+/** The typed lines of a member's Where that match by project. */
 export const MEMBER_LINES = {
   projects: ({ project }: Member, keys: Key[]): boolean =>
     project != null && keys.includes(project),
 };
 
 /**
- * Payload of a dispatch entry that moves one visualization. Its actions set the project
- * of the visualization and remove its group.
+ * Payload of a dispatch entry that moves one record into a project. Its actions set the
+ * project of the record. A type that sits in groups also removes its group.
  */
 export interface MovePayload<K extends record.Key> extends actions.DispatchPayload<
   K,
@@ -35,8 +35,8 @@ export interface MovePayload<K extends record.Key> extends actions.DispatchPaylo
 > {}
 
 /**
- * Builds one batch entry per visualization that moves it out of its group and into the
- * project.
+ * Builds one batch entry per record that moves it into the project. A type that sits in
+ * groups also leaves its group.
  */
 export interface MoveRequest<K extends record.Key> {
   (keys: K | K[], to: Key): batch.Request<MovePayload<K>>[];

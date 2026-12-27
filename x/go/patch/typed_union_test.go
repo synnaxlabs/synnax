@@ -350,6 +350,10 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 		Entry("a set of an entry", set(map[string]any{
 			"key": "a", "name": "Z", "span": map[string]any{"start": 5.0, "end": 6.0},
 		}, "entries", "a")),
+		Entry("a set of an entry to a struct", set(
+			entry{Key: "a", Name: "Z", Span: span{Start: 5, End: 6}},
+			"entries", "a",
+		)),
 		Entry("a set of an entry under another key", set(map[string]any{
 			"key": "b", "name": "Z", "span": map[string]any{"start": 5.0, "end": 6.0},
 		}, "entries", "a")),
@@ -652,7 +656,8 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 				return false, err
 			}
 			var filled bool
-			return filled, doc.Patch(c.Partial(&filled))
+			err = doc.Patch(c.Partial(&filled))
+			return filled, err
 		}
 
 		It("Should leave a zero value for a removal of a required field", func() {

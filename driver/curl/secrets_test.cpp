@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -95,6 +98,64 @@ TEST(ReadAuth, ReadsEachKindOfLogin) {
     );
     EXPECT_EQ(query.query_params.at("api_key"), value);
     EXPECT_TRUE(query.headers.empty());
+}
+
+/// @brief it should send a basic login with an empty password when it has no secret.
+TEST(ReadAuth, SendsBasicLoginWithNoPassword) {
+    const auto creds = ASSERT_NIL_P(
+        read_auth(http_auth::BasicAuth{.username = "user"}, offline_reader())
+    );
+    EXPECT_EQ(creds.headers.at("Authorization"), "Basic " + x::base64::encode("user:"));
+}
+
+/// @brief it should send no credentials for an empty token or API key.
+TEST(ReadAuth, SendsNothingForEmptySecret) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = synnax::rack::Rack{.name = "curl " + x::uuid::create().to_string()};
+    ASSERT_NIL(client->racks.create(rack));
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("curl-secrets-" + x::uuid::create().to_string());
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "empty").close();
+    const auto key = secret::testutil::create_file_secret(rack.key, "empty");
+    synnax::http::server::Server server{
+        .rack = rack.key,
+        .name = "server",
+        .address = {.host = "example.com"},
+        .auth = http_auth::BearerAuth{.token = key},
+    };
+    ASSERT_NIL(client->http.servers.create(server));
+    const secret::Reader reader(
+        std::make_shared<synnax::Synnax>(rack_client_config(*client, rack.key)),
+        secret::Config{.secrets_dir = dir, .rack = rack.key}
+    );
+    for (const http_auth::Auth &a: std::vector<http_auth::Auth>{
+             http_auth::BearerAuth{.token = key},
+             http_auth::APIKeyHeaderAuth{.key = key, .header = "X-API-Key"},
+             http_auth::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"},
+         }) {
+        const auto creds = ASSERT_NIL_P(read_auth(a, reader));
+        EXPECT_TRUE(creds.headers.empty());
+        EXPECT_TRUE(creds.query_params.empty());
+    }
+    std::filesystem::remove_all(dir);
+}
+
+/// @brief it should report whether a connection names a secret or a client
+/// certificate.
+TEST(SendsSecrets, ReportsSecretsOfAuthAndTLS) {
+    const auto key = x::uuid::create();
+    const synnax::tls::Transport plain = synnax::tls::PlaintextTransport{};
+    EXPECT_FALSE(sends_secrets(http_auth::NoneAuth{}, plain));
+    EXPECT_FALSE(sends_secrets(http_auth::BasicAuth{.username = "user"}, plain));
+    EXPECT_TRUE(
+        sends_secrets(http_auth::BasicAuth{.username = "u", .password = key}, plain)
+    );
+    EXPECT_TRUE(sends_secrets(http_auth::BearerAuth{.token = key}, plain));
+    synnax::tls::TLSTransport tls;
+    EXPECT_FALSE(sends_secrets(http_auth::NoneAuth{}, tls));
+    tls.client_certificate = key;
+    EXPECT_TRUE(sends_secrets(http_auth::NoneAuth{}, tls));
 }
 
 /// @brief it should return the error of a secret that does not exist.

@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/bit"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -191,17 +190,7 @@ type Codec struct {
 	// encoded.
 	declared channel.Keys
 	all      channel.Keys
-	// named holds the clocks that the requested series of the frame being encoded
-	// name, and ownClocks the raw indices of its unrequested own-clock series.
-	// namedSet holds named once named is longer than namedSetSize.
-	named     []uint32
-	namedSet  set.Set[uint32]
-	ownClocks []int
 }
-
-// namedSetSize is the count of named clocks past which the codec finds them in a set. A
-// scan of a few clocks costs less than a hash.
-const namedSetSize = 8
 
 // Option configures a Codec.
 type Option func(*Codec)
@@ -478,14 +467,6 @@ func (c *Codec) prune(seqNum uint32) {
 	}
 }
 
-func (c *Codec) panicIfNotUpdated(opName string) {
-	if c.mu.seqNum < 1 {
-		panic(
-			"dynamic codec was not updated for first call to " + opName,
-		)
-	}
-}
-
 // encodeState returns the newest state. It panics when UpdateDecodeOnly made the
 // state, since such a state has no types to encode with.
 func (c *Codec) encodeState() *state {
@@ -660,7 +641,9 @@ func (c *Codec) retrieveName(ctx context.Context, key channel.Key) string {
 func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.encodeSorter.reset(src.Count())
 	c.processUpdates()
-	c.panicIfNotUpdated("Encode")
+	if c.mu.seqNum < 1 {
+		panic("dynamic codec was not updated for first call to Encode")
+	}
 	c.prune(c.mu.seqNum)
 	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
@@ -674,10 +657,8 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	if err != nil {
 		return err
 	}
-	for _, msi := range mergedSeries {
-		if err = checkLength(msi.key, msi.series); err != nil {
-			return err
-		}
+	if err = checkLengths(mergedSeries); err != nil {
+		return err
 	}
 	h := newEncodeHeader(
 		mergedSeries,
@@ -697,10 +678,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Write(c.codes)
 	}
 	if clocksDeclaredFlagPos.Get(ext) {
-		c.buf.Uint32(uint32(len(c.declared)))
-		for _, key := range c.declared {
-			c.buf.Uint32(uint32(key))
-		}
+		c.writeDeclared()
 	}
 	if h.fgs.equalLens {
 		c.buf.Uint32(uint32(h.dataSize))
@@ -712,12 +690,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Uint64(uint64(h.alignment))
 	}
 	if overridesPresentFlagPos.Get(ext) {
-		c.buf.Uint32(c.nextOverride(0))
-		for i, msi := range mergedSeries {
-			c.writeKey(h.fgs, msi.key)
-			c.writeOverride(i, msi.series)
-			c.writeSeries(h.fgs, msi.series)
-		}
+		c.writeOverridden(h.fgs, mergedSeries)
 	} else {
 		for _, msi := range mergedSeries {
 			c.writeKey(h.fgs, msi.key)
@@ -728,19 +701,44 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	return nil
 }
 
+// writeDeclared writes the count and the keys of the declared clocks to c.buf.
+func (c *Codec) writeDeclared() {
+	c.buf.Uint32(uint32(len(c.declared)))
+	for _, key := range c.declared {
+		c.buf.Uint32(uint32(key))
+	}
+}
+
+// writeOverridden writes series to c.buf, each with its override.
+func (c *Codec) writeOverridden(fgs flags, series []mergedSeriesInfo) {
+	c.buf.Uint32(c.nextOverride(0))
+	for i, msi := range series {
+		c.writeKey(fgs, msi.key)
+		c.writeOverride(i, msi.series)
+		c.writeSeries(fgs, msi.series)
+	}
+}
+
+// checkLengths returns the error of checkLength for the first of series that has one.
+func checkLengths(series []mergedSeriesInfo) error {
+	for _, msi := range series {
+		if err := checkLength(msi.key, msi.series); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sortSeries sorts the series in src that currState requests, and the time series under
-// their own clocks that a requested series names as its clock, by key and raw index
-// into c.encodeSorter, and returns what they change in the agreement. It drops the
-// series of other keys.
+// their own clocks, by key and raw index into c.encodeSorter, and returns what they
+// change in the agreement. It drops the series of other keys. The relay and the
+// iterator choose the time series of a frame, so the codec keeps each one: a streamer
+// sends the time series of a clock that it is owed with no series that names it.
 func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	var (
 		ag   = &currState.enc
 		diff frameDiff
 	)
-	if len(c.named) > namedSetSize {
-		clear(c.namedSet)
-	}
-	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
 			continue
@@ -751,43 +749,13 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock == 0 {
-				continue
-			}
-			if len(c.named) <= namedSetSize {
-				if !slices.Contains(c.named, s.Clock) {
-					c.named = append(c.named, s.Clock)
-					if len(c.named) > namedSetSize {
-						c.indexNamed()
-					}
-				}
-			} else if !c.namedSet.Contains(s.Clock) {
-				c.named = append(c.named, s.Clock)
-				c.namedSet.Add(s.Clock)
-			}
 		} else if isOwnClock(key, s) {
-			c.ownClocks = append(c.ownClocks, rawI)
-		}
-	}
-	indexed := len(c.named) > namedSetSize
-	for _, rawI := range c.ownClocks {
-		key := src.RawKeyAt(rawI)
-		if indexed && c.namedSet.Contains(uint32(key)) ||
-			!indexed && slices.Contains(c.named, uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}
 	}
 	c.encodeSorter.sort()
 	return diff
-}
-
-// indexNamed adds named to namedSet.
-func (c *Codec) indexNamed() {
-	if c.namedSet == nil {
-		c.namedSet = make(set.Set[uint32], len(c.named))
-	}
-	c.namedSet.Add(c.named...)
 }
 
 // checkLength returns an error when the length field of s, a sample count or a byte

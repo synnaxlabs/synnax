@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
@@ -40,12 +41,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -57,6 +60,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -68,6 +72,7 @@ import (
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -170,6 +175,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/auth/password/set",
 		),
 
+		// AVATAR
+		AvatarSet: unary[avatar.SetRequest, struct{}](
+			router,
+			"/api/v1/avatar/set",
+		),
+		AvatarRemove: unary[avatar.RemoveRequest, struct{}](
+			router,
+			"/api/v1/avatar/remove",
+		),
+		AvatarReset: unary[avatar.ResetRequest, struct{}](
+			router,
+			"/api/v1/avatar/reset",
+		),
+		AvatarRetrieve: unary[avatar.RetrieveRequest, avatar.RetrieveResponse](
+			router,
+			"/api/v1/avatar/retrieve",
+		),
+
 		// USER
 		UserCreate: unary[user.CreateRequest, user.CreateResponse](
 			router,
@@ -247,6 +270,36 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/license/deactivate",
 		),
+		// INSTALLATION
+		InstallationRetrieve: unary[installation.RetrieveRequest, installation.RetrieveResponse](
+			router,
+			"/api/v1/installation/retrieve",
+		),
+		InstallationRetrieveLog: unary[installation.RetrieveLogRequest, installation.RetrieveLogResponse](
+			router,
+			"/api/v1/installation/log/retrieve",
+		),
+		InstallationSupportFile: unary[installation.SupportFileRequest, installation.SupportFileResponse](
+			router,
+			"/api/v1/installation/support-file",
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
+		),
+		InstallationRestart: unary[installation.RestartRequest, struct{}](
+			router,
+			"/api/v1/installation/restart",
+		),
+		InstallationUpdate: unary[installation.UpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update",
+		),
+		InstallationResumeUpdate: unary[installation.ResumeUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/resume",
+		),
+		InstallationCancelUpdate: unary[installation.CancelUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/cancel",
+		),
 
 		// FRAME
 		FrameWriter: stream[framer.WriterRequest, framer.WriterResponse](
@@ -267,6 +320,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		FrameDelete: unary[framer.DeleteRequest, struct{}](
 			router,
 			"/api/v1/frame/delete",
+		),
+		// This is no field of a delete request: an older Core ignores a field that it
+		// does not know, and would delete the samples in the ranges.
+		FrameDeleteOutsideRanges: unary[framer.DeleteRequest, struct{}](
+			router,
+			"/api/v1/frame/delete/outside-ranges",
+		),
+		FrameDeletePreview: unary[framer.PreviewDeleteRequest, framer.DeletePreview](
+			router,
+			"/api/v1/frame/delete/preview",
+		),
+		FrameDiskUsage: unary[framer.DiskUsageRequest, framer.DiskUsage](
+			router,
+			"/api/v1/frame/disk-usage",
+		),
+		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
+			router,
+			"/api/v1/frame/times-with-data",
 		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,
@@ -513,6 +584,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1"+api.PathLogDispatch,
 		),
 
+		// VIDEO
+		VideoCreate: unary[video.CreateRequest, video.CreateResponse](
+			router,
+			"/api/v1/video/create",
+		),
+		VideoRetrieve: unary[video.RetrieveRequest, video.RetrieveResponse](
+			router,
+			"/api/v1/video/retrieve",
+		),
+		VideoDelete: unary[video.DeleteRequest, struct{}](
+			router,
+			"/api/v1/video/delete",
+		),
+		VideoDispatch: unary[video.DispatchRequest, video.DispatchResponse](
+			router,
+			"/api/v1"+api.PathVideoDispatch,
+		),
+
 		// TABLE
 		TableCreate: unary[table.CreateRequest, table.CreateResponse](
 			router,
@@ -739,6 +828,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/kafka/cluster/delete",
 		),
 
+		// LOGIX CONTROLLER
+		LogixControllerCreate: unary[
+			logixcontroller.CreateRequest,
+			logixcontroller.CreateResponse,
+		](router, "/api/v1/logix/controller/create"),
+		LogixControllerRetrieve: unary[
+			logixcontroller.RetrieveRequest,
+			logixcontroller.RetrieveResponse,
+		](router, "/api/v1/logix/controller/retrieve"),
+		LogixControllerDispatch: unary[logixcontroller.DispatchRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/dispatch",
+		),
+		LogixControllerDelete: unary[logixcontroller.DeleteRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/delete",
+		),
+
 		// MODBUS SERVER
 		ModbusServerCreate: unary[
 			modbusserver.CreateRequest,
@@ -933,6 +1040,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/websocket/server/delete",
+		),
+
+		// RTSP CAMERA
+		RTSPCameraCreate: unary[rtspcamera.CreateRequest, rtspcamera.CreateResponse](
+			router,
+			"/api/v1/rtsp/camera/create",
+		),
+		RTSPCameraRetrieve: unary[
+			rtspcamera.RetrieveRequest,
+			rtspcamera.RetrieveResponse,
+		](router, "/api/v1/rtsp/camera/retrieve"),
+		RTSPCameraDispatch: unary[rtspcamera.DispatchRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/dispatch",
+		),
+		RTSPCameraDelete: unary[rtspcamera.DeleteRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/delete",
 		),
 
 		// ACCESS

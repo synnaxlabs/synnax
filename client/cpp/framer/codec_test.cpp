@@ -7,11 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -22,108 +28,184 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
+
 namespace synnax::framer {
-/// @brief encodes frame with a codec of channels and data_types, and expects the decode
-/// to equal frame.
+namespace {
+/// @returns a series of samples with the given alignment and time range.
+template<typename T>
+x::telem::Series series(
+    const std::vector<T> &samples,
+    const std::uint64_t alignment = 0,
+    const x::telem::TimeRange &tr = {x::telem::Timestamp(0), x::telem::Timestamp(0)}
+) {
+    x::telem::Series s(samples);
+    s.alignment = x::telem::Alignment(alignment);
+    s.time_range = tr;
+    return s;
+}
+
+/// @returns a boolean series of samples, each 0 or 1.
+x::telem::Series booleans(const std::vector<std::uint8_t> &samples) {
+    return {samples.data(), samples.size(), x::telem::BOOLEAN_T};
+}
+
+/// @returns a frame that holds each series under the key at its position in keys.
+template<typename... S>
+x::telem::Frame frame_of(const std::vector<channel::Key> &keys, S &&...series) {
+    x::telem::Frame fr(keys.size());
+    std::size_t i = 0;
+    (fr.emplace(keys[i++], std::forward<S>(series)), ...);
+    return fr;
+}
+
+/// @brief encodes frame with a codec of keys and data_types, and expects the decode to
+/// equal frame.
 void assert_round_trip(
-    const std::vector<channel::Key> &channels,
+    const std::string &name,
+    const std::vector<channel::Key> &keys,
     const std::vector<x::telem::DataType> &data_types,
     const x::telem::Frame &frame
 ) {
-    Codec codec(channels, data_types);
+    SCOPED_TRACE(name);
+    Codec codec(keys, data_types);
     std::vector<uint8_t> encoded;
     ASSERT_NIL(codec.encode(frame, encoded));
     const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
     assert_frames_equal(frame, decoded);
 }
-
-x::telem::Frame create_test_frame() {
-    auto frame = x::telem::Frame(3);
-    auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
-    s1.alignment = x::telem::Alignment(10);
-    s1.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
-    frame.emplace(65537, std::move(s1));
-
-    auto s2 = x::telem::Series(std::vector{4.0, 5.0, 6.0});
-    s2.alignment = x::telem::Alignment(20);
-    s2.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
-    frame.emplace(65538, std::move(s2));
-
-    auto s3 = x::telem::Series(std::vector{7, 8, 9});
-    s3.alignment = x::telem::Alignment(30);
-    s3.time_range = {x::telem::Timestamp(1500), x::telem::Timestamp(2500)};
-    frame.emplace(65539, std::move(s3));
-
-    return frame;
 }
 
-/// @returns a frame that holds a float32 series of each entry of values, under keys
-/// that count up from 65537. Each series has the time range tr and the given alignment.
-x::telem::Frame create_float_frame(
-    const std::vector<std::vector<float>> &values,
-    const x::telem::TimeRange &tr,
-    const x::telem::Alignment alignment
-) {
-    auto frame = x::telem::Frame(values.size());
-    for (size_t i = 0; i < values.size(); i++) {
-        auto series = x::telem::Series(values[i]);
-        series.alignment = alignment;
-        series.time_range = tr;
-        frame.emplace(65537 + i, std::move(series));
-    }
-    return frame;
-}
-
-x::telem::Frame create_equal_properties_frame() {
-    return create_float_frame(
-        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
-        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
-        x::telem::Alignment(10)
+/// @brief it should decode each frame that it encodes to the same frame.
+TEST(CodecTests, RoundTrips) {
+    using x::telem::BOOLEAN_T;
+    using x::telem::FLOAT32_T;
+    using x::telem::FLOAT64_T;
+    using x::telem::INT32_T;
+    using x::telem::UINT8_T;
+    const x::telem::TimeRange tr{x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
+    const std::vector<channel::Key> keys{65537, 65538, 65539};
+    const std::vector floats(3, FLOAT32_T);
+    const auto varied = frame_of(
+        keys,
+        series<float>({1, 2, 3}, 10, tr),
+        series<double>({4, 5, 6}, 20, tr),
+        series<std::int32_t>(
+            {7, 8, 9},
+            30,
+            {x::telem::Timestamp(1500), x::telem::Timestamp(2500)}
+        )
     );
-}
-
-x::telem::Frame create_zero_properties_frame() {
-    return create_float_frame(
-        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
-        x::telem::TimeRange{x::telem::Timestamp(0), x::telem::Timestamp(0)},
-        x::telem::Alignment(0)
+    assert_round_trip(
+        "types, alignments, and time ranges that differ",
+        keys,
+        {FLOAT32_T, FLOAT64_T, INT32_T},
+        varied
     );
-}
-
-x::telem::Frame create_diff_lengths_frame() {
-    return create_float_frame(
-        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f, 7.0f}, {7.0f, 8.0f}},
-        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
-        x::telem::Alignment(10)
+    assert_round_trip(
+        "a key that the frame lacks",
+        {65537, 65538, 65539, 65540},
+        {FLOAT32_T, FLOAT64_T, INT32_T, FLOAT32_T},
+        varied
     );
-}
-
-x::telem::Frame create_large_equal_frame() {
-    return create_float_frame(
-        std::vector(500, std::vector{1.0f, 2.0f, 3.0f}),
-        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
-        x::telem::Alignment(10)
+    assert_round_trip(
+        "one key of five",
+        {1, 2, 3, 4, 5},
+        std::vector(5, UINT8_T),
+        frame_of({3}, series<std::uint8_t>({1, 2, 3, 4, 5}))
+    );
+    assert_round_trip(
+        "one alignment and one time range",
+        keys,
+        floats,
+        frame_of(
+            keys,
+            series<float>({1, 2, 3}, 10, tr),
+            series<float>({4, 5, 6}, 10, tr),
+            series<float>({7, 8, 9}, 10, tr)
+        )
+    );
+    assert_round_trip(
+        "no alignment and no time range",
+        keys,
+        floats,
+        frame_of(
+            keys,
+            series<float>({1, 2, 3}),
+            series<float>({4, 5, 6}),
+            series<float>({7, 8, 9})
+        )
+    );
+    assert_round_trip(
+        "lengths that differ",
+        keys,
+        floats,
+        frame_of(
+            keys,
+            series<float>({1, 2, 3}, 10, tr),
+            series<float>({4, 5, 6, 7}, 10, tr),
+            series<float>({7, 8}, 10, tr)
+        )
+    );
+    assert_round_trip(
+        "100,000 samples",
+        {65537},
+        {FLOAT32_T},
+        frame_of({65537}, series(std::vector(100000, 3.14159f), 42, tr))
+    );
+    assert_round_trip(
+        "a type that is not the type of the key",
+        {65537},
+        {FLOAT32_T},
+        frame_of({65537}, series<std::int32_t>({1, 2, 3}))
+    );
+    assert_round_trip("one boolean", {1}, {BOOLEAN_T}, frame_of({1}, booleans({1})));
+    assert_round_trip(
+        "a full byte of booleans",
+        {1},
+        {BOOLEAN_T},
+        frame_of({1}, booleans({1, 0, 1, 0, 1, 0, 1, 0}))
+    );
+    assert_round_trip(
+        "one boolean past a byte",
+        {1},
+        {BOOLEAN_T},
+        frame_of({1}, booleans({1, 0, 1, 0, 1, 0, 1, 0, 1}))
+    );
+    assert_round_trip(
+        "booleans beside other types",
+        {1, 2, 3},
+        {BOOLEAN_T, FLOAT32_T, UINT8_T},
+        frame_of(
+            {1, 2, 3},
+            booleans({1, 0, 1}),
+            series<float>({1.5, 2.5, 3.5}),
+            series<std::uint8_t>({7, 8, 9})
+        )
     );
 }
 
 /// @brief it should decode the frames of channels that it never retrieved after
-/// update_decode_only, and throw on an encode while that state is the newest.
+/// update_decode_only, whatever the order and repeats of its keys, and throw on an
+/// encode while that state is the newest.
 TEST(CodecTests, UpdateDecodeOnly) {
-    const auto frame = create_float_frame(
-        {{1.0f, 2.0f}, {3.0f, 4.0f}},
-        {x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
-        x::telem::Alignment(10)
+    const x::telem::TimeRange tr{x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
+    const auto frame = frame_of(
+        {65537, 65538},
+        series<double>({1.5, 2.5}, 10, tr),
+        series<std::int32_t>({7, 8}, 10, tr)
     );
-    Codec encoder({65537, 65538}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});
+    Codec encoder({65537, 65538}, {x::telem::FLOAT64_T, x::telem::INT32_T});
     Codec decoder;
+    // The Core numbers no state for an update with no keys.
+    decoder.update_decode_only({});
     decoder.update_decode_only({65538, 65537, 65538});
+    std::vector<uint8_t> encoded;
     for (int i = 0; i < 2; i++) {
-        std::vector<uint8_t> encoded;
         ASSERT_NIL(encoder.encode(frame, encoded));
         const auto decoded = ASSERT_NIL_P(decoder.decode(encoded));
         assert_frames_equal(frame, decoded);
     }
-    std::vector<uint8_t> encoded;
     EXPECT_THAT(
         [&] { static_cast<void>(decoder.encode(frame, encoded)); },
         ::testing::ThrowsMessage<std::runtime_error>(
@@ -143,31 +225,6 @@ TEST(CodecTests, UpdateDecodeOnlyNoChannels) {
             ::testing::HasSubstr("codec is uninitialized")
         )
     );
-}
-
-/// @brief it should correctly encode and decode codec flags.
-TEST(CodecTests, FlagsEncodingDecoding) {
-    CodecFlags flags;
-    flags.equal_lens = true;
-    flags.equal_time_ranges = false;
-    flags.time_ranges_zero = false;
-    flags.all_channels_present = true;
-    flags.equal_alignments = true;
-    flags.zero_alignments = false;
-    flags.multiples_present = true;
-    flags.extended = true;
-
-    const uint8_t encoded = flags.encode();
-    const CodecFlags decoded = CodecFlags::decode(encoded);
-
-    ASSERT_EQ(decoded.equal_lens, flags.equal_lens);
-    ASSERT_EQ(decoded.equal_time_ranges, flags.equal_time_ranges);
-    ASSERT_EQ(decoded.time_ranges_zero, flags.time_ranges_zero);
-    ASSERT_EQ(decoded.all_channels_present, flags.all_channels_present);
-    ASSERT_EQ(decoded.equal_alignments, flags.equal_alignments);
-    ASSERT_EQ(decoded.zero_alignments, flags.zero_alignments);
-    ASSERT_EQ(decoded.multiples_present, flags.multiples_present);
-    ASSERT_EQ(decoded.extended, flags.extended);
 }
 
 /// @brief it should carry the alignment multiple of each series.
@@ -194,49 +251,6 @@ TEST(CodecTests, AlignmentMultiples) {
     ASSERT_EQ(decoded.at<uint8_t>(2, 0), 3);
 }
 
-/// @brief it should set the extended bit, which shipped decoders reject, in the first
-/// frame of a state.
-TEST(CodecTests, FirstFrameSetsExtendedFlag) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::UINT8_T};
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    ASSERT_NIL(codec.encode(
-        x::telem::Frame(1, x::telem::Series(std::vector<uint8_t>{1, 2})),
-        encoded
-    ));
-    ASSERT_TRUE(x::binary::get_bit(encoded[0], FlagPosition::Extended));
-}
-
-/// @brief it should encode and decode a frame with various data types and properties.
-TEST(CodecTests, EncodeDecodeVariedFrame) {
-    const auto original_frame = create_test_frame();
-    const std::vector data_types = {
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT64_T,
-        x::telem::INT32_T
-    };
-    const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    assert_round_trip(channels, data_types, original_frame);
-}
-
-/// @brief it should correctly decode and encode a frame with only one channel present.
-TEST(CodecTests, OnlyOneChannelPresent) {
-    const std::vector<channel::Key> channels = {1, 2, 3, 4, 5};
-    const std::vector data_types = {
-        x::telem::UINT8_T,
-        x::telem::UINT8_T,
-        x::telem::UINT8_T,
-        x::telem::UINT8_T,
-        x::telem::UINT8_T
-    };
-    auto frame = x::telem::Frame(
-        3,
-        x::telem::Series(std::vector<uint8_t>{1, 2, 3, 4, 5})
-    );
-    assert_round_trip(channels, data_types, frame);
-}
-
 /// @brief it should round-trip a frame that repeats one key of a two-channel codec.
 TEST(CodecTests, RepeatedKeyFrame) {
     const std::vector<channel::Key> channels = {1, 2};
@@ -253,194 +267,20 @@ TEST(CodecTests, RepeatedKeyFrame) {
     ASSERT_EQ(decoded.channels->at(1), 1);
 }
 
-/// @brief it should correctly round-trip a BoolT series of one sample.
-TEST(CodecTests, BoolSingleSample) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::BOOLEAN_T};
-    uint8_t one = 1;
-    auto frame = x::telem::Frame(1, x::telem::Series(&one, 1, x::telem::BOOLEAN_T));
-    assert_round_trip(channels, data_types, frame);
-}
-
-/// @brief it should correctly round-trip a BoolT series at an exact byte boundary.
-TEST(CodecTests, BoolExactByteBoundary) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::BOOLEAN_T};
-    const std::vector<uint8_t> samples = {1, 0, 1, 0, 1, 0, 1, 0};
-    auto frame = x::telem::Frame(
-        1,
-        x::telem::Series(samples.data(), samples.size(), x::telem::BOOLEAN_T)
-    );
-    assert_round_trip(channels, data_types, frame);
-}
-
-/// @brief it should correctly round-trip a BoolT series one sample past a byte
-/// boundary, exercising partial-last-byte handling.
-TEST(CodecTests, BoolOnePastByteBoundary) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::BOOLEAN_T};
-    const std::vector<uint8_t> samples = {1, 0, 1, 0, 1, 0, 1, 0, 1};
-    auto frame = x::telem::Frame(
-        1,
-        x::telem::Series(samples.data(), samples.size(), x::telem::BOOLEAN_T)
-    );
-    assert_round_trip(channels, data_types, frame);
-}
-
-/// @brief it should correctly round-trip a BoolT series mixed with other types.
-TEST(CodecTests, BoolMixedWithOtherTypes) {
-    const std::vector<channel::Key> channels = {1, 2, 3};
-    const std::vector data_types = {
-        x::telem::BOOLEAN_T,
-        x::telem::FLOAT32_T,
-        x::telem::UINT8_T
-    };
-    const std::vector<uint8_t> bool_samples = {1, 0, 1};
-    x::telem::Frame frame;
-    frame.reserve(3);
-    frame.emplace(
-        1,
-        x::telem::Series(bool_samples.data(), bool_samples.size(), x::telem::BOOLEAN_T)
-    );
-    frame.emplace(2, x::telem::Series(std::vector<float>{1.5f, 2.5f, 3.5f}));
-    frame.emplace(3, x::telem::Series(std::vector<uint8_t>{7, 8, 9}));
-    assert_round_trip(channels, data_types, frame);
-}
-
-/// @brief it should encode and decode a frame with equal properties.
-TEST(CodecTests, EncodeDecodeEqualPropertiesFrame) {
-    const auto original_frame = create_equal_properties_frame();
-    const std::vector data_types = {
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T
-    };
-    const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    assert_round_trip(channels, data_types, original_frame);
-}
-
-/// @brief it should encode and decode a frame with zero properties using optimized
-/// encoding.
-TEST(CodecTests, EncodeDecodeZeroPropertiesFrame) {
-    const auto original_frame = create_zero_properties_frame();
-    const std::vector data_types = {
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T
-    };
-    const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    assert_round_trip(channels, data_types, original_frame);
-}
-
-/// @brief it should encode and decode a frame with different length series.
-TEST(CodecTests, EncodeDecodeDifferentLengthsFrame) {
-    const auto original_frame = create_diff_lengths_frame();
-    const std::vector data_types = {
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT32_T
-    };
-    const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    assert_round_trip(channels, data_types, original_frame);
-}
-
-/// @brief it should encode and decode a frame with a subset of channels.
-TEST(CodecTests, EncodeDecodeChannelSubset) {
-    const auto original_frame = create_test_frame();
-    const std::vector data_types = {
-        x::telem::FLOAT32_T,
-        x::telem::FLOAT64_T,
-        x::telem::INT32_T,
-        x::telem::FLOAT32_T
-    };
-    const std::vector<channel::Key> channels = {65537, 65538, 65539, 65540};
-    assert_round_trip(channels, data_types, original_frame);
-}
-
-/// @brief it should handle a large frame to ensure robustness.
-TEST(CodecTests, LargeFrame) {
-    auto frame = x::telem::Frame(1);
-    std::vector large_data(100000, 3.14159f);
-    auto large_series = x::telem::Series(large_data);
-    large_series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
-    large_series.alignment = x::telem::Alignment(42);
-    frame.emplace(65537, std::move(large_series));
-    const std::vector data_types = {x::telem::FLOAT32_T};
-    std::vector<channel::Key> channels = {65537};
-    assert_round_trip(channels, data_types, frame);
-}
-
-/// @brief it should carry a series of another data type with a type override.
-TEST(CodecTests, EncodeMismatchedDataType) {
-    const std::vector data_types = {x::telem::FLOAT32_T};
-    const std::vector<channel::Key> channels = {65537};
-    Codec codec(channels, data_types);
-    auto frame = x::telem::Frame(1);
-    frame.emplace(65537, x::telem::Series(std::vector{1, 2, 3}));
-    std::vector<uint8_t> encoded;
-    ASSERT_NIL(codec.encode(frame, encoded));
-    const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
-    ASSERT_EQ(decoded.series->at(0).data_type(), x::telem::INT32_T);
-    ASSERT_EQ(decoded.series->at(0).values<int32_t>(), std::vector<int32_t>({1, 2, 3}));
-}
-
-/// @brief it should accept an int64 series for a timestamp channel, mirroring the
-/// Int64T <-> TimestampT equivalence applied by the server-side writer validator
-/// and frame codec.
-TEST(CodecTests, EncodeInt64SeriesForTimestampChannel) {
-    const std::vector data_types = {x::telem::TIMESTAMP_T};
-    const std::vector<channel::Key> channels = {65537};
-    Codec codec(channels, data_types);
-
-    auto frame = x::telem::Frame(1);
-    auto series = x::telem::Series(std::vector<int64_t>{1778020940471336961LL});
-    series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
-    series.alignment = x::telem::Alignment(10);
-    frame.emplace(65537, std::move(series));
-
-    std::vector<uint8_t> encoded;
-    ASSERT_NIL(codec.encode(frame, encoded));
-    ASSERT_FALSE(encoded.empty());
-}
-
-/// @brief it should accept a timestamp series for an int64 channel, mirroring the
-/// Int64T <-> TimestampT equivalence applied by the server-side writer validator
-/// and frame codec.
-TEST(CodecTests, EncodeTimestampSeriesForInt64Channel) {
-    const std::vector data_types = {x::telem::INT64_T};
-    const std::vector<channel::Key> channels = {65537};
-    Codec codec(channels, data_types);
-
-    auto frame = x::telem::Frame(1);
-    auto series = x::telem::Series(x::telem::Timestamp(x::telem::SECOND));
-    series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
-    series.alignment = x::telem::Alignment(10);
-    frame.emplace(65537, std::move(series));
-
-    std::vector<uint8_t> encoded;
-    ASSERT_NIL(codec.encode(frame, encoded));
-    ASSERT_FALSE(encoded.empty());
-}
-
 /// @brief it should return a validation error when the frame has a key that was not
 /// provided to the codec.
 TEST(CodecTests, EncodeFrameUnknownKey) {
-    const std::vector data_types = {x::telem::FLOAT32_T, x::telem::FLOAT64_T};
-    const std::vector<channel::Key> channels = {65537, 65538};
-    Codec codec(channels, data_types);
-
-    auto frame = x::telem::Frame(1);
-    auto series = x::telem::Series(std::vector{7, 8, 9});
-    series.time_range = {x::telem::Timestamp(1500), x::telem::Timestamp(2500)};
-    series.alignment = x::telem::Alignment(30);
-    // Using key 65539 which wasn't provided to the codec
-    frame.emplace(65539, std::move(series));
-
+    Codec codec({65537, 65538}, {x::telem::FLOAT32_T, x::telem::FLOAT64_T});
     std::vector<uint8_t> encoded;
-    auto err = codec.encode(frame, encoded);
-
+    const auto err = codec.encode(
+        frame_of({65539}, series<std::int32_t>({7, 8, 9})),
+        encoded
+    );
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    ASSERT_TRUE(err.message().contains("extra key"));
+    EXPECT_EQ(
+        err.data(),
+        "frame contains extra key 65539 not provided when opening the writer"
+    );
 }
 
 namespace {
@@ -508,6 +348,19 @@ const std::string
                      " E803000000000000 D007000000000000"
                      " 03 0A 05000000 FFFFFFFF 000000000000F03F 0000000000000040 0100";
 
+/// @brief a frame to encode, and the clock of each of its time groups.
+struct TimedFrame {
+    x::telem::Frame frame;
+    std::vector<std::uint32_t> clocks;
+
+    /// @brief adds series as the time of a new group on its clock.
+    void add_time(x::telem::Series &&series) {
+        const auto group = static_cast<std::uint32_t>(this->clocks.size());
+        this->clocks.push_back(series.clock);
+        this->frame.emplace_time(group, std::move(series));
+    }
+};
+
 void put_u32(std::vector<uint8_t> &b, const size_t at, const uint32_t v) {
     for (int i = 0; i < 4; i++)
         b[at + i] = static_cast<uint8_t>(v >> (8 * i));
@@ -531,11 +384,20 @@ TEST(CodecTests, GoldenFrames) {
         for (const auto &f: c["frames"]) {
             const auto name = c["name"].get<std::string>() + ": " +
                               f["name"].get<std::string>();
-            x::telem::Frame fr(f["series"].size());
-            for (const auto &s: f["series"])
-                fr.emplace(s["key"].get<channel::Key>(), series_of(s));
+            // A clock that the codec does not name goes as the time of a group.
+            const auto requested = [&keys](const channel::Key k) {
+                return std::ranges::contains(keys, k);
+            };
+            TimedFrame fr{.frame = x::telem::Frame(f["series"].size())};
+            for (const auto &s: f["series"]) {
+                const auto key = s["key"].get<channel::Key>();
+                if (requested(key))
+                    fr.frame.emplace(key, series_of(s));
+                else
+                    fr.add_time(series_of(s));
+            }
             std::vector<uint8_t> encoded;
-            ASSERT_NIL(enc.encode(fr, encoded));
+            ASSERT_NIL(enc.encode(fr.frame, encoded, fr.clocks));
             ASSERT_EQ(
                 to_hex(encoded.data(), encoded.size()),
                 f["encoded"].get<std::string>()
@@ -543,12 +405,25 @@ TEST(CodecTests, GoldenFrames) {
             const auto decoded = ASSERT_NIL_P(
                 dec.decode(from_hex(f["encoded"].get<std::string>()))
             );
-            ASSERT_EQ(decoded.size(), f["series"].size()) << name;
-            for (size_t i = 0; i < decoded.size(); i++) {
-                const auto &want = f["series"][i];
-                const auto &got = decoded.series->at(i);
-                ASSERT_EQ(decoded.channels->at(i), want["key"].get<channel::Key>())
-                    << name;
+            // It decodes as a time too, not as a channel.
+            std::vector<const x::telem::Series *> declared;
+            if (decoded.times != nullptr)
+                for (const auto &t: *decoded.times)
+                    if (!requested(t.series.clock)) declared.push_back(&t.series);
+            ASSERT_EQ(decoded.size() + declared.size(), f["series"].size()) << name;
+            size_t channel = 0;
+            size_t time = 0;
+            for (const auto &want: f["series"]) {
+                const auto key = want["key"].get<channel::Key>();
+                const x::telem::Series *ser = nullptr;
+                if (requested(key)) {
+                    ASSERT_EQ(decoded.channels->at(channel), key) << name;
+                    ser = &decoded.series->at(channel++);
+                } else {
+                    ser = declared.at(time++);
+                    ASSERT_EQ(ser->clock, key) << name;
+                }
+                const auto &got = *ser;
                 ASSERT_EQ(
                     got.data_type().name(),
                     want.value(
@@ -582,18 +457,53 @@ TEST(CodecTests, KeyNamedTwiceCountsOnce) {
     ASSERT_EQ(encoded, from_hex("BF 01000000 01 09 01000000 0000803F"));
 }
 
-/// @brief it should label an int64 series on a timestamp key with no override.
-TEST(CodecTests, Int64OnTimestampKeyNeedsNoOverride) {
-    Codec enc({1}, {x::telem::TIMESTAMP_T});
+/// @brief it should give each key its type in any order of the keys.
+TEST(CodecTests, KeysInAnyOrder) {
+    const auto encode = [](const std::vector<channel::Key> &keys,
+                           const std::vector<x::telem::DataType> &types) {
+        Codec enc(keys, types);
+        std::vector<uint8_t> encoded;
+        const auto frame = frame_of({1, 2}, series<float>({1}), series<double>({2}));
+        EXPECT_NIL(enc.encode(frame, encoded));
+        return encoded;
+    };
+    ASSERT_EQ(
+        encode({2, 1}, {x::telem::FLOAT64_T, x::telem::FLOAT32_T}),
+        encode({1, 2}, {x::telem::FLOAT32_T, x::telem::FLOAT64_T})
+    );
+}
+
+/// @brief it should flag series without alignments whose lengths differ.
+TEST(CodecTests, FlagsZeroAlignmentsAndUnequalLengths) {
+    Codec enc({1, 2}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(enc.encode(
-        x::telem::Frame(1, x::telem::Series(std::vector<int64_t>{7})),
-        encoded
-    ));
-    ASSERT_EQ(encoded, from_hex("BF 01000000 01 0B 01000000 0700000000000000"));
-    Codec dec({1}, {x::telem::TIMESTAMP_T});
-    const auto decoded = ASSERT_NIL_P(dec.decode(encoded));
-    ASSERT_EQ(decoded.series->at(0).data_type(), x::telem::TIMESTAMP_T);
+    const auto frame = frame_of({1, 2}, series<float>({1}), series<float>({1, 2}));
+    ASSERT_NIL(enc.encode(frame, encoded));
+    ASSERT_EQ(encoded.front(), 0b10110111);
+}
+
+/// @brief it should label an int64 series on a timestamp key, and a timestamp series on
+/// an int64 key, with the type of the key and no override.
+TEST(CodecTests, TimestampAndInt64NeedNoOverride) {
+    // A double cannot hold this stamp, and its bytes are 01000000A0CCAC18.
+    static constexpr std::int64_t stamp = 1778020940471336961;
+    const auto check = [](const x::telem::DataType &type,
+                          x::telem::Series &&sent,
+                          const std::string &code) {
+        SCOPED_TRACE(type.name());
+        Codec codec({1}, {type});
+        std::vector<uint8_t> encoded;
+        ASSERT_NIL(codec.encode(x::telem::Frame(1, std::move(sent)), encoded));
+        ASSERT_EQ(
+            encoded,
+            from_hex("BF 01000000 01 " + code + " 01000000 01000000A0CCAC18")
+        );
+        const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
+        ASSERT_EQ(decoded.series->at(0).data_type(), type);
+        ASSERT_EQ(decoded.at<std::int64_t>(1, 0), stamp);
+    };
+    check(x::telem::TIMESTAMP_T, x::telem::Series(std::vector{stamp}), "0B");
+    check(x::telem::INT64_T, x::telem::Series(x::telem::Timestamp(stamp)), "08");
 }
 
 /// @brief it should commit nothing when a frame fails to encode.
@@ -641,8 +551,8 @@ TEST(CodecTests, Rejects) {
         {[](auto &b) { b[5] = 0; }, "remote sent extension flags of 0"},
         {[](auto &b) { b[6] = 0; },
          "remote sent data type code 0, which this codec does not know"},
-        {[](auto &b) { b[6] = 17; },
-         "remote sent data type code 17, which this codec does not know"},
+        {[](auto &b) { b[6] = 200; },
+         "remote sent data type code 200, which this codec does not know"},
         {[](auto &b) { b[6] = 13; },
          "remote sent variable data type string under a shared length"},
         {[](auto &b) { b[15] = 0; }, "remote sent override kinds of 0 for series 0"},
@@ -715,12 +625,12 @@ TEST(CodecTests, RejectsDeclaredClockErrors) {
     t5.clock = 5;
     auto t7 = x::telem::Series(std::vector<int64_t>{1});
     t7.clock = 7;
-    x::telem::Frame fr(3);
-    fr.emplace(5, std::move(t5));
-    fr.emplace(6, x::telem::Series(std::vector<float>{1}));
-    fr.emplace(7, std::move(t7));
+    TimedFrame fr{.frame = x::telem::Frame(1)};
+    fr.add_time(std::move(t5));
+    fr.frame.emplace(6, x::telem::Series(std::vector<float>{1}));
+    fr.add_time(std::move(t7));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(c.encode(fr, encoded));
+    ASSERT_NIL(c.encode(fr.frame, encoded, fr.clocks));
     put_u32(encoded, 11, 7);
     put_u32(encoded, 15, 5);
     ASSERT_EQ(
@@ -739,17 +649,16 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
 }
 
-/// @brief it should declare an unrequested time series that no requested series names
-/// as its clock.
+/// @brief it should declare the clock of a time that no series names as its clock.
 TEST(CodecTests, DeclaresAnUnnamedClock) {
     Codec c({6}, {x::telem::FLOAT32_T});
     auto stamps = x::telem::Series(std::vector<int64_t>{1});
     stamps.clock = 9;
-    x::telem::Frame fr(2);
-    fr.emplace(6, x::telem::Series(std::vector<float>{1}));
-    fr.emplace(9, std::move(stamps));
+    TimedFrame fr{.frame = x::telem::Frame(1)};
+    fr.frame.emplace(6, x::telem::Series(std::vector<float>{1}));
+    fr.add_time(std::move(stamps));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(c.encode(fr, encoded));
+    ASSERT_NIL(c.encode(fr.frame, encoded, fr.clocks));
     ASSERT_EQ(
         std::vector<uint8_t>(encoded.begin() + 7, encoded.begin() + 15),
         from_hex("01000000 09000000")
@@ -778,27 +687,403 @@ TEST(CodecTests, KeepsDeclaredClocksWhenOneIsInTheFrame) {
     const auto f32 = [&](const std::uint32_t clock, const float v) {
         return clocked(x::telem::Series(std::vector<float>{v}), clock);
     };
-    x::telem::Frame first(6);
-    first.emplace(2, ts(2, 1));
-    first.emplace(3, ts(3, 1));
-    first.emplace(9, ts(9, 1));
-    first.emplace(10, f32(2, 1));
-    first.emplace(11, f32(3, 1));
-    first.emplace(12, f32(9, 1));
+    TimedFrame first{.frame = x::telem::Frame(3)};
+    first.add_time(ts(2, 1));
+    first.add_time(ts(3, 1));
+    first.add_time(ts(9, 1));
+    first.frame.emplace(10, f32(2, 1));
+    first.frame.emplace(11, f32(3, 1));
+    first.frame.emplace(12, f32(9, 1));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(enc.encode(first, encoded));
+    ASSERT_NIL(enc.encode(first.frame, encoded, first.clocks));
     ASSERT_NIL_P(dec.decode(encoded));
-    x::telem::Frame second(4);
-    second.emplace(9, ts(9, 2));
-    second.emplace(10, f32(2, 2));
-    second.emplace(11, f32(3, 2));
-    second.emplace(12, f32(9, 2));
-    ASSERT_NIL(enc.encode(second, encoded));
+    TimedFrame second{.frame = x::telem::Frame(3)};
+    second.add_time(ts(9, 2));
+    second.frame.emplace(10, f32(2, 2));
+    second.frame.emplace(11, f32(3, 2));
+    second.frame.emplace(12, f32(9, 2));
+    ASSERT_NIL(enc.encode(second.frame, encoded, second.clocks));
     EXPECT_EQ(
         to_hex(encoded.data(), encoded.size()),
         "3e01000000010000000900000002000000000000000a000000000000400b0000000000"
         "00400c00000000000040"
     );
     ASSERT_NIL_P(dec.decode(encoded));
+}
+
+/// @brief returns a timestamp series of the given stamps.
+x::telem::Series stamps(const std::vector<int64_t> &v) {
+    return x::telem::Series(v, x::telem::TIMESTAMP_T);
+}
+
+/// @brief returns a float32 series of v timed by clock.
+x::telem::Series timed(const float v, const std::uint32_t clock) {
+    auto s = x::telem::Series(std::vector<float>{v});
+    s.clock = clock;
+    return s;
+}
+
+/// @brief encodes frame with a new codec of one float32 channel, 10, and returns the
+/// bytes.
+std::vector<uint8_t> encode_one(
+    const x::telem::Frame &frame,
+    const std::vector<std::uint32_t> &clocks = {}
+) {
+    Codec codec({10}, {x::telem::FLOAT32_T});
+    std::vector<uint8_t> out;
+    EXPECT_NIL(codec.encode(frame, out, clocks));
+    return out;
+}
+
+/// @brief returns the error of encoding frame with a codec of channel 10.
+x::errors::Error
+encode_err(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
+    Codec codec({10}, {x::telem::FLOAT32_T});
+    std::vector<uint8_t> out;
+    return codec.encode(frame, out, clocks);
+}
+
+/// @returns the time of clock in fr, or null when fr holds none.
+const x::telem::Series *time_of(const x::telem::Frame &fr, const std::uint32_t clock) {
+    if (fr.times == nullptr) return nullptr;
+    for (const auto &t: *fr.times)
+        if (t.series.clock == clock) return &t.series;
+    return nullptr;
+}
+
+/// @brief it should decode a time sent by group as the time of its clock, and not as a
+/// channel the read did not name, in a state of either kind.
+TEST(CodecTimes, RoundTrip) {
+    for (const bool decode_only: {false, true}) {
+        SCOPED_TRACE(decode_only);
+        Codec enc({10}, {x::telem::FLOAT32_T});
+        Codec dec;
+        if (decode_only)
+            dec.update_decode_only({10});
+        else
+            dec = Codec({10}, {x::telem::FLOAT32_T});
+        x::telem::Frame fr(1);
+        fr.emplace(10, timed(1, 5));
+        fr.emplace_time(0, stamps({7}));
+        std::vector<uint8_t> out;
+        ASSERT_NIL(enc.encode(fr, out, {5}));
+        const auto got = ASSERT_NIL_P(dec.decode(out));
+        ASSERT_EQ(*got.channels, std::vector<channel::Key>{10});
+        const auto *time = time_of(got, 5);
+        ASSERT_NE(time, nullptr);
+        EXPECT_EQ(time->at<int64_t>(0), 7);
+        EXPECT_EQ(got.times->at(0).group, x::telem::NO_GROUP);
+        EXPECT_EQ(got.at<float>(10, 0), 1);
+    }
+}
+
+/// @brief returns what a decoder of a read of requested gets for frame, sent by a
+/// codec that opens on the keys of frame.
+x::telem::Frame read_back(
+    const std::vector<channel::Key> &requested,
+    const std::vector<x::telem::DataType> &types,
+    const x::telem::Frame &frame
+) {
+    Codec enc(requested, types);
+    Codec dec(requested, types);
+    std::vector<uint8_t> out;
+    EXPECT_NIL(enc.encode(frame, out));
+    return ASSERT_NIL_P(dec.decode(out));
+}
+
+/// @brief it should show a requested index as its channel and as the time of the data
+/// on its clock.
+TEST(CodecTimes, RequestedIndexIsChannelAndTime) {
+    x::telem::Frame fr(2);
+    auto index = stamps({7, 8});
+    index.clock = 5;
+    fr.emplace(5, std::move(index));
+    auto data = x::telem::Series(std::vector<float>{1, 2});
+    data.clock = 5;
+    fr.emplace(10, std::move(data));
+    const auto got = read_back(
+        {5, 10},
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        fr
+    );
+    ASSERT_EQ(got.size(), 2);
+    EXPECT_EQ(got.at<int64_t>(5, 1), 8);
+    const auto *time = time_of(got, 5);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->values<int64_t>(), (std::vector<int64_t>{7, 8}));
+}
+
+/// @brief it should give the index alone its samples and no time.
+TEST(CodecTimes, IndexAloneHasNoTime) {
+    x::telem::Frame fr(1);
+    auto index = stamps({7});
+    index.clock = 5;
+    fr.emplace(5, std::move(index));
+    const auto got = read_back({5}, {x::telem::TIMESTAMP_T}, fr);
+    EXPECT_EQ(got.at<int64_t>(5, 0), 7);
+    EXPECT_EQ(got.times, nullptr);
+}
+
+/// @brief it should write each time under the clock at the position of its group,
+/// whatever the order of the clock keys.
+TEST(CodecTimes, MapsGroupsByPositionNotKeyOrder) {
+    Codec enc({10}, {x::telem::FLOAT32_T});
+    Codec dec({10}, {x::telem::FLOAT32_T});
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    fr.emplace_time(1, stamps({8}));
+    std::vector<uint8_t> out;
+    ASSERT_NIL(enc.encode(fr, out, {9, 5}));
+    const auto got = ASSERT_NIL_P(dec.decode(out));
+    ASSERT_NE(time_of(got, 9), nullptr);
+    ASSERT_NE(time_of(got, 5), nullptr);
+    EXPECT_EQ(time_of(got, 9)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(got, 5)->at<int64_t>(0), 8);
+}
+
+/// @brief it should encode one frame through two writers, each under its own clocks,
+/// and leave the frame as it was.
+TEST(CodecTimes, OneFrameThroughTwoWriters) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 0));
+    fr.emplace_time(0, stamps({7}));
+    const auto decode_with = [&fr](const std::uint32_t clock) {
+        Codec enc({10}, {x::telem::FLOAT32_T});
+        Codec dec({10}, {x::telem::FLOAT32_T});
+        std::vector<uint8_t> out;
+        EXPECT_NIL(enc.encode(fr, out, {clock}));
+        return dec.decode(out);
+    };
+    const auto first = ASSERT_NIL_P(decode_with(5));
+    const auto second = ASSERT_NIL_P(decode_with(6));
+    ASSERT_NE(time_of(first, 5), nullptr);
+    EXPECT_EQ(time_of(first, 5)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(first, 6), nullptr);
+    ASSERT_NE(time_of(second, 6), nullptr);
+    EXPECT_EQ(time_of(second, 6)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(second, 5), nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+}
+
+/// @brief it should refuse a series under the key of a clock, beside the time of a
+/// group on that clock and alone.
+TEST(CodecTimes, RefusesASeriesUnderAClock) {
+    x::telem::Frame fr(2);
+    fr.emplace(10, timed(1, 5));
+    auto clock = stamps({7});
+    clock.clock = 5;
+    fr.emplace(5, std::move(clock));
+    const auto check = [&] {
+        const auto err = encode_err(fr, {5});
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_EQ(
+            err.data(),
+            "frame contains extra key 5 not provided when opening the writer"
+        );
+    };
+    check();
+    fr.emplace_time(0, stamps({7}));
+    check();
+}
+
+/// @brief it should refuse each time it cannot place, before it sends anything.
+TEST(CodecTimes, RefusesTimesItCannotPlace) {
+    const auto refused = [](const std::uint32_t group,
+                            x::telem::Series &&time,
+                            const std::vector<std::uint32_t> &clocks,
+                            const std::string &message) {
+        x::telem::Frame fr(1);
+        fr.emplace(10, timed(1, 0));
+        fr.emplace_time(group, std::move(time));
+        const auto err = encode_err(fr, clocks);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_EQ(err.data(), message);
+    };
+    refused(
+        0,
+        stamps({1}),
+        {},
+        "the writer declares no time_groups, so a frame cannot hold time by group"
+    );
+    refused(
+        2,
+        stamps({1}),
+        {5},
+        "the frame holds time for time group 2, but the writer has 1 time group"
+    );
+    refused(
+        3,
+        stamps({1}),
+        {5, 6},
+        "the frame holds time for time group 3, but the writer has 2 time groups"
+    );
+    refused(
+        x::telem::NO_GROUP,
+        stamps({1}),
+        {5},
+        "the frame holds a time with no time group"
+    );
+    refused(
+        0,
+        x::telem::Series(std::vector<float>{1}),
+        {5},
+        "the time of time group 0 is float32, but a time must be timestamp or int64"
+    );
+}
+
+/// @brief it should refuse a frame that holds the time of one group twice.
+TEST(CodecTimes, RefusesGroupTwice) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    fr.emplace_time(0, stamps({7}));
+    const auto err = encode_err(fr, {5});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "the frame holds time for time group 0 twice");
+}
+
+/// @brief it should accept an int64 time, and the clocks of a writer with no time in
+/// the frame.
+TEST(CodecTimes, AcceptsInt64TimeAndFrameWithoutTime) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, x::telem::Series(std::vector<int64_t>{7}));
+    EXPECT_FALSE(encode_one(fr, {5}).empty());
+    x::telem::Frame plain(1);
+    plain.emplace(10, timed(1, 0));
+    EXPECT_EQ(encode_one(plain, {5}), encode_one(plain));
+}
+
+namespace {
+constexpr channel::Key STAMP_KEY = 1;
+constexpr channel::Key DATA_KEY = 2;
+
+/// @returns a codec whose Core holds the channels STAMP_KEY and DATA_KEY, and answers
+/// the given number of updates.
+Codec retrieving_codec(const std::size_t updates) {
+    return Codec(
+        channel::Client(
+            channel_retrieve(
+                {{.key = STAMP_KEY, .data_type = x::telem::TIMESTAMP_T},
+                 {.key = DATA_KEY, .data_type = x::telem::FLOAT32_T}},
+                updates
+            ),
+            nullptr
+        )
+    );
+}
+
+x::telem::Frame stamp_frame() {
+    return {STAMP_KEY, x::telem::Series(x::telem::Timestamp(x::telem::SECOND))};
+}
+}
+
+/// @brief it should encode a channel in the data type that the update names, as a
+/// codec that agrees on that type does.
+TEST(CodecTests, UpdateWithNamedDataType) {
+    auto named = retrieving_codec(1);
+    ASSERT_NIL(
+        named.update(std::vector{DATA_KEY}, nullptr, {{DATA_KEY, x::telem::UINT32_T}})
+    );
+    Codec agreed(std::vector{DATA_KEY}, std::vector{x::telem::UINT32_T});
+    const auto frame = x::telem::Frame(
+        DATA_KEY,
+        x::telem::Series(std::vector<uint32_t>{7})
+    );
+    std::vector<uint8_t> got;
+    std::vector<uint8_t> want;
+    ASSERT_NIL(named.encode(frame, got));
+    ASSERT_NIL(agreed.encode(frame, want));
+    ASSERT_EQ(got, want);
+}
+
+/// @brief it should correctly manage the lifecycle of codecs that are temporarily
+/// out of sync by using historical states.
+TEST(CodecTests, OutOfSyncCodecs) {
+    auto encoder = retrieving_codec(2);
+    auto decoder = retrieving_codec(2);
+
+    // Initial state - both in sync
+    ASSERT_NIL(encoder.update(std::vector{STAMP_KEY}));
+    ASSERT_NIL(decoder.update(std::vector{STAMP_KEY}));
+
+    auto frame = stamp_frame();
+
+    std::vector<uint8_t> encoded;
+    ASSERT_NIL(encoder.encode(frame, encoded));
+    auto decoded_frame = ASSERT_NIL_P(decoder.decode(encoded));
+    assert_frames_equal(frame, decoded_frame);
+
+    // Decoder updates but encoder doesn't - should still work with old format
+    ASSERT_NIL(decoder.update(std::vector{DATA_KEY}));
+    ASSERT_NIL(encoder.encode(frame, encoded));
+    auto decoded_frame2 = ASSERT_NIL_P(decoder.decode(encoded));
+    assert_frames_equal(frame, decoded_frame2);
+
+    // Encoder updates - old frame should now fail
+    ASSERT_NIL(encoder.update(std::vector{DATA_KEY}));
+    ASSERT_OCCURRED_AS(encoder.encode(frame, encoded), x::errors::VALIDATION);
+
+    // New frame with updated channel should work
+    auto frame2 = x::telem::Frame(DATA_KEY, x::telem::Series(1.0f));
+    ASSERT_NIL(encoder.encode(frame2, encoded));
+    auto decoded_frame3 = ASSERT_NIL_P(decoder.decode(encoded));
+    assert_frames_equal(frame2, decoded_frame3);
+}
+
+/// @brief it should reject a frame encoded with channels older than the last frame
+/// decoded.
+TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
+    auto encoder = retrieving_codec(2);
+    auto decoder = retrieving_codec(2);
+    ASSERT_NIL(encoder.update(std::vector{STAMP_KEY}));
+    ASSERT_NIL(decoder.update(std::vector{STAMP_KEY}));
+    const auto frame = stamp_frame();
+    std::vector<uint8_t> stale;
+    ASSERT_NIL(encoder.encode(frame, stale));
+    ASSERT_NIL(encoder.update(std::vector{STAMP_KEY, DATA_KEY}));
+    ASSERT_NIL(decoder.update(std::vector{STAMP_KEY, DATA_KEY}));
+    std::vector<uint8_t> encoded;
+    ASSERT_NIL(encoder.encode(frame, encoded));
+    ASSERT_NIL_P(decoder.decode(encoded));
+    const auto [_, err] = decoder.decode(stale);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
+    ASSERT_EQ(err.data(), "remote sent invalid sequence number 1");
+}
+
+/// @brief it should decode frames while another thread updates the codec, as a streamer
+/// does when set_channels runs beside read.
+TEST(CodecTests, DecodeWhileUpdating) {
+    constexpr int UPDATES = 2000;
+    auto encoder = retrieving_codec(1);
+    auto decoder = retrieving_codec(1 + UPDATES);
+    ASSERT_NIL(encoder.update(std::vector{STAMP_KEY}));
+    ASSERT_NIL(decoder.update(std::vector{STAMP_KEY}));
+    const auto frame = stamp_frame();
+    std::vector<uint8_t> encoded;
+    std::atomic updating = true;
+    x::errors::Error update_err;
+    std::thread updater([&] {
+        for (int i = 0; i < UPDATES && !update_err; i++)
+            update_err = decoder.update(std::vector{STAMP_KEY, DATA_KEY});
+        updating = false;
+    });
+    x::telem::Frame decoded;
+    x::errors::Error decode_err;
+    // Each pass decodes the next frame of the stream, since the first frame of a state
+    // declares its types once.
+    do {
+        if (const auto err = encoder.encode(frame, encoded); err) {
+            decode_err = err;
+            break;
+        }
+        std::tie(decoded, decode_err) = decoder.decode(encoded);
+    } while (updating && !decode_err);
+    updater.join();
+    ASSERT_NIL(update_err);
+    ASSERT_NIL(decode_err);
+    assert_frames_equal(frame, decoded);
 }
 }

@@ -19,12 +19,20 @@ import {
   type Slave,
   type Where,
 } from "@/ethercat/slave/types.gen";
+import { project } from "@/project";
 import { rack } from "@/rack";
+
+/**
+ * Lines checks the typed lines of a Where against a record. A null entry marks a line
+ * that only the Core can check.
+ */
+export type Lines = filter.Lines<Slave, Where, "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Slave,
   Where,
-  "key" | "name" | "serial" | "vendorId" | "productCode" | "master" | "rack"
+  "key" | "name" | "serial" | "vendorId" | "productCode" | "master" | "rack",
+  keyof Lines
 >({
   key: filter.matchesSet,
   name: filter.matchesString,
@@ -37,16 +45,17 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
+ * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (record: Slave, where?: Where): boolean =>
-  matcher.matches({}, record, where);
+export const matches: (lines: Lines, record: Slave, where?: Where) => boolean =
+  matcher.matches;
 
 /**
- * @returns whether only the Core can check where, because it holds a regex. An absent
- * where is not server-computed.
+ * @returns whether only the Core can check where, because it holds a regex or a line
+ * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (where?: Where): boolean =>
-  matcher.serverComputed({}, where);
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputsShape = {
   /** key selects by key. */
@@ -63,6 +72,8 @@ const inputsShape = {
   master: filter.setInputZ(etherCATMaster.keyZ).exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
+  /** projects matches the slaves in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -106,6 +117,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "productCode",
         "master",
         "rack",
+        "projects",
       ]),
     );
 
@@ -118,8 +130,7 @@ export const LIST_FIELDS: readonly string[] = [
   "vendor_id",
   "product_code",
   "master",
-  "read_index",
-  "write_state_index",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

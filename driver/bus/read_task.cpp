@@ -34,6 +34,7 @@ synnax::framer::WriterConfig Source::writer_config() const {
     return {
         .channels = this->receiver.channels(),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
+        .time_groups = this->receiver.time_groups(),
     };
 }
 

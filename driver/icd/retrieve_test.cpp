@@ -29,7 +29,7 @@ namespace {
 synnax::icd::ICD create_icd(const synnax::Synnax &client) {
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
-    ic.name = "Plant";
+    ic.name = "Plant " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return ic;
 }
@@ -56,7 +56,7 @@ synnax::icd::ICD create_linked_icd(
     }
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
-    ic.name = "Plant";
+    ic.name = "Plant " + ic.key.to_string();
     synnax::icd::Message m;
     m.key = x::uuid::create();
     m.name = "reading";
@@ -130,5 +130,18 @@ TEST(Retrieve, RetrieveNoEnumerationsWithoutLinks) {
     const auto ic = create_linked_icd(client, {});
     const auto r = ASSERT_NIL_P(retrieve(client, {ic.key}, {}));
     EXPECT_TRUE(r.enumerations.empty());
+}
+
+/// @brief it should return the channel of each key in key order, and a channel with
+/// only its key for a key that the resources do not hold.
+TEST(Retrieve, ChannelsOfKeys) {
+    Resources r;
+    r.channels[2] = synnax::channel::Channel{.key = 2, .name = "valve"};
+    const auto channels = r.channels_of({3, 2});
+    ASSERT_EQ(channels.size(), 2);
+    EXPECT_EQ(channels[0].key, 2);
+    EXPECT_EQ(channels[0].name, "valve");
+    EXPECT_EQ(channels[1].key, 3);
+    EXPECT_EQ(channels[1].name, "");
 }
 }

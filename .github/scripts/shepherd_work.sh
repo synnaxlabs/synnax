@@ -9,15 +9,17 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Prints the work a pull request needs before it is done, one item per line, and
-# nothing when it is done. Usage: shepherd_work.sh <pr>. The items are "conflict", "ci
-# <run id>" for a failed CI run on the head, "codeql <path>:<line> <rule> <message>"
-# for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
-# failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
-# failed merge group run when found, "threads <count>" for review threads that need
-# action, "review <id> <changed> <url>" for each review body from a person that needs
-# action, with the time of its last change, and "outside-diff" for open Sedosaur
-# findings outside the diff.
+# Prints the work a pull request needs before it is done, one item per line, and nothing
+# when it is done. Usage: shepherd_work.sh <pr>. The items are "conflict", "ci <run id>
+# <attempt>" for a failed CI run on the head that no unfinished Agent - Rerun run will
+# rerun, "codeql <path>:<line> <rule> <message>" for each open alert that blocks a merge
+# when the CodeQL check or the CodeQL gate failed, "queue [<run id>]" for a merge queue
+# removal after the head commit, with the failed merge group run when found,
+# "queue-gate" for such a removal when only the Review gate of the merge group failed,
+# "threads <count>" for review threads that need action, "review <id> <changed> <url>"
+# for each review body that needs action, with the time of its last change, and
+# "outside-diff" for open Sedosaur findings outside the diff. Reviews count only from
+# people with write access and Sedosaur.
 
 set -euo pipefail
 
@@ -38,17 +40,24 @@ if [ "$STATE" = dirty ]; then
     echo conflict
 fi
 
+# Agent - Rerun waits for the CI run to end, then reruns it, so an unfinished one leaves
+# no CI work. This read comes before the CI run: a rerun that lands between the two then
+# shows as a new attempt.
+RERUNS=$("$GH_API" "repos/${REPO}/actions/workflows/agent.rerun.yaml/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.status != "completed") | .display_title')
+
 RUNS="repos/${REPO}/actions/workflows/ci.yaml/runs"
 QUERY="head_sha=${SHA}&event=pull_request&per_page=1"
-read -r RUN CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
-    --jq '.workflow_runs[0] | "\(.id) \(.conclusion)"')
+read -r RUN ATTEMPT CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
+    --jq '.workflow_runs[0] | "\(.id) \(.run_attempt) \(.conclusion)"')
 # CI wakes the shepherd from inside the run, once its OK job fails.
 if [ "$RUN" != null ] && [ "$CONCLUSION" = null ]; then
     CONCLUSION=$("$GH_API" "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" \
         --paginate --jq '.jobs[] | select(.name == "OK") | .conclusion')
 fi
-if [ "$CONCLUSION" = failure ]; then
-    echo "ci $RUN"
+if [ "$CONCLUSION" = failure ] \
+    && ! grep -qxF "Rerun CI run ${RUN} of #${PR}" <<< "$RERUNS"; then
+    echo "ci $RUN $ATTEMPT"
 fi
 
 # The CodeQL check fails on new alerts at the failure threshold of the repository, which
@@ -112,14 +121,32 @@ query($o: String!, $r: String!, $p: Int!) {
         and $removal.actor.__typename == "Bot")) and $removal.createdAt > $head)
     | "\($head)..\($removal.createdAt)"')
 # The removal cancels the runs of its merge group, so a failed run can end cancelled.
+# When no run of the newest group failed and its Review gate failed, the pull request
+# needs only its gate judged again, and no change of code. An older group can hold an
+# earlier removal, so only the newest counts, also for the failed run it names.
 if [ -n "$SPAN" ]; then
     GROUPS_API="repos/${REPO}/actions/runs?event=merge_group&created=${SPAN}"
+    # The API lists the newest run first.
     GROUP_RUNS=$("$GH_API" "$GROUPS_API" --paginate --jq ".workflow_runs[]
             | select(.head_branch | test(\"^gh-readonly-queue/.+/pr-${PR}-\"))
-            | \"\(.conclusion) \(.id)\"")
-    GROUP=$(grep -m1 '^failure ' <<< "$GROUP_RUNS" \
-        || grep -m1 '^cancelled ' <<< "$GROUP_RUNS" || true)
-    echo "queue${GROUP:+ ${GROUP#* }}"
+            | \"\(.conclusion) \(.id) \(.head_sha)\"")
+    read -r _ _ NEWEST _ <<< "$GROUP_RUNS"
+    NEWEST_RUNS=$(awk -v sha="$NEWEST" 'NF && $3 == sha' <<< "$GROUP_RUNS")
+    GROUP=$(grep -m1 '^failure ' <<< "$NEWEST_RUNS" || true)
+    GATE=
+    if [ -z "$GROUP" ]; then
+        GROUP=$(grep -m1 '^cancelled ' <<< "$NEWEST_RUNS" || true)
+    fi
+    if [ -n "$NEWEST" ] && ! grep -q '^failure ' <<< "$NEWEST_RUNS"; then
+        GATE=$("$GH_API" "repos/${REPO}/commits/${NEWEST}/status" --jq '.statuses[]
+            | select(.context == "Review gate" and .state == "failure") | .state')
+    fi
+    if [ -n "$GATE" ]; then
+        echo queue-gate
+    else
+        read -r _ GROUP _ <<< "$GROUP"
+        echo "queue${GROUP:+ ${GROUP}}"
+    fi
 fi
 
 THREADS=$("$HERE/review_threads.sh" "$PR" | wc -l | tr -d ' ')

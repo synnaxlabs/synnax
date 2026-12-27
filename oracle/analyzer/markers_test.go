@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -31,19 +32,17 @@ var _ = Describe("Create and Output markers", func() {
 			}
 		`
 		table, diag := Analyze(source, "x", loader)
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 
 		typ := table.MustGet("x.Thing")
 		Expect(typ.Domains).To(HaveKey("create"))
 
 		form, ok := typ.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		author, ok := form.Field("author")
-		Expect(ok).To(BeTrue())
+		author := MustBeOK(form.Field("author"))
 		Expect(author.Domains).To(HaveKey("output"))
 
-		name, ok := form.Field("name")
-		Expect(ok).To(BeTrue())
+		name := MustBeOK(form.Field("name"))
 		Expect(name.Domains).NotTo(HaveKey("output"))
 	})
 
@@ -59,17 +58,15 @@ var _ = Describe("Create and Output markers", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
-			newType, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
+			newType := MustBeOK(table.Get("x.New"))
 
 			form, ok := newType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
 			Expect(form.Extends[0].Name).To(Equal("x.Thing"))
-			resolved, resolvedOK := form.Extends[0].Resolve(table)
-			Expect(resolvedOK).To(BeTrue())
+			resolved := MustBeOK(form.Extends[0].Resolve(table))
 			Expect(resolved.Name).To(Equal("Thing"))
 			Expect(form.OmittedFields).To(ContainElement("author"))
 			Expect(newType.Domains).To(HaveKey("ts"))
@@ -96,9 +93,8 @@ var _ = Describe("Create and Output markers", func() {
 		// A duplicate synthesized New would add a diagnostic, so a clean analysis
 		// proves the hand-written New was respected.
 		table, diag := Analyze(source, "x", loader)
-		Expect(diag.Ok()).To(BeTrue())
-		_, ok := table.Get("x.New")
-		Expect(ok).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
+		MustBeOK(table.Get("x.New"))
 	})
 
 	It(
@@ -119,10 +115,9 @@ var _ = Describe("Create and Output markers", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
-			newTab, ok := table.Get("x.NewTab")
-			Expect(ok).To(BeTrue())
+			newTab := MustBeOK(table.Get("x.NewTab"))
 			form, ok := newTab.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
@@ -153,8 +148,8 @@ var _ = Describe("Create and Output markers", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			form, ok := MustBeOk(table.Get("x.New")).Form.(resolution.StructForm)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := MustBeOK(table.Get("x.New")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
 			Expect(form.Extends[0].Name).To(Equal("x.X"))
@@ -167,11 +162,11 @@ var _ = Describe("Create and Output markers", func() {
 		"Should give New to whichever of a struct and a namespace union comes first",
 		func(source, newBase, unionNew string) {
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			form, ok := MustBeOk(table.Get("x.New")).Form.(resolution.StructForm)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := MustBeOK(table.Get("x.New")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends[0].Name).To(Equal(newBase))
-			MustBeOk(table.Get(unionNew))
+			MustBeOK(table.Get(unionNew))
 		},
 		Entry("struct first", `
 			Thing struct {
@@ -228,11 +223,9 @@ var _ = Describe("Create and Output markers", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			_, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
-			_, ok = table.Get("x.NewTab")
-			Expect(ok).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
+			MustBeOK(table.Get("x.New"))
+			MustBeOK(table.Get("x.NewTab"))
 		},
 	)
 
@@ -254,9 +247,8 @@ var _ = Describe("Create and Output markers", func() {
 			// Both structs would target x.New; only one may be synthesized, otherwise
 			// the second table.Add collides and fails analysis.
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			newType, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
+			newType := MustBeOK(table.Get("x.New"))
 			form, ok := newType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))

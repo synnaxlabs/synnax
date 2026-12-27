@@ -29,8 +29,21 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/certificate/pb/certificate.pb.h"
-#include "core/pkg/service/certificate/pb/certificate.pb.h"
+namespace api::certificate::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::certificate::pb {
+class Base;
+class Certificate;
+class CertificateFilePayload;
+class CertificateStoredPayload;
+class Details;
+class Where;
+}
 
 namespace synnax::certificate {
 

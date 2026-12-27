@@ -7,10 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Sequence
 
 from freighter import UnaryClient
 from synnax import channel, telem
+from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
     CoilReadChannel,
@@ -66,19 +68,6 @@ def _read_location(ch: ReadChannel) -> server.Location:
         case InputRegisterBitReadChannel():
             b = server.BitValue(bit=ch.bit)
             return server.InputRegisterLocation(address=a, value=b)
-
-
-def _read_key(loc: server.Location) -> tuple[object, ...]:
-    """Returns the value that a read of loc reads, without the swap overrides, as the
-    Core compares reads."""
-    if isinstance(loc, (server.CoilLocation, server.DiscreteInputLocation)):
-        return (loc.table, loc.address)
-    v = loc.value
-    if isinstance(v, server.WholeValue):
-        return (loc.table, loc.address, v.type, v.data_type)
-    if isinstance(v, server.BitValue):
-        return (loc.table, loc.address, v.type, v.bit)
-    return (loc.table, loc.address, v.type, v.length)
 
 
 def _write_location(ch: WriteChannel) -> server.WriteLocation:
@@ -146,37 +135,29 @@ def write(
     writes: Sequence[WriteChannel] = (),
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
-    the binding of the same channel, a read binding of the same value and index, and a
-    write binding that sets one of its addresses.
+    the binding of the same channel, and a write binding that sets one of its addresses.
+    The reads of other channels stay, as other tasks can read the same value.
 
     :raises NotFoundError: If the server or a read channel does not exist.
-    :raises ValidationError: If another deploy bound the channel, or the value, of a
-        binding at the same time.
+    :raises ValidationError: If another deploy bound the channel of a binding, or an
+        address of a write binding, at the same time.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    payloads = channel.Retriever(client=client).look_up(keys)
-    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
+    found = {ch.key for ch in channel.Retriever(client=client).retrieve(keys)}
+    missing = [k for k in keys if k not in found]
+    if missing:
+        raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
     actions: list[server.Action] = []
     stored_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)
-        target = _read_key(loc)
-        index = indexes[r.channel]
-        if any(
-            b.location == loc and b.index == index and b.channel == r.channel
-            for b in stored_reads
-        ):
+        if any(b.location == loc and b.channel == r.channel for b in stored_reads):
             continue
-        read = server.Read(location=loc, index=index, channel=r.channel)
-        same_reads = [
-            b
-            for b in stored_reads
-            if b.channel == r.channel
-            or (_read_key(b.location) == target and b.index == index)
-        ]
+        read = server.Read(location=loc, channel=r.channel)
+        same_reads = [b for b in stored_reads if b.channel == r.channel]
         actions += _bind("reads", read, same_reads)
         stored_reads = [b for b in stored_reads if b not in same_reads] + [read]
     stored_writes = list(srv.writes)

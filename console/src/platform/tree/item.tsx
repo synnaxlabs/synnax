@@ -111,9 +111,14 @@ export interface Item extends FC<ItemProps> {
   folder: boolean;
   children?: Children;
   canDrop: CanDrop;
+  /**
+   * Whether a node of this type takes drops. A drop on any other node goes to its
+   * parent.
+   */
+  droppable: boolean;
   drop?: Drop;
-  /** Returns the handler that moves dropped items into a node of this type. */
-  useDrop: () => Drop | undefined;
+  /** Renders its children with the handler that moves dropped items into the node. */
+  OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
@@ -135,6 +140,10 @@ export interface Item extends FC<ItemProps> {
 
 export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
+}
+
+export interface OnDropProps {
+  children: (drop: Drop | undefined) => ReactNode;
 }
 
 export interface OnRenameProps {
@@ -247,6 +256,8 @@ export const createItem = ({
     const onRename = useOnRename();
     return children(onRename);
   };
+  const useItemDrop = useDrop ?? (() => drop);
+  const OnDrop = ({ children }: OnDropProps): ReactNode => children(useItemDrop());
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
@@ -256,8 +267,9 @@ export const createItem = ({
   item.folder = folder;
   item.children = children;
   item.canDrop = canDrop;
+  item.droppable = drop != null || useDrop != null;
   item.drop = drop;
-  item.useDrop = useDrop ?? (() => drop);
+  item.OnDrop = OnDrop;
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;

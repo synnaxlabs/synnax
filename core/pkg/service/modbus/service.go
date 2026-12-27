@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
@@ -31,6 +32,7 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -58,8 +60,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index and data type of each binding that open moves from
-	// Legacy.
+	// Channel gives the data type of each binding that open moves from Legacy.
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
@@ -165,7 +166,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
+	if s.Servers, err = server.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -179,47 +180,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_read",
-			Rates:           readRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			Migrations: append(
-				slices.Clip(readMigrations),
-				gorp.DanglingMigration(danglingServers),
-				readSamplesMigration,
-			),
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
-			UpgradeEntry:  fitRead,
-			ValidateEntry: validateReadConfig,
-		},
+		ctx, readServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_write",
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			Legacy:          &legacy.Write,
-			Migrations: append(
-				slices.Clip(writeMigrations),
-				gorp.DanglingMigration(danglingServers),
-			),
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
-			ValidateEntry: validateWriteConfig,
-		},
+		ctx, writeServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -241,6 +207,79 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// readServiceConfig returns the config of the store of read tasks, whose devices
+// servers holds.
+func readServiceConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:              cfg.DB,
+		References:      readConfigReferences(),
+		Points:          readPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "modbus_read",
+		Rates:           readRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ReadConfigLadder,
+		Legacy:          &legacy.Read,
+		Migrations: append(
+			slices.Clip(readMigrations),
+			gorp.DanglingMigration(danglingServers),
+			readSamplesMigration,
+		),
+		SetEntryKey: (*ReadConfig).SetKey,
+		PatchEntry:  (*ReadConfig).Patch,
+		HashEntry:   (*ReadConfig).HashContent,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *ReadConfig,
+			h *content.Hash,
+		) error {
+			return servers.Hash(ctx, snap, h, c.Device)
+		},
+		HashedTables:  server.HashedTables(),
+		UpgradeEntry:  fitRead,
+		ValidateEntry: validateReadConfig,
+	}
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose devices
+// servers holds.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		References:      writeConfigReferences(),
+		Points:          writePoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "modbus_write",
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.WriteConfigLadder,
+		Legacy:          &legacy.Write,
+		Migrations: append(
+			slices.Clip(writeMigrations),
+			gorp.DanglingMigration(danglingServers),
+		),
+		SetEntryKey: (*WriteConfig).SetKey,
+		PatchEntry:  (*WriteConfig).Patch,
+		HashEntry:   (*WriteConfig).HashContent,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *WriteConfig,
+			h *content.Hash,
+		) error {
+			return servers.Hash(ctx, snap, h, c.Device)
+		},
+		HashedTables:  server.HashedTables(),
+		ValidateEntry: validateWriteConfig,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

@@ -204,6 +204,9 @@ func WhereToPB(r task.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.OnRack != nil {
+		pb.OnRack = r.OnRack
+	}
 	if r.Internal != nil {
 		var err error
 		pb.Internal, err = filterpb.BoolToPB(*r.Internal)
@@ -274,6 +277,9 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.Rack = &val
+	}
+	if pb.OnRack != nil {
+		r.OnRack = pb.OnRack
 	}
 	if pb.Internal != nil {
 		val, err := filterpb.BoolFromPB(pb.Internal)
@@ -421,7 +427,10 @@ func StatusDetailsToPB(
 		Running:    r.Running,
 		Cmd:        r.Cmd,
 		ConfigHash: r.ConfigHash,
-		Rack:       uint32(r.Rack),
+	}
+	if r.Rack != nil {
+		v := uint32(*r.Rack)
+		pb.Rack = &v
 	}
 	if r.Data != nil {
 		var err error
@@ -445,7 +454,10 @@ func StatusDetailsFromPB(
 	r.Running = pb.Running
 	r.Cmd = pb.Cmd
 	r.ConfigHash = pb.ConfigHash
-	r.Rack = rack.Key(pb.Rack)
+	if pb.Rack != nil {
+		v := rack.Key(*pb.Rack)
+		r.Rack = &v
+	}
 	if pb.Data != nil {
 		r.Data = pb.Data.AsMap()
 	}
@@ -492,13 +504,16 @@ func TaskToPB(
 		return nil, err
 	}
 	pb := &Task{
-		Rack:       uint32(r.Rack),
 		Name:       r.Name,
 		Type:       r.Type,
 		ConfigHash: r.ConfigHash,
 		Internal:   r.Internal,
 		Key:        r.Key.String(),
 		Config:     configVal,
+	}
+	if r.Rack != nil {
+		v := uint32(*r.Rack)
+		pb.Rack = &v
 	}
 	if r.Status != nil {
 		var err error
@@ -525,11 +540,14 @@ func TaskFromPB(
 		return task.Task{}, err
 	}
 	r.Config = pb.Config.AsMap()
-	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Type = pb.Type
 	r.ConfigHash = pb.ConfigHash
 	r.Internal = pb.Internal
+	if pb.Rack != nil {
+		v := rack.Key(*pb.Rack)
+		r.Rack = &v
+	}
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[task.StatusDetails])
 		if err != nil {

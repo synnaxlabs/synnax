@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Callable, Sequence
-from typing import Literal, TypeVar
+from typing import TypeVar
 from uuid import UUID
 
 from playwright.sync_api import Locator, expect
@@ -16,7 +16,6 @@ from playwright.sync_api import Locator, expect
 import synnax as sy
 from console.channels import ChannelClient
 from console.layout import LayoutClient
-from console.multiedit import Colors
 from console.notifications import click_past
 from console.page import ConsolePage, PageType
 from console.schematic.layers_panel import LayersPanel
@@ -27,29 +26,17 @@ from console.schematic.symbol import (
     box_left,
     box_right,
     box_top,
+    disable_editing,
     edit_toggle,
+    enable_editing,
 )
 from x.control import Authority
-from x.spatial import AngularDirection, OuterLocation
+from x.spatial import OuterLocation
 
 _SymbolT = TypeVar("_SymbolT", bound=Symbol)
 
 
 SCHEMATIC_VERSION = 6
-
-AlignmentType = Literal[
-    "vertical",
-    "horizontal",
-    "left",
-    "right",
-    "top",
-    "bottom",
-]
-
-DistributionType = Literal[
-    "horizontal",
-    "vertical",
-]
 
 
 def stored_node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
@@ -98,7 +85,6 @@ class Schematic(ConsolePage):
         super().__init__(
             layout=layout, client=client, page_name=page_name, pane_locator=pane_locator
         )
-        self.colors = Colors(self.page)
         self._key: UUID | None = None
 
     @property
@@ -127,7 +113,7 @@ class Schematic(ConsolePage):
         self._key = key
         return key
 
-    def select(self, symbols: list[Symbol]) -> None:
+    def select(self, symbols: Sequence[Symbol]) -> None:
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
         # so an empty spot of the canvas clears it first.
@@ -161,9 +147,7 @@ class Schematic(ConsolePage):
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        layers = self.pane_locator.locator(
-            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
-        ).locator(".console-schematic-layers")
+        layers = self._container.locator(".console-schematic-layers")
         pane = self.pane_locator.bounding_box()
         box = layers.bounding_box() if layers.count() > 0 else None
         if pane is None or box is None:
@@ -207,6 +191,40 @@ class Schematic(ConsolePage):
     def node(self, key: str) -> Locator:
         """The node with the key, such as a copy that has no Symbol."""
         return self._container.locator(f'.react-flow__node[data-id="{key}"]')
+
+    def drawn(self) -> dict[str, tuple[float, float]]:
+        """The position on the canvas that this Console draws each node at, by node
+        key. Pan and zoom do not change it."""
+        nodes: list[tuple[str, float, float]] = self._container.locator(
+            ".react-flow__node"
+        ).evaluate_all(
+            """(els) => els.map((el) => {
+                const { e, f } = new DOMMatrix(el.style.transform);
+                return [el.dataset.id, e, f];
+            })"""
+        )
+        return {key: (x, y) for key, x, y in nodes}
+
+    def wait_for_drawn(
+        self, check: Callable[[dict[str, tuple[float, float]]], bool], *, what: str
+    ) -> dict[str, tuple[float, float]]:
+        """Poll this Console until the nodes it draws pass ``check``, such as after an
+        edit in another Console.
+
+        :param check: Returns true when ``drawn`` is as expected.
+        :param what: What ``check`` expects, for the failure message.
+        :returns: The positions that passed.
+        :raises AssertionError: If the check still fails after 5 seconds.
+        """
+
+        def passed() -> dict[str, tuple[float, float]] | None:
+            drawn = self.drawn()
+            return drawn if check(drawn) else None
+
+        result = sy.poll(passed, timeout=5, interval=0.05)
+        if result is None:
+            raise AssertionError(f"Expected {what}, but drew {self.drawn()}")
+        return result
 
     @staticmethod
     def node_key(symbol: Symbol) -> str:
@@ -354,7 +372,7 @@ class Schematic(ConsolePage):
         symbol.create(self.layout)
         return symbol
 
-    def find_symbol(self, symbol: Symbol) -> Symbol:
+    def find_symbol(self, symbol: _SymbolT) -> _SymbolT:
         """Find an existing symbol on the schematic by label and attach it.
 
         Use this to get a reference to a symbol that was already created
@@ -375,126 +393,23 @@ class Schematic(ConsolePage):
         return symbol
 
     def get_control_legend_entries(self) -> list[str]:
-        """Get list of writer names from the control legend.
+        """Get list of writer names from the control legend, once it shows one.
 
-        :returns: List of writer names currently shown in the legend. Returns empty list
-            if legend is not visible.
+        :returns: List of writer names currently shown in the legend.
         """
-        legend = self.page.locator(".pluto-legend")
-        if legend.count() == 0 or not legend.is_visible():
-            return []
+        names = self.page.locator(".pluto-control-legend__name")
+        names.first.wait_for(state="visible")
+        return [name.inner_text().split("\n")[0].strip() for name in names.all()]
 
-        entries = legend.locator(".pluto-legend-entry")
-        return [entry.inner_text().strip() for entry in entries.all()]
+    def arrange(self, symbols: Sequence[Symbol], button: str) -> None:
+        """Select ``symbols`` and press a button of the Arrange tab.
 
-    def align(
-        self,
-        symbols: list[Symbol],
-        alignment: AlignmentType,
-    ) -> None:
+        :param symbols: Two or more symbols, since one has no Arrange tab.
+        :param button: The name of the button, such as "Align symbols left".
         """
-        Align multiple symbols using the schematic alignment controls.
-
-        :param symbols: List of symbols to align (must have at least 2 symbols)
-        :param alignment: The alignment type to apply
-        :raises ValueError: If fewer than 2 symbols are provided
-        """
-        if len(symbols) < 2:
-            raise ValueError("At least 2 symbols are required for alignment")
-
-        alignment_labels = {
-            "vertical": "Align symbols vertically",
-            "horizontal": "Align symbols horizontally",
-            "left": "Align symbols left",
-            "right": "Align symbols right",
-            "top": "Align symbols top",
-            "bottom": "Align symbols bottom",
-        }
-
-        symbols[0].click()
-        for symbol in symbols[1:]:
-            symbol.shift_click()
+        self.select(symbols)
         self.open_selection_tab("arrange")
-
-        alignment_button = self.page.get_by_role(
-            "button", name=alignment_labels[alignment], exact=True
-        )
-        alignment_button.wait_for(state="visible", timeout=2000)
-        alignment_button.click()
-
-        for symbol in symbols:
-            symbol.shift_click()
-
-    def distribute(
-        self,
-        symbols: list[Symbol],
-        distribution: DistributionType,
-    ) -> None:
-        """
-        Distribute multiple symbols evenly using the schematic distribution controls.
-
-        :param symbols: List of symbols to distribute (must have at least 3 symbols)
-        :param distribution: The distribution type to apply ('horizontal' or 'vertical')
-        :raises ValueError: If fewer than 3 symbols are provided (otherwise, nothing to
-            distribute)
-        """
-        if len(symbols) < 3:
-            raise ValueError("At least 3 symbols are required for distribution")
-
-        label = (
-            "Space evenly across"
-            if distribution == "horizontal"
-            else "Space evenly down"
-        )
-
-        symbols[0].click()
-        for symbol in symbols[1:]:
-            symbol.shift_click()
-        self.open_selection_tab("arrange")
-
-        distribution_button = self.page.get_by_role("button", name=label, exact=True)
-        distribution_button.wait_for(state="visible", timeout=2000)
-        distribution_button.click()
-        for symbol in symbols:
-            symbol.shift_click()
-
-    def rotate(
-        self,
-        symbols: list[Symbol],
-        direction: AngularDirection,
-        *,
-        group: bool = False,
-    ) -> None:
-        """
-        Rotate multiple symbols using the schematic rotation controls.
-
-        :param symbols: List of symbols to rotate (must have at least 1 symbol)
-        :param direction: The rotation direction ('clockwise' or 'counterclockwise')
-        :param group: If True, rotate symbols around their group center. If False,
-            rotate each individually.
-        :raises ValueError: If no symbols are provided
-        """
-        if len(symbols) < 1:
-            raise ValueError("At least 1 symbol is required for rotation")
-
-        subject = "selection" if group else "symbols"
-        label = f"Rotate {subject} {direction}"
-
-        symbols[0].click()
-        for symbol in symbols[1:]:
-            symbol.shift_click()
-        if len(symbols) >= 2:
-            self.open_selection_tab("arrange")
-
-        rotation_button = self.page.get_by_role("button", name=label, exact=True)
-        rotation_button.wait_for(state="visible", timeout=2000)
-        rotation_button.click()
-
-        # Wait for rotation animation/processing
-        self.page.wait_for_timeout(100)
-
-        for symbol in symbols:
-            symbol.shift_click()
+        click_past(self.page.get_by_role("button", name=button, exact=True))
 
     def connect_symbols(
         self,
@@ -619,32 +534,6 @@ class Schematic(ConsolePage):
         """Get the number of edges on the schematic pane."""
         return self.page.locator(".react-flow__edge").count()
 
-    @property
-    def symbol_name(self) -> Locator:
-        """The toolbar header name of the selected symbols, or Mixed when they differ.
-
-        Symbols must be selected first (see select).
-        """
-        return self.page.locator(".console-schematic__symbol-name")
-
-    def change_symbol(self, name: str) -> None:
-        """Change the selected symbols to the named symbol from the symbols tab.
-
-        Symbols must be selected first (see select). A click on the symbols tab
-        ends the change, so this searches the tab that the change opens.
-
-        :param name: The name of the symbol in the symbols tab (e.g. "Solenoid").
-        """
-        click_past(self.page.get_by_label("Change symbol", exact=True))
-        symbols = self.page.locator(".console-schematic__symbols")
-        self.layout.wait_for_visible(symbols)
-        symbols.locator("input[role='textbox']").first.fill(name)
-        item = symbols.locator(".console-schematic-symbols__button").filter(
-            has=self.page.locator("small").get_by_text(name, exact=True)
-        )
-        click_past(item.first)
-        self.layout.wait_for_hidden(self.page.locator(".console-schematic__change"))
-
     def set_authority(self, authority: int) -> None:
         """Set the control authority for the schematic page."""
         if authority > 255 or authority < 0:
@@ -653,6 +542,7 @@ class Schematic(ConsolePage):
             )
         self._open_toolbar_tab("Control")
         self.layout.fill_input_field("Control authority", str(authority))
+        self.page.keyboard.press("Enter")
 
     def set_properties(
         self,
@@ -660,27 +550,11 @@ class Schematic(ConsolePage):
         control_authority: int | None = None,
         show_control_legend: bool | None = None,
     ) -> None:
-        self._open_toolbar_tab("Control")
-
         if control_authority is not None:
-            if control_authority < 0 or control_authority > 255:
-                raise ValueError(
-                    "Control authority must be between 0 and 255, got "
-                    f"{control_authority}"
-                )
-            self.layout.fill_input_field("Control authority", str(control_authority))
-            self.page.keyboard.press("Enter")
-
+            self.set_authority(control_authority)
         if show_control_legend is not None:
-            legend_toggle = (
-                self.page.locator("text=Show control state legend")
-                .locator("..")
-                .locator("input[type='checkbox']")
-            )
-            if legend_toggle.count() > 0:
-                current_state = legend_toggle.is_checked()
-                if current_state != show_control_legend:
-                    click_past(legend_toggle)
+            self._open_toolbar_tab("Control")
+            self.layout.set_toggle("Show control state legend", show_control_legend)
 
     # The control and edit toggles name themselves by the action they offer, so
     # the visible label doubles as the state: a "Release control" button means
@@ -689,7 +563,8 @@ class Schematic(ConsolePage):
     def has_control_toggle(self) -> bool:
         """Report whether the control acquisition toggle is offered.
 
-        The toggle is gated on framer create, so a user without it never sees one.
+        The toggle is gated on framer create, so a user without it never sees one. It
+        also needs a symbol with a command channel.
 
         :returns: True when the toggle is present in either state.
         """
@@ -704,13 +579,15 @@ class Schematic(ConsolePage):
 
     def acquire_control(self) -> None:
         """Acquire control of the schematic if not already acquired."""
-        acquire = self.page.get_by_role("button", name="Acquire control", exact=True)
-        if acquire.count() > 0:
-            acquire.click()
-            self.page.get_by_role(
-                "button", name="Release control", exact=True
-            ).wait_for(state="visible", timeout=2000)
-            sy.sleep(0.1)  # Wait for Core update
+        if self.get_control_status():
+            return
+        # The button shows only once the Console knows the command channels, so the
+        # click waits for it.
+        self.page.get_by_role("button", name="Acquire control", exact=True).click()
+        self.page.get_by_role("button", name="Release control", exact=True).wait_for(
+            state="visible", timeout=2000
+        )
+        sy.sleep(0.1)  # Wait for Core update
 
     def release_control(self) -> None:
         """Release control of the schematic if currently acquired."""
@@ -723,39 +600,21 @@ class Schematic(ConsolePage):
             sy.sleep(0.1)  # Wait for Core update
 
     def fit_view(self) -> None:
-        """Fit the schematic view to its contents. The button also toggles fit view on
-        resize, so a second click restores that setting."""
-        fit = self.page.get_by_role("button", name="Fit view to contents", exact=True)
-        pressed = fit.get_attribute("aria-pressed")
-        flipped = "false" if pressed == "true" else "true"
-        fit.click()
-        expect(fit).to_have_attribute("aria-pressed", flipped)
-        fit.click()
-        expect(fit).to_have_attribute("aria-pressed", pressed or "false")
+        """Fit the schematic view to its contents."""
+        self.page.get_by_role("button", name="Fit view to contents", exact=True).click()
 
     def get_edit_status(self) -> bool:
         """Get whether edit is currently enabled for this schematic."""
-        disable = self.page.get_by_role("button", name="Disable editing", exact=True)
-        return disable.count() > 0
+        return edit_toggle(self.page, "Disable editing").count() > 0
 
     def enable_edit(self) -> None:
         """Enable edit for the schematic if not already enabled."""
-        enable = edit_toggle(self.page, "Enable editing")
-        if enable.count() > 0:
-            enable.click()
-            self.page.get_by_role(
-                "button", name="Disable editing", exact=True
-            ).wait_for(state="visible", timeout=2000)
+        enable_editing(self.page)
         sy.sleep(0.1)
 
     def disable_edit(self) -> None:
         """Disable edit for the schematic if currently enabled."""
-        disable = self.page.get_by_role("button", name="Disable editing", exact=True)
-        if disable.count() > 0:
-            disable.click()
-            edit_toggle(self.page, "Enable editing").wait_for(
-                state="visible", timeout=2000
-            )
+        disable_editing(self.page)
         sy.sleep(0.1)
 
     def get_properties(self) -> Properties:

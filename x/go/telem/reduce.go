@@ -39,17 +39,8 @@ func GroupSize(count int64, limit uint32, agg Aggregation) uint32 {
 	if limit == 0 || count <= int64(limit) {
 		return 1
 	}
-	return agg.GroupSize(uint32(min((count-1)/int64(limit)+1, maxGroupSize)))
-}
-
-// GroupSize returns the group size of the aggregation for a read that decimation
-// reduces with groups of the given size under the same point limit. Min/max groups are
-// twice as large, because min/max keeps two points per group.
-func (a Aggregation) GroupSize(decimated uint32) uint32 {
-	if decimated <= 1 {
-		return 1
-	}
-	return uint32(min(int64(decimated)*a.PointsPerGroup(), maxGroupSize))
+	decimated := min((count-1)/int64(limit)+1, maxGroupSize)
+	return uint32(min(decimated*agg.PointsPerGroup(), maxGroupSize))
 }
 
 // GroupStart returns the alignment of the first sample in the group that contains a.
@@ -99,6 +90,47 @@ func (s Series) ReduceCut(
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
 	}, head, tail
+}
+
+// ReduceCutAt is ReduceCut for the samples of s that have the alignments at, in place
+// of those of s, with groups that start at the sample index shift and every groupSize
+// after it. It reduces the samples from the first on whose alignments rise in one
+// domain and leave no group without a sample, and returns how many it reduced. Every
+// group that holds fewer than groupSize samples reduces the ones that are present. The
+// result has the time range of s.
+//
+// It panics when groupSize is below 2, the data type is not numeric, or s is empty or
+// already reduced. at must hold an alignment for each sample.
+func (s Series) ReduceCutAt(
+	agg Aggregation,
+	groupSize, shift uint32,
+	at Alignments,
+) (reduced Series, count int, head, tail *Group) {
+	if s.Multiple() > 1 {
+		panic("telem: cannot reduce a series that is already reduced")
+	}
+	if groupSize < 2 || s.Len() == 0 {
+		panic("telem: a reduction needs samples and groups of 2 or more")
+	}
+	multiple := groupSize
+	if agg == AggregationMinMax {
+		multiple = groupSize / 2
+	}
+	data, count, head, tail := reducerFor(s.DataType).
+		reduceAt(s, agg, groupSize, shift, at)
+	return Series{
+		TimeRange:         s.TimeRange,
+		DataType:          s.DataType,
+		Data:              data,
+		Alignment:         groupStart(at[0].First, groupSize, shift),
+		AlignmentMultiple: multiple,
+		Clock:             s.Clock,
+	}, count, head, tail
+}
+
+// groupStart is GroupStart for groups that start at the sample index shift.
+func groupStart(a Alignment, groupSize, shift uint32) Alignment {
+	return a - Alignment((a.SampleIndex()-shift)%groupSize)
 }
 
 // AbsorbNext reduces the group that s and next each hold part of once, in s. s and next
@@ -151,6 +183,9 @@ type Group struct {
 
 // Start returns the alignment of the first sample position of the group.
 func (g Group) Start() Alignment { return g.start }
+
+// Len returns the number of samples that g summarizes.
+func (g Group) Len() int64 { return int64(g.count) }
 
 // merge returns the summary of the samples of g followed by those of next.
 func (g Group) merge(next Group) Group {
@@ -359,6 +394,13 @@ type numericReducer interface {
 	// reduce returns the reduced data of s and the summaries of the groups s holds only
 	// part of. See Series.ReduceCut.
 	reduce(s Series, agg Aggregation, groupSize uint32) ([]byte, *Group, *Group)
+	// reduceAt also returns how many samples it reduced. See Series.ReduceCutAt.
+	reduceAt(
+		s Series,
+		agg Aggregation,
+		groupSize, shift uint32,
+		at Alignments,
+	) ([]byte, int, *Group, *Group)
 	merge(a, b Group) Group
 	data(g Group) []byte
 }
@@ -425,6 +467,96 @@ func (r typedReducer[T]) reduce(
 	return xunsafe.CastSlice[T, byte](out), head, tail
 }
 
+func (r typedReducer[T]) reduceAt(
+	s Series,
+	agg Aggregation,
+	groupSize, shift uint32,
+	at Alignments,
+) (data []byte, count int, head, tail *Group) {
+	var (
+		in    = xunsafe.CastSlice[byte, T](s.Data)
+		size  = Alignment(groupSize)
+		start = groupStart(at[0].First, groupSize, shift)
+		c     = alignmentCursor{at: at}
+		// The samples can end at any group, so out grows with the groups.
+		out []T
+	)
+	for {
+		first := c.next()
+		n := c.within(start + size)
+		sum := summarize(
+			in[count:count+n],
+			first.SampleIndex(),
+			agg,
+			groupSize,
+			r.float,
+		)
+		out = sum.appendPoints(out, agg, groupSize, r.float)
+		var (
+			last = c.last
+			more = c.more()
+			ends = !more || c.next() <= last ||
+				c.next().DomainIndex() != last.DomainIndex() ||
+				c.next() >= start+2*size
+		)
+		if opens, closes := first == start, last == start+size-1; count == 0 &&
+			!opens || ends && !closes {
+			g := sum.export(start, s.DataType, agg, groupSize)
+			if count == 0 && !opens {
+				head = &g
+			}
+			if ends && !closes {
+				tail = &g
+			}
+		}
+		if count += n; ends {
+			return xunsafe.CastSlice[T, byte](out), count, head, tail
+		}
+		start += size
+	}
+}
+
+// alignmentCursor moves over the samples of at.
+type alignmentCursor struct {
+	at Alignments
+	// passed is the number of samples of at[0] that the cursor has passed.
+	passed int
+	// last is the alignment of the last sample that it passed.
+	last Alignment
+}
+
+// more reports whether the cursor has a next sample.
+func (c *alignmentCursor) more() bool { return len(c.at) > 0 }
+
+// next returns the alignment of the next sample.
+func (c *alignmentCursor) next() Alignment {
+	return c.at[0].First + Alignment(c.passed)*c.at[0].Step
+}
+
+// within passes the next sample and those after it that rise and lie before end, and
+// returns how many it passed.
+func (c *alignmentCursor) within(end Alignment) int {
+	count := 0
+	for {
+		var (
+			s, first = c.at[0], c.next()
+			n        = 1
+		)
+		// A step that falls is a large one here, so it lies past end.
+		if left := s.Count - c.passed; left > 1 && s.Step < end-first && s.Step > 0 {
+			n = min(left, int((end-first-1)/s.Step)+1)
+		}
+		count += n
+		c.last = first + Alignment(n-1)*s.Step
+		if c.passed += n; c.passed == s.Count {
+			c.at, c.passed = c.at[1:], 0
+		}
+		if !c.more() || c.next() <= c.last || c.next() >= end {
+			return count
+		}
+	}
+}
+
 func (typedReducer[T]) merge(a, b Group) Group {
 	return importGroup[T](a).
 		merge(importGroup[T](b)).
@@ -459,7 +591,7 @@ func reducerFor(dt DataType) numericReducer {
 		return typedReducer[uint16]{}
 	case Uint8T, BooleanT:
 		return typedReducer[uint8]{}
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: no reduction for data type %s", dt))
@@ -481,7 +613,7 @@ func Reducible(dt DataType) bool {
 	case Float64T, Float32T, Int64T, TimestampT, Int32T, Int16T, Int8T,
 		Uint64T, Uint32T, Uint16T, Uint8T, BooleanT:
 		return true
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return false

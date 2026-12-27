@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -63,7 +62,7 @@ var _ = Describe("Cluster scan", func() {
 		rackKey = createRack(ctx)
 		scanTask = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackKey,
+			Rack:   new(rackKey),
 			Name:   "Kafka Scanner",
 			Type:   kafka.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
@@ -139,7 +138,7 @@ var _ = Describe("Cluster scan", func() {
 		Expect(stat.Message).To(Equal("Cluster connected"))
 		Expect(stat.Name).To(Equal("Plant Cluster"))
 		Expect(stat.Details.Cluster).To(Equal(c.Key))
-		Expect(stat.Details.Rack).To(Equal(rackKey))
+		Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 	})
 
 	It("Should mark an unreachable cluster as disconnected", func(ctx SpecContext) {
@@ -165,7 +164,7 @@ var _ = Describe("Cluster scan", func() {
 	createPassword := func(ctx SpecContext, value string) secret.Key {
 		GinkgoHelper()
 		password := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secretSvc.NewWriter(tx).Create(ctx, &password, []byte(value))
@@ -209,7 +208,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "missing-password.txt",
 			Rack:     rackKey,
 		}}
@@ -233,7 +232,7 @@ var _ = Describe("Cluster scan", func() {
 			GinkgoHelper()
 			pemText, keyText := certtestutil.NewPair()
 			c := certificate.Certificate{Variant: certificate.StoredCertificate{
-				Base: certificate.Base{Name: "Cluster CA"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Pem:  pemText,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -298,7 +297,7 @@ var _ = Describe("Cluster scan", func() {
 			ca, _ := createCertificate(ctx)
 			certs := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
 			Expect(certs.CreateCAPair()).To(Succeed())
-			leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+			leaf := MustSucceed(certs.SignNodeCert([]string{"127.0.0.1"}))
 			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
@@ -487,7 +486,7 @@ var _ = Describe("Cluster scan", func() {
 			ctx SpecContext,
 		) {
 			password := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Cluster password file"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "password.txt",
 				Rack:     rackKey,
 			}}
@@ -510,7 +509,7 @@ var _ = Describe("Cluster scan", func() {
 				GinkgoHelper()
 				pemText, keyText := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -577,7 +576,7 @@ var _ = Describe("Cluster scan", func() {
 			createFileCertificate := func(ctx SpecContext) certificate.Key {
 				GinkgoHelper()
 				cert := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name:           "Cluster client file",
+					Name:           uuid.New().String(),
 					Path:           "/certs/client.pem",
 					PrivateKeyFile: new("client-key.pem"),
 					Rack:           rackKey,
@@ -641,7 +640,7 @@ var _ = Describe("Cluster scan", func() {
 			) {
 				pemText, _ := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client without key"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -720,7 +719,7 @@ var _ = Describe("Cluster scan", func() {
 					cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}),
 				)
 				Expect(certs.CreateCAPair()).To(Succeed())
-				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+				leaf := MustSucceed(certs.SignNodeCert([]string{"127.0.0.1"}))
 				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
@@ -781,7 +780,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     rackKey,
 		}}

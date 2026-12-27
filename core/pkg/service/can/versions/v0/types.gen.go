@@ -16,7 +16,7 @@ import (
 
 	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -58,4 +58,9 @@ func (w WriteConfig) Validate() error {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// ScanConfig configures the CAN scan task, which carries no settings.
+type ScanConfig struct {
+	task.KeyedConfig
 }
