@@ -875,11 +875,11 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				clock := cesium.ChannelKey(e.clock.Key())
 				more := telem.MultiFrame(
 					[]cesium.ChannelKey{clock, cesium.ChannelKey(data.Key())},
-					[]telem.Series{stamps(2, 2), telem.NewSeries([]byte("ab"))},
+					[]telem.Series{stamps(2, 2), telem.NewSeries([]byte("s!"))},
 				)
 				Expect(commitFrame(ctx, e.cesium, clock, 2*telem.SecondTS, more)).
 					To(Succeed())
-				Expect(e.read(ctx, data)).To(Equal([]byte("tacoab")))
+				Expect(e.read(ctx, data)).To(Equal([]byte("tacos!")))
 			},
 		)
 
