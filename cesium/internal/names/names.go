@@ -100,6 +100,20 @@ func Data(key channel.Key, id uint64, n uint16) string {
 	return Segment(key, id)
 }
 
+// ParseOldData returns the number in name, the name of an old data file: a number from
+// 1 to 65,535 with no leading zero, and ".domain". It returns false for any other name.
+func ParseOldData(name string) (uint16, bool) {
+	stem, ok := strings.CutSuffix(name, ".domain")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(stem, 10, 16)
+	if err != nil || n == 0 || strconv.FormatUint(n, 10) != stem {
+		return 0, false
+	}
+	return uint16(n), true
+}
+
 // IsSegmentOrCheck reports whether name is that of the file of a segment or of its
 // check.
 func IsSegmentOrCheck(name string) bool {
