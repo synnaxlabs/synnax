@@ -80,7 +80,7 @@ var _ = Describe("Signals", Ordered, func() {
 		s := server.Server{
 			Key:        uuid.New(),
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
 				{Node: "ns=2;s=Temp", Channel: chs[0].Key()},
@@ -111,7 +111,7 @@ var _ = Describe("Signals", Ordered, func() {
 		s := server.Server{
 			Key:        uuid.New(),
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -131,7 +131,7 @@ var _ = Describe("Signals", Ordered, func() {
 		acts := env.OpenStreamer(ctx, "sy_opcua_server_action_set")
 		s := server.Server{
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -146,7 +146,7 @@ var _ = Describe("Signals", Ordered, func() {
 		created := next()
 		Expect(created.Key).To(Equal(s.Key))
 		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Create.Server.Name).To(Equal("Boiler PLC"))
+		Expect(created.Actions[0].Create.Server.Name).To(Equal(s.Name))
 		cmd := MustSucceed(
 			channeltestutil.CreateVirtual(ctx, env.Node.DB, env.Channel, 1),
 		)[0]
@@ -178,7 +178,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return &server.Server{
 					Key:        uuid.New(),
 					Rack:       env.Rack.EmbeddedKey,
-					Name:       "Boiler PLC",
+					Name:       "Boiler PLC " + uuid.New().String(),
 					Connection: newConnection("opc.tcp://boiler:4840"),
 					Reads:      []server.Read{{Node: "ns=2;s=Temp", Channel: ch}},
 				}

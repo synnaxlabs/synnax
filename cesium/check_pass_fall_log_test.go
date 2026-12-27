@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -639,7 +640,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())
@@ -943,7 +944,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 					Expect(db.Delete([]cesium.ChannelKey{3})).To(Succeed())
 				},
 				cesium.WithGCConfig(
-					cesium.GCConfig{Rate: 1 << 40, TryInterval: 10 * time.Millisecond},
+					rewrite.GCConfig{Rate: unpaced, TryInterval: 10 * time.Millisecond},
 				),
 			)
 			// A round that meets the delete before its Drop leaves the cut to the next.

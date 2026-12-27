@@ -47,7 +47,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     ).find((p) => p.name === capture.PROJECT);
     if (project == null) throw new Error(`no project named "${capture.PROJECT}"`);
     const [channel] = await client.channels.retrieve([CHANNEL]);
-    await client.lineplots.create({
+    await client.linePlots.create({
       name: PLOT,
       project: project.key,
       channels: { y1: [channel.key] },

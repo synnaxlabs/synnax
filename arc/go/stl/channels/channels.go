@@ -613,7 +613,7 @@ func bindNumber[T telem.NumericSample, W uint32 | uint64 | float32 | float64](
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32, val W) {
-			appendFixedWriteSample(ps, chID, T(val))
+			ps.writeFixed(chID, T(val))
 		}).Export("write_" + suffix)
 	return builder
 }
@@ -639,7 +639,7 @@ func bindBool(
 		}).Export("read_bool")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID, val uint32) {
-			appendFixedWriteSample(ps, chID, val != 0)
+			ps.writeFixed(chID, val != 0)
 		}).Export("write_bool")
 	return builder
 }

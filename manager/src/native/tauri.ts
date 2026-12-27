@@ -10,7 +10,6 @@
 import { caseconv } from "@synnaxlabs/x";
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { type EventCallback, listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
@@ -64,8 +63,6 @@ export const tauri = (): Bridge => ({
   saveCertificate: () => send("save_certificate"),
   openConsole: () => send("open_console"),
   openWindow: (question) => send("open_window", { question }),
-  closeWindow: () => void getCurrentWindow().close().catch(console.error),
-  minimizeWindow: () => void getCurrentWindow().minimize().catch(console.error),
   closePanel: () => send("close_panel"),
   resizePanel: (height) => send("resize_panel", { height }),
   showIcon: () => send("show_icon"),

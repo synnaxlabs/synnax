@@ -117,7 +117,9 @@ type Channel struct {
 	Calculated bool `protobuf:"varint,14,opt,name=calculated,proto3" json:"calculated,omitempty"`
 	// calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
-	Calculation   *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
+	Calculation *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
+	// project is the project that holds the channel. Absent when global.
+	Project       *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -232,6 +234,13 @@ func (x *Channel) GetCalculated() bool {
 func (x *Channel) GetCalculation() string {
 	if x != nil && x.Calculation != nil {
 		return *x.Calculation
+	}
+	return ""
+}
+
+func (x *Channel) GetProject() string {
+	if x != nil && x.Project != nil {
+		return *x.Project
 	}
 	return ""
 }
@@ -363,8 +372,8 @@ type RetrieveRequest struct {
 	// include_path includes the path of each record.
 	IncludePath bool `protobuf:"varint,7,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
 	// project is the project to read each path of the where in, and each name of a strict
-	// where: from the top of the project and of the Core-wide part. An absent project
-	// reads them in every project. A project that does not exist fails as not found.
+	// where: from the top of the project and of the Global tier. An absent project reads
+	// them in every project. A project that does not exist fails as not found.
 	Project *string `protobuf:"bytes,8,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	// strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found. A
@@ -522,7 +531,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xb1\x03\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xdc\x03\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -538,10 +547,13 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
 	"calculated\x18\x0e \x01(\bR\n" +
 	"calculated\x12%\n" +
-	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01B\b\n" +
+	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01\x12\x1d\n" +
+	"\aproject\x18\x10 \x01(\tH\x03R\aproject\x88\x01\x01B\b\n" +
 	"\x06_groupB\a\n" +
 	"\x05_pathB\x0e\n" +
-	"\f_calculationJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"<\n" +
+	"\f_calculationB\n" +
+	"\n" +
+	"\b_projectJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +

@@ -13,8 +13,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"path"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -27,36 +27,10 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// clockSyncFS fails each Sync of a segment file under dir with EIO while failing holds.
-type clockSyncFS struct {
-	xfs.FS
-	dir     string
-	failing *atomic.Bool
-}
-
-func (f clockSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasPrefix(name, f.dir+"/") ||
-		!strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segSyncFile{File: file, failing: f.failing}, nil
-}
-
-func (f clockSyncFS) Sub(name string) (xfs.FS, error) {
-	if name == "" {
-		return f, nil
-	}
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != f.dir {
-		return sub, err
-	}
-	return segSyncFS{FS: sub, failing: f.failing}, nil
-}
 
 var _ = Describe("Check: data written against stored stamps", func() {
 	var (
@@ -142,11 +116,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		clockKeys, onData = []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
 		failing = &atomic.Bool{}
 		handled = nil
-		fs = clockSyncFS{
-			FS:      xfs.NewMem(),
-			dir:     strconv.FormatUint(uint64(idx), 10),
-			failing: failing,
-		}
+		dir := strconv.FormatUint(uint64(idx), 10)
+		fs = failWhile(xfs.NewMem(), func(c *fstestutil.Call) bool {
+			return segmentSync(c) && path.Dir(c.Path) == dir
+		}, failing, syscall.EIO)
 		open(ctx)
 		first = clock(ctx, 10, 11, 12, 13)
 		second = clock(ctx, 20, 21, 22, 23)

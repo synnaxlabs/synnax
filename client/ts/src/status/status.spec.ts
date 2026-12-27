@@ -115,8 +115,8 @@ describe("Status", () => {
 
     it("should keep the stored labels on an update and ignore the carried ones", async () => {
       const [held, carried] = await client.labels.create([
-        { name: "Held", color: { type: "fixed", value: "#0000FF" } },
-        { name: "Carried", color: { type: "fixed", value: "#FF0000" } },
+        { name: `Held ${id.create()}`, color: { type: "fixed", value: "#0000FF" } },
+        { name: `Carried ${id.create()}`, color: { type: "fixed", value: "#FF0000" } },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -616,7 +616,7 @@ describe("Status", () => {
         time: TimeStamp.now(),
       });
       const l = await client.labels.create({
-        name: "dispatch",
+        name: `dispatch ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       await client.statuses.dispatch(
@@ -661,8 +661,14 @@ describe("Status", () => {
     };
     const createLabels = async () =>
       await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
     const labelsOf = async (key: status.Key) =>
       (await createTestClient().statuses.retrieve({ key })).labels.toSorted();
@@ -677,7 +683,10 @@ describe("Status", () => {
     it("should keep labels in the order they were added", async () => {
       const [l1, l2] = await createLabels();
       const [l3] = await client.labels.create([
-        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label Three ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = await createStatus();
       await client.statuses.editLabels(key, { added: [l1.key] });
@@ -749,7 +758,7 @@ describe("Status", () => {
     it("should send the edits of a status in the order they were made", async () => {
       const labels = await client.labels.create(
         [1, 2, 3, 4, 5].map((i) => ({
-          name: `Label ${i}`,
+          name: `Label ${i} ${id.create()}`,
           color: { type: "fixed" as const, value: "#E774D0" },
         })),
       );
@@ -794,8 +803,14 @@ describe("Status", () => {
   describe("setLabelsRequest", () => {
     it("should replace the labels in the same batch as a set", async () => {
       const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -876,11 +891,11 @@ describe("Status", () => {
   describe("with labels", () => {
     it("should correctly retrieve a status with labels attached", async () => {
       const label1 = await client.labels.create({
-        name: "Label 1",
+        name: `Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
       const label2 = await client.labels.create({
-        name: "Label 2",
+        name: `Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const stat = await client.statuses.set({
@@ -902,7 +917,7 @@ describe("Status", () => {
 
     it("should update a subscribed labels answer when labels change", async () => {
       const lbl = await client.labels.create({
-        name: "Membership Label",
+        name: `Membership Label ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const member = uuid.create();

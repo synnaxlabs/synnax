@@ -251,15 +251,14 @@ using ReadStored = std::function<
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
-/// @brief reads the times of the samples that the Core stores on a channel of type type
-/// within bounds, in order. A cancel of canceler ends the read with an error.
-using ReadTimes = std::function<
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        const x::telem::DataType &type,
-        x::telem::TimeRange bounds,
-        const std::shared_ptr<freighter::Canceler> &canceler
-    )>;
+/// @brief reads the times of the samples that the Core stores on each channel of
+/// bounds, within its range. types holds the data type of each one. A cancel of
+/// canceler ends the read with an error.
+using ReadTimes = std::function<std::pair<spool::StoredTimes, x::errors::Error>(
+    const spool::ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+)>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -388,21 +387,24 @@ class Forwarder {
         ::driver::pipeline::Authorities,
         std::shared_ptr<Spill>>;
 
-    /// @brief the most bytes of sent frames that wait for the task thread to reuse.
-    static constexpr size_t MAX_SPENT_BYTES = size_t{1024} * 1024;
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
-    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit of frames
-    /// of up to 64 KB then fits in spent, so the task thread reuses each of them.
-    /// take() moves the confirmed frames into spent until spent holds MAX_SPENT_BYTES,
-    /// and frees the rest. A commit stops sends for a round trip, so large frames
-    /// commit once per MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders
-    /// of the budget hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the
-    /// budget does not count them.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit stops
+    /// sends until the Core answers, so a fast task commits as rarely as its memory
+    /// allows. The budget does not count these frames. Once the frames that all
+    /// forwarders of the budget hold this way reach a 1/UNCONFIRMED_SHARE part of it,
+    /// each forwarder commits after SHARED_UNCONFIRMED_BYTES.
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
+    static constexpr size_t SHARED_UNCONFIRMED_BYTES = size_t{512} * 1024;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse. A
+    /// commit of frames of up to 128 KB fits, so the task thread reuses each of them.
+    /// take() moves the confirmed frames into spent until spent holds this many bytes,
+    /// and frees the rest.
+    static constexpr size_t MAX_SPENT_BYTES = MAX_UNCONFIRMED_BYTES +
+                                              SHARED_UNCONFIRMED_BYTES;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -1449,6 +1451,12 @@ class Forwarder {
         return until ? std::min(*until, due) : due;
     }
 
+    /// @returns true once the frames that all forwarders of the budget sent and did not
+    /// commit reach a 1/UNCONFIRMED_SHARE part of it.
+    [[nodiscard]] bool share_reached() const {
+        return this->budget->held_sent() >= this->budget->size() / UNCONFIRMED_SHARE;
+    }
+
     /// @brief commits writer once commit_interval passes since the last commit, or once
     /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
     /// confirms that it took the ops that the live writer sent.
@@ -1459,9 +1467,10 @@ class Forwarder {
         if (this->unconfirmed.empty()) return x::errors::NIL;
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-            (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
-             (frames < MIN_UNCONFIRMED_FRAMES &&
-              this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
+            (this->unconfirmed_bytes < SHARED_UNCONFIRMED_BYTES ||
+             (!this->share_reached() &&
+              (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
+               frames < MIN_UNCONFIRMED_FRAMES))) &&
             (more || std::chrono::steady_clock::now() - this->confirmed_at <
                          this->commit_interval))
             return x::errors::NIL;
@@ -2266,21 +2275,19 @@ class Forwarder {
         }
         auto [held, err] = spool::HeldTimes::read(
             times,
-            [this, types = spool::types_of(header)](
-                const std::uint32_t channel,
-                const x::telem::TimeRange bounds
-            ) { return this->read_held(channel, types.at(channel), bounds); }
+            [this, &header](const spool::ChannelBounds &bounds) {
+                return this->read_held(bounds, spool::types_of(header));
+            }
         );
         if (err) return {std::nullopt, err};
         return {std::move(held), x::errors::NIL};
     }
 
-    /// @returns the times that the Core stores on channel, of type type, within bounds,
-    /// or SPILL_UNREAD past the drain deadline or when the read fails.
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_held(
-        const std::uint32_t channel,
-        const x::telem::DataType &type,
-        const x::telem::TimeRange bounds
+    /// @returns the times that the Core stores on each channel of bounds, within its
+    /// range, or SPILL_UNREAD past the drain deadline or when the read fails.
+    std::pair<spool::StoredTimes, x::errors::Error> read_held(
+        const spool::ChannelBounds &bounds,
+        const std::unordered_map<std::uint32_t, x::telem::DataType> &types
     ) {
         if (this->expired())
             return {
@@ -2297,7 +2304,7 @@ class Forwarder {
             if (this->closing && this->expired()) canceler->cancel();
             this->opening = canceler;
         }
-        auto [times, err] = this->read_times(channel, type, bounds, canceler);
+        auto [times, err] = this->read_times(bounds, types, canceler);
         {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
@@ -2967,12 +2974,16 @@ class Forwarder {
     /// @brief sends the frames of run that the spool refused, and removes them from
     /// run. Sends a run of frames that lack the same channels through one writer. When
     /// the Core refuses that writer as not valid, it sends each of them alone, so only
-    /// the refused frame stops it.
+    /// the refused frame stops it. requeue() can force the frames since the last commit
+    /// into the budget, so the live writer commits after MAX_UNCONFIRMED_FRAMES, or
+    /// after SHARED_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
+    /// hold this way reach a 1/UNCONFIRMED_SHARE part of it.
     /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
     /// frames since the last commit then stay in run. After any other Core error, they
     /// go to unconfirmed, so wait() keeps or counts them as other live frames.
     x::errors::Error replay_unstored(::driver::pipeline::Writer &writer, Spill &run) {
         std::deque<Kept> sent;
+        size_t sent_bytes = 0;
         // The frames at the front of run that go alone.
         size_t alone = 0;
         const auto confirm = [&]() -> x::errors::Error {
@@ -2987,9 +2998,13 @@ class Forwarder {
             else if (err.matches(x::errors::UNAUTHORIZED)) {
                 this->count_uncontrolled(sent.size());
                 err = x::errors::NIL;
-            } else if (err)
+            } else if (err) {
                 this->keep_sent(sent);
+                return err;
+            }
             sent.clear();
+            this->budget->release_sent(sent_bytes);
+            sent_bytes = 0;
             return err;
         };
         while (!run.unstored.empty()) {
@@ -3000,8 +3015,16 @@ class Forwarder {
                     this->keep_sent(sent);
                     return w_err;
                 }
+                const auto bytes = frame_bytes(kept.frame);
+                sent_bytes += bytes;
+                this->budget->hold_sent(bytes);
                 sent.push_back(std::move(kept));
                 run.unstored.pop_front();
+                if (sent.size() <
+                        std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
+                    (sent_bytes < SHARED_UNCONFIRMED_BYTES || !this->share_reached()))
+                    continue;
+                if (const auto c_err = confirm()) return c_err;
                 continue;
             }
             if (const auto c_err = confirm()) return c_err;
@@ -3031,14 +3054,13 @@ class Forwarder {
     }
 
     /// @brief adds frames, which the live writer sent since its last commit, to
-    /// unconfirmed.
+    /// unconfirmed. The budget counts them as sent already.
     void keep_sent(std::deque<Kept> &frames) {
         for (auto &[frame, dropped]: frames) {
             const auto bytes = frame_bytes(frame);
             std::optional<x::telem::Frame> held;
             this->unconfirmed.push_back(frame_entry(frame, bytes, true, held, dropped));
             this->unconfirmed_bytes += bytes;
-            this->budget->hold_sent(bytes);
         }
     }
 

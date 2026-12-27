@@ -13,13 +13,15 @@ import (
 	"context"
 	"math"
 
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // isVariable reports whether channel j holds samples of a variable type in the load of
 // the step.
 func (i *Iterator) isVariable(j int) bool {
-	return i.view.chs[j].variable()
+	return i.view.Chs[j].Variable()
 }
 
 // shareBytes returns the most bytes that a chunk takes from each channel with samples
@@ -68,14 +70,14 @@ func (i *Iterator) cutToBytes(
 func (i *Iterator) shareAuto() int64 {
 	size, row := i.chunkBytes, telem.Size(0)
 	for j, u := range i.internal {
-		if ch := i.view.chs[j]; ch.outside || ch.fault != nil {
+		if i.view.Chs[j].Skipped() {
 			continue
 		}
 		if i.isVariable(j) {
 			size = i.chunkBytes / 2
-			row += stampSize
+			row += store.StampSize
 		} else {
-			row += max(stampSize, u.Channel.DataType.Density().Size(1))
+			row += max(store.StampSize, u.Channel.DataType.Density().Size(1))
 		}
 	}
 	return max(1, int64(size/max(1, row)))
@@ -88,7 +90,7 @@ func (i *Iterator) shareAuto() int64 {
 // cap holds only for the channels with samples of variable types, as the other chunks
 // count points.
 func (i *Iterator) capAuto(ctx context.Context, prev bool) {
-	i.view.load()
+	i.view.Load()
 	var n int64 = math.MaxInt64
 	if !i.limited {
 		n = i.shareAuto()
@@ -109,13 +111,13 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 		if u.Error() != nil {
 			i.report(u)
 		} else if fit < min(n, u.AutoChunkSize) {
-			caps.lower(i.view.chs[j], fit)
+			caps.lower(i.view.Chs[j], fit)
 		}
 	}
 	for spread := len(caps) > 0; spread; {
 		spread = false
 		for j := range i.internal {
-			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.chs[j], n) {
+			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.Chs[j], n) {
 				spread = true
 			}
 		}
@@ -133,7 +135,7 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 		return 0
 	}
 	var n int64
-	for _, clocks := range i.view.chs[j].names() {
+	for _, clocks := range i.view.Chs[j].Names() {
 		for _, clock := range clocks {
 			if held, ok := caps[clock]; ok && (n == 0 || held < n) {
 				n = held
@@ -147,9 +149,9 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 type clockCaps map[ChannelKey]int64
 
 // lower lowers the cap of each clock of k to n, and reports whether it changed one.
-func (c clockCaps) lower(k viewKey, n int64) bool {
+func (c clockCaps) lower(k read.ViewKey, n int64) bool {
 	changed := false
-	for _, clocks := range k.names() {
+	for _, clocks := range k.Names() {
 		for _, clock := range clocks {
 			if held, ok := c[clock]; !ok || n < held {
 				c[clock], changed = n, true

@@ -76,7 +76,7 @@ class Retriever:
 
     def in_project(self, project: project_.Lookup | None) -> Retriever:
         """Returns a retriever that reads each path from the top of project and of the
-        Core-wide part, or this one when project is None.
+        Global tier, or this one when project is None.
         """
         if project is None:
             return self
@@ -89,7 +89,6 @@ class Retriever:
         its name asks the Core.
 
         :raises NotFoundError: If no project has the name.
-        :raises MultipleFoundError: If several projects have the name.
         """
         if self._project is None:
             return None
