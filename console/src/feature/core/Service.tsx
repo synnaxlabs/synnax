@@ -201,7 +201,7 @@ const SupportFileEntry = (): ReactElement => {
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       await download({
-        stream: await client.installation.retrieveSupportFile(),
+        open: async () => await client.installation.retrieveSupportFile(),
         name: `synnax-support-${TimeStamp.now().toString("ISODate", "local")}`,
         extension: "zip",
       });
