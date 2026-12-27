@@ -147,7 +147,11 @@ export const renderVideo = async (
     bindings,
   });
   await renderEnsured(Wrapper, Video.useEnsure, { key });
-  const { panelKey, tabKey } = await createResourceTab(client, video.resourceID(key));
+  const { panelKey, tabKey } = await createResourceTab(
+    client,
+    video.resourceID(key),
+    project.key,
+  );
   await primePanel(Wrapper, panelKey);
   const Content = inPointer(Component);
   // The toolbar suspends on channel fetches; a tree that suspends inside a sync act

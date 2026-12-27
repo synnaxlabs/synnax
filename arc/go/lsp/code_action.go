@@ -42,7 +42,6 @@ type codeActionSnapshot struct {
 	IsBlock     bool
 	// Analyzed is true when Symbols comes from the analysis of Content.
 	Analyzed bool
-	Config   parser.Config
 }
 
 // CodeAction returns quick-fix actions for the diagnostics that intersect the requested
@@ -106,14 +105,12 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 	}
 	isBlock := doc.isBlock()
 	s.mu.RUnlock()
-	cfg := parser.Config{}
 	return codeActionSnapshot{
 		URI:         doc.URI,
 		Content:     content,
 		Symbols:     symbols,
 		Diagnostics: diags,
-		Tokens:      tokenizeContent(content, cfg),
-		Config:      cfg,
+		Tokens:      tokenizeContent(content, parser.Config{}),
 		IsBlock:     isBlock,
 		Analyzed:    analyzed,
 	}
@@ -153,18 +150,23 @@ func analyzedQuickFixes(
 	code string,
 ) []protocol.CommandOrCodeAction {
 	var actions []protocol.CommandOrCodeAction
+	lines := strings.Split(snap.Content, "\n")
 	for _, analyzed := range snap.Diagnostics {
 		if analyzed.Range != diag.Range || string(analyzed.Code) != code {
 			continue
 		}
 		for _, fix := range analyzed.Fixes {
+			edits := slices.Clone(fix.Edits)
+			for i := range edits {
+				edits[i].Range = utf16Range(lines, edits[i].Range)
+			}
 			actions = append(actions, &protocol.CodeAction{
 				Title:       fix.Title,
 				Kind:        new(protocol.CodeActionKindQuickFix),
 				Diagnostics: []protocol.Diagnostic{diag},
 				IsPreferred: new(len(actions) == 0),
 				Edit: &protocol.WorkspaceEdit{
-					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: fix.Edits},
+					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: edits},
 				},
 			})
 		}
@@ -185,7 +187,7 @@ func hoistDeclarationsQuickFix(
 			return err == nil && body.IsTemplate()
 		}
 	}
-	moves := formatter.DeclarationHoists(snap.Content, imported, snap.Config)
+	moves := formatter.DeclarationHoists(snap.Content, imported)
 	if len(moves) == 0 {
 		return nil
 	}
@@ -264,7 +266,7 @@ func missingImportQuickFixes(
 			snap.Content,
 			snap.Symbols,
 			path,
-			snap.Config,
+			parser.Config{},
 		)
 		if len(edits) == 0 {
 			continue

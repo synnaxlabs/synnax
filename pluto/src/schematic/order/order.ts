@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box } from "@synnaxlabs/x";
+import { box, map } from "@synnaxlabs/x";
 
 import { Assembly } from "@/schematic/assembly";
 import type { ElementConfig } from "@/schematic/element";
@@ -323,7 +323,7 @@ const lineActions = (
     moving
       .filter((e) => slotOf(e.zIndex) === s)
       .sort((a, b) => a.zIndex - b.zIndex)
-      .forEach((e) => tied.set(e.zIndex, [...(tied.get(e.zIndex) ?? []), e.key]));
+      .forEach((e) => map.getOrInsert(tied, e.zIndex, () => []).push(e.key));
     for (const [rank, tiedKeys] of tied) {
       const stays = !ranks.includes(rank) && below(rank) === s;
       levels.push({ keys: tiedKeys, value: stays ? rank : null });

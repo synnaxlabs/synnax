@@ -10,22 +10,18 @@
 package framer_test
 
 import (
+	"fmt"
+	"math"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -35,220 +31,287 @@ var _ = Describe("Calculations while others change", func() {
 		// before is the samples written before the change starts, and after the samples
 		// written once it is done.
 		before, after = 50, 50
-		// changes is how often each change repeats.
-		changes = 5
-		// ahead is how many samples the writer can be ahead of the stream, so that it
-		// writes during a change and the stream does not fall far behind.
+		// ahead is how many samples the writer can be ahead of the streams, so that it
+		// writes during a change and the streams do not fall far behind.
 		ahead = 16
-		// timeout bounds each wait for the stream.
+		// timeout bounds each wait for the streams.
 		timeout = 30 * time.Second
 	)
+	// env is a Core with the calculations of these specs, by the name that each has at
+	// first.
 	type env struct {
-		rename func(ctx SpecContext, ch channel.Channel, name string)
-		// open streams a calculation until the returned function closes the stream.
-		open func(ctx SpecContext, ch channel.Channel) (
-			confluence.Outlet[framer.StreamerResponse], func(),
-		)
-		input, doubled, average, rate, sibling, other, joined channel.Channel
-		// wider holds calculations that read the input and one more channel each, so
-		// the group of each also fits the calculations of the input alone.
-		wider []channel.Channel
+		*useCore
+		calculations map[string]channel.Channel
+		// written returns the number of samples written to each input.
+		written func() int
 	}
-	DescribeTable("Should give a stream each value of its calculations once, in order",
+	// open streams calculations and reads nothing.
+	open := func(ctx SpecContext, e env, names ...string) useStream {
+		GinkgoHelper()
+		calculations := make([]channel.Channel, len(names))
+		for i, name := range names {
+			calculations[i] = e.calculations[name]
+		}
+		return e.stream(ctx, calculations...)
+	}
+	// read streams calculations and reads each frame until the returned function closes
+	// the stream.
+	read := func(ctx SpecContext, e env, names ...string) func() {
+		GinkgoHelper()
+		s := open(ctx, e, names...)
+		go func() {
+			for range s.responses {
+			}
+		}()
+		return s.close
+	}
+	rename := func(ctx SpecContext, e env, key channel.Key, name string) {
+		GinkgoHelper()
+		Expect(e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.cfg.Channel.NewWriter(tx).Rename(ctx, key, name, false)
+		})).To(Succeed())
+	}
+	edit := func(ctx SpecContext, e env, name, expression string) {
+		GinkgoHelper()
+		Expect(e.creator.Apply(
+			ctx,
+			e.calculations[name].Key(),
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+				Expression: "return " + expression,
+			}),
+		)).To(Succeed())
+	}
+	DescribeTable(
+		"Should give each stream each value of its calculations once, in order",
 		func(ctx SpecContext, change func(SpecContext, env)) {
 			var (
-				n       = testutil.NewNode(ctx)
-				cfg     = newFramerConfig(ctx, n)
-				svc     = MustOpen(framer.OpenService(ctx, cfg))
-				creator = calctestutil.Creator{
-					DB: n.DB, Channel: cfg.Channel, Calculation: cfg.Calculation,
+				mu      sync.Mutex
+				written int
+				got     = make(map[string][]useOutput)
+				e       = env{
+					useCore:      openUseCore(ctx),
+					calculations: make(map[string]channel.Channel),
+					written: func() int {
+						mu.Lock()
+						defer mu.Unlock()
+						return written
+					},
 				}
-				create = func(ch channel.Channel) channel.Channel {
-					GinkgoHelper()
-					Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					return ch
-				}
-				calculate = func(
-					name, expression string,
-					operations ...calculation.Operation,
-				) channel.Channel {
-					GinkgoHelper()
-					return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Name:       name,
-						Expression: "return " + expression,
-						Operations: operations,
-					}))
-				}
+				one = e.stored(ctx, "one", telem.Float32T)
+				two = e.stored(ctx, "two", telem.Float64T)
 			)
-			StartRun(svc.Run)
-			input := create(channel.Channel{
-				Name: "change_input", DataType: telem.Float32T,
-			})
-			for _, name := range []string{"change_slow", "change_idle"} {
-				create(channel.Channel{
+			for _, name := range []string{"slow", "idle"} {
+				e.create(ctx, channel.Channel{
 					Name: name, DataType: telem.Float32T, Virtual: true,
 				})
 			}
-			e := env{
-				input:   input,
-				doubled: calculate("change_doubled", "change_input * 2"),
-				average: calculate(
-					"change_average", "change_input",
-					calculation.Operation{Variant: calculation.AvgOperation{}},
-				),
-				rate: calculate(
-					"change_rate", "change_input",
-					calculation.Operation{Variant: calculation.DerivativeOperation{}},
-				),
-				sibling: calculate("change_sibling", "change_input + 7"),
-				other:   calculate("change_other", "change_slow * 3"),
-				joined:  calculate("change_joined", "change_doubled + change_other"),
-				wider: []channel.Channel{
-					calculate("change_wide_slow", "change_input + change_slow"),
-					calculate("change_wide_idle", "change_input + change_idle"),
+			average := []calculation.Operation{{Variant: calculation.AvgOperation{}}}
+			for _, c := range []calctestutil.Calculation{
+				{Name: "one_double", Expression: "one * 2"},
+				{Name: "one_mean", Expression: "one * 1", Operations: average},
+				{
+					Name: "one_rate", Expression: "one * 1",
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
 				},
-				rename: func(ctx SpecContext, ch channel.Channel, name string) {
-					GinkgoHelper()
-					Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return cfg.Channel.NewWriter(tx).
-							Rename(ctx, ch.Key(), name, false)
-					})).To(Succeed())
-				},
+				{Name: "one_nested", Expression: "one_double + 1"},
+				{Name: "two_double", Expression: "two * 2"},
+				{Name: "two_mean", Expression: "two * 1", Operations: average},
+				{Name: "two_nested", Expression: "two_double + 1"},
+				{Name: "one_other", Expression: "one + 7"},
+				{Name: "one_third", Expression: "one + 9"},
+				{Name: "two_other", Expression: "two + 7"},
+				{Name: "two_third", Expression: "two + 9"},
+				{Name: "both", Expression: "f64(one_double) + two_double"},
+				{Name: "slow_other", Expression: "slow * 3"},
+				{Name: "one_slow_other", Expression: "one_double + slow_other"},
+				// Each of these reads one and one more channel, so the group of each
+				// also fits the calculations of one alone.
+				{Name: "one_slow", Expression: "one + slow"},
+				{Name: "one_idle", Expression: "one + idle"},
+			} {
+				c.Expression = "return " + c.Expression
+				e.calculations[c.Name] = MustSucceed(e.creator.Create(ctx, c))
 			}
-			stream := func(ctx SpecContext, keys ...channel.Key) (
-				confluence.Outlet[framer.StreamerResponse], func(),
-			) {
-				GinkgoHelper()
-				s := MustSucceed(svc.NewStreamer(ctx, framer.StreamerConfig{
-					Keys: keys, SendOpenAck: true,
-				}))
-				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluencetestutil.Attach(s)
-				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-				Eventually(outlet.Outlet()).Should(Receive())
-				return outlet, func() {
-					inlet.Close()
-					confluence.Drain(outlet)
-					cancel()
-				}
+			// Sample k, from 1, is at second k. Its value is k in one and 10k in two.
+			want := map[string]func(k float64) float64{
+				"one_double": func(k float64) float64 { return 2 * k },
+				"one_mean":   func(k float64) float64 { return (k + 1) / 2 },
+				// The first sample has no rate.
+				"one_rate":   func(k float64) float64 { return min(k-1, 1) },
+				"one_nested": func(k float64) float64 { return 2*k + 1 },
+				"two_double": func(k float64) float64 { return 20 * k },
+				"two_mean":   func(k float64) float64 { return 5 * (k + 1) },
+				"two_nested": func(k float64) float64 { return 20*k + 1 },
 			}
-			e.open = func(ctx SpecContext, ch channel.Channel) (
-				confluence.Outlet[framer.StreamerResponse], func(),
-			) {
-				GinkgoHelper()
-				return stream(ctx, ch.Key())
-			}
-			_, closeOther := e.open(ctx, e.other)
-			defer closeOther()
-			outlet, closeStream := stream(
-				ctx, e.doubled.Key(), e.average.Key(), e.rate.Key(),
-			)
-			defer closeStream()
-			w := MustOpen(svc.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.SecondTS,
-				Keys:           channel.Keys{input.Key()},
-				ControlSubject: testSubject,
-			}))
-			var (
-				mu          sync.Mutex
-				doubled     []float32
-				average     []float32
-				rate        []float64
-				written     int
-				wantDouble  []float32
-				wantAverage []float32
-				wantRate    []float64
-				changed     atomic.Bool
-				received    = func() int {
+			// The group of slow is open the whole time, so that one_slow_other joins
+			// two open groups.
+			open(ctx, e, "slow_other")
+			for _, s := range []useStream{
+				open(ctx, e, "one_double", "one_mean", "one_rate", "one_nested"),
+				open(ctx, e, "two_double", "two_mean", "two_nested"),
+			} {
+				collect := func(fr framer.Frame) {
 					mu.Lock()
 					defer mu.Unlock()
-					return min(len(doubled), len(average), len(rate))
+					for name := range want {
+						got[name] = outputsOf(fr, e.calculations[name], got[name])
+					}
+				}
+				go func() {
+					defer GinkgoRecover()
+					for res := range s.responses {
+						collect(res.Frame)
+					}
+				}()
+			}
+			var (
+				w        = e.openWriter(ctx, "rig", 1, one, two)
+				received = func() int {
+					mu.Lock()
+					defer mu.Unlock()
+					least := math.MaxInt
+					for name := range want {
+						least = min(least, len(got[name]))
+					}
+					return least
+				}
+				faults = func() (faults []string) {
+					mu.Lock()
+					defer mu.Unlock()
+					for name, value := range want {
+						outputs := make([]useOutput, written)
+						for i := range outputs {
+							k := float64(i + 1)
+							outputs[i] = useOutput{k, value(k)}
+						}
+						if fault := firstDifference(got[name], outputs); fault != "" {
+							faults = append(faults, name+": "+fault)
+						}
+					}
+					return faults
 				}
 				write = func() {
 					GinkgoHelper()
-					written++
-					Expect(w.Write(frame.NewMulti(
-						channel.Keys{w.Clocks()[input.Key()], input.Key()},
-						[]telem.Series{
-							telem.NewSeriesV(telem.TimeStamp(written) * telem.SecondTS),
-							telem.NewSeriesV(float32(written)),
-						},
-					))).To(BeTrue())
-					wantDouble = append(wantDouble, float32(2*written))
-					// The average of 1 to n is (n + 1) / 2.
-					wantAverage = append(wantAverage, float32(written+1)/2)
-					// The input grows by 1 each second, and the first sample has no
-					// rate.
-					wantRate = append(wantRate, float64(min(written-1, 1)))
-					Eventually(received).WithTimeout(timeout).
-						Should(BeNumerically(">=", written-ahead))
-				}
-			)
-			// The collector ends when closeStream closes the outlet.
-			go func() {
-				for res := range outlet.Outlet() {
 					mu.Lock()
-					for _, s := range res.Frame.Get(e.doubled.Key()).Series {
-						doubled = append(doubled, s.Unmarshal[float32]()...)
-					}
-					for _, s := range res.Frame.Get(e.average.Key()).Series {
-						average = append(average, s.Unmarshal[float32]()...)
-					}
-					for _, s := range res.Frame.Get(e.rate.Key()).Series {
-						rate = append(rate, s.Unmarshal[float64]()...)
-					}
+					written++
+					k := float64(written)
 					mu.Unlock()
+					Expect(w.Write(framed(w, []telem.Series{
+						telem.NewSeriesV(useStamp(k)), telem.NewSeriesV(float32(k)),
+						telem.NewSeriesV(useStamp(k)), telem.NewSeriesV(10 * k),
+					}, one, two))).To(BeTrue())
+					Eventually(received).WithTimeout(timeout).
+						WithPolling(100*time.Microsecond).
+						Should(BeNumerically(">=", k-ahead), func() string {
+							return fmt.Sprint(faults())
+						})
 				}
-			}()
+				changed, stopped = make(chan struct{}), make(chan struct{})
+			)
 			for range before {
 				write()
 			}
 			go func() {
 				defer GinkgoRecover()
-				defer changed.Store(true)
-				for range changes {
-					change(ctx, e)
+				defer close(stopped)
+				for {
+					select {
+					case <-changed:
+						return
+					default:
+						write()
+					}
 				}
 			}()
-			for !changed.Load() {
-				write()
-			}
+			func() {
+				// A change that fails must stop the writer before the Core closes.
+				defer func() {
+					close(changed)
+					Eventually(stopped).WithTimeout(timeout).Should(BeClosed())
+				}()
+				change(ctx, e)
+			}()
 			for range after {
 				write()
 			}
-			Eventually(func(g Gomega) {
-				mu.Lock()
-				defer mu.Unlock()
-				g.Expect(doubled).To(Equal(wantDouble))
-				g.Expect(average).To(Equal(wantAverage))
-				g.Expect(rate).To(Equal(wantRate))
-			}).WithTimeout(timeout).Should(Succeed())
+			Eventually(faults).WithTimeout(timeout).Should(BeEmpty())
+			// A value that comes twice can come late.
+			Consistently(faults).WithTimeout(2 * time.Second).
+				WithPolling(100 * time.Millisecond).Should(BeEmpty())
+			Expect(w.Close()).To(Succeed())
 		},
-		Entry("when another stream opens and closes a calculation of the same input",
-			func(ctx SpecContext, e env) {
-				_, closeSibling := e.open(ctx, e.sibling)
-				closeSibling()
-			},
-		),
-		Entry("when another stream joins the calculations of two groups",
-			func(ctx SpecContext, e env) {
-				_, closeJoined := e.open(ctx, e.joined)
-				closeJoined()
-			},
-		),
-		Entry("when a user renames calculations that fit several groups",
-			func(ctx SpecContext, e env) {
-				for _, ch := range e.wider {
-					_, closeWider := e.open(ctx, ch)
-					defer closeWider()
+		Entry("when nothing changes", SpecTimeout(time.Minute),
+			func(SpecContext, env) {}),
+		Entry("when streams of others open and close many times",
+			SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
+				for range 10 {
+					closeOne := read(ctx, e, "one_other")
+					closeTwo := read(ctx, e, "two_other", "two_third")
+					closeOne()
+					read(ctx, e, "one_third")()
+					closeTwo()
 				}
+			}),
+		Entry("when a stream joins the two groups and closes",
+			SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
+				for range 5 {
+					read(ctx, e, "both")()
+				}
+			}),
+		Entry("when a stream joins a group with the group of an input with no samples",
+			SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
+				for range 5 {
+					read(ctx, e, "one_slow_other")()
+				}
+			}),
+		Entry("when others are renamed", SpecTimeout(time.Minute),
+			func(ctx SpecContext, e env) {
+				closeOthers := read(ctx, e, "one_other", "two_other")
+				for i := range 6 {
+					for _, name := range []string{"one_other", "two_other"} {
+						rename(
+							ctx, e, e.calculations[name].Key(),
+							fmt.Sprintf("%s_%d", name, i),
+						)
+					}
+				}
+				closeOthers()
+			}),
+		Entry("when an input and a streamed calculation that fit several groups are "+
+			"renamed", SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
+			one := e.named(ctx, channel.MatchNames("one")).Key()
+			for range 5 {
+				closeSlow := read(ctx, e, "one_slow")
+				closeIdle := read(ctx, e, "one_idle")
 				for _, suffix := range []string{"_renamed", ""} {
-					e.rename(ctx, e.input, "change_input"+suffix)
-					e.rename(ctx, e.doubled, "change_doubled"+suffix)
+					rename(ctx, e, one, "one"+suffix)
+					rename(
+						ctx, e, e.calculations["one_double"].Key(), "one_double"+suffix,
+					)
 				}
-			},
-		),
+				closeIdle()
+				closeSlow()
+			}
+		}),
+		Entry("when the expression of another changes", SpecTimeout(time.Minute),
+			func(ctx SpecContext, e env) {
+				closeOthers := read(ctx, e, "one_other", "two_other")
+				for i := range 6 {
+					edit(ctx, e, "one_other", fmt.Sprintf("one + %d", i))
+					edit(ctx, e, "two_other", fmt.Sprintf("f64(one) + two + %d", i))
+					edit(ctx, e, "two_other", fmt.Sprintf("two + %d", i))
+				}
+				closeOthers()
+			}),
+		Entry("when another stream reads nothing", SpecTimeout(time.Minute),
+			func(ctx SpecContext, e env) {
+				stalled := open(ctx, e, "one_other", "two_other", "both")
+				Eventually(e.written).WithTimeout(timeout).
+					Should(BeNumerically(">=", e.written()+1000))
+				read(ctx, e, "one_third")()
+				stalled.close()
+			}),
 	)
 })

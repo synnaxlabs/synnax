@@ -356,7 +356,7 @@ func (o owedCopy) advice() string {
 // It runs outside a transaction, since storage follows none, and before any writer
 // opens.
 func (s *Service) CopyExtraTimes(ctx context.Context) error {
-	clocks, err := RetiredClocks(ctx, s.db)
+	clocks, err := RetiredClocks(ctx, s.cfg.DB)
 	if err != nil {
 		return err
 	}
@@ -392,7 +392,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 				c.Copied = true
 				return c
 			}).
-			Exec(ctx, s.db); err != nil {
+			Exec(ctx, s.cfg.DB); err != nil {
 			return err
 		}
 	}
@@ -412,7 +412,7 @@ func (s *Service) reportOwedCopies(ctx context.Context, owed map[Key]owedCopy) e
 			copies, fmt.Sprintf("`%s`: %s. %s.", o.path, o.err.Error(), o.advice()),
 		)
 	}
-	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(copies) == 0 {
 			return w.Delete(ctx, extraTimesStatusKey)
@@ -480,5 +480,5 @@ func (s *Service) forgetRetired(
 			return !c.CopyOwed() && !held.Contains(c.Key) &&
 				!slices.ContainsFunc(c.Users, records.Contains), nil
 		})).
-		Exec(ctx, s.db)
+		Exec(ctx, s.cfg.DB)
 }
