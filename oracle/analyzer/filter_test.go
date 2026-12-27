@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -995,14 +997,16 @@ var _ = Describe("Filter definitions", func() {
 			}))
 		})
 
-		It("Should hold a generic @response type over any", func() {
-			table, diag := Analyze(`
+		DescribeTable(
+			"Should hold a generic @response type over any",
+			func(param string) {
+				table, diag := Analyze(fmt.Sprintf(`
 				import "schemas/x/filter"
 
 				Thing struct {
 					key uuid { @key }
 				}
-				Wire struct<D> {
+				Wire struct<%s> {
 					key     uuid
 					details D
 				}
@@ -1011,19 +1015,22 @@ var _ = Describe("Filter definitions", func() {
 
 					@response type Wire
 				}
-			`, "test", loader)
-			Expect(diag).To(HaveNoDiagnostics())
-			res, ok := table.MustGet("test.RetrieveResponse").
-				Form.(resolution.StructForm)
-			Expect(ok).To(BeTrue())
-			Expect(fieldTypes(res)["things"]).To(Equal(resolution.TypeRef{
-				Name: "Array",
-				TypeArgs: []resolution.TypeRef{{
-					Name:     "test.Wire",
-					TypeArgs: []resolution.TypeRef{{Name: "any"}},
-				}},
-			}))
-		})
+			`, param), "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+				res, ok := table.MustGet("test.RetrieveResponse").
+					Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(fieldTypes(res)["things"]).To(Equal(resolution.TypeRef{
+					Name: "Array",
+					TypeArgs: []resolution.TypeRef{{
+						Name:     "test.Wire",
+						TypeArgs: []resolution.TypeRef{{Name: "any"}},
+					}},
+				}))
+			},
+			Entry("with a required parameter", "D"),
+			Entry("with an optional parameter", "D?"),
+		)
 
 		It("Should take the response type and its outputs from @response", func() {
 			table, diag := Analyze(`
