@@ -50,7 +50,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Project *project.Service
-	// Bundle exports and imports projects as bundles.
+	// Bundle exports a project as files, and imports such files.
 	//
 	// [REQUIRED]
 	Bundle *bundle.Service
@@ -232,8 +232,8 @@ type (
 		// only supported value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportResponse holds the bundle's contents keyed by path from the bundle root.
-	// The HTTP transport encodes it as a zip archive.
+	// ExportResponse holds the files of the project by their paths. The HTTP transport
+	// encodes it as a zip archive.
 	ExportResponse = zip.Files
 )
 
@@ -244,8 +244,8 @@ func (r ExportRequest) Named() []resource.ID {
 	return []resource.ID{project.ResourceID(r.Key)}
 }
 
-// Export exports the project and the records it owns as a bundle. It requires retrieve
-// access on every document, panel, and group the bundle carries.
+// Export exports the project as a tree of files, with each global record that it uses.
+// It requires retrieve access on every record and folder in the files.
 func (s *Service) Export(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -266,8 +266,8 @@ func (s *Service) Export(
 }
 
 type (
-	// ImportRequest holds a bundle's contents keyed by path from the bundle root. The
-	// HTTP transport decodes it from a zip archive.
+	// ImportRequest holds the files of an exported project by their paths. The HTTP
+	// transport decodes it from a zip archive.
 	ImportRequest = zip.Files
 	// ImportResponse carries the project the import created.
 	ImportResponse struct {
@@ -276,9 +276,9 @@ type (
 	}
 )
 
-// PrepareImport decodes the bundle in req, resolving each channel path through the
-// groups and channels that the subject can retrieve. It returns a validation error for
-// missing params, an invalid bundle, or paths that match no such channel.
+// PrepareImport decodes the files in req, a tree or an older bundle, for the records
+// that the subject can retrieve. It returns a validation error for missing params,
+// invalid files, or a bundle with a channel path that matches no such channel.
 func (s *Service) PrepareImport(
 	ctx context.Context,
 	req ImportRequest,
@@ -305,7 +305,8 @@ func (s *Service) PrepareImport(
 	return b, nil
 }
 
-// Import imports the bundle that PrepareImport decoded into a new project.
+// Import makes a new project from the files that PrepareImport decoded. It returns a
+// validation error when the files name a channel that the subject cannot retrieve.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

@@ -128,7 +128,7 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// Service exports and imports project bundles.
+// Service exports projects as files, and imports such files.
 type Service struct {
 	cfg    Config
 	copier *session.Copier
@@ -198,7 +198,7 @@ func (s *Service) Export(
 	return files, records, nil
 }
 
-// Bundle is a project bundle that Decode read, ready for Import.
+// Bundle is the exported project that Decode read, ready for Import.
 type Bundle struct {
 	// RenameIfTaken gives the project that Import creates a free name, such as
 	// "Stand 4 (1)", when another project holds its name.
