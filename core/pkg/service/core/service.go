@@ -94,7 +94,10 @@ func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
 	if errors.Is(err, query.ErrNotFound) {
 		return "", false, nil
 	}
-	return c.Name, err == nil, err
+	if err != nil {
+		return "", false, err
+	}
+	return c.Name, true, nil
 }
 
 // NewWriter opens a [Writer] that runs in tx.
