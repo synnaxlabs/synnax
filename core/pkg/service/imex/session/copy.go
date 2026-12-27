@@ -620,8 +620,7 @@ func (w *copyWriter) checkChannels(recs []fileRecord) error {
 
 // create makes the records of recs, which have one type, and the folders that hold
 // them. It writes a record that names another one of its type again once each of them
-// is
-// there, since two schematics can open each other.
+// is there, since two schematics can open each other.
 func (w *copyWriter) create(recs []fileRecord) error {
 	type half struct {
 		rec fileRecord
