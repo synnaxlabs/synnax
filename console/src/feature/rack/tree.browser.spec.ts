@@ -24,14 +24,10 @@ import {
   task,
   udp,
 } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  RoleClients,
-  writeDriverLog,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { binary, TimeStamp } from "@synnaxlabs/x";
+import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -475,12 +471,32 @@ describe("copy properties", () => {
 });
 
 describe("rack log", () => {
+  // As the Core sends it, with the time as a string.
   const LINE = {
-    time: new TimeStamp(1_790_014_509_000_000_000n),
+    time: "1790014509000000000",
     level: "warn",
     logger: "ethercat",
     message: "slow bus",
-  } as const;
+  };
+
+  /**
+   * Answers the requests for the log of a Driver with LINE, because only a Driver can
+   * write a log, through gRPC. Other requests reach the test Core.
+   */
+  const answerLog = () => {
+    const answer = vi.fn(() => Response.json({ entries: [LINE] }));
+    const real = globalThis.fetch;
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        const [path] = url.split("?");
+        if (path.endsWith("/api/v1/rack/log/retrieve")) return answer();
+        return await real(input, init);
+      });
+    onTestFinished(() => spy.mockRestore());
+    return answer;
+  };
 
   const openLog = async (r: rack.Rack): Promise<HTMLElement> => {
     await renderMenu([r], client, undefined, {
@@ -507,7 +523,7 @@ describe("rack log", () => {
   it("should show the lines of the Driver, and copy them with a header", async () => {
     const writeText = stubClipboardWriteText();
     const r = await createRack();
-    await writeDriverLog(client, r.key, [LINE]);
+    answerLog();
     await openLog(r);
     const log = await screen.findByLabelText("Log");
     await waitFor(() => expect(log.textContent).toContain("WARN ethercat slow bus"));
@@ -531,11 +547,11 @@ describe("rack log", () => {
       vi.useRealTimers();
     });
     const r = await createRack();
-    await writeDriverLog(client, r.key, [LINE]);
+    const answer = answerLog();
     await openLog(r);
     const log = await screen.findByLabelText("Log");
     await waitFor(() => expect(log.textContent).toContain("slow bus"));
-    await client.racks.delete(r.key);
+    answer.mockImplementation(() => new Response("no file", { status: 500 }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(READ_AGAIN);
     });

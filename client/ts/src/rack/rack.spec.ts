@@ -11,7 +11,6 @@ import { id, sleep, TimeStamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
-import type { installation } from "@/installation";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { status } from "@/status";
@@ -23,7 +22,6 @@ import {
   holdResponses,
   RECONCILE_RETRY,
   waitForStreamLive,
-  writeDriverLog,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -346,17 +344,8 @@ describe("Rack", () => {
       expect(retrieved.version).toBe("0.61.3");
     });
   });
-  describe("retrieveLog", () => {
-    it("should return the entries that the Driver wrote, oldest first", async () => {
-      const { key } = await client.racks.create({ name: "log" });
-      const entries: installation.LogEntry[] = [
-        { time: TimeStamp.seconds(1), level: "info", logger: "", message: "a:\n  b" },
-        { time: TimeStamp.seconds(2), level: "warn", logger: "ni", message: "slow" },
-      ];
-      await writeDriverLog(client, key, entries);
-      expect(await client.racks.retrieveLog(key)).toEqual(entries);
-    });
 
+  describe("retrieveLog", () => {
     it("should throw a not found error for a rack that does not exist", async () => {
       const { key } = await client.racks.create({ name: "log" });
       await client.racks.delete(key);

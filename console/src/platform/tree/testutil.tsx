@@ -21,7 +21,6 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -658,17 +657,19 @@ export const renderTreeContextMenu = async (
     }),
     state: createState(resources, stateOverrides),
   };
-  const { wrapper } = await createConsoleWrapper({ client, store: resolvedStore });
+  const { wrapper } = await createConsoleWrapper({
+    client,
+    store: resolvedStore,
+    connectionStatus: status,
+  });
   await renderSuspended(
-    <PSynnax.TestProvider client={client} status={status}>
-      <Tree.Provider items={items}>
-        <Errors.SuspenseBoundary loading={null}>
-          <TreeContextMenu {...props} />
-        </Errors.SuspenseBoundary>
-        <Modals.Stack />
-        {extra}
-      </Tree.Provider>
-    </PSynnax.TestProvider>,
+    <Tree.Provider items={items}>
+      <Errors.SuspenseBoundary loading={null}>
+        <TreeContextMenu {...props} />
+      </Errors.SuspenseBoundary>
+      <Modals.Stack />
+      {extra}
+    </Tree.Provider>,
     { wrapper, onCaughtError },
   );
   return { store: resolvedStore, props, wrapper };

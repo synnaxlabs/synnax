@@ -420,6 +420,8 @@ export interface CreateConsoleWrapperParams {
   telemetry?: boolean;
   /** Defaults to a portal that cannot be reached. */
   portal?: Portal.Client;
+  /** The connection status that the Synnax context reports. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
   skipPermissionLoad?: boolean;
   /** The keys of each command. Defaults to none. */
@@ -435,6 +437,7 @@ export const createConsoleWrapper = async ({
   additionalRegistry,
   telemetry = false,
   portal,
+  connectionStatus,
   skipPermissionLoad = false,
   bindings,
   os,
@@ -451,6 +454,7 @@ export const createConsoleWrapper = async ({
   }
   const SynnaxWrapper = await createAsyncSynnaxWrapper({
     client,
+    connectionStatus,
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
     telemFactories:
       client != null && telemetry ? [createRemoteFactory(client)] : undefined,
