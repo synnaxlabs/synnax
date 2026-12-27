@@ -582,7 +582,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			}
 			disk := xfs.NewMem()
 			Expect(oldlayout.Write(disk, root...)).To(Succeed())
-			db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: unread})
+			db, closeDB := openConverted(ctx, unsteady(disk, unread))
 			Expect(db.Identity().Unread).To(HaveExactElements(
 				HaveField("Name", unread),
 			))
