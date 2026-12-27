@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -585,6 +586,22 @@ var _ = Describe("Repair", func() {
 		Expect(rep.Repaired).To(BeFalse())
 		Expect(snapshotFS(fs)).To(Equal(before))
 	})
+
+	It("Should keep a newer head that is not complete when the repair is declined",
+		func(ctx SpecContext) {
+			write(ctx, []telem.TimeStamp{10, 11, 12})
+			// A crash in the write of a head, before its header sector, leaves the head
+			// with a zero header sector.
+			Expect(
+				xfs.WriteFile(fs, checkpoint.Name(2), make([]byte, 4096)),
+			).To(Succeed())
+			Expect(checkpoint.Read(fs, 2)).Error().
+				To(MatchError(checkpoint.ErrIncomplete))
+			before := snapshotFS(fs)
+			rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return false }))
+			Expect(rep.Repaired).To(BeFalse())
+			Expect(snapshotFS(fs)).To(Equal(before))
+		})
 
 	It("Should refuse a root of the old layout", func(ctx SpecContext) {
 		Expect(xfs.WriteFile(MustSucceed(fs.Sub("1")), "meta.json", []byte("{}"))).
@@ -1401,6 +1418,53 @@ var _ = Describe("Repair", func() {
 		breakCommits(1)
 	}
 
+	// crashSwitch leaves the root as a crash in the switch to log 2 does, before head
+	// 2:
+	// head 1 and both logs stay. before and after commit on each side of the switch.
+	crashSwitch := func(
+		ctx context.Context,
+		before [][]telem.TimeStamp,
+		after ...[]telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		older := make(map[string][]byte)
+		session(ctx, func(db *cesium.DB) {
+			commitEach(ctx, db, keys, before...)
+			commitOn(ctx, db, GenerateChannelKey(), switchedTo(2))
+			for _, name := range []string{checkpoint.Name(1), log.Name(1)} {
+				older[name] = MustSucceed(xfs.ReadFile(fs, name))
+			}
+			if len(after) > 0 {
+				commitEach(ctx, db, keys, after...)
+			}
+		})
+		for name, b := range older {
+			Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
+		}
+		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
+	}
+
+	It("Should keep the bytes of a damaged log above the newest head, and open after "+
+		"the repair", func(ctx SpecContext) {
+		crashSwitch(ctx, [][]telem.TimeStamp{{10}}, []telem.TimeStamp{20},
+			[]telem.TimeStamp{21}, []telem.TimeStamp{22})
+		offsets, _, kinds := framesOf(2)
+		first := slices.IndexFunc(kinds, func(k []string) bool { return len(k) > 0 })
+		Expect(first).ToNot(Equal(-1))
+		flipIn(2, offsets[first]+log.FrameHeaderSize-1)
+		b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Repaired).To(BeTrue())
+		Expect(rep.BadFrames).ToNot(BeEmpty())
+		Expect(rep.BadFrames).To(HaveEach(HaveField("Generation", uint64(2))))
+		aside := slices.DeleteFunc(entryNames(fs, ""), func(name string) bool {
+			return !strings.HasPrefix(name, log.Name(2)) || name == log.Name(2)
+		})
+		Expect(aside).To(HaveLen(1))
+		Expect(bytes.Equal(MustSucceed(xfs.ReadFile(fs, aside[0])), b)).To(BeTrue())
+		within(ctx, func(*cesium.DB) {})
+	})
+
 	DescribeTable(
 		"Should write over a log that a switch prepared and never used, with the "+
 			"report of a root without it",
@@ -1438,20 +1502,8 @@ var _ = Describe("Repair", func() {
 		Entry(
 			"after a log whose header passes and that holds no frame",
 			func(ctx context.Context) uint64 {
-				older := make(map[string][]byte)
-				session(ctx, func(db *cesium.DB) {
-					commitEach(ctx, db, keys, []telem.TimeStamp{10, 11},
-						[]telem.TimeStamp{12, 13}, []telem.TimeStamp{14})
-					commitOn(ctx, db, GenerateChannelKey(), switchedTo(2))
-					for _, name := range []string{checkpoint.Name(1), log.Name(1)} {
-						older[name] = MustSucceed(xfs.ReadFile(fs, name))
-					}
-				})
-				for name, b := range older {
-					Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
-				}
-				// A cut after the headers of log 2, before head 2 and its first frame.
-				Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
+				crashSwitch(ctx, [][]telem.TimeStamp{{10, 11}, {12, 13}, {14}})
+				// The first frame of log 2 did not reach the disk.
 				b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
 				clear(b[log.FramesStart:])
 				Expect(xfs.WriteFile(fs, log.Name(2), b)).To(Succeed())
