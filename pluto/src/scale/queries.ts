@@ -49,13 +49,11 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.scales.watch(query)),
 });
 
-export const { useUpdate: useCreate } = Flux.createUpdate<scale.New, scale.Scale>(
-  {
-    name: RESOURCE_NAME,
-    verbs: verbs.CREATE,
-    update: async ({ client, data }) => await client.scales.create(data),
-  },
-);
+export const { useUpdate: useCreate } = Flux.createUpdate<scale.New, scale.Scale>({
+  name: RESOURCE_NAME,
+  verbs: verbs.CREATE,
+  update: async ({ client, data }) => await client.scales.create(data),
+});
 
 export const formSchema = scale.scaleZ.pick({
   name: true,
