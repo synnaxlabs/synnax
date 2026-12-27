@@ -28,11 +28,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -123,6 +127,109 @@ func benchLinks(
 	b.Run(fmt.Sprintf("plan/shared/%d", n), func(b *testing.B) {
 		perLink(b, func() { planBenchFile(b, db, l, proj, shared) })
 	})
+}
+
+// benchTasks is the number of tasks that share the nodes of a bench server.
+const benchTasks = 10
+
+// BenchmarkTaskFiles measures the task files of a project tree, where benchTasks tasks
+// each read a share of the n nodes of one OPC UA server. The whole files hold each
+// channel, and the wired files leave out the ones that the server holds.
+func BenchmarkTaskFiles(b *testing.B) {
+	gomega.RegisterTestingT(b)
+	ctx := b.Context()
+	node := disttestutil.OpenNode(ctx)
+	l, err := svclayer.Open(ctx, node)
+	if err != nil {
+		b.Fatalf("failed to open the layer: %v", err)
+	}
+	defer func() {
+		if err := l.Close(b.Context()); err != nil {
+			b.Errorf("failed to close the layer: %v", err)
+		}
+		if err := node.Close(); err != nil {
+			b.Errorf("failed to close the node: %v", err)
+		}
+	}()
+	for _, n := range []int{100, 1000} {
+		owner := project.ResourceID(createBenchTasks(b, node.DB, l, n))
+		for name, wired := range map[string]config.WiredFunc{
+			"whole": nil,
+			"wired": l.TaskWired,
+		} {
+			b.Run(fmt.Sprintf("%s/%d", name, n), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					files, err := session.NewTree(
+						ctx, l.ImEx, l.Channel, l.Resource, wired, node.DB, nil, owner,
+					).Files(resource.TypeTask)
+					if err != nil {
+						b.Fatalf("failed to export: %v", err)
+					}
+					if len(files) != benchTasks {
+						b.Fatalf("exported %d files", len(files))
+					}
+				}
+			})
+		}
+	}
+}
+
+// createBenchTasks creates a project with an OPC UA server of n nodes and the
+// benchTasks tasks that read them. It returns the key of the project.
+func createBenchTasks(
+	b *testing.B,
+	db *gorp.DB,
+	l *service.Layer,
+	n int,
+) project.Key {
+	b.Helper()
+	ctx := b.Context()
+	proj := project.Project{Name: fmt.Sprintf("Bench %d", n)}
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := l.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+			return err
+		}
+		keys, err := createBenchChannels(ctx, tx, l, fmt.Sprintf("nodes_%d", n), n)
+		if err != nil {
+			return err
+		}
+		srv := opcua.Server{
+			Rack: l.Rack.EmbeddedKey, Name: "Bench PLC", Project: &proj.Key,
+		}
+		srv.Connection.Endpoint = "opc.tcp://bench:4840"
+		channels := make([][]any, benchTasks)
+		for i, k := range keys {
+			at := fmt.Sprintf("nsu=urn:plc;i=%d", i+1)
+			srv.Reads = append(srv.Reads, opcua.Read{
+				Key: strconv.Itoa(i), Node: at, Channel: k,
+			})
+			channels[i%benchTasks] = append(channels[i%benchTasks], map[string]any{
+				"key": strconv.Itoa(i), "node_id": at, "channel": k,
+			})
+		}
+		srv = defaults.Fill(srv)
+		if err = l.OPCUA.Servers.NewWriter(tx).Create(ctx, &srv); err != nil {
+			return err
+		}
+		for i, entries := range channels {
+			if err = l.Task.NewWriter(tx).Create(ctx, &task.Task{
+				Name:    fmt.Sprintf("Bench %d", i),
+				Type:    "opc_read",
+				Project: &proj.Key,
+				Rack:    new(l.Rack.EmbeddedKey),
+				Config: msgpack.EncodedJSON{
+					"device": srv.Key.String(), "channels": entries,
+				},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatalf("failed to create the tasks: %v", err)
+	}
+	return proj.Key
 }
 
 // createBenchChannels creates n channels named after name in tx, spread over
