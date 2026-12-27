@@ -110,6 +110,8 @@ type User struct {
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
 	Proof auth.Proof `json:"proof"`
+	// Scope narrows the session, or is nil for a full session.
+	Scope *auth.Scope `json:"scope,omitempty"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
 	Cookie bool `json:"cookie"`
@@ -132,7 +134,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.LogIn(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof, req.Scope)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -236,7 +238,7 @@ func (s *Service) Retrieve(
 ) (RetrieveResponse, error) {
 	subjects := req.Subjects
 	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+		subjects = []resource.ID{apiauth.GetSubject(ctx).ID()}
 	}
 	sessions := make([]auth.Session, 0)
 	if err := s.auth.NewRetrieve().

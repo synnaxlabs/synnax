@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -66,7 +67,7 @@ func rootContext(
 		Entry(&root).
 		Exec(ctx, db)).To(gomega.Succeed())
 	fCtx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fCtx.Set("Subject", root.ResourceID())
+	fCtx.Set("Session", auth.Session{Subject: root.ResourceID()})
 	return fCtx
 }
 

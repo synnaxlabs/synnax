@@ -37,6 +37,9 @@ class State:
     client_version: str = ""
     client_server_compatible: bool = False
     node_version: str = ""
+    name: str | None = None
+    """The name that an administrator gave the Core, or None when nobody has named
+    it."""
     clock_skew: TimeSpan = dataclasses.field(default_factory=lambda: TimeSpan(0))
     clock_skew_exceeded: bool = False
     license: license_.State | None = None
@@ -64,6 +67,8 @@ class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
     node_time: Timestamp = Timestamp(0)
+    # The Core leaves the name out when nobody has given it one.
+    name: str | None = None
     license: license_.State = "ok"
     # The Core leaves the routes out when the request held their hash. A Core before
     # replayable routes leaves out both fields.
@@ -311,6 +316,7 @@ class Checker:
                 self._state.message = f"Connected to {self._name or 'cluster'}"
                 self._state.cluster_key = res.cluster_key
                 self._state.node_version = res.node_version
+                self._state.name = res.name
                 self._state.license = res.license
                 state = dataclasses.replace(self._state)
         finally:

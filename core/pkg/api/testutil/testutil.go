@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -29,17 +30,23 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 )
 
-// AuthedCtx returns a freighter.Context derived from ctx with the given user installed
-// as the request subject, so auth.GetSubject succeeds inside an api service.
+// AuthedCtx returns a freighter.Context derived from ctx that acts for the given user
+// in a full session, so auth.GetSubject succeeds inside an api service.
 func AuthedCtx(ctx context.Context, u user.User) freighter.Context {
 	return SubjectCtx(ctx, u.ResourceID())
 }
 
-// SubjectCtx returns a freighter.Context derived from ctx with subject installed as the
-// request subject, so auth.GetSubject succeeds inside an api service.
+// SubjectCtx returns a freighter.Context derived from ctx that acts for subject in a
+// full session, so auth.GetSubject succeeds inside an api service.
 func SubjectCtx(ctx context.Context, subject resource.ID) freighter.Context {
+	return SessionCtx(ctx, auth.Session{Subject: subject})
+}
+
+// SessionCtx returns a freighter.Context derived from ctx that acts in session, so
+// auth.GetSubject and auth.GetSession succeed inside an api service.
+func SessionCtx(ctx context.Context, session auth.Session) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", subject)
+	fctx.Set("Session", session)
 	return fctx
 }
 

@@ -134,7 +134,7 @@ func (s *Service) PrepareLink(
 	if err := s.auth.Accepts(auth.MethodOIDC); err != nil {
 		return oidc.Account{}, err
 	}
-	if caller := apiauth.GetSubject(ctx); caller.Type != resource.TypeUser {
+	if caller := apiauth.GetSubject(ctx).ID(); caller.Type != resource.TypeUser {
 		return oidc.Account{}, errors.Wrapf(
 			validate.ErrValidation,
 			"a %s cannot link a provider account",
@@ -152,7 +152,7 @@ func (s *Service) Link(
 	_ LinkRequest,
 	account oidc.Account,
 ) (LinkResponse, error) {
-	caller, err := user.KeyFromResourceID(apiauth.GetSubject(ctx))
+	caller, err := user.KeyFromResourceID(apiauth.GetSubject(ctx).ID())
 	if err != nil {
 		return LinkResponse{}, err
 	}
@@ -230,7 +230,7 @@ func (s *Service) Unlink(
 // is empty.
 func userKeys(ctx context.Context, subjects []resource.ID) ([]user.Key, error) {
 	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+		subjects = []resource.ID{apiauth.GetSubject(ctx).ID()}
 	}
 	keys := make([]user.Key, 0, len(subjects))
 	for _, subject := range subjects {

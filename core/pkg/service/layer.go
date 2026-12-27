@@ -59,6 +59,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
@@ -317,6 +318,8 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
+	// Core stores the name of the Core.
+	Core *core.Service
 	// Avatar makes and stores the pictures of users.
 	Avatar *avatar.Service
 	// RBAC implements role-based access control for users.
@@ -1038,6 +1041,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Resource: user.ResourceID,
 		},
 	); !ok(err, nil) {
+		return nil, err
+	}
+	if l.Core, err = core.OpenService(ctx, core.ServiceConfig{
+		Instrumentation: cfg.Child("core"),
+		DB:              cfg.Distribution.DB,
+		Key:             cfg.Distribution.Identity.Key,
+	}); !ok(err, l.Core) {
 		return nil, err
 	}
 	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{

@@ -24,6 +24,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -115,7 +116,12 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	// sent returns err as the client decodes it after the layer names it.
 	sent := func(ctx SpecContext, err error) error {
 		errs := api.NewErrorCodec()
-		return errs.Decode(errs.Encode(namer.Name(ctx, root.ResourceID(), err), false))
+		return errs.Decode(
+			errs.Encode(
+				namer.Name(ctx, rbactestutil.Subject(root.ResourceID()), err),
+				false,
+			),
+		)
 	}
 
 	DescribeTable("Should name the refused channel of a writer open",

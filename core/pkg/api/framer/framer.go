@@ -434,7 +434,7 @@ func checkTimeRanges(ranges []telem.TimeRange) error {
 func (s *Service) enforceRetrieve(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	subject resource.ID,
+	subject access.Subject,
 	keys channel.Keys,
 ) error {
 	if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
@@ -631,7 +631,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 
 func (s *Service) openStreamer(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	stream StreamerStream,
 ) (framer.Streamer, StreamerRequest, error) {
 	req, err := stream.Receive()
@@ -860,7 +860,7 @@ func translateWriterRequest(
 
 func (s *Service) translateWriterResponse(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
 	return WriterResponse{
@@ -877,7 +877,7 @@ func (s *Service) translateWriterResponse(
 // endActivity once the writer closes.
 func (s *Service) openWriter(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	session svcauth.Session,
 	stream WriterStream,
 ) (_ framer.StreamWriter, endActivity func(), err error) {
@@ -925,11 +925,9 @@ func (s *Service) openWriter(
 	}); err != nil {
 		return nil, nil, err
 	}
-	if req.Config.ControlSubject.Name == "" {
-		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
-		if err != nil {
-			return nil, nil, err
-		}
+	controller, err := s.controlSubject(ctx, session, req.Config.ControlSubject)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	authorities := make([]control.Authority, len(req.Config.Authorities))
@@ -938,12 +936,7 @@ func (s *Service) openWriter(
 	}
 
 	cfg := framer.WriterConfig{
-		ControlSubject: control.Subject{
-			Name:   req.Config.ControlSubject.Name,
-			Group:  req.Config.ControlSubject.Group,
-			Source: req.Config.ControlSubject.Source,
-			Owner:  framer.SubjectReference(subject),
-		},
+		ControlSubject:           controller,
 		Start:                    req.Config.Start,
 		Keys:                     req.Config.Keys,
 		Authorities:              authorities,
@@ -969,7 +962,7 @@ func (s *Service) openWriter(
 	// Storage picks a clock only for a channel that it stores.
 	endActivity = func() {}
 	if cfg.Mode != framer.WriterModeStreamOnly && len(opened.Clocks) > 0 {
-		endActivity = s.cfg.Activity.OpenWriter(ctx, subject, cfg.ControlSubject)
+		endActivity = s.cfg.Activity.OpenWriter(ctx, subject.ID(), controller)
 	}
 	replied := replyClocks(channels, opened.Clocks)
 	if len(cfg.TimeGroups) > 0 {
@@ -1011,6 +1004,28 @@ func validateSource(src *control.Reference) error {
 	v.Exec(resource.ID{Type: resource.Type(src.Type), Key: src.Key}.Validate)
 	v.NotEmptyString("key", src.Key)
 	return v.Error()
+}
+
+// controlSubject returns the control subject of a writer that session opens and that
+// tells told about itself. For a narrowed session, it holds the name of the scope, not
+// the name that the writer tells, and no owner.
+func (s *Service) controlSubject(
+	ctx context.Context,
+	session svcauth.Session,
+	told control.WriterSubject,
+) (control.Subject, error) {
+	subject := control.Subject{Name: told.Name, Group: told.Group, Source: told.Source}
+	if session.Scope != nil {
+		subject.Name = session.Scope.Name
+		return subject, nil
+	}
+	subject.Owner = framer.SubjectReference(session.Subject)
+	if subject.Name != "" {
+		return subject, nil
+	}
+	var err error
+	subject.Name, err = s.principalName(ctx, session)
+	return subject, err
 }
 
 // principalName returns "<owner> (<qualifier>)" for the session that opened the

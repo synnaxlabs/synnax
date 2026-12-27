@@ -1,0 +1,34 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+Key = uuid {
+    @doc value "is the key of the cluster that a Core belongs to."
+}
+
+Core struct {
+    key  Key    {
+        @doc value """
+            is the key of the cluster of this Core, so a store holds one record.
+        """
+        @key
+    }
+    name string {
+        @doc value           """
+            is the name that an administrator gave the Core. The connectivity check
+            shows it before a login, so it must hold no secret.
+        """
+        @validate max_length 256
+        @validate required
+    }
+
+    @doc value  "is what a Core stores about itself. A Core that nobody named has none."
+    @go entry
+    @go marshal
+    @go migrate
+}

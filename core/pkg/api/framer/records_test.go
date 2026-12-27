@@ -27,6 +27,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -709,6 +710,46 @@ var _ = Describe("Change channels", func() {
 			return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, own.Key, denied.Key)
 		})).To(Succeed())
 		Expect(received()).To(Equal([]resource.ID{own.ResourceID()}))
+	}, SpecTimeout(10*time.Second))
+
+	It("Should not send a narrowed session the policies of its role that it cannot "+
+		"retrieve", func(ctx SpecContext) {
+		find(ctx, "sy_policy_delete")
+		other := role.Role{Name: uuid.New().String()}
+		create := func(r role.Key) (p policy.Policy) {
+			GinkgoHelper()
+			p = policy.Policy{
+				Role:    r,
+				Name:    uuid.New().String(),
+				Objects: []resource.ID{{Type: resource.TypeLabel}},
+				Actions: []access.Action{access.ActionUpdate},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return rbacSvc.Policy.NewWriter(tx, false).Create(ctx, &p)
+			})).To(Succeed())
+			return p
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
+		})).To(Succeed())
+		granted := create(other.Key)
+		u := newUser(ctx, granted.ResourceID())
+		own := create(u.Role)
+		client = openStream(sessionCtx(ctx, auth.Session{
+			Subject:    u.ResourceID(),
+			Credential: uuid.New(),
+			Scope: &auth.Scope{
+				Name: "narrowed",
+				Permissions: []auth.Permission{{
+					Types:   []resource.Type{resource.TypeChannel, resource.TypePolicy},
+					Actions: []access.Action{access.ActionRetrieve},
+				}},
+			},
+		}), apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, own.Key, granted.Key)
+		})).To(Succeed())
+		Expect(received()).To(Equal([]resource.ID{granted.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
 	It("Should send the delete of a policy that a role held at an earlier check", func(

@@ -46,7 +46,8 @@ type Returns interface {
 //     that the subject owns before and after the change needs none of these;
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
-//     change on its owner instead, unless the subject is that owner;
+//     change on its owner instead, unless the subject is that owner. A subject that a
+//     scope narrows cannot change a held record;
 //   - update on the target of each place link added or removed, except a link to the
 //     owner or to an owned record that the subject owns. For an owned record, a target
 //     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
@@ -344,7 +345,7 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 func hide(
 	ctx context.Context,
 	enforcer *rbac.Enforcer,
-	subject resource.ID,
+	subject access.Subject,
 	hidden set.Set[resource.ID],
 	err error,
 ) error {
@@ -378,7 +379,7 @@ func (n accessNeeds) add(action access.Action, target gorp.Target) error {
 func (s *Service) changeNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
-	subject resource.ID,
+	subject access.Subject,
 	c gorp.Change,
 	createdOrDeleted set.Set[gorp.Target],
 	carriers map[gorp.Target]gorp.Change,
@@ -471,7 +472,7 @@ func (s *Service) carry(
 func (s *Service) recordNeeds(
 	c gorp.Change,
 	owned bool,
-	subject resource.ID,
+	subject access.Subject,
 	createdOrDeleted set.Set[gorp.Target],
 	needs accessNeeds,
 ) (gorp.Target, error) {
@@ -480,6 +481,17 @@ func (s *Service) recordNeeds(
 			return gorp.Target{}, nil
 		}
 		return gorp.Target{}, needs.add(actionOf(c.Kind), c.Record)
+	}
+	// Gorp makes a derived change, such as the cascade of a rack delete, so it needs
+	// only
+	// what the change that caused it needs.
+	if slices.Contains(s.cfg.Held, c.Record.Table) && !c.Derived {
+		if err := checkHeld(
+			subject,
+			"change credentials, sessions, or avatars",
+		); err != nil {
+			return gorp.Target{}, err
+		}
 	}
 	owner, err := ownerOf(c)
 	if err != nil {
@@ -499,7 +511,7 @@ func (s *Service) recordNeeds(
 func (s *Service) linkNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
-	subject resource.ID,
+	subject access.Subject,
 	added, removed []link,
 	owner gorp.Target,
 	owned bool,
@@ -540,7 +552,7 @@ func (s *Service) linkNeeds(
 
 // owned reports whether the change is to a record of an owned table that the subject
 // owns both before and after the change.
-func (s *Service) owned(c gorp.Change, subject resource.ID) bool {
+func (s *Service) owned(c gorp.Change, subject access.Subject) bool {
 	if !slices.Contains(s.cfg.Owned, c.Record.Table) {
 		return false
 	}
@@ -555,7 +567,7 @@ func (s *Service) owned(c gorp.Change, subject resource.ID) bool {
 func (s *Service) owns(
 	ctx context.Context,
 	tx gorp.Tx,
-	subject resource.ID,
+	subject access.Subject,
 	target gorp.Target,
 ) (bool, error) {
 	if !slices.Contains(s.cfg.Owned, target.Table) {
@@ -569,10 +581,10 @@ func (s *Service) owns(
 }
 
 // uses reports whether links hold a use link to subject.
-func uses(links []gorp.Link, subject resource.ID) bool {
+func uses(links []gorp.Link, subject access.Subject) bool {
 	return slices.ContainsFunc(links, func(l gorp.Link) bool {
 		id, ok := resourceOf(l.Target)
-		return l.Kind == gorp.Use && ok && id == subject
+		return l.Kind == gorp.Use && ok && subject.Is(id)
 	})
 }
 
@@ -583,11 +595,11 @@ func uses(links []gorp.Link, subject resource.ID) bool {
 func (s *Service) checkVouched(
 	ctx context.Context,
 	tx gorp.Tx,
-	subject resource.ID,
+	subject access.Subject,
 	c gorp.Change,
 ) error {
 	if s.cfg.Vouched == nil ||
-		subject.Type != resource.TypeRack ||
+		subject.ID().Type != resource.TypeRack ||
 		c.Kind == gorp.ChangeDelete {
 		return nil
 	}
@@ -658,7 +670,7 @@ func (s *Service) vouchedUse(
 }
 
 // errMove returns the denial of subject moving a record that uses target onto a rack.
-func errMove(subject, target resource.ID) error {
+func errMove(subject access.Subject, target resource.ID) error {
 	return errors.Wrapf(
 		access.ErrDenied,
 		"%s cannot move a record that uses %s onto a rack",
@@ -759,11 +771,22 @@ func ownerOf(c gorp.Change) (gorp.Target, error) {
 	return places[0].Target, nil
 }
 
+// checkHeld returns an error wrapping access.ErrDenied, which says that subject cannot
+// do what, when a scope narrows subject. A new credential would carry no scope, so no
+// scope
+// can allow what.
+func checkHeld(subject access.Subject, what string) error {
+	if subject.Scope() == nil {
+		return nil
+	}
+	return errors.Wrapf(access.ErrDenied, "%s cannot %s", subject, what)
+}
+
 // ownerAction returns the action that c needs on owner, and false when it needs none.
 func (s *Service) ownerAction(
 	c gorp.Change,
 	owner gorp.Target,
-	subject resource.ID,
+	subject access.Subject,
 	createdOrDeleted set.Set[gorp.Target],
 ) (access.Action, bool) {
 	if createdOrDeleted.Contains(owner) {
@@ -772,7 +795,7 @@ func (s *Service) ownerAction(
 	if !slices.Contains(s.cfg.Held, c.Record.Table) {
 		return access.ActionUpdate, true
 	}
-	if id, ok := resourceOf(owner); ok && id == subject {
+	if id, ok := resourceOf(owner); ok && subject.Is(id) {
 		return "", false
 	}
 	return actionOf(c.Kind), true

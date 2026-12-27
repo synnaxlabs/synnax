@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -74,7 +75,7 @@ var _ = Describe("Provision", func() {
 			func(ctx SpecContext, t resource.Type) {
 				for _, action := range access.AllActions {
 					Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
-						Subject: subject,
+						Subject: rbactestutil.Subject(subject),
 						Action:  action,
 						Objects: []resource.ID{{Type: t, Key: "test-key"}},
 					})).To(Succeed())
@@ -108,7 +109,7 @@ var _ = Describe("Provision", func() {
 		DescribeTable("denies access to non-driver resource types",
 			func(ctx SpecContext, t resource.Type) {
 				Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
-					Subject: subject,
+					Subject: rbactestutil.Subject(subject),
 					Action:  access.ActionRetrieve,
 					Objects: []resource.ID{{Type: t, Key: "test-key"}},
 				})).To(MatchError(access.ErrDenied))
@@ -133,7 +134,7 @@ var _ = Describe("Provision", func() {
 		DescribeTable("grants retrieve and update on racks, but not create or delete",
 			func(ctx SpecContext, action access.Action, matcher OmegaMatcher) {
 				Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
-					Subject: subject,
+					Subject: rbactestutil.Subject(subject),
 					Action:  action,
 					Objects: []resource.ID{
 						{Type: resource.TypeRack, Key: "test-key"},
@@ -149,7 +150,7 @@ var _ = Describe("Provision", func() {
 		DescribeTable("grants only retrieve on channels",
 			func(ctx SpecContext, action access.Action, matcher OmegaMatcher) {
 				Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
-					Subject: subject,
+					Subject: rbactestutil.Subject(subject),
 					Action:  action,
 					Objects: []resource.ID{
 						{Type: resource.TypeChannel, Key: "test-key"},
@@ -165,7 +166,7 @@ var _ = Describe("Provision", func() {
 		DescribeTable("grants writes and reads on framers, but not deletes",
 			func(ctx SpecContext, action access.Action, matcher OmegaMatcher) {
 				Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
-					Subject: subject,
+					Subject: rbactestutil.Subject(subject),
 					Action:  action,
 					Objects: []resource.ID{
 						{Type: resource.TypeFramer, Key: "test-key"},

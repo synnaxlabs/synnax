@@ -18,6 +18,7 @@ import (
 	fmock "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -79,7 +80,7 @@ var _ = Describe("Replayable", func() {
 			ctx freighter.Context,
 			next freighter.Next,
 		) (freighter.Context, error) {
-			ctx.Set("Subject", subject)
+			ctx.Set("Session", auth.Session{Subject: subject})
 			return next(ctx)
 		}))
 		return MustSucceed(client.Send(ctx, s.Address(), labelsRequest{}))

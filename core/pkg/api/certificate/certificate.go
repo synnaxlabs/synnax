@@ -323,7 +323,7 @@ func (s *Service) Refresh(
 	req RefreshRequest,
 ) (struct{}, error) {
 	subject := auth.GetSubject(ctx)
-	if subject.Type != resource.TypeRack {
+	if subject.ID().Type != resource.TypeRack {
 		return struct{}{}, errRefreshSubject
 	}
 	var c Certificate
@@ -334,7 +334,7 @@ func (s *Service) Refresh(
 		return struct{}{}, err
 	}
 	if file, ok := c.Variant.(certificate.FileCertificate); ok &&
-		file.Rack.ResourceID() != subject {
+		!subject.Is(file.Rack.ResourceID()) {
 		return struct{}{}, errors.Wrapf(
 			access.ErrDenied,
 			"certificate %q is read by %s, not %s",

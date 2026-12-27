@@ -435,7 +435,7 @@ func (s *Service) enforceGrant(
 	req GrantCreateRequest,
 ) error {
 	subject := auth.GetSubject(ctx)
-	if subject.Type != resource.TypeUser {
+	if subject.ID().Type != resource.TypeUser {
 		return errGrantSubject
 	}
 	enforcer := s.access.NewEnforcer(tx)
@@ -547,17 +547,19 @@ type ResolveResponse struct {
 
 var errResolveSubject = errors.Wrap(access.ErrDenied, "only a rack can resolve secrets")
 
-// Resolve returns the plain text values of secrets. Only a rack may call it. With a
-// grant, it spends the grant and also returns its command: the grant must be to the
-// rack for the task of the request. Without one, it returns the values of the secrets
-// of the request, and an error that wraps access.ErrDenied when no device or task on
-// the rack uses one. A wrong mix of grant, task, and secrets is a validation error.
+// Resolve returns the plain text values of secrets. Only a rack may call it, in a
+// session that no scope narrows. With a grant, it spends the grant and also returns its
+// command: the grant must be to the rack for the task of the request. Without one, it
+// returns the values of the secrets of the request, and an error that wraps
+// access.ErrDenied when no device or task on the rack uses one. A wrong mix of grant,
+// task, and secrets is a validation error.
 func (s *Service) Resolve(
 	ctx context.Context,
 	req ResolveRequest,
 ) (ResolveResponse, error) {
 	subject := auth.GetSubject(ctx)
-	if subject.Type != resource.TypeRack {
+	reader := subject.ID()
+	if reader.Type != resource.TypeRack || !subject.Is(reader) {
 		return ResolveResponse{}, errResolveSubject
 	}
 	if err := req.validate(); err != nil {
@@ -569,9 +571,9 @@ func (s *Service) Resolve(
 		err    error
 	)
 	if req.Grant == uuid.Nil() {
-		values, err = s.resolveUsed(ctx, subject, req.Secrets)
+		values, err = s.resolveUsed(ctx, reader, req.Secrets)
 	} else {
-		g, values, err = s.internal.Resolve(ctx, subject, req.Task, req.Grant)
+		g, values, err = s.internal.Resolve(ctx, reader, req.Task, req.Grant)
 	}
 	if err != nil {
 		return ResolveResponse{}, err

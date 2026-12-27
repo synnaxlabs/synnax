@@ -1086,7 +1086,7 @@ func EnforceData(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
-	subject resource.ID,
+	subject access.Subject,
 	keys channel.Keys,
 ) error {
 	if len(keys) == 0 {
