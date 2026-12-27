@@ -12,7 +12,9 @@ package writer_test
 import (
 	"fmt"
 	"math"
+	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -39,10 +41,9 @@ type driverCase struct{ writers, mb int }
 const (
 	// commitInterval and the unconfirmed bounds are those of confirm_due in the
 	// forwarder of the Driver.
-	commitInterval      = time.Second
-	maxUnconfirmed      = 1024
-	minUnconfirmed      = 16
-	maxUnconfirmedBytes = 512 << 10
+	commitInterval = time.Second
+	maxUnconfirmed = 1024
+	minUnconfirmed = 16
 	// dataChannels is the count of float32 channels of a writer, next to its times.
 	dataChannels = 8
 	sampleBytes  = 8 + 4*dataChannels
@@ -52,6 +53,14 @@ const (
 	maxFrame  = 32 << 10
 	maxPeriod = 40 * time.Millisecond
 )
+
+// maxUnconfirmedBytes is the byte bound, from FAST_BOUND_KIB when set.
+var maxUnconfirmedBytes = func() int {
+	if kib, err := strconv.Atoi(os.Getenv("FAST_BOUND_KIB")); err == nil {
+		return kib << 10
+	}
+	return 512 << 10
+}()
 
 // shape returns the time between two frames of a writer and the samples in each.
 func (c driverCase) shape() (period time.Duration, samples int) {
