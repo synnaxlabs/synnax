@@ -17,10 +17,7 @@ import (
 
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -31,23 +28,34 @@ import (
 // result, so a reader must not modify it.
 func (s *Service) Recomputed(c gorp.Commit) []channel.Key { return s.recomputed.Of(c) }
 
+// StampAfter returns the stamp of the nth stored sample of the channel with key at or
+// after at, where n is 1 or more. It returns telem.TimeStampMax when the channel does
+// not store that many.
+type StampAfter func(
+	ctx context.Context,
+	key channel.Key,
+	at telem.TimeStamp,
+	n int64,
+) (telem.TimeStamp, error)
+
 // Dependents returns the output of each calculation that reads a channel in changed, or
 // resets a window on one, directly or through other calculations, as snap sees them.
 // Each output has a time range that holds every value that changes when the samples of
-// the channels in changed change over their time ranges. It reads the stored samples
-// after a change to find where a held sample ends. When that read fails, the range has
-// no end.
+// the channels in changed change over their time ranges. It finds where a held sample
+// ends with stampAfter. When stampAfter returns an error, the range has no end, and
+// Dependents does not return the error, so stampAfter must report it.
 func (s *Service) Dependents(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	changed map[channel.Key]telem.TimeRange,
+	stampAfter StampAfter,
 ) (map[channel.Key]telem.TimeRange, error) {
 	var (
 		found = make(map[channel.Key]telem.TimeRange)
 		reach = reach{
-			svc:    s,
-			calcs:  make(map[channel.Key]Calculation),
-			stamps: make(map[sampleAfter]telem.TimeStamp),
+			stampAfter: stampAfter,
+			calcs:      make(map[channel.Key]Calculation),
+			stamps:     make(map[sampleAfter]telem.TimeStamp),
 		}
 	)
 	for next := changed; len(next) > 0; {
@@ -91,10 +99,10 @@ func (s *Service) Dependents(
 
 // reach finds how far a change to an input reaches in the output of a calculation.
 type reach struct {
-	svc *Service
+	stampAfter StampAfter
 	// calcs holds the calculations that the search passed, by output.
 	calcs map[channel.Key]Calculation
-	// stamps holds each stamp that the search read.
+	// stamps holds each stamp that the search looked up.
 	stamps map[sampleAfter]telem.TimeStamp
 }
 
@@ -192,54 +200,12 @@ func (r reach) after(
 	stamp, ok := r.stamps[sample]
 	if !ok {
 		var err error
-		if stamp, err = stampAfter(ctx, r.svc.framer, sample); err != nil {
+		if stamp, err = r.stampAfter(ctx, key, at, n); err != nil {
 			stamp = telem.TimeStampMax
-			if ctx.Err() == nil && !errors.Is(err, query.ErrNotFound) {
-				r.svc.handleError(errors.Wrapf(
-					err,
-					"failed to read the samples of channel %d after a change to its history",
-					key,
-				))
-			}
 		}
 		r.stamps[sample] = stamp
 	}
 	return stamp
-}
-
-// stampAfter returns the stamp of sample, or telem.TimeStampMax when the channel does
-// not store that many.
-func stampAfter(
-	ctx context.Context,
-	frm *framer.Service,
-	sample sampleAfter,
-) (telem.TimeStamp, error) {
-	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      channel.Keys{sample.key},
-		Bounds:    telem.TimeRange{Start: sample.at, End: telem.TimeStampMax},
-		ChunkSize: sample.n,
-	})
-	if err != nil {
-		return 0, err
-	}
-	stamp, left := telem.TimeStampMax, sample.n
-	for ok := it.SeekFirst(); ok && left > 0; {
-		if ok = it.Next(framer.IteratorAutoSpan); !ok {
-			break
-		}
-		for _, p := range partsOf(it.Value(), channel.Channel{RawKey: sample.key}) {
-			if n := p.Time.Len(); n < left {
-				left -= n
-				continue
-			}
-			stamp, left = p.Time.ValueAt[telem.TimeStamp](int(left-1)), 0
-			break
-		}
-	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return 0, err
-	}
-	return stamp, nil
 }
 
 // wholeWindows widens tr at both ends to whole windows of duration d. The output of a

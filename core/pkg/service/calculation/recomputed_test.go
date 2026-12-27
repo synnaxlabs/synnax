@@ -11,71 +11,55 @@ package calculation_test
 
 import (
 	"context"
-	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/control"
-	xfs "github.com/synnaxlabs/x/io/fs"
-	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Recomputed", func() {
 	var (
-		node     testutil.Node
 		db       *gorp.DB
 		channels *channel.Service
 		svc      *calculation.Service
-		faulty   *fstestutil.FaultyFS
-		// failed holds the errors that svc reported.
-		failed []error
+		// stored holds the stamps of the samples of each channel that stores some.
+		stored map[channel.Key][]telem.TimeStamp
 	)
 	BeforeEach(func(ctx SpecContext) {
-		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
-		clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
-			ErrorHandler: func(err error) { Fail(err.Error()) },
-		}))
-		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    vfs.NewMem(),
-			TSFS:    faulty,
-			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
-				keys, err := clocks.Take(ctx, n)
-				return keys.Uint32(), err
-			},
-		}))
-		store.TS.SetRecordedClocks(nil)
-		StartRun(store.Run)
-		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		clocks.Bind(node.Channel)
+		node := testutil.NewNode(ctx)
 		db = node.DB
-		failed = nil
 		channels = openChannels(ctx, node)
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           db,
-			Channel:      channels,
-			Framer:       node.Framer,
-			ErrorHandler: func(err error) { failed = append(failed, err) },
+			DB:      db,
+			Channel: channels,
+			Framer:  node.Framer,
 		}))
+		stored = make(map[channel.Key][]telem.TimeStamp)
 	})
+	// stampAfter is the calculation.StampAfter of stored.
+	stampAfter := func(
+		_ context.Context,
+		key channel.Key,
+		at telem.TimeStamp,
+		n int64,
+	) (telem.TimeStamp, error) {
+		i, _ := slices.BinarySearch(stored[key], at)
+		if i += int(n) - 1; i < len(stored[key]) {
+			return stored[key][i], nil
+		}
+		return telem.TimeStampMax, nil
+	}
 	// create creates a channel with no calculation.
 	create := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
@@ -220,7 +204,7 @@ var _ = Describe("Recomputed", func() {
 			calculate(ctx, "return "+base.Name+" * 5")
 			tr := (2 * telem.SecondTS).Range(3 * telem.SecondTS)
 			Expect(svc.Dependents(
-				ctx, db, map[channel.Key]telem.TimeRange{root.Key(): tr},
+				ctx, db, map[channel.Key]telem.TimeRange{root.Key(): tr}, stampAfter,
 			)).To(Equal(map[channel.Key]telem.TimeRange{
 				reset.Key(): telem.TimeRangeMax, reader.Key(): telem.TimeRangeMax,
 			}))
@@ -247,7 +231,7 @@ var _ = Describe("Recomputed", func() {
 			for _, key := range keys {
 				ranges[key] = changed
 			}
-			return MustSucceed(svc.Dependents(ctx, db, ranges))
+			return MustSucceed(svc.Dependents(ctx, db, ranges, stampAfter))
 		}
 		BeforeEach(func(ctx SpecContext) {
 			base, other = create(ctx, telem.Float64T), create(ctx, telem.BooleanT)
@@ -369,7 +353,7 @@ var _ = Describe("Recomputed", func() {
 			early := between(11, 12)
 			Expect(svc.Dependents(ctx, db, map[channel.Key]telem.TimeRange{
 				base.Key(): tr, other.Key(): early,
-			})).To(Equal(map[channel.Key]telem.TimeRange{
+			}, stampAfter)).To(Equal(map[channel.Key]telem.TimeRange{
 				reset.Key():  early,
 				calc.Key():   between(10, 80),
 				reader.Key(): between(10, 80),
@@ -381,25 +365,10 @@ var _ = Describe("Recomputed", func() {
 			// store creates a channel with a sample at each of stamps, in seconds.
 			store := func(ctx SpecContext, stamps ...telem.TimeStamp) channel.Channel {
 				GinkgoHelper()
-				ch := channel.Channel{
-					Name: UniqueChannelName(), DataType: telem.Float64T,
+				ch := create(ctx, telem.Float64T)
+				for _, stamp := range stamps {
+					stored[ch.Key()] = append(stored[ch.Key()], stamp*telem.SecondTS)
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{ch.Key()},
-					Start:          stamps[0] * telem.SecondTS,
-					ControlSubject: control.Subject{Name: "recomputed"},
-				}))
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[ch.Key()], ch.Key()},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(stamps...),
-						telem.NewSeriesV(make([]float64, len(stamps))...),
-					},
-				))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
 				return ch
 			}
 			// timedBy creates the output of a calculation of expression that primary
@@ -513,25 +482,66 @@ var _ = Describe("Recomputed", func() {
 				Expect(rangeOf(ctx, calc)).To(Equal(from(70 * telem.SecondTS)))
 			})
 
-			It("Should have no end for a channel that stores nothing", func(
-				ctx SpecContext,
-			) {
-				missing := create(ctx, telem.Float64T)
-				calc := timedBy(ctx, b, "return "+missing.Name+" + "+b.Name)
-				Expect(dependents(ctx, tr, missing.Key())[calc.Key()]).
-					To(Equal(from(tr.Start)))
-				Expect(failed).To(BeEmpty())
+			It("Should look up each sample once", func(ctx SpecContext) {
+				sum := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				product := timedBy(ctx, b, "return "+a.Name+" * "+b.Name)
+				var lookups int
+				Expect(svc.Dependents(
+					ctx,
+					db,
+					map[channel.Key]telem.TimeRange{a.Key(): tr},
+					func(
+						ctx context.Context,
+						key channel.Key,
+						at telem.TimeStamp,
+						n int64,
+					) (telem.TimeStamp, error) {
+						lookups++
+						return stampAfter(ctx, key, at, n)
+					},
+				)).To(Equal(map[channel.Key]telem.TimeRange{
+					sum.Key(): between(72, 80), product.Key(): between(72, 80),
+				}))
+				Expect(lookups).To(Equal(1))
 			})
 
-			It("Should have no end and report a failed read", func(ctx SpecContext) {
-				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
-				faulty.SetOptions(fstestutil.WithFailReadAt())
-				defer faulty.SetOptions()
-				Expect(rangeOf(ctx, calc)).To(Equal(from(tr.Start)))
-				Expect(failed).To(ConsistOf(SatisfyAll(
-					MatchError(fstestutil.ErrFault),
-					MatchError(ContainSubstring(fmt.Sprintf("channel %d ", a.Key()))),
-				)))
+			It("Should have no end after one failed lookup", func(ctx SpecContext) {
+				sum := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				product := timedBy(ctx, b, "return "+a.Name+" * "+b.Name)
+				var lookups int
+				Expect(svc.Dependents(
+					ctx,
+					db,
+					map[channel.Key]telem.TimeRange{a.Key(): tr},
+					func(
+						context.Context, channel.Key, telem.TimeStamp, int64,
+					) (telem.TimeStamp, error) {
+						lookups++
+						return 0, errors.New("failed lookup")
+					},
+				)).To(Equal(map[channel.Key]telem.TimeRange{
+					sum.Key(): from(tr.Start), product.Key(): from(tr.Start),
+				}))
+				Expect(lookups).To(Equal(1))
+			})
+
+			It("Should return the error of a ctx that ends in a lookup", func(
+				ctx SpecContext,
+			) {
+				timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				lookupCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				Expect(svc.Dependents(
+					lookupCtx,
+					db,
+					map[channel.Key]telem.TimeRange{a.Key(): tr},
+					func(
+						ctx context.Context, _ channel.Key, _ telem.TimeStamp, _ int64,
+					) (telem.TimeStamp, error) {
+						cancel()
+						return 0, ctx.Err()
+					},
+				)).Error().To(MatchError(context.Canceled))
 			})
 		})
 	})

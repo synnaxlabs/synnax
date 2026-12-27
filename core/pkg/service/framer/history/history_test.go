@@ -40,8 +40,8 @@ import (
 
 // openPublisher opens a Signals provider and a history publisher on it. clock times the
 // flush interval. It only advances when a spec flushes, so every change before it
-// merges.
-func openPublisher(ctx context.Context) (
+// merges. overrides layer on top of the config of the publisher.
+func openPublisher(ctx context.Context, overrides ...history.Config) (
 	sigs *svcsignals.Provider,
 	pub *history.Publisher,
 	clock *timetestutil.Clock,
@@ -53,14 +53,14 @@ func openPublisher(ctx context.Context) (
 		Framer:  distFramer,
 	}))
 	clock = timetestutil.NewClock(time.Now())
-	pub = MustOpen(history.NewPublisher(ctx, history.Config{
+	pub = MustOpen(history.NewPublisher(ctx, append([]history.Config{{
 		DB:            db,
 		Framer:        distFramer,
 		Calculation:   calcSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
-	}))
+	}}, overrides...)...))
 	return sigs, pub, clock
 }
 
