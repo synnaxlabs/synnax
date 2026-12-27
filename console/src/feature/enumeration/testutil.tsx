@@ -31,6 +31,7 @@ import {
   createConsoleWrapper,
   HaulProvider,
   openContextMenu,
+  pickOption,
 } from "@/testutil";
 
 export const client = createTestClient();
@@ -115,10 +116,7 @@ export const openDelete = async (name: string): Promise<Queries> => {
 
 export const pickReplacement = async (dialog: Queries, name: string): Promise<void> => {
   fireEvent.click(await dialog.findByRole("button", { name: /Replace with/ }));
-  const search = await screen.findByPlaceholderText("Search enumerations...");
-  fireEvent.change(search, { target: { value: name } });
-  const dropdown = dialogOf(search);
-  fireEvent.click(await dropdown.findByRole("option", { name: new RegExp(name) }));
+  await pickOption(name, "Search enumerations...");
 };
 
 /** Clicks a delete dialog button once the dialog knows what uses the enumeration. */

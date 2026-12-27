@@ -64,17 +64,13 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
-export const useRows = Scope.bindHook(
-  createSelector(({ rows }) => layoutOf(rows), deep.equal),
-);
+export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
 
 export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns));
 
 // Value equality keeps the reference stable across edits that change only a cell config
 // or a size, so they redraw no line.
-export const useFormats = Scope.bindHook(
-  createSelector(({ rows }) => formatOf(rows), deep.equal),
-);
+export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),

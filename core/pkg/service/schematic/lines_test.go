@@ -26,7 +26,7 @@ import (
 var _ = Describe("Line bindings", func() {
 	diagram := func(bindings ...schematic.StateBinding) schematic.Schematic {
 		GinkgoHelper()
-		e := pipe("supply", "a", "out", "b", "in", "")
+		e := pipe("supply", "a", "out", "b", "in")
 		cfg := as[schematic.PipeEdgeConfig](e.Config.Variant)
 		cfg.States = bindings
 		e.Config.Variant = cfg
@@ -34,8 +34,8 @@ var _ = Describe("Line bindings", func() {
 			Name:    "Supply",
 			Project: &proj.Key,
 			Nodes: []schematic.Node{
-				configured(node("a", 0, 0), tankCfg("", "")),
-				configured(node("b", 180, 0), tankCfg("", "")),
+				configured(node("a"), tankCfg("", "")),
+				configured(node("b"), tankCfg("", "")),
 			},
 			Edges: []schematic.Edge{e},
 		}

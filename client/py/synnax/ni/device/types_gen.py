@@ -598,8 +598,8 @@ class Device(BaseModel):
         digital_output: Maps a digital port number to its output channels.
         status: Is the current operational status of the device.
         group: Is the group the device sits in, if any.
-        project: Is the project that holds the device. Absent when the device is
-            Core-wide. A device in a chassis of a project is always in that project.
+        project: Is the project that holds the device. Absent when the device is global.
+            A device in a chassis of a project is always in that project.
     """
 
     key: Key = Field(default_factory=uuid4)

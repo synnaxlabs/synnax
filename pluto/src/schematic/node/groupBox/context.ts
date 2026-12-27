@@ -7,33 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { context } from "@synnaxlabs/lyra/context";
+import { Store } from "@synnaxlabs/lyra/store";
 
-const NO_MEMBERS: string[] = [];
-
-const [Context, useContext] = context.create<ReadonlyMap<string, string[]>>({
-  defaultValue: new Map(),
-  displayName: "GroupBox.Context",
-});
-
-/** MembersProvider gives each group box the keys of the nodes it holds. */
-export const MembersProvider = Context;
+/** Parents gives each grouped node the key of the group box that holds it. */
+export const Parents = Store.createEntries<string>("GroupBox.Parents");
 
 /** useMembers returns the keys of the nodes that the group box holds. */
 export const useMembers = (key: string): string[] =>
-  useContext().get(key) ?? NO_MEMBERS;
+  [...Parents.useEntries()].flatMap(([k, parent]) => (parent === key ? [k] : []));
 
-/** useDepth returns how many group boxes hold the node, one inside the next. */
-export const useDepth = (key: string): number => {
-  const members = useContext();
-  const parentOf = new Map<string, string>();
-  for (const [group, keys] of members) for (const k of keys) parentOf.set(k, group);
+/** depthOf returns how many group boxes hold the key, one inside the next. */
+export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number => {
   let depth = 0;
-  for (
-    let p = parentOf.get(key);
-    p != null && depth <= parentOf.size;
-    p = parentOf.get(p)
-  )
+  let parent = parentOf.get(key);
+  // Edits apply before the Core refuses a loop of parents, so a loop can exist briefly.
+  while (parent != null && depth <= parentOf.size) {
     depth++;
+    parent = parentOf.get(parent);
+  }
   return depth;
 };
+
+/** useDepth returns how many group boxes hold the node, one inside the next. */
+export const useDepth = (key: string): number => depthOf(key, Parents.useEntries());

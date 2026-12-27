@@ -127,7 +127,7 @@ class Enumeration(BaseModel):
         entries: Are the states of the enumeration.
         uses: Are the resources that use the enumeration and that the caller can read,
             filled only when a retrieve request asks for them.
-        project: Is the project that holds the enumeration. Absent when Core-wide.
+        project: Is the project that holds the enumeration. Absent when global.
     """
 
     key: Key = Field(default_factory=uuid4)

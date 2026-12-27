@@ -144,6 +144,8 @@ describe("a channel lookup in a project", () => {
       ],
       ["openIterator", (path, project) => client.openIterator(tr, path, { project })],
       ["delete of samples", (path, project) => client.delete(path, tr, { project })],
+      ["previewDelete", (path, project) => client.previewDelete(path, tr, { project })],
+      ["diskUsage", (path, project) => client.diskUsage(path, [], { project })],
     ])("should fail a %s", async (_, call) => {
       const { name } = await newStoredChannel(client);
       await expect(call(name, missing)).rejects.toThrow(

@@ -733,10 +733,13 @@ describe("table queries", () => {
             table.addRow({
               index: 2,
               size: 50,
-              cells: [
-                { key: "e", config: mkText("E") },
-                { key: "f", config: mkText("F") },
-              ],
+              cells: Object.fromEntries(
+                created.columns.map(({ key }, i) => [
+                  key,
+                  { key: ["e", "f"][i], config: mkText() },
+                ]),
+              ),
+              cellTemplate: { key: "t", config: mkText() },
             }),
           ],
         });
@@ -963,10 +966,7 @@ describe("table queries", () => {
             table.addRow({
               index: 0,
               size: 30,
-              cells: [
-                { key: "x", config: mkText() },
-                { key: "y", config: mkText() },
-              ],
+              cellTemplate: { key: "t", config: mkText() },
             }),
           ],
         });
