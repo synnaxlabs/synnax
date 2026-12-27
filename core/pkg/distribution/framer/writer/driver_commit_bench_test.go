@@ -198,8 +198,13 @@ func (w *fastWriter) run(begin time.Time) error {
 			unconfirmed++
 			heldSent.Add(int64(w.samples * sampleBytes))
 			bytes := unconfirmed * w.samples * sampleBytes
+			// The larger bound holds only while the last commit took 1 ms or more.
+			lone := sharedBytes
+			if len(w.took) > 0 && w.took[len(w.took)-1] >= time.Millisecond {
+				lone = maxLoneBytes
+			}
 			full := unconfirmed >= maxUnconfirmed ||
-				(bytes >= maxLoneBytes && unconfirmed >= minUnconfirmed) ||
+				(bytes >= lone && unconfirmed >= minUnconfirmed) ||
 				(bytes >= sharedBytes && heldSent.Load() >= shareBytes)
 			if !full && (j < end-1 || time.Since(confirmed) < commitInterval) {
 				continue
