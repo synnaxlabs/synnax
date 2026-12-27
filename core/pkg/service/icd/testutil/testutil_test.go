@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -126,6 +127,57 @@ var _ = Describe("ExpectStates", func() {
 				`{Text: "idle", Entry: "b"},`,
 		),
 	)
+})
+
+var _ = Describe("Create", func() {
+	var (
+		db   *gorp.DB
+		icds *icd.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		enumerations := MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
+		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
+		}))
+	})
+	create := func(ctx SpecContext, ic *icd.ICD) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return testutil.Create(ctx, tx, icds, ic)
+		})
+	}
+	name := func(ctx SpecContext, key icd.Key) string {
+		GinkgoHelper()
+		var ic icd.ICD
+		Expect(icds.NewRetrieve().
+			Where(icd.MatchKeys(key)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		return ic.Name
+	}
+
+	It("Should take the name of an older ICD", func(ctx SpecContext) {
+		old, other := icd.ICD{Name: "Plant"}, icd.ICD{Name: "Tank"}
+		Expect(create(ctx, &old)).To(Succeed())
+		Expect(create(ctx, &other)).To(Succeed())
+		ic := icd.ICD{Name: "Plant"}
+		Expect(create(ctx, &ic)).To(Succeed())
+		Expect(name(ctx, ic.Key)).To(Equal("Plant"))
+		Expect(name(ctx, old.Key)).ToNot(Equal("Plant"))
+		Expect(name(ctx, other.Key)).To(Equal("Tank"))
+	})
+
+	It("Should return the error of a create that the Core refuses", func(
+		ctx SpecContext,
+	) {
+		Expect(create(ctx, &icd.ICD{})).To(MatchError(validate.ErrValidation))
+	})
 })
 
 var _ = Describe("KeepAt", func() {

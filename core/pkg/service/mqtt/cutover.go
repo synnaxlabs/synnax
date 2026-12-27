@@ -359,6 +359,7 @@ func (m *move) createCertificate(
 	privateKey []byte,
 ) (certificate.Key, error) {
 	if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+		WithRenameIfTaken(true).
 		Create(ctx, &c, privateKey); err != nil {
 		return certificate.Key{}, err
 	}
@@ -441,6 +442,7 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (broker.Auth, error
 			Base: secret.Base{Name: m.d.Name + " password"},
 		}}
 		if err := m.svc.cfg.Secret.NewWriter(m.tx).
+			WithRenameIfTaken(true).
 			Create(ctx, &pw, []byte(p.Password)); err != nil {
 			return broker.Auth{}, err
 		}

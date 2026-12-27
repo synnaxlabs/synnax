@@ -102,6 +102,19 @@ func (l *errorLog) sent() []error {
 	return slices.Clone(l.errs)
 }
 
+// openReported opens a database on fs and returns it with the errors that the open
+// sent.
+func openReported(
+	ctx context.Context,
+	fs fs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, []error) {
+	GinkgoHelper()
+	var errs errorLog
+	db := openDBOnFS(ctx, fs, append(opts, errs.handler())...)
+	return db, errs.sent()
+}
+
 // awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
 // a day after now. Run arms it in a goroutine of its own, so a spec that counts the
 // timers of clock, or moves clock past a day, waits for it first. Nothing may move
@@ -180,6 +193,15 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 		return nil
 	}
 	return set.New(keys...).Contains
+}
+
+// sampleSize returns the size of the samples that db stores.
+func sampleSize(db *cesium.DB) (size telem.Size) {
+	GinkgoHelper()
+	for _, key := range MustSucceed(db.Keys()) {
+		size += key.Size
+	}
+	return size
 }
 
 // segmentFiles returns the size of each segment file of key in fs, by name.

@@ -350,7 +350,7 @@ var _ = Describe("Projects", func() {
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used Core-wide`,
+				`name "limits" is already used in Global`,
 			),
 			Entry(
 				"Core-wide, held in a project",
@@ -368,7 +368,7 @@ var _ = Describe("Projects", func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateDirectory(ctx, &d, root)
 			})).To(MatchError(ContainSubstring(
-				`name "limits" is already used Core-wide`,
+				`name "limits" is already used in Global`,
 			)))
 		})
 
@@ -647,6 +647,20 @@ var _ = Describe("Projects", func() {
 		It("Should create the task in the project of its Arc", func(ctx SpecContext) {
 			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
 			Expect(retrieveTask(ctx, db, deployed(ctx, a)).Project).To(Equal(stand3))
+		})
+
+		It("Should give a task to each of two Arcs that share a name", func(
+			ctx SpecContext,
+		) {
+			const name = "pressure_interlock"
+			for _, dir := range []string{"interlocks", "valves"} {
+				d := createDirectory(ctx, dir, root, stand3)
+				a := createArc(ctx, arc.TypeAutomation, stand3, name, "")
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Move(ctx, root, d.Key, a.ResourceID())
+				})).To(Succeed())
+				Expect(retrieveTask(ctx, db, deployed(ctx, a)).Name).To(Equal(name))
+			}
 		})
 
 		DescribeTable("Should move the task in the write that moves its Arc",

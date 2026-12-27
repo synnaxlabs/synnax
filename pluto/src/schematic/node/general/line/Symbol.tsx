@@ -81,7 +81,7 @@ export const Symbol = ({
   return (
     <>
       <Primitive.Line
-        className={Grid.DRAG_HANDLE_CLASS}
+        className={CSS.cls(Grid.DRAG_HANDLE_CLASS, Diagram.ZOOM_CLASS)}
         strokeColor={resolve(strokeColor)}
         start={start}
         end={end}

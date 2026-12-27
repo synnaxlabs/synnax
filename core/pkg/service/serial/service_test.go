@@ -13,6 +13,8 @@ import (
 	"context"
 	"uuid"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
@@ -39,6 +41,23 @@ var _ = bustestutil.DescribeService(
 		})).Service
 	},
 )
+
+var _ = Describe("Service", func() {
+	It("Should store the configs of serial read, write, and scan tasks", func(
+		ctx SpecContext,
+	) {
+		svc := MustOpen(serial.OpenService(ctx, serial.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		Expect(svc.Read.Type()).To(Equal("serial_read"))
+		Expect(svc.Write.Type()).To(Equal("serial_write"))
+		Expect(svc.Scan.Type()).To(Equal("serial_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
+	})
+})
 
 var _ = bustestutil.DescribeDeviceEdits(
 	func(ctx context.Context) bustestutil.Devices {

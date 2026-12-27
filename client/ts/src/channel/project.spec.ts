@@ -11,7 +11,7 @@ import { DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import type { project } from "@/project";
 import {
   countRequests,
@@ -144,6 +144,8 @@ describe("a channel lookup in a project", () => {
       ],
       ["openIterator", (path, project) => client.openIterator(tr, path, { project })],
       ["delete of samples", (path, project) => client.delete(path, tr, { project })],
+      ["previewDelete", (path, project) => client.previewDelete(path, tr, { project })],
+      ["diskUsage", (path, project) => client.diskUsage(path, [], { project })],
     ])("should fail a %s", async (_, call) => {
       const { name } = await newStoredChannel(client);
       await expect(call(name, missing)).rejects.toThrow(
@@ -158,14 +160,5 @@ describe("a channel lookup in a project", () => {
         new NotFoundError(`project ${project} not found`),
       );
     });
-  });
-
-  it("should fail a project name that two projects hold, giving both keys", async () => {
-    const { path } = await createInFolder();
-    const name = `Stand ${id.create()}`;
-    const keys = (await client.projects.create([{ name }, { name }])).map((p) => p.key);
-    const failed = client.channels.retrieve(path, { project: name });
-    await expect(failed).rejects.toThrow(MultipleFoundError);
-    for (const key of keys) await expect(failed).rejects.toThrow(key);
   });
 });

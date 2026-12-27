@@ -9,31 +9,41 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Keeps the factory-bench jobs off synnax-server-2 while a HITL run measures timing on
-# it. hitl_load_guard.ps1 runs it on server-2 over SSH.
+# Keeps other jobs off synnax-server-2 while a HITL run measures timing on it.
+# hitl_load_guard.ps1 runs it on server-2 over SSH.
 #
 #   pause <id>    New factory-bench jobs wait while the pause file exists. Writes <id>
 #                 to it. Jobs that run already go on. A run that dies before its
 #                 release leaves the file, so a timer removes it after 3 hours.
+#   freeze <id>   Stops (SIGSTOP) the builds that SSH logins from other machines run
+#                 outside the slots, and each new one once it is a few seconds old. Goes
+#                 on until the pause of <id> ends, then continues them all. The time
+#                 limits of a stopped build still run. A stopped background job of a
+#                 terminal dies if its shell exits, which bash warns about first.
 #   wait <secs>   Waits until no job holds a factory-bench slot and the 1-minute load
 #                 is under the limit. Fails after <secs> seconds.
-#   release <id>  Removes the pause file if it still holds <id>.
+#   release <id>  Continues the processes that <id> stopped, and removes the pause file
+#                 if it still holds <id>.
 #
-# With no factory-bench directory, pause and release do nothing, and wait checks only
-# the load.
+# With no factory-bench directory, pause, freeze and release do nothing, and wait checks
+# only the load.
 
 set -euo pipefail
 
 dir=${HITL_GUARD_DIR:-/home/synnax/factory-bench}
+proc=${HITL_GUARD_PROC:-/proc}
 loadavg=${HITL_GUARD_LOADAVG:-/proc/loadavg}
 max_load=${HITL_GUARD_MAX_LOAD:-2}
 interval=${HITL_GUARD_INTERVAL:-10}
 # Longer than the 160 minutes a HITL test job may take.
 expiry=${HITL_GUARD_EXPIRY:-10800}
+# A short command, such as a look at the disk, ends before the freeze reaches it.
+freeze_age=${HITL_GUARD_FREEZE_AGE:-5}
+freeze_interval=${HITL_GUARD_FREEZE_INTERVAL:-2}
 pause_file=$dir/hitl.pause
 
 usage() {
-    echo "usage: $0 pause <id> | wait <secs> | release <id>" >&2
+    echo "usage: $0 pause <id> | freeze <id> | wait <secs> | release <id>" >&2
     exit 2
 }
 
@@ -107,6 +117,117 @@ pause() {
     echo "Paused new factory-bench jobs for run $1 for up to ${expiry}s."
 }
 
+# Prints when the process started, which tells it from a later one with the same ID.
+start_of() {
+    local stat fields
+    stat=$(cat "$proc/$1/stat" 2> /dev/null) || return 1
+    # The name, in parentheses, can hold spaces. The start is the 20th field after it.
+    read -ra fields <<< "${stat##*) }"
+    echo "${fields[19]}"
+}
+
+# Prints the ID of each process that an SSH login from another machine than $1 started.
+# It reads only the SSH_CONNECTION of an environment, as others can hold a secret.
+other_logins() {
+    grep -zaoHE '^SSH_CONNECTION=[^ ]+' "$proc"/[0-9]*/environ 2> /dev/null \
+        | tr '\0' '\n' \
+        | awk -F '/environ:SSH_CONNECTION=' -v own="$1" '
+            NF == 2 && $2 != own { sub(/.*\//, "", $1); print $1 }
+        '
+}
+
+# Tells whether the process $1 is the server of a remote editor, or belongs to one with
+# no shell between them, as a language server does. A build in the terminal of the editor
+# has a shell between them.
+in_editor() {
+    local pid=$1 stat fields
+    while [ "$pid" -gt 1 ]; do
+        case "$(readlink "$proc/$pid/exe" || true)" in
+            */.vscode-server/* | */.cursor-server/*) return 0 ;;
+            */bash | */sh | */dash | */zsh | */fish) return 1 ;;
+        esac
+        stat=$(cat "$proc/$pid/stat" 2> /dev/null) || return 1
+        # The parent is the 2nd field after the name.
+        read -ra fields <<< "${stat##*) }"
+        pid=${fields[1]}
+    done
+    return 1
+}
+
+# Tells whether the process $1, with the name $2, is part of a session that a person or
+# an agent works in, or of a factory-bench job, which ends by itself and frees its slot.
+keeps_running() {
+    local exe cwd
+    case "$2" in
+        tmux* | screen | SCREEN | mosh-server | ssh-agent | claude) return 0 ;;
+        sftp-server | scp | rsync) return 0 ;;
+    esac
+    exe=$(readlink "$proc/$1/exe" || true)
+    # A script has its own name but the program of its shell.
+    case "$exe" in
+        */bash | */sh | */dash | */zsh | */fish | */sshd) return 0 ;;
+    esac
+    cwd=$(readlink "$proc/$1/cwd" || true)
+    case "$cwd" in "$dir"/*) return 0 ;; esac
+    in_editor "$1"
+}
+
+# Stops the builds of other logins, and adds each process to the list $2.
+stop_others() {
+    local pids pid age stat name start
+    pids=$(other_logins "$1" | paste -sd, -)
+    [ -n "$pids" ] || return 0
+    ps -o pid=,etimes=,stat=,comm= -p "$pids" \
+        | while read -r pid age stat name; do
+            # A process that is stopped already (T) or has ended (Z) stays as it is. A
+            # stop takes a job (+) from the foreground of its terminal for good.
+            case "$stat" in T* | Z* | *+*) continue ;; esac
+            [ "$age" -ge "$freeze_age" ] || continue
+            ! keeps_running "$pid" "$name" || continue
+            start=$(start_of "$pid") || continue
+            # The list comes first, so a freeze that dies here leaves nothing stopped.
+            echo "$pid $start $name" >> "$2"
+            kill -STOP "$pid" 2> /dev/null || true
+        done
+}
+
+# Continues each process in the list of run $1 that still runs.
+continue_all() {
+    local list=$dir/hitl.frozen.$1 pid start
+    [ -f "$list" ] || return 0
+    while read -r pid start _; do
+        [ "$(start_of "$pid")" = "$start" ] || continue
+        kill -CONT "$pid" 2> /dev/null || true
+    done < "$list"
+}
+
+freeze() {
+    local login=${SSH_CONNECTION:-} list=$dir/hitl.frozen.$1 end=$((SECONDS + expiry))
+    local own=${login%% *}
+    if [ "$(cat "$pause_file" 2> /dev/null)" != "$1" ]; then
+        echo "Run $1 holds no pause, so nothing is frozen."
+        return
+    fi
+    if [ -z "$own" ]; then
+        echo "No SSH login to tell the test from the builds, so nothing is frozen."
+        return
+    fi
+    : > "$list"
+    stop_others "$own" "$list" || true
+    echo "Stopped $(wc -l < "$list" | tr -d ' ') processes until run $1 ends:" \
+        "$(awk '{ print $3 }' "$list" | sort | uniq -c | xargs)"
+    (
+        trap '' HUP
+        set +e
+        while [ "$(cat "$pause_file")" = "$1" ] && [ "$SECONDS" -lt "$end" ]; do
+            stop_others "$own" "$list"
+            sleep "$freeze_interval"
+        done
+        continue_all "$1"
+        rm -f "$list"
+    ) > /dev/null 2>&1 < /dev/null &
+}
+
 wait_idle() {
     local timeout=$1 deadline=$((SECONDS + $1)) held load jobs holding busy
     while :; do
@@ -137,6 +258,7 @@ wait_idle() {
 }
 
 release() {
+    continue_all "$1"
     if [ ! -f "$pause_file" ]; then
         echo "No pause to remove."
         return
@@ -155,6 +277,10 @@ case "${1:-}" in
     pause)
         [ $# -eq 2 ] || usage
         pause "$2"
+        ;;
+    freeze)
+        [ $# -eq 2 ] || usage
+        freeze "$2"
         ;;
     wait)
         [ $# -eq 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage

@@ -307,7 +307,7 @@ const busZSchema = z.object({
   ),
   /** status is the current status of the bus. */
   status: statusZ.optional(),
-  /** project is the project that holds the bus. Absent when the bus is Core-wide. */
+  /** project is the project that holds the bus. Absent when the bus is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type BusZSchema = typeof busZSchema;

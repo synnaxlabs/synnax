@@ -54,7 +54,7 @@ class TestLabelClient:
     ) -> None:
         """Should reject a keyword create that leaves out the name or the color."""
         with pytest.raises(sy.ValidationError, match="name and a color"):
-            client.labels.create(**kwargs)
+            untyped(client.labels.create)(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
         """Should create a single label and return it."""
@@ -113,14 +113,6 @@ class TestLabelClient:
         lbl = client.labels.create(name=f"searchable {uuid4()}", color="#FF0000")
         res = client.labels.retrieve(search_term=lbl.name)
         assert lbl.key in {r.key for r in res}
-
-    def test_retrieve_name_multiple_found(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError when several labels share the name."""
-        name = str(uuid4())
-        client.labels.create(name=name, color="#FF0000")
-        client.labels.create(name=name, color="#00FF00")
-        with pytest.raises(sy.MultipleFoundError):
-            client.labels.retrieve(name=name)
 
     def test_retrieve_key_not_found(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no label has the key."""
@@ -227,7 +219,7 @@ class TestLabelClient:
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no label has the key."""
         with pytest.raises(sy.NotFoundError):
-            client.labels.rename(uuid4(), "Missing")
+            client.labels.rename(uuid4(), f"Missing {uuid4()}")
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a label."""

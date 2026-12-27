@@ -27,6 +27,7 @@ const NODE_SPECS = [
   // Start HTTP, HTTPS, or WebSocket servers, or use the file system.
   "src/client.spec.ts",
   "src/env/env.spec.ts",
+  "src/framer/deleter.olderCore.spec.ts",
   "src/framer/streamer.spec.ts",
   "src/transport/transport.spec.ts",
   // Reach the Core through a TCP proxy.

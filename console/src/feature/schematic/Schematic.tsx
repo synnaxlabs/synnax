@@ -48,7 +48,7 @@ const EmptyContent = (): ReactElement => {
 const Internal = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
-  const viewport = Session.Schematic.useSelectViewport();
+  const mode = Session.Schematic.useSelectViewportMode();
   const selected = Session.Schematic.useSelectSelected();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
   const lens = Session.Schematic.useSelectLens();
@@ -62,9 +62,6 @@ const Internal = (): ReactElement => {
     { placed }: Base.SelectionOptions = {},
   ) => dispatch(Session.Schematic.setSelected({ key, selected, placed }));
 
-  const handleViewportChange = (viewport: Diagram.Viewport) =>
-    dispatch(Session.Schematic.setViewport({ key, viewport }));
-
   const handleEditableChange = (editable: boolean) =>
     dispatch(Session.Schematic.setEditable({ key, editable }));
 
@@ -74,7 +71,7 @@ const Internal = (): ReactElement => {
   const handleSnapChange = (snap: Diagram.snap.State) =>
     dispatch(Session.Schematic.setSnap({ key, snap }));
 
-  const gestures = Viewport.DEFAULT_GESTURES[viewport.mode];
+  const gestures = Viewport.DEFAULT_GESTURES[mode];
 
   const handleDoubleClick = () => {
     if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
@@ -94,10 +91,8 @@ const Internal = (): ReactElement => {
         menu={<CanvasMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
-        viewportMode={viewport.mode}
+        viewportMode={mode}
         onViewportModeChange={handleViewportModeChange}
-        viewport={viewport}
-        onViewportChange={handleViewportChange}
         editable={isCurrentlyEditable}
         onEditableChange={handleEditableChange}
         tooltipsDisabled={tooltipsDisabled}
