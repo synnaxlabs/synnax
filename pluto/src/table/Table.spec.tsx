@@ -1291,7 +1291,7 @@ describe("Table", () => {
 
     // renderSelectable renders a table of four rows and three columns that keeps its
     // selection. The cell in column b of row 2 has the key b2.
-    const renderSelectable = async () => {
+    const renderSelectable = async (start: string[] = []) => {
       const project = await client.projects.create({ name: `select ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
@@ -1309,15 +1309,18 @@ describe("Table", () => {
       await loadTable(wrapper, tableKey);
       const onSelectionChange = vi.fn();
       const Stateful = (): ReactElement => {
-        const [selected, setSelected] = useState<string[]>([]);
+        const [selected, setSelected] = useState(start);
         onSelectionChange.mockImplementation(setSelected);
         return (
-          <Table.Table
-            editable
-            visible
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
+          <>
+            <button onClick={() => setSelected([])}>clear</button>
+            <Table.Table
+              editable
+              visible
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </>
         );
       };
       const c = render(
@@ -1334,10 +1337,11 @@ describe("Table", () => {
       };
       const expectSelected = (...cells: string[]): void =>
         expect(onSelectionChange).toHaveBeenLastCalledWith(cells);
-      return { ...c, press, expectSelected, onSelectionChange };
+      return { ...c, tableKey, press, expectSelected, onSelectionChange };
     };
 
     const SHIFT = { shiftKey: true };
+    const CTRL = { ctrlKey: true };
 
     it("should grow and shrink the block with Shift and the arrow keys", async () => {
       const c = await renderSelectable();
@@ -1418,6 +1422,41 @@ describe("Table", () => {
       expect(c.onSelectionChange.mock.lastCall?.[0]).toHaveLength(12);
       c.press("ArrowDown");
       c.expectSelected("a2");
+    });
+
+    it("should extend a selection that the caller gave", async () => {
+      const c = await renderSelectable(["a2", "b2"]);
+      fireEvent.click(c.getByText("cell b3"), SHIFT);
+      c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    it("should start a new block once the caller clears the selection", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      fireEvent.click(c.getByText("clear"));
+      fireEvent.click(c.getByText("cell b3"), SHIFT);
+      c.expectSelected("b3");
+    });
+
+    it("should move from a selected cell after a click takes another one out", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      fireEvent.click(c.getByText("cell c3"), CTRL);
+      fireEvent.click(c.getByText("cell c3"), CTRL);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+
+    it("should move from the cells that are left when a selected row goes away", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      fireEvent.click(c.getByText("3"), SHIFT);
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a4");
     });
 
     it("should light the corner only while every cell is selected", async () => {

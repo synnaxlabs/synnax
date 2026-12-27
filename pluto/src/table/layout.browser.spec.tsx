@@ -14,7 +14,7 @@ import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { type ReactElement, Suspense } from "react";
+import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { cleanup } from "vitest-browser-react";
@@ -244,13 +244,18 @@ describe("Table layout", () => {
     const renderSelected = async (editable = true) => {
       const Layout = await setup();
       const onSelectionChange = vi.fn();
-      await renderThemed(
-        <Layout
-          editable={editable}
-          selected={["top-left"]}
-          onSelectionChange={onSelectionChange}
-        />,
-      );
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState(["top-left"]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Layout
+            editable={editable}
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      await renderThemed(<Stateful />);
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       return { onSelectionChange, blank: get(".pluto-table-surface__scroll") };
     };

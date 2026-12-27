@@ -115,6 +115,19 @@ export const useSelect = ({
   const blockRef = useRef<Ends | null>(null);
   const pressedRef = useRef("");
 
+  // The caller owns the selection and can change it, so a block with an end that is no
+  // longer selected gives way to one from the first to the last selected cell.
+  const currentBlock = (): Ends | null => {
+    const keys = new Set(selectedRef.current);
+    const cells = rowsRef.current.flatMap((r) => r.cells.filter((c) => keys.has(c)));
+    const block = blockRef.current;
+    if (block != null && cells.includes(block.anchor) && cells.includes(block.head))
+      return block;
+    const [anchor] = cells;
+    const head = cells.at(-1);
+    return anchor == null || head == null ? null : { anchor, head };
+  };
+
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
@@ -177,9 +190,10 @@ export const useSelect = ({
       return;
     }
     const head = cells[cells.length - 1];
-    if (e.shiftKey && blockRef.current != null) {
+    const old = currentBlock();
+    if (e.shiftKey && old != null) {
       const rows = rowsRef.current;
-      const at = findCellPosition(rows, blockRef.current.anchor);
+      const at = findCellPosition(rows, old.anchor);
       const from = at == null ? null : anchorOf(at);
       const anchor = from == null ? null : rows[from.y].cells[from.x];
       if (anchor != null && selectBlock({ anchor, head })) return;
@@ -217,7 +231,7 @@ export const useSelect = ({
     const arrow = isTyping ? undefined : ARROWS[e.key];
     if (arrow == null && !isTab && !isEnter) return;
     const rows = rowsRef.current;
-    const { anchor, head } = blockRef.current ?? {};
+    const { anchor, head } = currentBlock() ?? {};
     const extend = arrow != null && e.shiftKey;
     const from = isTyping ? cellAt(rows, e.target) : extend ? head : anchor;
     // Tab and Enter commit the text under edit, and move on from its cell.
