@@ -10,8 +10,6 @@
 package checkpoint
 
 import (
-	"slices"
-
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -96,44 +94,26 @@ func (c *Cache) loadSegments(
 	l *partLayout,
 	lo, end uint64,
 ) ([]state.Segment, []uint64, error) {
-	ss, ps := l.secs[sectionSegs], l.secs[sectionPtrs]
+	ss := l.secs[sectionSegs]
 	size := uint64(partFormat.sizes[sectionSegs])
 	// The record after the last one gives the end of its pointer records.
-	next := min(end+1, ss.count)
-	b, err := c.read(f, l, ss.off+lo*size, ss.off+next*size)
+	b, err := c.read(f, l, ss.off+lo*size, ss.off+min(end+1, ss.count)*size)
 	if err != nil {
 		return nil, nil, err
 	}
 	segs := make([]state.Segment, end-lo)
-	starts := make([]uint64, end-lo+1)
-	starts[end-lo] = ps.count
-	var last uint64
-	for i := range next - lo {
-		seg, start, err := partFormat.decodeSegment(b[i*size:])
-		if err != nil {
-			return nil, nil, err
-		}
-		// The pointer records rise from 0 in the part, and the identities in each key.
-		if start > ps.count || (lo+i == 0 && start != 0) ||
-			(i > 0 && (start < starts[i-1] || seg.ID <= last && !l.startsKey(lo+i))) {
-			return nil, nil, partFormat.corrupt(
-				"segment %d of part %d is out of order",
-				seg.ID,
-				l.h.Generation,
-			)
-		}
-		if i < end-lo {
-			segs[i] = seg
-		}
-		starts[i], last = start, seg.ID
+	starts, err := partFormat.decodeSegments(
+		b,
+		l.h.Generation,
+		&l.keyTable,
+		lo,
+		l.secs[sectionPtrs].count,
+		segs,
+	)
+	if err != nil {
+		return nil, nil, err
 	}
 	return segs, starts, nil
-}
-
-// startsKey reports whether segment record i is the first one of its key.
-func (l *partLayout) startsKey(i uint64) bool {
-	_, ok := slices.BinarySearch(l.firsts, uint32(i))
-	return ok
 }
 
 // loadPointers reads the pointers of segs, segment records of the part of l that follow
@@ -150,12 +130,6 @@ func (c *Cache) loadPointers(
 	if err != nil {
 		return err
 	}
-	ptrs := make([]state.Pointer, hi-lo)
-	for i := range ptrs {
-		ptrs[i] = decodePointer(b[uint64(i)*size:])
-	}
-	for i := range segs {
-		segs[i].Pointers = state.NewPointers(ptrs[starts[i]-lo : starts[i+1]-lo]...)
-	}
+	partFormat.decodePointers(b, segs, starts, make([]state.Pointer, hi-lo))
 	return nil
 }

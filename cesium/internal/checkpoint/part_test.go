@@ -702,6 +702,19 @@ var _ = Describe("Parts", func() {
 		}, 1, "but no channel record")
 	})
 
+	DescribeTable("Should refuse a part that passes its checksums, but where a key",
+		func(record uint64, first uint32) {
+			expectRefused(func(b []byte) {
+				put32(b, layoutOf(b, 4).offs[0]+48*record+4, first)
+			}, uint32(record+1), fmt.Sprintf(
+				"channel record %d of part 1 is out of order", record,
+			))
+		},
+		Entry("has no segment record", uint64(1), uint32(0)),
+		Entry("has no segment record and is the last one", uint64(499), uint32(5000)),
+		Entry("leaves out the first segment record", uint64(0), uint32(1)),
+	)
+
 	DescribeTable("Should refuse a part that passes its checksums, but where",
 		func(record, field uint64, value uint32) {
 			expectRefused(func(b []byte) {

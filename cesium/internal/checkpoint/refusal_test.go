@@ -90,11 +90,11 @@ var headRefusals = []headRefusal{
 	{"keys out of order", func(b []byte) []byte {
 		put32(b, at(b, 4, 1, 0), 5)
 		return b
-	}, place.ErrCorrupt, "key 5 is not above key 5"},
+	}, place.ErrCorrupt, "channel record 1 of head 3 is out of order"},
 	{"segment index", func(b []byte) []byte {
 		put32(b, at(b, 4, 0, 4), 1)
 		return b
-	}, place.ErrCorrupt, "key 5 has segment records 1 to 2"},
+	}, place.ErrCorrupt, "channel record 0 of head 3 is out of order"},
 	{"a newest part below the oldest", func(b []byte) []byte {
 		put32(b, at(b, 4, 2, 12), 0)
 		return b
@@ -127,15 +127,15 @@ var headRefusals = []headRefusal{
 	{"segments out of order", func(b []byte) []byte {
 		put64(b, at(b, 5, 0, 0), 13)
 		return b
-	}, place.ErrCorrupt, "segment 12 of key 5 is not above segment 13"},
+	}, place.ErrCorrupt, "segment 12 of head 3 is out of order"},
 	{"a segment named twice in a key", func(b []byte) []byte {
 		put64(b, at(b, 5, 1, 0), 2)
 		return b
-	}, place.ErrCorrupt, "segment 2 of key 5 is not above segment 2"},
+	}, place.ErrCorrupt, "segment 2 of head 3 is out of order"},
 	{"pointer index", func(b []byte) []byte {
 		put32(b, at(b, 5, 0, 20), 1)
 		return b
-	}, place.ErrCorrupt, "segment 2 has pointer records 1 to 1"},
+	}, place.ErrCorrupt, "segment 2 of head 3 is out of order"},
 	{"a clock the section leaves out", func(b []byte) []byte {
 		put32(b, at(b, 5, 2, 8), 8)
 		return b

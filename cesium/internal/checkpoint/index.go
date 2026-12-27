@@ -37,12 +37,10 @@ type Index struct {
 	limit uint64
 }
 
-// indexed is a part with its key table: the key of each of its channels, in rising
-// order, the index of the first segment record of each, and the number of its records.
+// indexed is a part with its key table.
 type indexed struct {
 	part
-	keys, firsts []uint32
-	count        int
+	keyTable
 	// unread is true until a switch reads the key table. Until then, keys are the keys
 	// of which the part can hold a live record.
 	unread bool
@@ -74,11 +72,10 @@ func NewIndex(h Header, s *state.Snapshot) *Index {
 
 // index returns p with the key table of channels, the channels of p.
 func index(p part, channels []channel) indexed {
-	ip := indexed{
-		part:   p,
+	ip := indexed{part: p, keyTable: keyTable{
 		keys:   make([]uint32, len(channels)),
 		firsts: make([]uint32, len(channels)),
-	}
+	}}
 	for i, c := range channels {
 		ip.keys[i], ip.firsts[i] = c.key, uint32(ip.count)
 		ip.count += len(c.segs)
@@ -103,27 +100,12 @@ func (p *indexed) read(c *Cache) error {
 	if !p.unread {
 		return nil
 	}
-	keys, firsts, count, err := c.keyTable(p.ID)
+	t, err := c.keyTable(p.ID)
 	if err != nil {
 		return err
 	}
-	p.keys, p.firsts, p.count, p.unread = keys, firsts, count, false
+	p.keyTable, p.unread = t, false
 	return nil
-}
-
-// bounds returns the indices of the first segment record of channel j of p and of the
-// record after its last.
-func (p *indexed) bounds(j int) (lo, hi int) {
-	hi = p.count
-	if j+1 < len(p.keys) {
-		hi = int(p.firsts[j+1])
-	}
-	return int(p.firsts[j]), hi
-}
-
-// channel returns the index of the channel of key in the key table of p.
-func (p *indexed) channel(key uint32) (int, bool) {
-	return slices.BinarySearch(p.keys, key)
 }
 
 // rangesAfter returns the part range of each key that live records of the parts of x

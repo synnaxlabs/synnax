@@ -327,8 +327,7 @@ var _ = Describe("Head checks", func() {
 		record = append(record, make([]byte, 6)...)
 		Expect(decode(withRecord(empty, 5, record))).Error().To(And(
 			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("1 segment and 0 pointer records, but the "+
-				"channels name 0 and 0")),
+			MatchError(ContainSubstring("1 segment records, but no channel record")),
 		))
 	})
 

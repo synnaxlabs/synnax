@@ -264,9 +264,7 @@ type partLayout struct {
 	h    Header
 	secs [sectionCount + 1]section
 	sums []uint32
-	// keys holds the key of each channel record, and firsts the index of its first
-	// segment record.
-	keys, firsts []uint32
+	keyTable
 	// clocks holds the clocks that the data segments of the part name, in rising order.
 	clocks []uint32
 }
@@ -955,27 +953,24 @@ func (c *Cache) loadKey(p *namedPart, key uint32) (cacheEntry, error) {
 	return cacheEntry{records: segs, first: first, index: indexOf(segs)}, nil
 }
 
-// keyTable returns the key of each channel of the part id, in rising order, the index
-// of the first segment record of each, and the number of its records. It returns the
-// errors of Reaching.
-func (c *Cache) keyTable(id uint64) (keys, firsts []uint32, count int, err error) {
+// keyTable returns the key table of the part id. It returns the errors of Reaching.
+func (c *Cache) keyTable(id uint64) (keyTable, error) {
 	p, ok := c.named(id)
 	if !ok {
-		return nil, nil, 0, errUnnamed(id)
+		return keyTable{}, errUnnamed(id)
 	}
 	if !p.packed {
 		l, _, err := c.layout(p, false)
 		if err != nil {
-			return nil, nil, 0, partError(p.part, err)
+			return keyTable{}, partError(p.part, err)
 		}
-		return l.keys, l.firsts, int(l.secs[sectionSegs].count), nil
+		return l.keyTable, nil
 	}
 	packed, _, err := c.packed(p, false)
 	if err != nil {
-		return nil, nil, 0, err
+		return keyTable{}, err
 	}
-	ip := index(p.part, packed.channels)
-	return ip.keys, ip.firsts, ip.count, nil
+	return index(p.part, packed.channels).keyTable, nil
 }
 
 // channelSize counts the segments, their pointers, the time order and the clocks.
@@ -1135,7 +1130,7 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	if cap(buf.ptrs) < n {
 		buf.ptrs = make([]state.Pointer, n)
 	}
-	return partFormat.parseChannels(b, secs, nil, buf.ptrs[:n])
+	return partFormat.parseChannels(b, h, secs, nil, buf.ptrs[:n])
 }
 
 // read reads the file f of the part into b, which is longer than the part, and returns
@@ -1228,33 +1223,19 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 }
 
 func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
-	cs, ss := l.secs[sectionChans], l.secs[sectionSegs]
-	if cs.count == 0 && ss.count > 0 {
-		return partFormat.corrupt(
-			"part %d has %d segment records, but no channel record",
-			l.h.Generation,
-			ss.count,
-		)
-	}
+	cs := l.secs[sectionChans]
 	size := uint64(partFormat.sizes[sectionChans])
 	b, err := c.read(f, l, cs.off, cs.off+cs.count*size)
 	if err != nil {
 		return err
 	}
-	l.keys, l.firsts = make([]uint32, cs.count), make([]uint32, cs.count)
-	for i := range l.keys {
-		l.keys[i] = binary.LittleEndian.Uint32(b[uint64(i)*size:])
-		l.firsts[i] = binary.LittleEndian.Uint32(b[uint64(i)*size+4:])
-		if uint64(l.firsts[i]) >= ss.count || (i == 0 && l.firsts[i] != 0) ||
-			(i > 0 && (l.keys[i] <= l.keys[i-1] || l.firsts[i] <= l.firsts[i-1])) {
-			return partFormat.corrupt(
-				"channel record %d of part %d is out of order",
-				i,
-				l.h.Generation,
-			)
-		}
-	}
-	return nil
+	l.keyTable, err = partFormat.decodeKeys(
+		b,
+		l.h.Generation,
+		cs.count,
+		l.secs[sectionSegs].count,
+	)
+	return err
 }
 
 // loadRecords reads the segment records of key in the part of l, with their pointers,
@@ -1263,14 +1244,11 @@ func (c *Cache) loadRecords(
 	l *partLayout,
 	key uint32,
 ) (segs []state.Segment, first int, err error) {
-	i, ok := slices.BinarySearch(l.keys, key)
+	i, ok := l.channel(key)
 	if !ok {
 		return nil, 0, nil
 	}
-	lo, end := uint64(l.firsts[i]), l.secs[sectionSegs].count
-	if i+1 < len(l.keys) {
-		end = uint64(l.firsts[i+1])
-	}
+	first, end := l.bounds(i)
 	f, err := c.open(PartName(l.h.Generation), l.h.Generation)
 	if err != nil {
 		return nil, 0, err
@@ -1280,14 +1258,14 @@ func (c *Cache) loadRecords(
 			segs = nil
 		}
 	}()
-	segs, starts, err := c.loadSegments(f, l, lo, end)
+	segs, starts, err := c.loadSegments(f, l, uint64(first), uint64(end))
 	if err != nil {
 		return nil, 0, err
 	}
 	if err = c.loadPointers(f, l, segs, starts); err != nil {
 		return nil, 0, err
 	}
-	return segs, int(lo), nil
+	return segs, first, nil
 }
 
 // read returns bytes lo to hi of the body of the part of l. It reads the whole chunks
