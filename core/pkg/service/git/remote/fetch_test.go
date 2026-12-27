@@ -245,7 +245,7 @@ var _ = Describe("Run", func() {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if isDownload(r) {
 					started <- struct{}{}
-					<-r.Context().Done()
+					testutil.Stall(r)
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -289,7 +289,9 @@ var _ = Describe("Run", func() {
 				limited.viaToken(ctx, repository.ServeHTTPS(nil)),
 			)
 			StartRun(limited.svc.Run)
-			Expect(limited.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
+			Expect(
+				limited.expectStatus(ctx, r.Key, "Failed to fetch main").Description,
+			).
 				To(ContainSubstring("is too large for the Core"))
 		})
 	})
@@ -383,7 +385,7 @@ var _ = Describe("Run", func() {
 		quick := openEnv(ctx, remote.ServiceConfig{Silence: 100 * time.Millisecond})
 		s := repository.ServeHTTPS(func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				<-r.Context().Done()
+				testutil.Stall(r)
 			})
 		})
 		r := quick.create(ctx, quick.viaToken(ctx, s))

@@ -31,9 +31,9 @@ const maxRedirects = 5
 var ErrRedirect = errors.New("the host redirects to another address")
 
 // NewClient returns an HTTP client for one host, which it trusts as cfg says. The
-// client uses the proxy of the environment, follows a redirect only inside the origin
-// of the first request, and fails with ErrSilent when the host is silent for the given
-// time. The caller closes its idle connections.
+// client uses the proxy of the environment, follows a redirect of a GET only inside the
+// origin of the first request, and fails with ErrSilent when the host is silent for the
+// given time. The caller closes its idle connections.
 func NewClient(cfg *tls.Config, silence time.Duration) *http.Client {
 	return &http.Client{
 		CheckRedirect: checkRedirect,
@@ -51,7 +51,8 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > maxRedirects {
 		return errors.Newf("over %d redirects", maxRedirects)
 	}
-	if to := outbound.Origin(req.URL); to != outbound.Origin(via[0].URL) {
+	to := outbound.Origin(req.URL)
+	if via[0].Method != http.MethodGet || to != outbound.Origin(via[0].URL) {
 		return errors.Wrap(ErrRedirect, to)
 	}
 	return nil
@@ -75,7 +76,11 @@ func OpenHTTPS(
 	if err != nil {
 		return nil, err
 	}
-	p, err := githttp.NewClient(client).NewUploadPackSession(
+	// checkRedirect sets the rule for redirects.
+	git := githttp.NewClientWithOptions(client, &githttp.ClientOptions{
+		RedirectPolicy: githttp.FollowRedirects,
+	})
+	p, err := git.NewUploadPackSession(
 		endpoint,
 		&githttp.BasicAuth{
 			Username: credential.Username,

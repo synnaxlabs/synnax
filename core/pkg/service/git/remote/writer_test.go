@@ -23,12 +23,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/query"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var (
-	address     = &url.URL{Scheme: "https", Host: "git.example.com", Path: testutil.Path}
+	address = &url.URL{
+		Scheme: "https",
+		Host:   "git.example.com",
+		Path:   testutil.Path,
+	}
 	systemRoots = tls.TLS{
 		ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 	}

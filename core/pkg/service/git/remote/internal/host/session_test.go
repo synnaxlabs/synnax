@@ -211,8 +211,9 @@ var _ = Describe("Session", func() {
 						next.ServeHTTP(w, r)
 						return
 					}
-					// The answer to a request with no haves, then a block of the pack
-					// whose end never comes.
+					// The server closes the request when the answer starts, so read it
+					// first. Then comes a block of the pack whose end never comes.
+					MustSucceed(io.Copy(io.Discard, r.Body))
 					MustSucceed(io.WriteString(w, "0008NAK\n00ff\x01PACK"))
 					Expect(http.NewResponseController(w).Flush()).To(Succeed())
 					<-r.Context().Done()
@@ -249,7 +250,7 @@ var _ = Describe("Session", func() {
 			},
 			Entry(
 				"when it stays silent",
-				func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
 				host.ErrSilent,
 			),
 			Entry(
@@ -261,6 +262,13 @@ var _ = Describe("Session", func() {
 						"https://git.example.com/fridge.git",
 						http.StatusTemporaryRedirect,
 					)
+				},
+				host.ErrRedirect,
+			),
+			Entry(
+				"when it sends the download to another address of its own",
+				func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, "/moved.git", http.StatusTemporaryRedirect)
 				},
 				host.ErrRedirect,
 			),
