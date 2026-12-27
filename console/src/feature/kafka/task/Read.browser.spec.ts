@@ -3167,7 +3167,11 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should add a field once when a new key and a held record of another topic pick it", async () => {
+    /**
+     * Renders a held record of oven-1 and a record of pump-1 on the plant topic that
+     * shares its ICD.
+     */
+    const renderHeldAndPump = async () => {
       const time = createTimeField();
       const held = await createRecord({
         fields: [time, createField("temperature", "float")],
@@ -3188,6 +3192,11 @@ describe("Kafka read form", () => {
           2,
         ),
       );
+      return { held, draft, dev };
+    };
+
+    it("should add a field once when a new key and a held record of another topic pick it", async () => {
+      const { held, draft, dev } = await renderHeldAndPump();
       const shapeOf = (key: string) => ({ ...PRESSURE_SHAPE, sources: [key] });
       const scan = await createScanTask(client, dev);
       const first = await answerCommandsUntil(client, [scan], "sample", {
@@ -3228,26 +3237,7 @@ describe("Kafka read form", () => {
     });
 
     it("should add a new message when a held record of a later topic adds a field that a new key cannot read", async () => {
-      const time = createTimeField();
-      const held = await createRecord({
-        fields: [time, createField("temperature", "float")],
-        recordKey: "oven-1",
-        time: time.key,
-      });
-      const pump = kafka.readRecordZ.parse({
-        ...held,
-        key: uuid.create(),
-        recordKey: "pump-1",
-      });
-      const { draft, dev } = await renderRead({
-        records: [held],
-        topics: [kafka.readTopicZ.parse({ name: "plant", records: [pump] })],
-      });
-      await waitFor(() =>
-        expect(screen.getAllByRole("treeitem", { name: /^temperature/ })).toHaveLength(
-          2,
-        ),
-      );
+      const { held, draft, dev } = await renderHeldAndPump();
       const shapeOf = (key: string, pressure: object) => ({
         ...OVEN_SHAPE,
         sources: [key],

@@ -110,7 +110,9 @@ Controller struct {
         @doc value         "is a human-readable name for the controller."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -164,6 +166,7 @@ Controller struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

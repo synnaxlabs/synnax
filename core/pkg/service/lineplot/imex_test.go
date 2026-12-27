@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // envelope unmarshals the wire-format envelope in raw.
@@ -268,6 +269,17 @@ var _ = Describe("ImEx", func() {
 				Path:    "versions/testdata/import_v5.json",
 				Parent:  proj.ResourceID(),
 			}
+		})
+
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			env := LoadEnvelope("versions/testdata/import_v5.json")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
+			))
 		})
 
 		It(

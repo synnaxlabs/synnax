@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"maps"
 	"slices"
+	"sort"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -22,58 +23,43 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// ClockGroups returns keys in groups that a read can step together: the keys of a
-// group use the same clocks in their segments that can reach tr, or in all of their
-// segments when tr is zero. An index is its own clock, so it is in the group of its
-// data. The keys with no such segment, and those with no channel, form one group. The
-// groups are in the order of their first key in keys, and the keys of a group in the
-// order of keys. A key that comes twice counts once. The answer can be old once it
-// returns. With a zero tr, it can also group keys by the clocks of other keys that
-// share a part with them. A part that it cannot read goes to the error handler, and the
-// clocks in that part stay out. It returns ErrDBClosed after Close, and the error of
-// ctx when ctx ends first.
-func (db *DB) ClockGroups(
+// clockGroups groups keys by their clocks in tr, as DB.ClockGroups does.
+func clockGroups(
 	ctx context.Context,
+	e *engine,
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	if err := db.checkRange(ctx, tr); err != nil {
+	if err := e.checkRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	return groupKeys(keys, func(key ChannelKey) string {
 		var id []byte
-		for _, clock := range db.engine.clocksIn(key, tr) {
+		for _, clock := range clocksIn(e, key, tr) {
 			id = binary.LittleEndian.AppendUint32(id, clock)
 		}
 		return string(id)
 	}), nil
 }
 
-// LatestClockGroups returns keys in groups by the clock of the newest visible sample of
-// each key. The keys with no sample, and those with no channel, form the last group.
-// The other groups are in the order of their first key in keys, and the keys of a group
-// in the order of keys. A key that comes twice counts once. The answer can be old once
-// it returns. A part that it cannot read goes to the error handler, and a key whose
-// newest sample can lie in that part is in the last group. It returns ErrDBClosed after
-// Close, and the error of ctx when ctx ends first.
-func (db *DB) LatestClockGroups(
+// latestClockGroups groups keys by their newest clock, as DB.LatestClockGroups does.
+func latestClockGroups(
 	ctx context.Context,
+	e *engine,
 	keys []ChannelKey,
 ) ([][]ChannelKey, error) {
-	db.guard.check()
-	if err := db.checkRange(ctx, telem.TimeRange{}); err != nil {
+	if err := e.checkRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	clocks := make(map[ChannelKey]ChannelKey, len(keys))
 	stored, empty := lo.FilterReject(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
-		clock, ok := db.engine.latestClock(key)
+		clock, ok := latestClock(e, key)
 		clocks[key] = clock
 		return ok
 	})
@@ -86,7 +72,7 @@ func (db *DB) LatestClockGroups(
 
 // latestClock returns the clock of the newest visible sample of key, in memory or in
 // parts, and false when it finds none. The caller holds a registered count.
-func (e *engine) latestClock(key ChannelKey) (ChannelKey, bool) {
+func latestClock(e *engine, key ChannelKey) (ChannelKey, bool) {
 	ch := e.loadChannel(key)
 	if ch == nil {
 		return 0, false
@@ -142,7 +128,7 @@ func groupKeys[ID comparable](
 // clocksIn returns, in rising order, the clocks of the segments of key that can reach
 // tr, in memory or in parts, or of all of its segments when tr is zero. A part that it
 // cannot read goes to the error handler, and the clocks of key in parts stay out.
-func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
+func clocksIn(e *engine, key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	ch := e.state.Channel(key)
 	if ch == nil || (!tr.IsZero() && tr.Start == tr.End) {
 		return nil
@@ -150,7 +136,7 @@ func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	times := lo.Ternary(tr.IsZero(), nil, []telem.TimeRange{tr})
 	clocks := memoryClocks(ch, times...)
 	if ch.Oldest != 0 {
-		inParts, err := e.partClocks(ch, times...)
+		inParts, err := partClocks(e, ch, times...)
 		if err != nil {
 			e.errorHandler(errors.Wrapf(
 				err, "failed to read the clocks of channel %d in parts", key,
@@ -172,4 +158,42 @@ func memoryClocks(ch *state.Channel, times ...telem.TimeRange) set.Set[ChannelKe
 		}
 	}
 	return clocks
+}
+
+// partClocks returns the clocks of the records of ch in parts: those whose pointers
+// reach one of times, which rise and do not overlap, or each clock of a part that holds
+// a record of ch when there is no time.
+func partClocks(
+	e *engine,
+	ch *state.Channel,
+	times ...telem.TimeRange,
+) ([]ChannelKey, error) {
+	if len(times) == 0 {
+		return e.ckpt.Cache().Clocks(ch)
+	}
+	p := &state.Preload{}
+	first, last := times[0].Start, times[len(times)-1].End-1
+	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(p.Segments, func(s state.Segment, _ int) (ChannelKey, bool) {
+		return s.Clock, len(times) == 1 || reaches(s.Pointers, times...)
+	}), nil
+}
+
+// reaches reports whether a pointer of ptrs holds a stamp in one of times, which rise
+// and do not overlap.
+func reaches(ptrs state.Pointers, times ...telem.TimeRange) bool {
+	for _, p := range ptrs.All() {
+		if i := timeAfter(times, p.First); i < len(times) && times[i].Start <= p.Last {
+			return true
+		}
+	}
+	return false
+}
+
+// timeAfter returns the index of the first of times, which rise and do not overlap,
+// that ends after stamp, or their count when none does.
+func timeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
+	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }

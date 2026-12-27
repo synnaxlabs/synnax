@@ -579,7 +579,7 @@ func (w Writer) takeProject(
 	}
 	if ch.Project != nil && *ch.Project != lo.FromPtr(p) {
 		return project.ValidateGroup(
-			ctx, w.tx, *ch.Project, ch.Group, resource.TypeChannel,
+			ctx, w.tx, ch.Project, ch.Group, resource.TypeChannel,
 		)
 	}
 	ch.Project = p

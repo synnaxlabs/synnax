@@ -23,7 +23,7 @@ import { Tree } from "@/platform/tree";
 import { MoveToProject } from "@/platform/vis/MoveToProject";
 import { Session } from "@/session";
 
-/** A visualization, which belongs to a project. */
+/** A visualization, which belongs to a project or is global. */
 type Visualization<K extends string> = record.KeyedNamed<K> & project.Member;
 
 export interface ContextMenuProps<K extends string, R extends Visualization<K>> {

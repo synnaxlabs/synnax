@@ -11,13 +11,15 @@ package panel
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type Writer struct {
@@ -41,35 +43,45 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). The panel
-// must belong to a project. Create returns an error wrapping validate.ErrValidation
-// when a panel with p.Key exists, or another one in its project has its name. A draft
-// can share its name.
+// Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). A draft
+// must belong to a project, and a shared panel with no project is global. Create
+// returns an error wrapping validate.ErrValidation when a panel with p.Key exists,
+// another one in its project has its name, or a tab shows a record of another project.
+// A draft can share its name.
 func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
 	}
-	return w.write(ctx, p, func(ctx context.Context, tx gorp.Tx) error {
+	return w.write(ctx, nil, p, func(ctx context.Context, tx gorp.Tx) error {
 		return w.named.Create(ctx, tx, p)
 	})
 }
 
 // replace gives p the key of the stored panel id and writes p in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// rules of Apply. It returns an error wrapping query.ErrNotFound when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, p *Panel) (err error) {
 	if p.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return group.SiblingError(w.write(ctx, p, w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Panel](p.Key)).
+	where := gorp.MatchKeys[Key, *Panel](p.Key)
+	var prev *Panel
+	if err = w.table.NewRetrieve().
+		Where(where).
+		Entry(&prev).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, prev, p, w.table.NewUpdate().
+		Where(where).
 		Change(func(gorp.Context, *Panel) *Panel { return p }).
 		Exec))
 }
 
-// write fills in and checks p, then writes it through store.
+// write fills in and checks p, then writes it through store. prev is the stored panel
+// that p replaces, or nil for a new one.
 func (w Writer) write(
 	ctx context.Context,
-	p *Panel,
+	prev, p *Panel,
 	store func(context.Context, gorp.Tx) error,
 ) error {
 	// Default a freshly-created panel to a single empty leaf so action dispatchers
@@ -83,7 +95,10 @@ func (w Writer) write(
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if err := project.CheckMember(p.Project); err != nil {
+	if err := checkProject(p); err != nil {
+		return err
+	}
+	if err := w.checkTabs(ctx, prev, p); err != nil {
 		return err
 	}
 	if err := store(ctx, w.tx); err != nil {
@@ -136,10 +151,46 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			if err := checkProject(&next); err != nil {
+				return nil, err
+			}
+			return &next, w.checkTabs(ctx, prev, &next)
 		}).Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
+}
+
+// checkProject returns a validation error when p is a draft with no project. A shared
+// panel with no project is global.
+func checkProject(p *Panel) error {
+	if p.Owner == nil || p.Project != nil {
+		return nil
+	}
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, "a draft must belong to a project"),
+		"project",
+	)
+}
+
+// checkTabs returns a gorp.OwnerError when a tab of next that prev does not hold shows
+// a record of another project. prev is nil for a new panel. A tab holds any resource,
+// so no reference of the table covers it. A move of the panel into another project
+// keeps its tabs, because most of them show records of the project that it leaves.
+func (w Writer) checkTabs(ctx context.Context, prev, next *Panel) error {
+	var held []resource.ID
+	if prev != nil {
+		held = ResourceRefs(prev.Root)
+	}
+	var added []gorp.Target
+	for _, id := range ResourceRefs(next.Root) {
+		if !slices.Contains(held, id) {
+			added = append(added, gorp.Target{Table: string(id.Type), Key: id.Key})
+		}
+	}
+	return validate.PathedError(
+		w.table.CheckOwners(ctx, w.tx, next, "tabs", added...),
+		"root",
+	)
 }

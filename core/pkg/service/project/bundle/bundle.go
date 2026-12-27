@@ -126,8 +126,8 @@ var unreachedTypes = set.New(
 	resource.TypeArc,
 )
 
-// sharedTypes are the resource types that can also be Core-wide. A bundle leaves out
-// the ones that the project holds: an import creates only folders of views, which
+// sharedTypes are the types of the shared items, such as named colors. A bundle leaves
+// out the ones that the project holds: an import creates only folders of views, which
 // cannot hold them.
 var sharedTypes = set.New(
 	resource.TypeColor,

@@ -373,7 +373,7 @@ var _ = Describe("Service", func() {
 			conn.Endpoint = "opc.tcp://localhost:4840"
 			srv = server.Server{
 				Rack:       racks.EmbeddedKey,
-				Name:       "Pump PLC",
+				Name:       uuid.New().String(),
 				Connection: conn,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

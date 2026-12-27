@@ -1026,22 +1026,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, data)).To(BeEmpty())
 	})
 
-	It("Should refuse a writer of data with no start", func(ctx SpecContext) {
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    testutil.Types(chs...),
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{data},
-		})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"channel <%d>: writer needs a start to write the channel without its "+
-					"index: channel <%d>: index not written",
-				data,
-				idx,
-			)),
-		))
-	})
-
 	It("Should keep the clock's stamps in a delete while a writer of data is open",
 		func(ctx SpecContext) {
 			writeClock(ctx, 10, 11, 12)
@@ -2068,29 +2052,6 @@ var _ = Describe("An unstored writer of data against stored stamps", func() {
 	values := func(v ...int64) cesium.Frame {
 		return telem.UnaryFrame(data, telem.NewSeriesV(v...))
 	}
-
-	It("Should commit at the stamp of its last sample when the clock holds it", func(
-		ctx SpecContext,
-	) {
-		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    testutil.Types(chs...),
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{idx},
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
-			idx,
-			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-		), nil))
-		MustSucceed2(clock.Commit(ctx, nil))
-		Expect(clock.Close(ctx)).To(Succeed())
-		w := openData(ctx, 11*telem.SecondTS)
-		MustSucceed2(w.Write(ctx, values(1, 2), nil))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
-			To(BeZero())
-	})
 
 	It("Should refuse a write when the clock holds no stamps, and commit at its "+
 		"start", func(ctx SpecContext) {

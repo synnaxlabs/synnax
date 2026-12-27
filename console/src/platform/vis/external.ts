@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/vis/Canvas";
-export * from "@/platform/vis/commands";
 export * from "@/platform/vis/ContextMenu";
 export * from "@/platform/vis/Controller";
 export * from "@/platform/vis/Controls";

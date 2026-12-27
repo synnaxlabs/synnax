@@ -37,6 +37,18 @@ var _ = Describe("Writer", func() {
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 		})
 
+		It("Should create a global schematic", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			s := schematic.Schematic{Name: "global"}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			var res schematic.Schematic
+			Expect(svc.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
+
 		// create stores a schematic with one node, decoded from the JSON of its config.
 		create := func(
 			ctx context.Context,

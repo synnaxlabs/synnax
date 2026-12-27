@@ -51,9 +51,11 @@ Master struct {
         @ref on_delete restrict
     }
     name         string       {
-        @doc value    "is a human-readable name for the master."
+        @doc value     "is a human-readable name for the master."
         @filter
+        @index sibling project
         @index sorted
+        @index space   "device"
         @patch
         @search
     }
@@ -103,6 +105,7 @@ Master struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

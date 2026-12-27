@@ -168,6 +168,18 @@ var _ = Describe("ImEx", func() {
 		Expect(res.Range).To(HaveValue(Equal(key)))
 	})
 
+	It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := imexSvc.Import(ctx, tx, envelope(
+				`{"version": 0, "type": "video", "name": "Loose"}`,
+			), imex.ImportOptions{})
+			return err
+		})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("parent: must be a project")),
+		))
+	})
+
 	It("Should refuse an unknown version", func(ctx SpecContext) {
 		Expect(importVideo(ctx, envelope(
 			`{"version": 99, "type": "video", "name": "Future"}`,

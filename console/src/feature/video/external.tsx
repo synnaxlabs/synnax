@@ -39,12 +39,19 @@ const TAB = {
   ),
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(client.videos.watch(resource.key).getCached());
-    // A restored record comes back in the project, as its group may be gone.
+    // A record of a project comes back in the open project, as its group may be gone. A
+    // global one stays global.
     await client.videos.create(
-      { ...corpse, project, group: undefined },
+      {
+        ...corpse,
+        project: corpse.project == null ? undefined : project,
+        group: undefined,
+      },
       { renameIfTaken: true },
     );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.videos.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
 } satisfies Panel.Tab;

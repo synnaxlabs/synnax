@@ -32,9 +32,11 @@ Chassis struct {
         @ref on_delete restrict
     }
     name          string       {
-        @doc value    "is a human-readable name for the chassis."
+        @doc value     "is a human-readable name for the chassis."
         @filter
+        @index sibling project
         @index sorted
+        @index space   "device"
         @patch
         @search
     }
@@ -85,6 +87,7 @@ Chassis struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

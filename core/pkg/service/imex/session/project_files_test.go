@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // contents returns the content of each of files by its path.
@@ -515,12 +516,20 @@ var _ = Describe("Project files", func() {
 			bench := plotIn(ctx, c, "Bench", &lab.Key)
 			// The path of this plot names a plot of the project too.
 			pressure := plotIn(ctx, c, "Pressure", &lab.Key)
-			p := create(ctx, layout(
-				bench,
-				plotIn(ctx, c, "Pressure", &proj.Key),
-				pressure,
-				pumpIn(ctx, c),
-			))
+			plotIn(ctx, c, "Pressure", &proj.Key)
+			p := layout(bench, plotIn(ctx, c, "Vent", nil), pressure, pumpIn(ctx, c))
+			p.Project = &lab.Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Panel.NewWriter(tx)
+				if err := w.Create(ctx, &p); err != nil {
+					return err
+				}
+				// A panel keeps its tabs when it moves into another project.
+				return w.Apply(ctx, p.Key, panel.NewSetAction(panel.SetPayload{
+					Path: []string{"project"}, Value: proj.Key,
+				}))
+			})
+			p.Project = &proj.Key
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
 				HaveField("Target", bench), HaveField("Target", pressure),
@@ -641,6 +650,21 @@ var _ = Describe("Project files", func() {
 			Expect(stored(ctx, p.Key)).To(Equal(without))
 		})
 
+		It("Should give a global panel the same file on another Core", func(
+			ctx SpecContext,
+		) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Panel.NewWriter(tx).
+					Create(ctx, &panel.Panel{Name: "Site overview"})
+			})
+			files := c.files(ctx, resource.ID{}, nil, resource.TypePanel)
+			Expect(paths(files)).To(HaveExactElements("panels/site overview.json"))
+			next := openCore(ctx)
+			next.apply(ctx, files, resource.ID{}, resource.TypePanel)
+			Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypePanel))).
+				To(Equal(texts(files)))
+		})
+
 		It("Should have no file for a draft", func(ctx SpecContext) {
 			u := MustSucceed(rbactestutil.CreateUser(
 				ctx, c.db, c.RBAC, c.User, user.User{Name: "operator"},
@@ -656,6 +680,126 @@ var _ = Describe("Project files", func() {
 		})
 	})
 
+	Describe("Off-page references", func() {
+		schematicIn := func(
+			ctx SpecContext,
+			to core,
+			name string,
+			owner *project.Key,
+			pages ...schematic.Page,
+		) schematic.Schematic {
+			GinkgoHelper()
+			s := defaults.Fill(schematic.Schematic{Name: name, Project: owner})
+			for i, page := range pages {
+				ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+				ref.Page = page
+				s.Nodes = append(s.Nodes, schematic.Node{
+					Key:    fmt.Sprintf("page-%d", i),
+					Config: schematic.NodeConfig{Variant: ref},
+				})
+			}
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Schematic.NewWriter(tx).Create(ctx, &s)
+			})
+			return s
+		}
+		pageOf := func(s schematic.Schematic) schematic.Page {
+			return schematic.Page{
+				Type: schematic.PageTypeSchematic, Key: s.Key.String(),
+			}
+		}
+		pages := func(ctx SpecContext, on core, name string) []schematic.Page {
+			GinkgoHelper()
+			var all []schematic.Schematic
+			Expect(on.Schematic.NewRetrieve().Entries(&all).Exec(ctx, on.db)).
+				To(Succeed())
+			s := MustBeOK(lo.Find(all, func(s schematic.Schematic) bool {
+				return s.Name == name
+			}))
+			return lo.FilterMap(s.Nodes, func(
+				n schematic.Node, _ int,
+			) (schematic.Page, bool) {
+				ref, ok := n.Config.Variant.(schematic.OffPageReferenceNodeConfig)
+				return ref.Page, ok
+			})
+		}
+
+		It("Should name each page by its path", func(ctx SpecContext) {
+			detail := schematicIn(ctx, c, "Detail", &proj.Key)
+			none := schematic.Page{Type: schematic.PageTypeSchematic}
+			schematicIn(ctx, c, "Overview", &proj.Key, pageOf(detail), none)
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			const at = "projects/stand 3/schematics/overview.json"
+			Expect(texts(files)[at]).To(SatisfyAll(
+				ContainSubstring(`"page":{"type":"schematic","key":"Detail"}`),
+				ContainSubstring(`"page":{"type":"schematic","key":""}`),
+				Not(ContainSubstring(detail.Key.String())),
+			))
+
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			nextDetail := schematicIn(ctx, next, "Detail", &nextProj.Key)
+			next.apply(ctx, files, nextProj.ResourceID(), resource.TypeSchematic)
+			Expect(pages(ctx, next, "Overview")).
+				To(Equal([]schematic.Page{pageOf(nextDetail), none}))
+			Expect(texts(next.files(
+				ctx, nextProj.ResourceID(), nil, resource.TypeSchematic,
+			))).To(Equal(texts(files)))
+		})
+
+		It("Should leave out and keep a page of another project", func(
+			ctx SpecContext,
+		) {
+			lab := c.createProject(ctx, "Lab")
+			// A move of the overview keeps the link to its page in the other project.
+			bench := schematicIn(ctx, c, "Bench", &lab.Key)
+			moved := schematicIn(ctx, c, "Overview", &lab.Key, pageOf(bench))
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.Schematic.NewWriter(tx).Apply(
+					ctx, moved.Key, schematic.NewSetAction(schematic.SetPayload{
+						Path: []string{"project"}, Value: proj.Key,
+					}),
+				)
+				return err
+			})
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			Expect(files).To(HaveLen(1))
+			Expect(files[0].Unnamed).To(Equal([]session.Unnamed{{
+				Record: moved.ResourceID(),
+				Path:   []string{"nodes", "0", "config", "page"},
+				Target: bench.ResourceID(),
+			}}))
+			c.apply(ctx, files, proj.ResourceID(), resource.TypeSchematic)
+			Expect(pages(ctx, c, "Overview")).
+				To(Equal([]schematic.Page{pageOf(bench)}))
+		})
+
+		It("Should refuse a page that no record is at", func(ctx SpecContext) {
+			detail := schematicIn(ctx, c, "Detail", &proj.Key)
+			schematicIn(ctx, c, "Overview", &proj.Key, pageOf(detail))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			text := texts(files)["projects/stand 3/schematics/overview.json"]
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			Expect(session.PlanImport(
+				ctx, next.ImEx, next.Channel, next.Resource, next.db,
+				session.File{
+					Text: text,
+					Tree: true,
+					Options: imex.ImportOptions{
+						Filename: "overview.json", Parent: nextProj.ResourceID(),
+					},
+				},
+				impact.PlanOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`nodes.0.config.page: no schematic is at "Detail"`,
+				)),
+			))
+		})
+	})
+
 	// Each view shows the channel ch and has the named color ref.
 	DescribeTable("Views", func(
 		ctx SpecContext,
@@ -664,6 +808,7 @@ var _ = Describe("Project files", func() {
 		create func(
 			ctx SpecContext,
 			tx gorp.Tx,
+			owner *project.Key,
 			in *group.Key,
 			ch channel.Key,
 			ref *color.Ref,
@@ -676,10 +821,9 @@ var _ = Describe("Project files", func() {
 		})
 		ch := createChannel(ctx, c, "pressure", &proj.Key)
 		red := c.createColor(ctx, "Alarm red", nil, nil)
+		ref := &color.Ref{Variant: color.NamedRef{Key: red.Key}}
 		c.write(ctx, func(tx gorp.Tx) error {
-			return create(ctx, tx, &feed.Key, ch, &color.Ref{
-				Variant: color.NamedRef{Key: red.Key},
-			})
+			return create(ctx, tx, &proj.Key, &feed.Key, ch, ref)
 		})
 		files := c.files(ctx, proj.ResourceID(), nil, typ)
 		Expect(paths(files)).To(ConsistOf(
@@ -705,13 +849,29 @@ var _ = Describe("Project files", func() {
 			Expect(texts(next.files(ctx, nextProj.ResourceID(), nil, typ))).
 				To(Equal(texts(files)))
 		}
+
+		ambient := createChannel(ctx, c, "ambient", nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			return create(ctx, tx, nil, nil, ambient, ref)
+		})
+		global := c.files(ctx, resource.ID{}, nil, typ)
+		Expect(paths(global)).To(HaveExactElements(folder + "/overview.json"))
+		createChannel(ctx, next, "ambient", nil)
+		next.apply(ctx, global, resource.ID{}, typ)
+		Expect(texts(next.files(ctx, resource.ID{}, nil, typ))).
+			To(Equal(texts(global)))
 	},
 		Entry("line plot", resource.TypeLineplot, "lineplots", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			return c.LinePlot.NewWriter(tx).Create(ctx, new(
 				defaults.Fill(lineplot.LinePlot{
-					Name: "Overview", Group: in, Project: &proj.Key,
+					Name: "Overview", Group: in, Project: owner,
 					Channels: lineplot.Channels{Y1: []channel.Key{ch}},
 					Lines: []lineplot.Line{defaults.Fill(lineplot.Line{
 						Key:      "pressure",
@@ -723,23 +883,33 @@ var _ = Describe("Project files", func() {
 			))
 		}),
 		Entry("log", resource.TypeLog, "logs", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
-				Name: "Overview", Group: in, Project: &proj.Key,
+				Name: "Overview", Group: in, Project: owner,
 				Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
 					Channel: ch, Color: ref, Alias: "Tank",
 				})},
 			})))
 		}),
 		Entry("schematic", resource.TypeSchematic, "schematics", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			readout := defaults.Fill(schematic.ReadoutNodeConfig{})
 			readout.Channel, readout.FillColor = ch, ref
 			return c.Schematic.NewWriter(tx).Create(ctx, new(
 				defaults.Fill(schematic.Schematic{
-					Name: "Overview", Group: in, Project: &proj.Key,
+					Name: "Overview", Group: in, Project: owner,
 					Nodes: []schematic.Node{{
 						Key: "readout", Config: schematic.NodeConfig{Variant: readout},
 					}},
@@ -747,12 +917,17 @@ var _ = Describe("Project files", func() {
 			))
 		}),
 		Entry("table", resource.TypeTable, "tables", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			readout := defaults.Fill(table.ReadoutCellConfig{})
 			readout.Channel = ch
 			return c.Table.NewWriter(tx).Create(ctx, new(defaults.Fill(table.Table{
-				Name: "Overview", Group: in, Project: &proj.Key,
+				Name: "Overview", Group: in, Project: owner,
 				Columns: []table.Column{{Key: "a", Size: 80}},
 				Rows: []table.Row{{Key: "1", Size: 30, Cells: []table.Cell{{
 					Key:       "a1",
@@ -763,10 +938,15 @@ var _ = Describe("Project files", func() {
 		}),
 		// A video has no color.
 		Entry("video", resource.TypeVideo, "videos", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, _ *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			_ *color.Ref,
 		) error {
 			return c.Video.NewWriter(tx).Create(ctx, new(defaults.Fill(video.Video{
-				Name: "Overview", Group: in, Project: &proj.Key, Channel: &ch,
+				Name: "Overview", Group: in, Project: owner, Channel: &ch,
 			})))
 		}),
 	)
