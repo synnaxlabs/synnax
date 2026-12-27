@@ -93,11 +93,17 @@ func (c *useCore) stored(
 	dt telem.DataType,
 ) channel.Keys {
 	GinkgoHelper()
-	data := channel.Channel{Name: name, DataType: dt}
+	return channel.Keys{
+		c.create(ctx, channel.Channel{Name: name, DataType: dt}).Key(),
+	}
+}
+
+func (c *useCore) create(ctx context.Context, ch channel.Channel) channel.Channel {
+	GinkgoHelper()
 	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return c.cfg.Channel.NewWriter(tx).Create(ctx, &data)
+		return c.cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
-	return channel.Keys{data.Key()}
+	return ch
 }
 
 func (c *useCore) calculation(
@@ -168,8 +174,14 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 			}
 		}
 		Expect(stamps).To(HaveLen(int(d.Len())))
-		for k, v := range d.Unmarshal[float64]() {
-			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
+		for k, stamp := range stamps {
+			var v float64
+			if d.DataType == telem.Float32T {
+				v = float64(d.ValueAt[float32](k))
+			} else {
+				v = d.ValueAt[float64](k)
+			}
+			outputs = append(outputs, useOutput{useSeconds(stamp), v})
 		}
 	}
 	return outputs
@@ -256,6 +268,7 @@ func (c *useCore) streamKeys(ctx context.Context, keys channel.Keys) useStream {
 		inlet.Close()
 		for range outlet.Outlet() {
 		}
+		Expect(sCtx.Wait()).To(Succeed())
 		cancel()
 	})
 	// A spec that fails does not reach its own close.

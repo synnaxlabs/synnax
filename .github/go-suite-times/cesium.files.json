@@ -172,7 +172,6 @@
     "take_back_check_test.go": 0.5,
     "take_back_seal_check_test.go": 5.6,
     "takeover_check_test.go": 214.5,
-    "uncommitted_start_check_test.go": 0.1,
     "undo_delete_check_test.go": 0.1,
     "undo_higher_check_test.go": 69.4,
     "undo_keep_check_test.go": 20.6,

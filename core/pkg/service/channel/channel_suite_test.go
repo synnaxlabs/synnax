@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var (
@@ -116,6 +118,170 @@ func openService(
 	))
 	StartRun(svc.Run)
 	return svc
+}
+
+// fixture is a channel service with the group service and the DB that it writes to.
+type fixture struct {
+	db     *gorp.DB
+	groups *group.Service
+	svc    *channel.Service
+}
+
+// openFixture opens a fixture on a node of its own. It closes when the spec or the
+// container ends.
+func openFixture(ctx context.Context) fixture {
+	GinkgoHelper()
+	node := testutil.NewNode(ctx)
+	cfg, groups := serviceConfig(ctx, node, node.DB)
+	return fixture{
+		db:     node.DB,
+		groups: groups,
+		svc:    MustOpen(channel.OpenService(ctx, cfg)),
+	}
+}
+
+// write calls f with a channel writer in a transaction of its own.
+func (x fixture) write(ctx context.Context, f func(channel.Writer) error) error {
+	return x.db.WithTx(ctx, func(tx gorp.Tx) error { return f(x.svc.NewWriter(tx)) })
+}
+
+func (x fixture) create(
+	ctx context.Context,
+	ch *channel.Channel,
+	opts ...channel.CreateOption,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.Create(ctx, ch, opts...)
+	})
+}
+
+func (x fixture) createMany(ctx context.Context, channels ...channel.Channel) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.CreateMany(ctx, &channels)
+	})
+}
+
+// createIn creates a virtual channel named name in the folder g, or at the top level
+// when g is nil.
+func (x fixture) createIn(
+	ctx context.Context,
+	name string,
+	g *group.Key,
+) channel.Channel {
+	GinkgoHelper()
+	ch := virtualIn(name, g)
+	Expect(x.create(ctx, &ch)).To(Succeed())
+	return ch
+}
+
+func (x fixture) rename(ctx context.Context, k channel.Key, name string) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.Rename(ctx, k, name, false)
+	})
+}
+
+func (x fixture) renameMany(
+	ctx context.Context,
+	keys []channel.Key,
+	names ...string,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.RenameMany(ctx, keys, names, false)
+	})
+}
+
+func (x fixture) move(ctx context.Context, to *group.Key, keys ...channel.Key) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.SetGroup(ctx, to, keys...)
+	})
+}
+
+func (x fixture) apply(
+	ctx context.Context,
+	k channel.Key,
+	actions ...channel.Action,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		_, err := w.Apply(ctx, k, actions...)
+		return err
+	})
+}
+
+// writeGroups calls f with a group writer in a transaction of its own.
+func (x fixture) writeGroups(ctx context.Context, f func(group.Writer) error) error {
+	return x.db.WithTx(ctx, func(tx gorp.Tx) error { return f(x.groups.NewWriter(tx)) })
+}
+
+// tryFolder creates a channel folder named name under parent, or at the top level when
+// parent is nil, and returns the stored folder.
+func (x fixture) tryFolder(
+	ctx context.Context,
+	name string,
+	parent *group.Key,
+) (group.Group, error) {
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	if err := x.writeGroups(ctx, func(w group.Writer) error {
+		return w.Create(ctx, &g)
+	}); err != nil {
+		return group.Group{}, err
+	}
+	return g, nil
+}
+
+// folder creates a folder as tryFolder does, and returns its key.
+func (x fixture) folder(
+	ctx context.Context,
+	name string,
+	parent *group.Key,
+) *group.Key {
+	GinkgoHelper()
+	g := MustSucceed(x.tryFolder(ctx, name, parent))
+	return &g.Key
+}
+
+// stored returns the stored channel with key k.
+func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(x.svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, x.db)).To(Succeed())
+	return ch
+}
+
+// virtualIn returns a virtual channel named name in the folder g.
+func virtualIn(name string, g *group.Key) channel.Channel {
+	return channel.Channel{
+		Name:     name,
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Group:    g,
+	}
+}
+
+// takenText returns the text of the error for a name that holder, "channel" or "group",
+// has in the folder g.
+func takenText(holder, name string, g *group.Key) string {
+	text := "a " + holder + " named " + name + " already exists"
+	if g != nil {
+		text += " in the same group"
+	}
+	return text
+}
+
+// refusedAt matches a validation error on the name at position i of a request.
+func refusedAt(i int) OmegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation),
+		WithTransform(func(err error) []string {
+			pathErr, _ := errors.AsType[validate.PathError](err)
+			return pathErr.Path
+		}, Equal([]string{strconv.Itoa(i), "name"})),
+	)
 }
 
 // openNodeWithClock opens a Node on the pointer log whose storage holds samples of a
