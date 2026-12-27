@@ -71,7 +71,7 @@ raw   channel.Key?                // inputs only, §3.5
 
 // schemas/synnax/task.oracle
 Task struct { ..., tares Tare[] = [] }                    // §3.6
-Tare struct { channel, offset float64, curve curve.Curve?, time telem.TimeStamp }
+Tare struct { channel channel.Key, offset float64, input string, time telem.TimeStamp }
 ```
 
 - **The record follows `enumeration`**: It has the same project, name rule, permissions,
@@ -82,7 +82,9 @@ Tare struct { channel, offset float64, curve curve.Curve?, time telem.TimeStamp 
   `table`, and `polynomial`. Only a spec calls the one function that takes it, and no
   stable release holds it, so it becomes `Curve` in `schemas/x/curve.oracle`. The name
   `scale` would clash in Go with the package of the record, and in TypeScript with the
-  transform of pixels in `x/ts/src/spatial/scale`. It gains C++ and Python output.
+  transform of pixels in `x/ts/src/spatial/scale`. Its TypeScript output moves out of
+  that folder, and `Transform.fromScale`, which only its spec calls, goes away. It gains
+  C++ and Python output.
 - **Every scale is a record**: An input holds no typed numbers of its own. Two ways to
   scale an input would make each user ask which one to use.
 - **Units are text**: §4 names the design that gives them meaning. Until then, a deploy
@@ -99,12 +101,12 @@ pt_104 = client.scales.create(
     serial_number="88213",
     input_unit="V",
     output_unit="psi",
-    curve=sy.curve.Map(pre_scaled=(0.5, 4.5), scaled=(0, 500)),
+    curve=sy.curve.map((0.5, 4.5), (0, 500)),
 )
 sy.ni.AIVoltageChannel(port=0, channel=chamber.key, scale=pt_104.key)
 ```
 
-`Map` takes a pair for each of its bounds, which the generated type does not do today.
+`sy.curve` has one short function for each kind of curve, over the generated types.
 
 ### 3.1 The math
 
@@ -116,6 +118,10 @@ sy.ni.AIVoltageChannel(port=0, channel=chamber.key, scale=pt_104.key)
 | polynomial | Evaluates            | Evaluates                   |
 
 - A table stops because nothing says which way its curve goes on.
+- Every write of a record refuses a curve with no defined result: a map with two equal
+  readings, a table with fewer than two points or with readings that do not increase,
+  and a polynomial with no coefficients. The schema holds these rules, so the Core and
+  each client apply the same ones.
 - `x/cpp/curve` serves the Driver. `x/go/curve` serves the MQTT and Kafka tasks, which
   the Core runs. Both pass one shared file of test values.
 - The math and the tare use `float64`, then convert to the data type of the channel. On
@@ -154,25 +160,34 @@ it uses (`HashReferences` and `HashedTables` in `core/pkg/service/task/config`).
 integration adds the curve and the input unit of its scales, through one helper, as
 `device.Hash` does for devices. So an edit marks each task that uses the scale as
 changed, and a running test keeps its numbers until someone deploys. The name, the
-output unit, the serial number, and the dates are not in the hash.
+output unit, the serial number, and the dates are not in the hash. A restart of the
+Driver configures each task from what is saved, as it does today for every setting, so
+it counts as a deploy.
 
 ### 3.3 The form
 
 The **Scaling** section of an input holds a scale picker, and under it the fields of the
 scale that is picked. These fields edit the record, as the ICD fields of a task do. The
 section shows "Used by N tasks" when others use it, and the live reading and value when
-the channels of the task carry them. It is in every read form. HBK catman is the
-reference: its channel list shows the sensor and the zero value beside each reading.
+the channels of the task carry them. It is in every read form. The reference is the
+channel list of HBK's test software, which shows the sensor and the zero value beside
+each reading.
 
-- **New scale** makes a record in place, named after the channel. The Console deletes it
-  again when the user picks another before an edit.
+- **New scale** makes a record in place, named after the channel. The form saves as the
+  user types, so the input uses the record at once, and a closed form leaves no stray
+  one. When the input stops using a scale that nobody edited, because the user picks
+  another, turns scaling off, or removes the input, the Console deletes it.
 - The Library lists scales with their unit, serial number, and due date. Search finds a
   scale by its serial number.
 - A date past due shows a warning in the Library and in the form. It never blocks a
   deploy.
 - The Core refuses to delete a scale that a task uses, and lists the tasks.
 
-`docs/agents/ux/shared-items.md` gains the rule that a scale is edited inline.
+This breaks a rule of `docs/agents/ux/shared-items.md`: a create in a field that needs
+more than a name is a draft until **Create**. A scale mostly belongs to one sensor, and
+its numbers sit in the input today, so a draft would put a dialog between the user and
+four numbers. The cost is the cleanup above. The file gains the exception and its
+reason.
 
 ### 3.4 NI
 
@@ -189,7 +204,10 @@ has a place for its correction and its dates too.
 **Ranges.** `MinMaxVal.range` is "in scaled units" today, so its meaning changes when a
 user adds a scale. It becomes a range in the unit of the reading, such as volts. On a
 simulated PXIe-4303, both forms picked the same hardware range for each curve and signal
-size that was tried. The limits of RFC 0110 then apply to scaled inputs too.
+size that was tried. The limits of RFC 0110 then apply to scaled inputs too. Outputs
+share the struct, but DAQmx still scales them until phase 5. So the range of a scaled
+output stays in the unit of its command until then, and phase 5 moves it to volts or
+amperes.
 
 **Before phase 3 merges**: A cRIO runs 32 inputs at 10 kHz with a polynomial of degree
 5, and the math takes at most 2% of one core.
@@ -216,15 +234,26 @@ default is the name of the input's channel with `_raw`, in the same folder.
 A tare is the lasting result of a command, so the task holds it outside its config. A
 deploy, a copy, and a config file do not carry it, and it never marks a task as changed.
 
-- The Driver averages one frame, as today, applies the offset, and writes the entry
-  through a new route of the task service. The Core ignores `tares` on any other write,
-  as it does `config_hash`, and a new task starts with none. When the write fails, the
-  tare still applies, and the task warns that a restart will lose it.
+- The Driver averages one frame, as today, and writes the entry through a new route of
+  the task service. It applies the offset only after the write succeeds, and off the
+  read loop, so a slow Core never delays a sample. When the write fails, the command
+  answers with the error and the old tare stays, so the Core always holds the tare that
+  runs.
+- The Core ignores `tares` on any other write, as it does `config_hash`, and a new task
+  starts with none. Every write of a task reads and writes it in one Gorp transaction.
+  Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an edit of a scale
+  or a name cannot write old entries back.
 - A deploy reads the entries with the task and applies them from the first sample.
 - `tares` is a list with one entry for each channel, and not a map, because a map key
   cannot carry the link to its channel.
-- An entry holds the curve that it was taken through. When a deploy brings another
-  curve, the offset has no meaning, so the Driver removes the entry.
+- `input` is a hash of all that makes the value before the tare: the settings of the
+  input, such as its port, type, and units, the ICD field that it reads, and its curve.
+  The names, the raw channel, and the settings of other inputs are not in it. When a
+  deploy or a restart finds another hash, the offset has no meaning. The new instance
+  does not apply the entry, and removes it once it has replaced the old one
+  (`driver/task/manager.cpp`), so a build that fails removes nothing. The task warns
+  which channels lost their tare. An upgrade that adds a setting to an input can do this
+  too.
 - `clear_tare` removes entries. A second tare replaces the first.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A
   schematic does not show it.
@@ -236,11 +265,13 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
 NI and LabJack analog outputs take the same scale, used backwards: the command is in
 psi, and the device gets volts. The state channel still echoes the command.
 
-A `linear` curve, a `map`, and a `table` invert exactly. A `polynomial` inverts by
-bisection inside the range of the output. The deploy refuses a curve that does not only
-rise or only fall over that range, because one command would then match two voltages. NI
-keeps a second list of coefficients for the reverse direction today, which nothing
-checks against the first list. It goes away.
+The deploy refuses a curve that does not only rise or only fall over the range of the
+output, because one command would then match two voltages, or none. That covers each
+kind: a slope of zero, a map onto one value, a table that turns back, and a polynomial
+with a peak in the range. The other `linear`, `map`, and `table` curves invert exactly,
+and a `polynomial` inverts by bisection inside the range. NI keeps a second list of
+coefficients for the reverse direction today, which nothing checks against the first
+list. It goes away.
 
 ### 3.8 Migration
 
@@ -259,10 +290,12 @@ too.
 - **Units**: `input_unit` is the unit that the input reads in. An NI scale names that
   unit again, and DAQmx uses the one of the scale. So the input takes it, and the curve
   keeps the numbers that the user typed.
-- **Ranges**: Each NI bound goes back through the curve. NI polynomials use their
-  reverse coefficients, as DAQmx does. A curve with no inverse gives the widest range
-  that the device lists. With no list, a voltage input takes ±10 V, since its default of
-  0 to 1 V would cut the signal, and any other input takes the default of its type.
+- **Ranges**: Each NI bound goes back through the curve, for inputs in phase 3 and for
+  outputs in phase 5. A curve that falls swaps the two bounds, so the step sorts them.
+  NI polynomials use their reverse coefficients, as DAQmx does. A curve with no inverse
+  gives the widest range that the device lists. With no list, a voltage input takes ±10
+  V, since its default of 0 to 1 V would cut the signal, and any other input takes the
+  default of its type.
 - **Bridge types**: The calibration becomes the curve. A bridge type can give its value
   in another unit than its calibration, such as lb from N, so that factor goes into the
   curve too. It can also have a custom scale. The two become one curve. This is exact
@@ -292,21 +325,23 @@ outputs until phase 5, so no input ever has two settings. Phases 6 and 7 wait fo
 3: while DAQmx scales an input, the Driver never sees its reading, and a change of its
 scale would not clear a tare.
 
-- **Specs**: Shared test values for each curve cover its ends, NaN, and an inverse. The
-  migration specs start from data of 0.62.1: each curve on NI, LabJack, and EtherCAT,
-  each bridge type, two scales on one input, an output whose two lists of coefficients
-  disagree, and an old task file. Phase 2 scales a reading of 2.5 V into an integer
-  channel. Phase 7 restarts a Driver in the middle of a tare.
+- **Specs**: Shared test values for each curve cover its ends, NaN, an inverse, and a
+  curve that falls. The migration specs start from data of 0.62.1: each curve on NI,
+  LabJack, and EtherCAT, a curve that falls with a range, each bridge type, two scales
+  on one input, an output whose two lists of coefficients disagree, and an old task
+  file. Phase 2 scales a reading of 2.5 V into an integer channel. Phase 7 restarts a
+  Driver in the middle of a tare, fails the write of a second tare, moves a tared
+  channel to another port, and fails a deploy that brings a new curve.
 - **Hardware**: Phases 3, 4, and 5 pass on the NI station first. Phase 5 also shows that
   a command past the range never gives more volts than it does on `main`, since a map no
   longer stops at its ends.
 
-| Phase | Scope                                        | Touches                                                                                                                                                                                                               | Depends on |
-| ----- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add scales to the Library                    | `schemas`, `x/go/curve`, `x/ts/src/curve`, `x/cpp/curve`, `x/py/x/curve`, `core/pkg/service/scale`, `core/pkg/api/scale`, `core/pkg/transport`, `client`, `pluto/src/scale`, `console/src/feature/scale`, `site/docs` | -          |
-| 2     | Use a Library scale on every input but NI    | `schemas/synnax`, `x/cpp/curve`, `x/go/curve`, `driver/common`, `driver/transform`, `driver`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `docs/agents`, `site/docs`           | 1          |
-| 3     | Scale NI inputs in the Driver, not in DAQmx  | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                 | 2          |
-| 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                 | 3          |
-| 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                      | 3          |
-| 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                     | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/transform`, `driver/common`, `console/src/platform/task`, `site/docs`                                         | 3          |
+| Phase | Scope                                        | Touches                                                                                                                                                                                                                                                | Depends on |
+| ----- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Add scales to the Library                    | `schemas`, `x/go/curve`, `x/ts/src`, `x/cpp/curve`, `x/py/x/curve`, `lyra/src`, `core/pkg/service/scale`, `core/pkg/api/scale`, `core/pkg/transport`, `client`, `pluto/src/scale`, `console/src/feature/scale`, `console/src/app/library`, `site/docs` | -          |
+| 2     | Use a Library scale on every input but NI    | `schemas/synnax`, `x/cpp/curve`, `x/go/curve`, `driver/common`, `driver/transform`, `driver`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `docs/agents`, `site/docs`                                            | 1          |
+| 3     | Scale NI inputs in the Driver, not in DAQmx  | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 2          |
+| 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
+| 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
+| 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/transform`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                          | 3          |
