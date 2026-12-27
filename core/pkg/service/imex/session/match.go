@@ -123,13 +123,13 @@ func (r *unitRecord) filePath() string {
 	return p
 }
 
-// folderScope returns the type that tells apart the folders of records of type t. The
-// views of a project share their folders.
+// folderScope returns the type that tells apart the folders of records of type t, or
+// the zero type when no folder holds one. All views share their folders.
 func folderScope(t resource.Type) resource.Type {
-	if group.InProject(t) {
-		return resource.TypeProject
+	if t == resource.TypeArc {
+		return t
 	}
-	return t
+	return group.ScopeOf(t)
 }
 
 // quoted returns text that is equal only for equal names.

@@ -181,6 +181,11 @@ func moves() svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action
 		New: func(name string, p project.Key) *lineplot.LinePlot {
 			return new(defaults.Fill(lineplot.LinePlot{Name: name, Project: &p}))
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *lineplot.LinePlot {
+			return new(defaults.Fill(
+				lineplot.LinePlot{Name: name, Group: &g, Project: p},
+			))
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,

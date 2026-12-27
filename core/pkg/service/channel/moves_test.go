@@ -144,7 +144,7 @@ var _ = Describe("Moves", func() {
 		}
 	}
 
-	svctestutil.DescribeTieredMoves("channel", "channels", moves)
+	svctestutil.DescribeAppliedMoves("channel", "channels", moves)
 	svctestutil.ItKeepsConcurrentMoves("channel", moves)
 
 	Describe("Place", func() {

@@ -318,12 +318,13 @@ func (w *writer) place(rec fileRecord, opts *imex.ImportOptions) error {
 		opts.Directory = in
 		return err
 	}
-	if !group.InProject(rec.typ) && !group.Tiered(rec.typ) {
+	scope := folderScope(rec.typ)
+	if scope == "" {
 		return errors.Wrapf(
 			validate.ErrValidation, "a %s cannot be in a folder", rec.typ,
 		)
 	}
-	in, err := w.group(folderScope(rec.typ), rec.folders)
+	in, err := w.group(scope, rec.folders)
 	if err != nil {
 		return err
 	}

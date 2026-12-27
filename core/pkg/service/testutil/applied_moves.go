@@ -27,42 +27,12 @@ import (
 )
 
 // DescribeAppliedMoves describes the moves that an apply of a set or a remove of the
-// group or the project of an entry makes, for a service whose groups each sit under a
-// project. noun names one entry in the spec text, and nouns names more than one. moves
-// runs before each spec, after the suite setup.
+// group or the project of an entry makes, and the moves of its group, between projects
+// and between a project and Global. noun names one entry in the spec text, and nouns
+// names more than one. moves runs before each spec, after the suite setup.
 func DescribeAppliedMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	noun, nouns string,
 	moves func() Moves[K, E, A, W],
-) bool {
-	ginkgo.GinkgoHelper()
-	return describeMoves(noun, nouns, moves, func(s *appliedMoves[K, E, A, W]) {
-		s.itBecomesGlobal()
-		s.itNeedsProjectOfGroup()
-	})
-}
-
-// DescribeTieredMoves describes the same moves as DescribeAppliedMoves for a service
-// whose entries can be Core-wide, and the moves between a project and the Core-wide
-// part.
-func DescribeTieredMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
-	noun, nouns string,
-	moves func() Moves[K, E, A, W],
-) bool {
-	ginkgo.GinkgoHelper()
-	return describeMoves(noun, nouns, moves, func(s *appliedMoves[K, E, A, W]) {
-		s.itBecomesGlobal()
-		s.itMovesBetweenTiers()
-		s.itRejectsMissingProjects()
-		s.itMovesGroupsBetweenTiers()
-		s.itCreatesInTierOfGroup()
-		s.itDeletesWithProject()
-	})
-}
-
-func describeMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
-	noun, nouns string,
-	moves func() Moves[K, E, A, W],
-	more func(*appliedMoves[K, E, A, W]),
 ) bool {
 	ginkgo.GinkgoHelper()
 	s := &appliedMoves[K, E, A, W]{noun: noun, nouns: nouns}
@@ -77,7 +47,12 @@ func describeMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 		s.itMovesOutOfGroups()
 		s.itRejectsGroups()
 		s.itMovesWithGroups()
-		more(s)
+		s.itBecomesGlobal()
+		s.itMovesBetweenTiers()
+		s.itRejectsMissingProjects()
+		s.itMovesGroupsBetweenTiers()
+		s.itCreatesInTierOfGroup()
+		s.itDeletesWithProject()
 	})
 }
 
@@ -282,37 +257,6 @@ func (s *appliedMoves[K, E, A, W]) itBecomesGlobal() {
 	)
 }
 
-// itNeedsProjectOfGroup adds the specs of a group that is in no project.
-func (s *appliedMoves[K, E, A, W]) itNeedsProjectOfGroup() {
-	ginkgo.GinkgoHelper()
-	ginkgo.It(
-		"Should reject a group under no project",
-		func(ctx ginkgo.SpecContext) {
-			// The writer refuses a project group with no parent, so the spec stores
-			// one as a v0.62 Core did.
-			top := group.Group{
-				Key:   uuid.New(),
-				Name:  "top",
-				Scope: resource.TypeProject,
-			}
-			gomega.Expect(gorp.WrapWriter[group.Key, *group.Group](s.m.DB).
-				Set(ctx, &top)).To(gomega.Succeed())
-			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(top.Key))).Error().
-				To(gomega.MatchError(s.m.underNoProject()))
-			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())
-		},
-	)
-	ginkgo.It(
-		"Should reject a group move that leaves a "+s.noun+" under no project",
-		func(ctx ginkgo.SpecContext) {
-			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(s.g.Key))).
-				To(gomega.BeEmpty())
-			gomega.Expect(s.m.MoveGroups(ctx, s.m.DB, []group.Key{s.g.Key}, nil)).
-				To(gomega.MatchError(s.m.underNoProject()))
-		},
-	)
-}
-
 // itMovesBetweenTiers adds the specs of an entry that moves between a project and the
 // Core-wide part.
 func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
@@ -405,7 +349,11 @@ func (s *appliedMoves[K, E, A, W]) itMovesGroupsBetweenTiers() {
 				To(gomega.BeEmpty())
 			rack := resource.ID{Type: resource.TypeRack, Key: "1"}
 			gomega.Expect(s.m.MoveGroups(ctx, s.m.DB, []group.Key{s.g.Key}, &rack)).
-				To(gomega.MatchError(s.m.underNoProject()))
+				To(gomega.MatchError(fmt.Sprintf(
+					"group: a %s sits only in a group with no parent or under a "+
+						"project: validation error",
+					s.m.Resource,
+				)))
 		},
 	)
 }
@@ -480,7 +428,7 @@ func (m Moves[K, E, A, W]) createGroupIn(
 	g := group.Group{
 		Name:   uuid.New().String(),
 		Parent: new(project.ResourceID(p)),
-		Scope:  m.groupScope(),
+		Scope:  group.ScopeOf(m.Resource),
 	}
 	m.createGroup(ctx, &g)
 	return g
@@ -488,7 +436,7 @@ func (m Moves[K, E, A, W]) createGroupIn(
 
 func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group {
 	ginkgo.GinkgoHelper()
-	g := group.Group{Name: uuid.New().String(), Scope: m.groupScope()}
+	g := group.Group{Name: uuid.New().String(), Scope: group.ScopeOf(m.Resource)}
 	m.createGroup(ctx, &g)
 	return g
 }
@@ -523,11 +471,4 @@ func (m Moves[K, E, A, W]) tryApply(
 		return err
 	})
 	return added, err
-}
-
-func (m Moves[K, E, A, W]) underNoProject() string {
-	return fmt.Sprintf(
-		"group: a %s sits only in a group under a project: validation error",
-		m.Resource,
-	)
 }

@@ -39,6 +39,9 @@ func moves() svctestutil.Moves[log.Key, *log.Log, log.Action, log.Writer] {
 		New: func(name string, p project.Key) *log.Log {
 			return new(defaults.Fill(log.Log{Name: name, Project: &p}))
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *log.Log {
+			return new(defaults.Fill(log.Log{Name: name, Group: &g, Project: p}))
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
