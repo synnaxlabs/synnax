@@ -35,7 +35,13 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { createVirtualChannel } from "@/feature/channel/testutil";
+import {
+  createFailedCalculation,
+  createProgram,
+  createVirtualChannel,
+  programText,
+  readProgram,
+} from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
@@ -204,33 +210,6 @@ const createRead = async (ports: [channel.Channel, string][]): Promise<Read> => 
   return { device, tsk };
 };
 
-/**
- * Creates a calculation whose input is deleted, and waits for the error status that
- * the Core then writes to it.
- * @returns the output channel of the calculation and the description of its status.
- */
-const createFailedCalculation = async (): Promise<{
-  output: channel.Channel;
-  description: string;
-}> => {
-  const source = await createVirtualChannel(client);
-  const calc = await client.calculations.create({
-    name: uniqueName("calc"),
-    expression: `return ${source.name} * 2`,
-  });
-  await client.channels.delete(source.key);
-  const description = await waitFor(async () => {
-    const { status } = await client.calculations.retrieve({
-      key: calc.key,
-      includeStatus: true,
-    });
-    expect(status?.variant).toEqual("error");
-    expect(status?.description).toBeTruthy();
-    return status?.description ?? "";
-  });
-  return { output: await client.channels.retrieve(calc.output), description };
-};
-
 /** @returns the name of each channel in the list, in order. */
 const listed = (): (string | null)[] =>
   within(screen.getByRole("list", { name: "Channels" }))
@@ -267,6 +246,15 @@ const isAbove = (a: Element, b: Element): boolean =>
 
 const checkboxOf = async (ch: channel.Channel): Promise<HTMLInputElement> =>
   within(await findLine(ch)).getByRole<HTMLInputElement>("checkbox");
+
+/** Renames the channel from the menu of its line, and returns the new name. */
+const renameLine = async (ch: channel.Channel): Promise<string> => {
+  fireEvent.contextMenu(await findLine(ch));
+  fireEvent.click(await screen.findByText("Rename"));
+  const name = uniqueName("renamed");
+  commitTextEdit(await awaitTextEditingElement(), name);
+  return name;
+};
 
 describe("channel explorer", () => {
   describe("group by folder", () => {
@@ -652,7 +640,7 @@ describe("channel explorer", () => {
 
     it("should show the other values when a calculation on screen fails", async () => {
       const ch = await createSampled(42.25);
-      const { output } = await createFailedCalculation();
+      const { output } = await createFailedCalculation(client);
       await renderExplorer(await createViewOf("none", [ch, output]));
       expect(await within(await findLine(ch)).findByText("42.3")).toBeVisible();
     });
@@ -765,10 +753,7 @@ describe("channel explorer", () => {
     it("should rename a channel from the context menu of its line", async () => {
       const { inner, alpha } = await createGrouped();
       await renderExplorer(await createView("none", { within: [inner.key] }));
-      fireEvent.contextMenu(await screen.findByRole("listitem", { name: alpha.name }));
-      fireEvent.click(await screen.findByText("Rename"));
-      const name = uniqueName("renamed");
-      commitTextEdit(await awaitTextEditingElement(), name);
+      const name = await renameLine(alpha);
       await expect
         .poll(async () => (await client.channels.retrieve(alpha.key)).name)
         .toBe(name);
@@ -776,17 +761,9 @@ describe("channel explorer", () => {
 
     it("should ask before a rename edits a program that names the channel", async () => {
       const ch = await createVirtualChannel(client);
-      const raw = (name: string) => `func a() f64 {\n    return ${name}\n}`;
-      const program = await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: { mode: "text", text: { raw: raw(ch.name) } },
-      });
+      const program = await createProgram(client, ch.name);
       await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
-      fireEvent.contextMenu(await screen.findByRole("listitem", { name: ch.name }));
-      fireEvent.click(await screen.findByText("Rename"));
-      const name = uniqueName("renamed");
-      commitTextEdit(await awaitTextEditingElement(), name);
+      const name = await renameLine(ch);
       const dialog = await screen.findByRole("dialog");
       await within(dialog).findByText(`Rename channel ${ch.name} to ${name}`);
       await waitFor(() =>
@@ -795,26 +772,15 @@ describe("channel explorer", () => {
       fireEvent.click(findLastButton("Rename"));
       await waitFor(async () => {
         expect((await client.channels.retrieve(ch.key)).name).toBe(name);
-        const { source } = await client.arcs.retrieve(program.key);
-        expect(source.mode === "text" ? source.text.raw : null).toBe(raw(name));
+        expect(await readProgram(client, program)).toBe(programText(name));
       });
     });
 
     it("should show the old name again when the user cancels a rename", async () => {
       const ch = await createVirtualChannel(client);
-      await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() f64 {\n    return ${ch.name}\n}` },
-        },
-      });
+      await createProgram(client, ch.name);
       await renderExplorer(await createView("none", { key: { in: [ch.key] } }));
-      fireEvent.contextMenu(await screen.findByRole("listitem", { name: ch.name }));
-      fireEvent.click(await screen.findByText("Rename"));
-      const name = uniqueName("renamed");
-      commitTextEdit(await awaitTextEditingElement(), name);
+      const name = await renameLine(ch);
       await screen.findByRole("region", { name: "Text edited to the new name" });
       fireEvent.click(findLastButton("Cancel"));
       const line = await screen.findByRole("listitem", { name: ch.name });
@@ -825,7 +791,7 @@ describe("channel explorer", () => {
 
   describe("status", () => {
     it("should show the message and description of a calculation's status", async () => {
-      const { output, description } = await createFailedCalculation();
+      const { output, description } = await createFailedCalculation(client);
       await renderExplorer(await createView("none"));
       search(output.name);
       await findLine(output);
@@ -845,7 +811,7 @@ describe("channel explorer", () => {
     });
 
     it("should show a calculated channel with no status to a reader that cannot read the calculation", async () => {
-      const { output } = await createFailedCalculation();
+      const { output } = await createFailedCalculation(client);
       const reader = await createTestClientWithGrants(client, {
         retrieve: [
           channel.TYPE_RESOURCE_ID,

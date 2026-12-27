@@ -555,7 +555,7 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(svc.Resources().Search(
 				ctx,
 				tx,
-				search.Query[resource.ID]{Term: "boiler", Limit: 10},
+				search.Query[resource.ID]{Term: c.Name, Limit: 10},
 			))
 			Expect(res.Keys).To(ContainElement(c.ResourceID()))
 		})

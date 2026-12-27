@@ -45,21 +45,37 @@ const isEmpty = (nozzles?: Nozzles): boolean =>
 export const placed = (nozzles?: Nozzles): Readonly<Nozzles> =>
   isEmpty(nozzles) ? DEFAULTS : (nozzles as Nozzles);
 
+export interface AddParams {
+  /** tank is the key of the tank's node. */
+  tank: string;
+  config: schematic.TankNodeConfig;
+  /** held holds the keys of the tank's handles that hold a pipe. */
+  held: ReadonlySet<string>;
+  /** key is the key of the new nozzle. */
+  key: string;
+  nozzle: schematic.Nozzle;
+}
+
 /**
- * add returns the nozzles a tank stores once it gets nozzle under key. The first
- * nozzle of a tank also keeps each default point that holds a pipe, under its key, so
- * no pipe comes loose. held holds the keys of the tank's handles that hold a pipe.
+ * add returns the actions that store a new nozzle on a tank. The first nozzle of a tank
+ * also keeps each default point that holds a pipe, under its key, so no pipe comes
+ * loose.
  */
-export const add = (
-  nozzles: Nozzles | undefined,
-  held: ReadonlySet<string>,
-  key: string,
-  nozzle: schematic.Nozzle,
-): Nozzles => {
-  const kept = isEmpty(nozzles)
+export const add = ({
+  tank,
+  config,
+  held,
+  key,
+  nozzle,
+}: AddParams): schematic.Action[] => {
+  const kept = isEmpty(config.nozzles)
     ? Object.fromEntries(Object.entries(DEFAULTS).filter(([k]) => held.has(k)))
-    : nozzles;
-  return { ...kept, [key]: nozzle };
+    : config.nozzles;
+  return schematic.setChanged({
+    key: tank,
+    base: config,
+    next: { ...config, nozzles: { ...kept, [key]: nozzle } },
+  });
 };
 
 type Outline = Pick<

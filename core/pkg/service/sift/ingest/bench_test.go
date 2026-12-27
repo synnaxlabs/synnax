@@ -72,7 +72,6 @@ func openBenchEnv(b *testing.B) benchEnv {
 	calcs := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
-		Framer:  node.Framer,
 	}))
 	graph := MustSucceed(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,

@@ -32,6 +32,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     sockets: list[Socket]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -47,22 +48,31 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, sockets: Socket) -> Socket: ...
+    def create(self, sockets: Socket, *, rename_if_taken: bool = ...) -> Socket: ...
 
     @overload
-    def create(self, sockets: list[Socket]) -> list[Socket]: ...
+    def create(
+        self, sockets: list[Socket], *, rename_if_taken: bool = ...
+    ) -> list[Socket]: ...
 
-    def create(self, sockets: Socket | list[Socket]) -> Socket | list[Socket]:
+    def create(
+        self, sockets: Socket | list[Socket], *, rename_if_taken: bool = False
+    ) -> Socket | list[Socket]:
         """Creates sockets. The Core gives each new socket a disabled status, since
         nothing monitors a UDP socket.
 
         :param sockets: The sockets to create.
+        :param rename_if_taken: Whether a socket whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored sockets, without their statuses.
         :raises ValidationError: If a socket is invalid, its rack does not exist, or
             another socket holds its key.
         """
         is_single = not isinstance(sockets, list)
-        req = _CreateRequest(sockets=normalize(sockets))
+        req = _CreateRequest(
+            sockets=normalize(sockets), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/udp/socket/create", req, _CreateResponse)
         return res.sockets[0] if is_single else res.sockets
 

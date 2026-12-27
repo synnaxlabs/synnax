@@ -13,6 +13,7 @@ import {
   labjack,
   PathError,
   type rack,
+  type Synnax,
   task,
 } from "@synnaxlabs/client";
 import {
@@ -63,6 +64,29 @@ const createLabJack = async (rackKey: rack.Key) =>
     connection: "LJM_ctUSB",
     model: "t7",
     ports: { model: "t7" },
+  });
+
+/** Makes the device keep the channel at a port, as a deploy of a task does. */
+const keepAtPort = async (
+  device: labjack.device.Device,
+  ports: "analog_input" | "digital_input",
+  value: Record<string, channel.Key>,
+): Promise<void> => {
+  const path = ["ports", ports];
+  await client.labjack.devices.dispatch(
+    device.key,
+    labjack.device.set({ path, value }),
+  );
+};
+
+/** Returns the client of a user who has only these actions on channels and panels. */
+const createChannelUser = async (
+  ...actions: ("retrieve" | "update")[]
+): Promise<Synnax> =>
+  await createTestClientWithPolicy(client, {
+    name: "test",
+    objects: [channel.resourceID(0), { type: "panel", key: "" }],
+    actions,
   });
 
 /** Creates a LabJack read that reads the channel at AIN0. */
@@ -212,13 +236,7 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       const rack = await client.racks.create({ name: uniqueName("rack") });
       const device = await createLabJack(rack.key);
-      await client.labjack.devices.dispatch(
-        device.key,
-        labjack.device.set({
-          path: ["ports", "digital_input"],
-          value: { DIO2: ch.key },
-        }),
-      );
+      await keepAtPort(device, "digital_input", { DIO2: ch.key });
       await renderOverview(ch.key, { items: ITEMS });
       const entry = await findEntry("Source", device.name);
       expect(entry.textContent).toContain("LabJack device");
@@ -230,13 +248,7 @@ describe("Channel.Overview", () => {
       const { device, tsk } = await createLabJackRead(ch);
       const rack = await client.racks.create({ name: uniqueName("rack") });
       const old = await createLabJack(rack.key);
-      await client.labjack.devices.dispatch(
-        old.key,
-        labjack.device.set({
-          path: ["ports", "analog_input"],
-          value: { AIN0: ch.key },
-        }),
-      );
+      await keepAtPort(old, "analog_input", { AIN0: ch.key });
       await renderOverview(ch.key, { items: ITEMS });
       const entry = await findEntry("Source", tsk.name);
       await waitFor(() => expect(entry.textContent).toContain(device.name));
@@ -249,13 +261,7 @@ describe("Channel.Overview", () => {
     it("should leave the device of its task out of Source and Used by", async () => {
       const ch = await createChannel();
       const { device, tsk } = await createLabJackRead(ch);
-      await client.labjack.devices.dispatch(
-        device.key,
-        labjack.device.set({
-          path: ["ports", "analog_input"],
-          value: { AIN0: ch.key },
-        }),
-      );
+      await keepAtPort(device, "analog_input", { AIN0: ch.key });
       const [{ uses }] = await createTestClient().channels.retrieve({
         where: { key: { eq: ch.key } },
         includeUses: true,
@@ -383,7 +389,7 @@ describe("Channel.Overview", () => {
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
     });
 
-    it("should refuse a name with a dot at its field", async () => {
+    it("should refuse a name with a dot at its field until the stored name is typed again", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       const input = await findName();
@@ -391,9 +397,12 @@ describe("Channel.Overview", () => {
       const shown =
         "Name 'tank.pressure' must hold a visible character, and no '.' or " +
         "invisible character";
-      await screen.findByText(shown);
+      const message = await screen.findByText(shown);
       expect(input.value).toBe("tank.pressure");
       expect((await read(ch.key)).name).toBe(ch.name);
+      await fill(input, ch.name);
+      await waitFor(() => expect(message).not.toBeInTheDocument());
+      expect(input.value).toBe(ch.name);
     });
 
     it("should show a taken name at its field with no plan, in the words of a new channel", async () => {
@@ -418,17 +427,6 @@ describe("Channel.Overview", () => {
       ).toBeNull();
       expect(statuses()).toEqual([]);
       expect((await read(ch.key)).name).toBe(ch.name);
-    });
-
-    it("should drop the refusal once the stored name is typed again", async () => {
-      const ch = await createChannel();
-      await renderOverview(ch.key);
-      const input = await findName();
-      await fill(input, "tank.pressure");
-      const message = await screen.findByText(/must hold a visible character/);
-      await fill(input, ch.name);
-      await waitFor(() => expect(message).not.toBeInTheDocument());
-      expect(input.value).toBe(ch.name);
     });
 
     describe("a rename that touches a calculation", () => {
@@ -603,11 +601,17 @@ describe("Channel.Overview", () => {
 
   describe("data type", () => {
     it.each([
-      ["stored", false, `Stored samples keep their data type. ${RUNNING_NOTE}`],
-      ["virtual", true, RUNNING_NOTE],
+      [
+        "stored",
+        false,
+        "float64",
+        DataType.FLOAT64,
+        `Stored samples keep their data type. ${RUNNING_NOTE}`,
+      ],
+      ["virtual", true, "Video", DataType.VIDEO, RUNNING_NOTE],
     ])(
       "should say what a new type of a %s channel changes, and save it on confirm",
-      async (_, virtual, note) => {
+      async (_, virtual, label, type, note) => {
         const ch = await client.channels.create({
           name: uniqueName("ch"),
           dataType: DataType.FLOAT32,
@@ -616,16 +620,16 @@ describe("Channel.Overview", () => {
         });
         await renderOverview(ch.key);
         await findSection("Details");
-        await pickType("float32", "float64");
+        await pickType("float32", label);
         await screen.findByText(note);
         expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "Change data type" }));
         await waitFor(async () => {
           const stored = await read(ch.key);
-          expect(stored.dataType.equals(DataType.FLOAT64)).toBe(true);
+          expect(stored.dataType.equals(type)).toBe(true);
           expect(stored.description).toBe("Kept");
         });
-        await waitFor(() => expect(typeTrigger("float64")).toBeVisible());
+        await waitFor(() => expect(typeTrigger(label)).toBeVisible());
         expect(screen.queryByText(note)).toBeNull();
       },
     );
@@ -661,17 +665,6 @@ describe("Channel.Overview", () => {
       await waitFor(() => expect(change).not.toBeInTheDocument());
     });
 
-    it("should change a channel to video", async () => {
-      const ch = await createChannel();
-      await renderOverview(ch.key);
-      await findSection("Details");
-      await pickType("float32", "Video");
-      fireEvent.click(await screen.findByRole("button", { name: "Change data type" }));
-      await waitFor(async () =>
-        expect((await read(ch.key)).dataType.equals(DataType.VIDEO)).toBe(true),
-      );
-    });
-
     it("should lock the data type of a calculated channel and say why", async () => {
       const ch = await createTestCalculatedChannel(client);
       await renderOverview(ch.key);
@@ -681,11 +674,7 @@ describe("Channel.Overview", () => {
 
     it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
       const { key } = await createTestCalculatedChannel(client);
-      const as = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0), { type: "panel", key: "" }],
-        actions: ["retrieve", "update"],
-      });
+      const as = await createChannelUser("retrieve", "update");
       expect(
         channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
       ).toBe(false);
@@ -759,11 +748,7 @@ describe("Channel.Overview", () => {
 
     it("should be read only for a user who may not update channels", async () => {
       const ch = await createChannel("Inlet pressure");
-      const as = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0), { type: "panel", key: "" }],
-        actions: ["retrieve"],
-      });
+      const as = await createChannelUser("retrieve");
       await renderOverview(ch.key, { as });
       await expectReadOnly(ch);
       expect(screen.getByText("Inlet pressure")).toBeVisible();
@@ -791,33 +776,21 @@ describe("Channel.Overview", () => {
     const queryNewest = (): Element | null =>
       document.querySelector(".console-channel-overview__newest");
 
-    const createStored = async (): Promise<channel.Channel> =>
-      await client.channels.create({
+    it.each([
+      ["show for a channel that a plot can draw", false, undefined, true],
+      ["stay out for a channel that opens in a log", true, undefined, false],
+      ["stay out for a user who may not read the data", false, "retrieve", false],
+    ] as const)("should %s", async (_, virtual, action, shown) => {
+      const ch = await client.channels.create({
         name: uniqueName("ch"),
         dataType: DataType.FLOAT32,
+        virtual,
       });
-
-    it("should show for a channel that a plot can draw", async () => {
-      await renderOverview((await createStored()).key);
+      const as = action == null ? undefined : await createChannelUser(action);
+      await renderOverview(ch.key, { as });
       await findSection("Details");
-      expect(queryNewest()).toBeVisible();
-    });
-
-    it("should stay out for a channel that opens in a log", async () => {
-      await renderOverview((await createChannel()).key);
-      await findSection("Details");
-      expect(queryNewest()).toBeNull();
-    });
-
-    it("should stay out for a user who may not read the data", async () => {
-      const as = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0), { type: "panel", key: "" }],
-        actions: ["retrieve"],
-      });
-      await renderOverview((await createStored()).key, { as });
-      await findSection("Details");
-      expect(queryNewest()).toBeNull();
+      if (shown) expect(queryNewest()).toBeVisible();
+      else expect(queryNewest()).toBeNull();
     });
   });
 

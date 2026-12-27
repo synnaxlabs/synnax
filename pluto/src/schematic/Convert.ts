@@ -15,8 +15,8 @@ import { Edge } from "@/schematic/edge";
 import { useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
+import { useMeasured } from "@/schematic/useMeasured";
 import { Synnax } from "@/synnax";
-import { Diagram as Base } from "@/vis/diagram";
 
 /**
  * Convert puts a tee at each connection point of the schematic that more than one
@@ -30,6 +30,7 @@ export const Convert = (): null => {
   const read = useRead();
   const lines = Edge.Lines.useStore("Schematic.Convert");
   const { nodesStore } = useReactFlowStoreApi();
+  const { portsOf } = useMeasured();
   const handleError = Status.useErrorHandler();
   useEffect(() => {
     if (client == null) return;
@@ -38,10 +39,6 @@ export const Convert = (): null => {
       const s = read();
       if (s == null) return false;
       const { nodeLookup } = nodesStore.getState();
-      const portsOf = (node: string): Base.Port[] => {
-        const internals = nodeLookup.get(node)?.internals;
-        return internals == null ? [] : Base.portsOf(internals);
-      };
       if (s.nodes.some((n) => nodeLookup.get(n.key)?.internals.handleBounds == null))
         return false;
       // A line that can draw lays out a frame after the symbols it joins. A line with
@@ -77,6 +74,6 @@ export const Convert = (): null => {
       if (attempt()) unsubscribe();
     });
     return unsubscribe;
-  }, [client, key, read, lines, nodesStore, handleError]);
+  }, [client, key, read, lines, nodesStore, portsOf, handleError]);
   return null;
 };
