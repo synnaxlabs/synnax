@@ -97,8 +97,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // LastName let clients from before the user record dropped them parse the response.
 type User struct {
 	user.User
-	// Username is the login name of the user's password, or empty when the user has
-	// no password.
+	// Username is the login name of the user's password. It is empty when the user has
+	// no password, and in a narrowed session, which reads no credential.
 	Username string `json:"username"`
 	// FirstName is the user's name.
 	FirstName string `json:"first_name"`
@@ -154,7 +154,7 @@ func (s *Service) Respond(
 		Session: session,
 	}
 	var err error
-	if res.User, err = s.userOf(ctx, session.Subject); err != nil {
+	if res.User, err = s.userOf(ctx, session); err != nil {
 		return CreateResponse{}, err
 	}
 	return res, nil
@@ -176,18 +176,18 @@ func (s *Service) Renew(
 	_ struct{},
 ) (RenewResponse, error) {
 	session := apiauth.GetSession(ctx)
-	u, err := s.userOf(ctx, session.Subject)
+	u, err := s.userOf(ctx, session)
 	if err != nil {
 		return RenewResponse{}, err
 	}
 	return RenewResponse{Session: session, User: u}, nil
 }
 
-func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error) {
-	if subject.Type != resource.TypeUser {
+func (s *Service) userOf(ctx context.Context, session auth.Session) (*User, error) {
+	if session.Subject.Type != resource.TypeUser {
 		return nil, nil
 	}
-	key, err := uuid.Parse(subject.Key)
+	key, err := uuid.Parse(session.Subject.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +199,11 @@ func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error
 		if err := s.user.NewRetrieve().
 			Where(user.MatchKeys(key)).
 			Entry(&u.User).
-			Exec(ctx, snap); err != nil {
+			Exec(ctx, snap); err != nil || session.Scope != nil {
 			return err
 		}
 		return errors.Skip(s.password.NewRetrieve().
-			Where(password.MatchSubjects(subject)).
+			Where(password.MatchSubjects(session.Subject)).
 			Entry(&p).
 			Exec(ctx, snap), query.ErrNotFound)
 	}); err != nil {

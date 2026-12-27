@@ -53,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Storage = override.Nil(c.Storage, other.Storage)
-	c.Key = override.Zero(c.Key, other.Key)
+	c.Key = override.UUID(c.Key, other.Key)
 	return c
 }
 
@@ -97,9 +97,8 @@ func (s *Service) Close() error { return s.table.Close() }
 // one.
 func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
 	var c Core
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Core](s.key)).
-		Entry(&c).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Core](s.key)), &c).
 		Exec(ctx, tx)
 	if errors.Is(err, query.ErrNotFound) {
 		return "", false, nil

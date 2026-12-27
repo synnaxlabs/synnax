@@ -708,13 +708,33 @@ func (w Writer) Open(
 	)
 }
 
+// maxScopeSize bounds a scope, because every access check of its session reads all of
+// it. One permission for each action on each resource type fits in it.
+const maxScopeSize = 1024
+
+func validateScope(scope Scope) error {
+	size := len(scope.Permissions)
+	for _, p := range scope.Permissions {
+		size += len(p.Types) + len(p.Actions)
+	}
+	v := validate.New()
+	v.Exec(scope.Validate)
+	v.Ternaryf(
+		"permissions",
+		size > maxScopeSize,
+		"must hold at most %d permissions, types, and actions together",
+		maxScopeSize,
+	)
+	return v.Error()
+}
+
 func (w Writer) open(
 	ctx context.Context,
 	identity Identity,
 	scope *Scope,
 ) (Session, string, error) {
 	if scope != nil {
-		if err := scope.Validate(); err != nil {
+		if err := validateScope(*scope); err != nil {
 			return Session{}, "", validate.PathedError(err, "scope")
 		}
 	}
