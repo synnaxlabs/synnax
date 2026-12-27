@@ -39,11 +39,21 @@ constexpr std::uint16_t CONNECTED_DATA_ITEM = 0xB1;
 constexpr std::uint16_t UNCONNECTED_DATA_ITEM = 0xB2;
 
 constexpr std::uint8_t GET_ATTRIBUTES_ALL = 0x01;
+constexpr std::uint8_t GET_ATTRIBUTE_LIST = 0x03;
+constexpr std::uint8_t GET_INSTANCE_ATTRIBUTE_LIST = 0x55;
 constexpr std::uint8_t FORWARD_CLOSE = 0x4E;
 constexpr std::uint8_t FORWARD_OPEN = 0x54;
 constexpr std::uint8_t LARGE_FORWARD_OPEN = 0x5B;
 /// @brief the largest connection that the plain Forward Open can ask for.
 constexpr std::size_t MAX_PLAIN_CONNECTION_SIZE = 504;
+
+constexpr std::uint8_t SYMBOL_CLASS = 0x6B;
+constexpr std::uint8_t TEMPLATE_CLASS = 0x6C;
+/// @brief the size of a path to an instance of a class.
+constexpr std::size_t INSTANCE_PATH_SIZE = 6;
+/// @brief the space between the instances of the tags in a list. A controller leaves
+/// gaps too.
+constexpr std::size_t INSTANCE_STEP = 3;
 
 const Bytes IDENTITY = {0x20, 0x01, 0x24, 0x01};
 const Bytes MESSAGE_ROUTER = {0x20, 0x02, 0x24, 0x01};
@@ -375,6 +385,43 @@ std::vector<bool> Controller::get_bits(const std::string &name) const {
     return values;
 }
 
+void Controller::list(const std::string &program, const std::vector<Symbol> &symbols) {
+    const std::scoped_lock lock(this->mu);
+    this->lists[lower(program)] = symbols;
+}
+
+void Controller::set_layout(
+    const std::uint16_t structure,
+    const std::string &name,
+    const std::vector<Symbol> &members
+) {
+    Layout layout{.members = static_cast<std::uint16_t>(members.size())};
+    std::uint32_t offset = 0;
+    for (const auto &member: members) {
+        const bool array = !member.dims.empty();
+        append(
+            layout.data,
+            static_cast<std::uint16_t>(array ? member.dims.front() : 0)
+        );
+        append(
+            layout.data,
+            static_cast<std::uint16_t>(member.type | (array ? 0x2000 : 0))
+        );
+        append(layout.data, offset);
+        offset += 4;
+    }
+    // A controller sends more about the structure after a semicolon.
+    std::string names = name + ";n" + '\0';
+    for (const auto &member: members)
+        names += member.name + '\0';
+    layout.data.insert(layout.data.end(), names.begin(), names.end());
+    // The size that the controller tells counts whole words after 23 more bytes.
+    while ((layout.data.size() + 23) % 4 != 0)
+        layout.data.push_back(0);
+    const std::scoped_lock lock(this->mu);
+    this->layouts[structure] = std::move(layout);
+}
+
 void Controller::remove(const std::string &name) {
     const std::scoped_lock lock(this->mu);
     this->tags.erase(lower(name));
@@ -672,6 +719,19 @@ Bytes Controller::dispatch(
             return reply(service, SERVICE_NOT_SUPPORTED);
         return this->multiple(in, limit);
     }
+    if (path_bytes.size() >= INSTANCE_PATH_SIZE) {
+        const auto owner = path_bytes.first(path_bytes.size() - INSTANCE_PATH_SIZE);
+        const auto end = path_bytes.last(INSTANCE_PATH_SIZE);
+        const auto instance = static_cast<std::uint16_t>(end[4] | end[5] << 8);
+        if (end[0] == 0x20 && end[2] == 0x25 && end[3] == 0x00) {
+            if (end[1] == SYMBOL_CLASS && service == GET_INSTANCE_ATTRIBUTE_LIST) {
+                const auto program = parse_path(owner);
+                return this->list_tags(program ? program->tag : "", instance, limit);
+            }
+            if (end[1] == TEMPLATE_CLASS)
+                return this->read_layout(service, instance, in, limit);
+        }
+    }
     const auto path = parse_path(path_bytes);
     if (!path.has_value()) return reply(service, PATH_SEGMENT_ERROR, {0});
     this->request_paths.push_back(path->tag + index_text(path->index));
@@ -690,6 +750,78 @@ Bytes Controller::dispatch(
         default:
             return reply(service, SERVICE_NOT_SUPPORTED);
     }
+}
+
+Bytes Controller::list_tags(
+    const std::string &program,
+    const std::uint16_t instance,
+    const std::size_t limit
+) const {
+    constexpr auto SERVICE = GET_INSTANCE_ATTRIBUTE_LIST;
+    const auto it = this->lists.find(program);
+    if (it == this->lists.end()) return reply(SERVICE, PATH_DESTINATION_UNKNOWN, {0});
+    auto out = reply(SERVICE, OK);
+    for (std::size_t i = 0; i < it->second.size(); i++) {
+        const auto &symbol = it->second[i];
+        const auto id = static_cast<std::uint32_t>((i + 1) * INSTANCE_STEP);
+        if (id < instance) continue;
+        Bytes entry;
+        append(entry, id);
+        append(
+            entry,
+            static_cast<std::uint16_t>(symbol.type | symbol.dims.size() << 13)
+        );
+        // The size of one element, which no spec reads.
+        append<std::uint16_t>(entry, 4);
+        for (std::size_t d = 0; d < 3; d++)
+            append<std::uint32_t>(entry, d < symbol.dims.size() ? symbol.dims[d] : 0);
+        append(entry, static_cast<std::uint16_t>(symbol.name.size()));
+        entry.insert(entry.end(), symbol.name.begin(), symbol.name.end());
+        if (out.size() + entry.size() > limit) {
+            out[2] = PARTIAL_TRANSFER;
+            break;
+        }
+        append(out, entry);
+    }
+    return out;
+}
+
+Bytes Controller::read_layout(
+    const std::uint8_t service,
+    const std::uint16_t structure,
+    Reader &body,
+    const std::size_t limit
+) const {
+    const auto it = this->layouts.find(structure);
+    if (it == this->layouts.end()) return reply(service, PATH_DESTINATION_UNKNOWN, {0});
+    const auto &[members, data] = it->second;
+    if (service == GET_ATTRIBUTE_LIST) {
+        auto out = reply(service, OK);
+        append<std::uint16_t>(out, 4);
+        const auto attribute = [&out](const std::uint16_t id, const auto value) {
+            append(out, id);
+            append<std::uint16_t>(out, OK);
+            append(out, value);
+        };
+        // The controller counts 23 bytes more than it sends, in 32-bit words.
+        attribute(4, static_cast<std::uint32_t>((data.size() + 23) / 4));
+        // The size of the structure and its handle, which no spec reads.
+        attribute(5, std::uint32_t{4});
+        attribute(2, members);
+        attribute(1, structure);
+        return out;
+    }
+    if (service != static_cast<std::uint8_t>(Service::READ_TAG))
+        return reply(service, SERVICE_NOT_SUPPORTED);
+    const std::size_t offset = body.next<std::uint32_t>();
+    const std::size_t size = body.next<std::uint16_t>();
+    if (body.overran()) return reply(service, NOT_ENOUGH_DATA);
+    if (offset > data.size()) return reply(service, GENERAL_ERROR, {BEYOND_END_OF_TAG});
+    const auto rest = std::min(size, data.size() - offset);
+    const auto count = std::min(rest, limit - REPLY_HEADER_SIZE);
+    auto out = reply(service, count < rest ? PARTIAL_TRANSFER : OK);
+    append(out, std::span(data).subspan(offset, count));
+    return out;
 }
 
 Bytes Controller::multiple(Reader &body, const std::size_t limit) {

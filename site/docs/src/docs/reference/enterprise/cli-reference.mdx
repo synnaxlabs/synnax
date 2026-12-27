@@ -734,10 +734,9 @@ the same code when it connects to the Core for the first time. See
 synnax cert code
 ```
 
-For a service, give its
-[certificate folder](/reference/enterprise/certificates#copy-the-ca-certificate) in
-`--certs-dir`, and run the command as an administrator. The file `ca.crt` is enough, so
-the command also works on a copy of it.
+When the Core runs as a service, the command reads the certificate folder of the
+service, so run it as an administrator. To read another folder, give it in
+`--certs-dir`. The file `ca.crt` is enough, so the command also works on a copy of it.
 
 <Divider.Divider x />
 

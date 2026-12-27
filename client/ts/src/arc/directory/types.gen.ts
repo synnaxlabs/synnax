@@ -39,7 +39,7 @@ const directoryZSchema = z.object({
   parent: keyZ.optional(),
   /**
    * project is the project that holds the directory. Absent when the directory is
-   * Core-wide.
+   * global.
    */
   project: project.keyZ.optional(),
 });

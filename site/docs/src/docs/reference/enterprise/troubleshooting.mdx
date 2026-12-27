@@ -87,7 +87,13 @@ Another program uses the port of the Core. The message names that program, or sa
 </Problem.Cause>
 <Problem.Fix>
 
-Stop that program, or start the Core on a different port in `--listen`.
+Stop that program, or give the Core another port:
+
+- **Service on Windows or macOS** -> click **Use another port** in the Synnax Core
+  window, or run `synnax service set port 9091` as an administrator.
+- **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
+  service.
+- **Core in a terminal** -> start it with another port in `--listen`.
 
 </Problem.Fix>
 </Problem.Body>

@@ -47,8 +47,9 @@ interface InfoOptions {
   version?: string;
   update?: object;
   updateBlocks?: installation.UpdateBlock[];
-  undoneVersion?: string;
-  host?: string;
+  refusedVersion?: string;
+  /** The hosts of the address, as the Core sends them. */
+  hosts?: { host: string; network_host?: string };
   backupVersion?: string;
 }
 
@@ -77,8 +78,8 @@ export const createInfo = ({
   version = "0.63.0",
   update,
   updateBlocks = [],
-  undoneVersion,
-  host = "test-cell-2",
+  refusedVersion,
+  hosts = { host: "localhost", network_host: "test-cell-2" },
   backupVersion = "0.62.1",
 }: InfoOptions = {}): object => ({
   installation: {
@@ -86,12 +87,12 @@ export const createInfo = ({
       version,
       data: "/var/lib/synnax",
       phase: "running",
-      step: "driver",
+      step: "serve",
       process: 412,
       started: String(STARTED),
       updated: String(STARTED),
       addresses: [
-        { host, port: 9090, secure: true, loopback: false, plain_loopback: false },
+        { ...hosts, port: 9090, secure: true, loopback: false, plain_loopback: false },
       ],
       activities,
       disk_full: diskFull,
@@ -100,7 +101,7 @@ export const createInfo = ({
     free_space: 120_500_000_000,
     update,
     update_blocks: updateBlocks,
-    undone_version: undoneVersion,
+    refused_version: refusedVersion,
   },
 });
 

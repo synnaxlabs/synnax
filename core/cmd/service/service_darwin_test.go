@@ -50,6 +50,7 @@ var _ = Describe("macOS service", func() {
 		}
 		_, found := MustSucceed2(service.Lookup())
 		Expect(found).To(BeFalse())
+		Expect(service.CertsDir()).To(BeEmpty())
 		Expect(service.CheckHold()).To(Succeed())
 		Expect(execute("status")).To(ContainSubstring("Status:  Not installed"))
 		Expect(execute("start")).Error().

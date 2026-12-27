@@ -48,7 +48,7 @@ func (bc *BaseChannel) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		bc.DataType = telem.NumericDataType(rawV)
+		bc.DataType = DataType(rawV)
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		rc.DataType = telem.NumericDataType(rawV)
+		rc.DataType = DataType(rawV)
 	}
 	{
 		rawV, err := r.Uint32()
@@ -243,7 +243,7 @@ func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		wc.DataType = telem.NumericDataType(rawV)
+		wc.DataType = DataType(rawV)
 	}
 	{
 		rawV, err := r.Uint32()

@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -351,6 +352,13 @@ describe("TCP server", async () => {
         key,
         id: tcp.server.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.tcp.servers, key });
     });
   });
 });

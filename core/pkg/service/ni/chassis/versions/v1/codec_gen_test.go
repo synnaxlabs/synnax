@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
@@ -45,6 +46,7 @@ var _ = Describe("Codec", func() {
 				ResourceName: "test_5",
 				Model:        "test_6",
 				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 			Entry("zero values", v1.Chassis{
 				Key:          uuid.Nil(),
@@ -54,6 +56,7 @@ var _ = Describe("Codec", func() {
 				ResourceName: "",
 				Model:        "",
 				Group:        nil,
+				Project:      nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -72,6 +75,7 @@ func BenchmarkEncodeDecodeChassis(b *testing.B) {
 		ResourceName: "test_5",
 		Model:        "test_6",
 		Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -98,6 +102,7 @@ func FuzzDecodeChassis(f *testing.F) {
 			ResourceName: "test_5",
 			Model:        "test_6",
 			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -114,6 +119,7 @@ func FuzzDecodeChassis(f *testing.F) {
 			ResourceName: "",
 			Model:        "",
 			Group:        nil,
+			Project:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

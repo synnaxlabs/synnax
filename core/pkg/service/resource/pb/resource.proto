@@ -67,6 +67,7 @@ enum Type {
   TYPE_RTSP_CAMERA = 47;
   TYPE_VIDEO = 48;
   TYPE_LOGIX_CONTROLLER = 49;
+  TYPE_COMMIT = 50;
 }
 
 // ID is a unique identifier for a Resource. An example:

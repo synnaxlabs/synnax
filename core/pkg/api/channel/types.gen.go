@@ -65,6 +65,8 @@ type Channel struct {
 	// Calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
 	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
+	// Project is the project that holds the channel. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -163,7 +165,7 @@ type RetrieveRequest struct {
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
 	// Project is the project to read each path of the where in, and each name of a
-	// strict where: from the top of the project and of the Core-wide part. An absent
+	// strict where: from the top of the project and of the Global tier. An absent
 	// project reads them in every project. A project that does not exist fails as not
 	// found.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`

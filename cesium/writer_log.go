@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -395,8 +394,8 @@ func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
 // and the channels of cfg and is not open yet, against the samples of source when it is
 // not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
-// no start. It holds db.mu only while it reads the channels of cfg, since the open of
-// the state writer can wait.
+// no start. It holds the lock of the keys only while it reads the channels of cfg,
+// since the open of the state writer can wait.
 func (db *DB) newLogGroup(
 	cfg WriterConfig,
 	i int,
@@ -536,12 +535,12 @@ func (db *DB) readLogChannels(
 	}, nil
 }
 
-// checkWriterKeys checks under db.mu that cfg gives a type for each of its keys, and
-// for its clock unless noClock, and that no key is in a delete or in a directory that
-// Open skipped. It returns ErrDBClosed when db is closed.
+// checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
+// its keys, and for its clock unless noClock, and that no key is in a delete or in a
+// directory that Open skipped. It returns ErrDBClosed when db is closed.
 func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -552,8 +551,8 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
-			return db.noChannelError(key)
+		if err := db.engine.usable(key); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -620,7 +619,7 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = e.partClocks(ch, telem.TimeRangeZero)
+			parted, err = e.partClocks(ch)
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = e.partClocks(ch, telem.TimeRangeMax)
 			}
@@ -770,7 +769,7 @@ func (w *logWriter) resume(
 	seg state.Segment,
 ) (failed string, err error) {
 	key := lk.ch.Key
-	h, err := w.e.budget.OpenHeld(w.e.fs, names.Segment(key, seg.ID))
+	h, err := w.e.files.reopen(key, seg.ID)
 	if err != nil {
 		return "file cannot be opened", err
 	}
@@ -779,7 +778,7 @@ func (w *logWriter) resume(
 		failed = "writer cannot start"
 		sw, err = segment.NewWriter(h, w.segmentConfig(lk, seg.ID))
 	} else {
-		c := w.e.committed(key, seg)
+		c := w.e.files.committed(key, seg)
 		var (
 			from  int64
 			short bool
@@ -805,7 +804,7 @@ func (w *logWriter) resume(
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
 	return segment.Config{
-		DB:       w.e.db,
+		DB:       w.e.files.db,
 		ID:       id,
 		DataType: uint8(lk.code),
 		Clock:    w.clock,
@@ -1364,7 +1363,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			}
 			lk.newDir = false
 		}
-		h, err := w.e.budget.CreateHeld(w.e.fs, names.Segment(lk.ch.Key, id))
+		h, err := w.e.files.create(lk.ch.Key, id)
 		if err != nil {
 			return err
 		}
@@ -2379,11 +2378,11 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 
 // syncHandles syncs the segment files of hs and names the channel of each that fails.
 func syncHandles(e *engine, hs []keyedHandle) error {
-	files := make([]*segment.Handle, len(hs))
+	handles := make([]*segment.Handle, len(hs))
 	for i, s := range hs {
-		files[i] = s.h
+		handles[i] = s.h
 	}
-	errs := e.budget.SyncEach(files)
+	errs := e.files.syncEach(handles)
 	for i, err := range errs {
 		errs[i] = channel.Wrap(hs[i].key, err)
 	}

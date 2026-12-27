@@ -70,7 +70,7 @@ describe("visualizations toolbar", () => {
       project: open.key,
       name: uniqueName("schematic"),
     });
-    const elsewhere = await client.lineplots.create({
+    const elsewhere = await client.linePlots.create({
       project: other.key,
       name: uniqueName("plot"),
     });

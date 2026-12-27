@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -392,6 +393,13 @@ describe("OPC UA server", async () => {
         key,
         id: opcua.server.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.opcua.servers, key });
     });
   });
 });

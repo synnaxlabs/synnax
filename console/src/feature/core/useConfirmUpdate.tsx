@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { ReactElement } from "react";
 
@@ -27,20 +27,6 @@ interface ConfirmUpdateParams extends ActivitiesProps {
   waiting: boolean;
 }
 
-const describe = (
-  from: string,
-  to: string,
-  activities: installation.Activity[],
-): installation.Prompt => {
-  const { message, detail } = installation.describeUpdate(
-    Version.format(from),
-    Version.format(to),
-  );
-  if (activities.length === 0) return { message, detail };
-  const interrupted = `An update now interrupts ${installation.countRecordings(activities)}.${installation.describeLeftStopped(activities)}`;
-  return { message, detail: `${interrupted} ${detail}` };
-};
-
 const ConfirmUpdate = ({
   close,
   from,
@@ -50,7 +36,11 @@ const ConfirmUpdate = ({
 }: Modals.ContentProps<ConfirmUpdateParams, When>): ReactElement => {
   // A recording can start, and the disk can fill, while the question is open.
   const { activities, diskFull } = useInfo()?.state ?? initial;
-  const { message, detail } = describe(from, to, activities);
+  const { message, detail } = installation.describeUpdate(
+    Version.format(from),
+    Version.format(to),
+    activities,
+  );
   const interrupts = activities.length > 0;
   const canWait = interrupts && !waiting;
   const now = {
@@ -64,9 +54,7 @@ const ConfirmUpdate = ({
       message={message}
       description={detail}
       alternative={canWait ? { ...now, onClick: () => close("now") } : undefined}
-      confirm={
-        canWait ? { label: "Update when nothing records", variant: "success" } : now
-      }
+      confirm={canWait ? { label: "After recording", variant: "success" } : now}
       onConfirm={() => close(canWait ? "idle" : "now")}
       onCancel={() => close()}
     >

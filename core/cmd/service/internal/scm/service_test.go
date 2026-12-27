@@ -205,6 +205,7 @@ var _ = Describe("Service", func() {
 			) {
 				calls := 0
 				cleanUp = func(context.Context) error {
+					GinkgoHelper()
 					calls++
 					Expect(service.Binary()).Error().
 						To(MatchError(scm.ErrNotInstalled))
@@ -533,7 +534,7 @@ var _ = Describe("Service", func() {
 				Expect(service.TurnOn(t)).To(Succeed())
 				Expect(service.StartType()).To(Equal(t))
 				Expect(service.Off()).To(BeFalse())
-				Expect(launch.Hold(stateDir, service)).To(Succeed())
+				Expect(launch.Hold(stateDir, "ana", service)).To(Succeed())
 				Expect(service.Off()).To(BeTrue())
 				Expect(service.Start()).To(MatchError(windows.ERROR_SERVICE_DISABLED))
 				Expect(service.StartType()).To(Equal(installation.StartTypeManual))
@@ -554,7 +555,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			writeConfig(validConfig)
-			Expect(launch.Hold(stateDir, service)).To(Succeed())
+			Expect(launch.Hold(stateDir, "ana", service)).To(Succeed())
 			record := MustSucceed(windows.CreateFile(
 				MustSucceed(windows.UTF16PtrFromString(
 					filepath.Join(stateDir, "hold.json"),

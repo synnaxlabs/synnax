@@ -582,7 +582,7 @@ class Synnax(framer.Client):
     @_Lazy
     def serial(self) -> serial_.Client:
         """The clients of the serial resources in the Core."""
-        return serial_.Client(client=self._transport.unary)
+        return serial_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def sift(self) -> sift_.Client:

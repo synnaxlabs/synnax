@@ -162,6 +162,7 @@ inline synnax::bus::ReadEntry create_lines(
 ) {
     const auto v = text_field("v");
     auto ic = text_icd(v, {.framing = std::move(framing)});
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return read_entry(ic, v, key);
 }
@@ -175,6 +176,7 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
         v,
         {.icd = "controller", .message = "setpoint", .prefix = "SET"}
     );
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return write_target(ic, v, key);
 }

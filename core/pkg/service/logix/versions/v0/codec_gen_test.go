@@ -43,14 +43,14 @@ var _ = Describe("Codec", func() {
 				Name:     "test_2",
 				Disabled: true,
 				Tag:      "test_4",
-				DataType: telem.NumericDataType("float64"),
+				DataType: v0.DataType("float64"),
 			}),
 			Entry("zero values", v0.BaseChannel{
 				Key:      "",
 				Name:     "",
 				Disabled: false,
 				Tag:      "",
-				DataType: telem.NumericDataType(""),
+				DataType: v0.DataType(""),
 			}),
 		)
 	})
@@ -70,7 +70,7 @@ var _ = Describe("Codec", func() {
 				Name:     "test_2",
 				Disabled: true,
 				Tag:      "test_4",
-				DataType: telem.NumericDataType("float64"),
+				DataType: v0.DataType("float64"),
 				Channel:  channel.Key(7),
 			}),
 			Entry("zero values", v0.ReadChannel{
@@ -78,7 +78,7 @@ var _ = Describe("Codec", func() {
 				Name:     "",
 				Disabled: false,
 				Tag:      "",
-				DataType: telem.NumericDataType(""),
+				DataType: v0.DataType(""),
 				Channel:  channel.Key(0),
 			}),
 		)
@@ -107,7 +107,7 @@ var _ = Describe("Codec", func() {
 						Name:     "test_9",
 						Disabled: false,
 						Tag:      "test_11",
-						DataType: telem.NumericDataType("float64"),
+						DataType: v0.DataType("float64"),
 						Channel:  channel.Key(14),
 					},
 				},
@@ -182,7 +182,7 @@ var _ = Describe("Codec", func() {
 				Name:       "test_2",
 				Disabled:   true,
 				Tag:        "test_4",
-				DataType:   telem.NumericDataType("float64"),
+				DataType:   v0.DataType("float64"),
 				CmdChannel: channel.Key(7),
 			}),
 			Entry("zero values", v0.WriteChannel{
@@ -190,7 +190,7 @@ var _ = Describe("Codec", func() {
 				Name:       "",
 				Disabled:   false,
 				Tag:        "",
-				DataType:   telem.NumericDataType(""),
+				DataType:   v0.DataType(""),
 				CmdChannel: channel.Key(0),
 			}),
 		)
@@ -216,7 +216,7 @@ var _ = Describe("Codec", func() {
 						Name:       "test_6",
 						Disabled:   true,
 						Tag:        "test_8",
-						DataType:   telem.NumericDataType("float64"),
+						DataType:   v0.DataType("float64"),
 						CmdChannel: channel.Key(11),
 					},
 				},
@@ -247,7 +247,7 @@ func BenchmarkEncodeDecodeBaseChannel(b *testing.B) {
 		Name:     "test_2",
 		Disabled: true,
 		Tag:      "test_4",
-		DataType: telem.NumericDataType("float64"),
+		DataType: v0.DataType("float64"),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -270,7 +270,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Name:     "test_2",
 		Disabled: true,
 		Tag:      "test_4",
-		DataType: telem.NumericDataType("float64"),
+		DataType: v0.DataType("float64"),
 		Channel:  channel.Key(7),
 	}
 	w := orc.NewWriter(0)
@@ -302,7 +302,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Name:     "test_9",
 				Disabled: false,
 				Tag:      "test_11",
-				DataType: telem.NumericDataType("float64"),
+				DataType: v0.DataType("float64"),
 				Channel:  channel.Key(14),
 			},
 		},
@@ -350,7 +350,7 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 		Name:       "test_2",
 		Disabled:   true,
 		Tag:        "test_4",
-		DataType:   telem.NumericDataType("float64"),
+		DataType:   v0.DataType("float64"),
 		CmdChannel: channel.Key(7),
 	}
 	w := orc.NewWriter(0)
@@ -379,7 +379,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 				Name:       "test_6",
 				Disabled:   true,
 				Tag:        "test_8",
-				DataType:   telem.NumericDataType("float64"),
+				DataType:   v0.DataType("float64"),
 				CmdChannel: channel.Key(11),
 			},
 		},
@@ -406,7 +406,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Name:     "test_2",
 			Disabled: true,
 			Tag:      "test_4",
-			DataType: telem.NumericDataType("float64"),
+			DataType: v0.DataType("float64"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -420,7 +420,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Name:     "",
 			Disabled: false,
 			Tag:      "",
-			DataType: telem.NumericDataType(""),
+			DataType: v0.DataType(""),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -457,7 +457,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Name:     "test_2",
 			Disabled: true,
 			Tag:      "test_4",
-			DataType: telem.NumericDataType("float64"),
+			DataType: v0.DataType("float64"),
 			Channel:  channel.Key(7),
 		}
 		w := orc.NewWriter(0)
@@ -472,7 +472,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Name:     "",
 			Disabled: false,
 			Tag:      "",
-			DataType: telem.NumericDataType(""),
+			DataType: v0.DataType(""),
 			Channel:  channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -518,7 +518,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Name:     "test_9",
 					Disabled: false,
 					Tag:      "test_11",
-					DataType: telem.NumericDataType("float64"),
+					DataType: v0.DataType("float64"),
 					Channel:  channel.Key(14),
 				},
 			},
@@ -640,7 +640,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Name:       "test_2",
 			Disabled:   true,
 			Tag:        "test_4",
-			DataType:   telem.NumericDataType("float64"),
+			DataType:   v0.DataType("float64"),
 			CmdChannel: channel.Key(7),
 		}
 		w := orc.NewWriter(0)
@@ -655,7 +655,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Name:       "",
 			Disabled:   false,
 			Tag:        "",
-			DataType:   telem.NumericDataType(""),
+			DataType:   v0.DataType(""),
 			CmdChannel: channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -698,7 +698,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 					Name:       "test_6",
 					Disabled:   true,
 					Tag:        "test_8",
-					DataType:   telem.NumericDataType("float64"),
+					DataType:   v0.DataType("float64"),
 					CmdChannel: channel.Key(11),
 				},
 			},

@@ -66,7 +66,10 @@ const findByteOrder = () => screen.findByRole("button", { name: /^Byte order/ })
 const createDraft = async (
   client: Synnax,
   config: task.Payload<Modbus.Task.ReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 /** @returns the key of a new uint8 channel. */
 const createCoil = async (): Promise<channel.Key> =>

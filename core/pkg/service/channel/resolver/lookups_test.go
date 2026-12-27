@@ -173,7 +173,7 @@ var _ = Describe("CompileConsistent", func() {
 				lookups *resolver.Lookups,
 			) (*symbol.Symbol, error) {
 				compiles++
-				sym, err := resolve(resolver.NewChecked(svc, snap, lookups))
+				sym, err := resolve(resolver.NewChecked(svc, snap, nil, lookups))
 				if compiles == 1 {
 					change()
 				}
