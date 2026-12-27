@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 )
@@ -602,23 +603,6 @@ var _ = Describe("Request", func() {
 			Expect(r.svc.compiles.Load()).To(BeEquivalentTo(3))
 		})
 
-		It("Should report an edit when the group of the calculation cannot start", func(
-			ctx SpecContext,
-		) {
-			r := open(ctx)
-			r.svc.fail(nil)
-			sibling := calculate(ctx, "return %s * 2", r.base)
-			openRequest(ctx, r.svc.Service, r.calc, sibling)
-			expect(r, 1, 2)
-			deleteChannel(ctx, sibling)
-			save(ctx, r.calc, "return %s * 3", r.base)
-			expectStatus(
-				ctx,
-				r.calc,
-				HaveField("Message", "Failed to start calculation"),
-			)
-		})
-
 		DescribeTable("Should take an edit that a reader refused once the reader",
 			func(ctx SpecContext, release func(
 				ctx context.Context,
@@ -746,6 +730,57 @@ var _ = Describe("Request", func() {
 			openRequest(reqCtx, svc, joined)
 			w.writeOnce(base, ints(1, 2))
 			out.expect(held, ints(2, 4))
+		})
+
+		It("Should run an edit after the delete of another calculation of the group",
+			func(ctx SpecContext) {
+				base := virtual(ctx, telem.Int64T)
+				edited := calculate(ctx, "return %s * 2", base)
+				deleted := calculate(ctx, "return %s * 2", base)
+				w := openSource(ctx, []channel.Channel{base})
+				out := openStream(edited)
+				openRequest(ctx, live, edited, deleted)
+				w.writeUntil(base, ints(1), out, edited, ints(2))
+				// A change of deleted that comes after its delete would drop it too.
+				settle(ctx)
+				deleteChannel(ctx, deleted)
+				save(ctx, edited, "return %s * 3", base)
+				w.writeUntil(base, ints(1), out, edited, ints(3))
+				Expect(storedStatus(ctx, edited)).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should report an edit that the group cannot start with, and start the "+
+			"requests of other groups", func(ctx SpecContext) {
+			base, other := virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)
+			edited := calculate(ctx, "return %s * 2", base)
+			unrelated := calculate(ctx, "return %s * 5", other)
+			var broken atomic.Bool
+			svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+				output channel.Key,
+				compile func() (compiler.Module, error),
+			) (compiler.Module, error) {
+				mod, err := compile()
+				if output == edited.Key() && broken.Load() {
+					mod.WASM = []byte{1, 2, 3}
+				}
+				return mod, err
+			})})
+			w := openSource(ctx, []channel.Channel{base, other})
+			out := openStream(edited, unrelated)
+			openRequest(ctx, svc, edited)
+			w.writeUntil(base, ints(1), out, edited, ints(2))
+			broken.Store(true)
+			save(ctx, edited, "return %s * 3", base)
+			expectStatus(
+				ctx,
+				edited,
+				HaveField("Message", "Failed to start calculation"),
+			)
+			openRequest(ctx, svc, other, unrelated)
+			w.writeUntil(other, ints(1), out, unrelated, ints(5))
+			w.writeUntil(base, ints(1), out, edited, ints(2))
 		})
 
 		It("Should keep the group when a calculator that joins it fails to open", func(
