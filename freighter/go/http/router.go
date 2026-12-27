@@ -34,8 +34,8 @@ type RouterConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
-	// StreamWriteDeadline sets the default duration for the write deadline of a stream
-	// transport. After the duration has been exceeded, the transport will be closed.
+	// StreamWriteDeadline bounds each write to a peer of a stream, of a raw response,
+	// and of a unary response that streams. A write that takes longer ends the call.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	StreamWriteDeadline time.Duration
@@ -283,6 +283,7 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 		bodyLimit:          r.cfg.RequestSizeLimit,
+		writeDeadline:      r.cfg.StreamWriteDeadline,
 		responseTypes: lo.Map(
 			options.responseEncoders,
 			func(e Encoder, _ int) string { return e.ContentType() },

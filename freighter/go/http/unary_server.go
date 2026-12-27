@@ -18,6 +18,7 @@ import (
 	nethttp "net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -68,6 +69,9 @@ func WithResponseEncoders(encoders ...Encoder) UnaryServerOption {
 // error response. Once it writes, the status is committed, so the encoder owns the
 // in-band failure contract. Only use it for responses too large to buffer.
 //
+// The StreamWriteDeadline of the router bounds each write, so a client that stops
+// reading fails the encoder. The response as a whole has no limit.
+//
 // Bodies from the given encoders are gzipped when the request accepts that encoding;
 // every other body is written as is. Name only encoders whose output compression
 // meaningfully shrinks, since a body that does not compress pays CPU on both ends for
@@ -100,6 +104,8 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	handle freighter.UnaryHandler[RQ, RS]
 	freighter.MiddlewareCollector
 	bodyLimit int64
+	// writeDeadline bounds each write of a streamed response.
+	writeDeadline time.Duration
 	// responseTypes holds the content type of each response encoder, in order.
 	responseTypes []string
 	// contentTypeHeaders holds the Content-Type header value of each response encoder,
@@ -315,15 +321,16 @@ var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 // stream writes v as a chunked body, gzipping it when the route names encoder as
 // compressed and the request accepts gzip. An encoder that fails before it writes gets
 // a 400. One that fails after aborts the response, so the client sees the body cut
-// short instead of complete.
+// short instead of complete. So does a client that stops reading, which ends the
+// encoder.
 func (s *unaryServer[RQ, RS]) stream(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
 	encoder Encoder,
 	v any,
 ) {
-	sw := &firstWriteWriter{Writer: w}
-	bw := bufio.NewWriter(sw)
+	bounded := &boundedWriter{ResponseWriter: w, deadline: s.writeDeadline}
+	bw := bufio.NewWriter(bounded)
 	var (
 		dst io.Writer = bw
 		gz  *gzip.Writer
@@ -347,30 +354,18 @@ func (s *unaryServer[RQ, RS]) stream(
 		err = bw.Flush()
 	}
 	if err == nil {
+		err = bounded.finish()
+	}
+	if err == nil {
 		return
 	}
-	if !sw.written {
+	if !bounded.started {
 		w.Header().Del(headerContentEncoding)
 		writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 		return
 	}
 	s.L.Error("failed to write streamed response", zap.Error(err))
 	panic(nethttp.ErrAbortHandler)
-}
-
-// firstWriteWriter records whether a write carried bytes, after which net/http has
-// sent the status.
-type firstWriteWriter struct {
-	io.Writer
-	written bool
-}
-
-// Write implements io.Writer.
-func (w *firstWriteWriter) Write(p []byte) (int, error) {
-	if len(p) > 0 {
-		w.written = true
-	}
-	return w.Writer.Write(p)
 }
 
 // writeHTTPError answers the request with fErr as a 400 in JSON. Errors skip the

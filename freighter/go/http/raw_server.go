@@ -10,11 +10,8 @@
 package http
 
 import (
-	"bufio"
 	"context"
-	"net"
 	nethttp "net/http"
-	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -79,13 +76,16 @@ var errAborted = errors.New("the handler cut its response off")
 
 // ServeHTTP implements http.Handler.
 func (s *RawServer) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
-	call := &rawCall{server: s, r: r, w: &rawResponse{
+	call := &rawCall{server: s, r: r, w: &boundedWriter{
 		ResponseWriter: w,
 		deadline:       s.router.cfg.StreamWriteDeadline,
 	}}
 	err := s.router.serveStream(r.Context().Done(), call.run)
 	if err == nil {
 		err = call.err
+	}
+	if err == nil {
+		err = call.w.finish()
 	}
 	if err == nil {
 		return
@@ -100,7 +100,7 @@ func (s *RawServer) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 // rawCall is one request to a RawServer, and the finalizer of its middleware.
 type rawCall struct {
 	server *RawServer
-	w      *rawResponse
+	w      *boundedWriter
 	r      *nethttp.Request
 	err    error
 	// handling is true once the handler starts.
@@ -134,57 +134,4 @@ func (c *rawCall) Finalize(ctx freighter.Context) (oCtx freighter.Context, err e
 	c.handling = true
 	oCtx = freighter.Context{Protocol: ctx.Protocol, Params: make(freighter.Params)}
 	return oCtx, c.server.handler(c.w, c.r.WithContext(ctx))
-}
-
-// rawResponse records whether the handler started its response, and bounds each write.
-type rawResponse struct {
-	nethttp.ResponseWriter
-	deadline time.Duration
-	started  bool
-}
-
-// Unwrap returns the writer under w, for http.ResponseController.
-func (w *rawResponse) Unwrap() nethttp.ResponseWriter { return w.ResponseWriter }
-
-// WriteHeader implements http.ResponseWriter.
-func (w *rawResponse) WriteHeader(code int) {
-	// Every other 1xx code comes before the header of the response.
-	if code >= nethttp.StatusOK || code == nethttp.StatusSwitchingProtocols {
-		w.started = true
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-// start marks the response as started and gives the next write its deadline. net/http
-// clears the deadline after the request.
-func (w *rawResponse) start() error {
-	w.started = true
-	return errors.Skip(
-		nethttp.NewResponseController(w.ResponseWriter).
-			SetWriteDeadline(time.Now().Add(w.deadline)),
-		nethttp.ErrNotSupported,
-	)
-}
-
-// Write implements http.ResponseWriter.
-func (w *rawResponse) Write(p []byte) (int, error) {
-	if err := w.start(); err != nil {
-		return 0, err
-	}
-	return w.ResponseWriter.Write(p)
-}
-
-// FlushError sends what the handler wrote, for http.ResponseController.
-func (w *rawResponse) FlushError() error {
-	if err := w.start(); err != nil {
-		return err
-	}
-	return nethttp.NewResponseController(w.ResponseWriter).Flush()
-}
-
-// Hijack implements http.Hijacker.
-func (w *rawResponse) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	conn, rw, err := nethttp.NewResponseController(w.ResponseWriter).Hijack()
-	w.started = w.started || err == nil
-	return conn, rw, err
 }
