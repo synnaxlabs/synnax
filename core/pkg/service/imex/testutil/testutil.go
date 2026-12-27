@@ -169,7 +169,6 @@ func ItImports(imports func() Imports) {
 			gomega.Expect(i.Service.Format(env)).To(gomega.SatisfyAll(
 				gomega.HaveField("Type", id.Type),
 				gomega.HaveField("Version", env.Version),
-				gomega.HaveField("Updates", true),
 			))
 		},
 	)

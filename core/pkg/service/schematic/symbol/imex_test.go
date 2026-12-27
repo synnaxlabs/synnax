@@ -358,7 +358,6 @@ var _ = Describe("ImEx", func() {
 				Type:    resource.TypeSchematicSymbol,
 				Version: versions.Latest,
 				Links:   versions.Links,
-				Updates: true,
 			}))
 		})
 	})

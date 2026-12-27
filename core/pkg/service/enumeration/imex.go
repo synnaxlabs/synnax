@@ -37,7 +37,6 @@ func (*Service) Format(string) imex.Format {
 		Version:  versions.Latest,
 		Links:    versions.Links,
 		Builtins: builtinsByName(),
-		Updates:  true,
 	}
 }
 

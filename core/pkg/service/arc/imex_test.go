@@ -60,7 +60,6 @@ var _ = Describe("ImEx", func() {
 			Type:    resource.TypeArc,
 			Version: versions.Latest,
 			Links:   versions.Links,
-			Updates: true,
 			Text: imex.TextFile{
 				Extension: ".arc",
 				Path:      "source.text.raw",

@@ -53,7 +53,6 @@ func (*Service) Format(string) imex.Format {
 			Type: resource.TypeEnumeration,
 		}),
 		Carried: []string{"enumeration_version", "enumerations"},
-		Updates: true,
 	}
 }
 

@@ -44,7 +44,6 @@ func (*Service) Format(string) imex.Format {
 		Type:    resource.TypeSchematicSymbol,
 		Version: versions.Latest,
 		Links:   versions.Links,
-		Updates: true,
 	}
 }
 
