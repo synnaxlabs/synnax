@@ -67,6 +67,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 		func(
 			ctx SpecContext,
 			move func(context.Context, *cesium.Iterator) bool,
+			limit uint32,
 			before, after telem.Series,
 			want ...telem.Series,
 		) {
@@ -74,7 +75,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 			i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:    (10 * s).Range(18 * s),
 				Channels:  []cesium.ChannelKey{data},
-				Reduction: limitTo(2, telem.AggregationAverage),
+				Reduction: limitTo(limit, telem.AggregationAverage),
 			}))
 			Expect(move(ctx, i)).To(BeTrue())
 			Expect(i.Error()).To(Succeed())
@@ -86,32 +87,38 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 			}
 		},
 		// The 8 stamps give 2 groups of 4. The change is inside the second group.
-		Entry("forward, in a group, to a type of another density", forward,
+		Entry("forward, in a group, to a type of another density", forward, 2,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV(10.0, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV(15.0),
 		),
-		Entry("backward, in a group, to a type of another density", backward,
+		Entry("backward, in a group, to a type of another density", backward, 2,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV(10.0, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV(15.0),
 		),
-		Entry("forward, in a group, to a type of the same density", forward,
+		Entry("forward, in a group, to a type of the same density", forward, 2,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV[int32](10, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV[int32](15),
 		),
-		Entry("forward, on the edge of a group", forward,
+		Entry("forward, on the edge of a group", forward, 2,
 			telem.NewSeriesV[float32](1, 2, 3, 4),
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV[float32](2.5), telem.NewSeriesV(25.0),
 		),
-		Entry("forward, from text to numbers", forward,
+		Entry("forward, from text to numbers", forward, 2,
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"), telem.NewSeriesV(25.0),
 		),
-		Entry("backward, from numbers to text", backward,
+		// The 8 stamps give 4 groups of 2.
+		Entry("forward, from numbers to text, under a higher limit", forward, 4,
+			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
+			telem.NewSeriesV("a", "bb"),
+			telem.NewSeriesV[float32](1.5, 3.5, 5.5), telem.NewSeriesV("a", "bb"),
+		),
+		Entry("backward, from numbers to text", backward, 2,
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
 			telem.NewSeriesV(25.0), telem.NewSeriesV("a", "bb", "ccc", "dddd"),

@@ -493,22 +493,6 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(series[0].Len()).To(Equal(int64(5)))
 	})
 
-	It("Should claim a channel from the end of the last commit of the holder that "+
-		"closed", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
-		mustWrite(ctx, first, telem.UnaryFrame(
-			clock,
-			telem.NewSeriesSecondsTSV(14, 25),
-		))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(26)))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(7)))
-	})
-
 	It("Should skip, and not refuse, a channel that another writer claims when skip "+
 		"skips it", func(ctx SpecContext) {
 		other := newOther()
@@ -609,6 +593,7 @@ var _ = Describe("An inheriting writer", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(int64(7)))
 		},
+		Entry("with a start after that commit", next(0).Start),
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)

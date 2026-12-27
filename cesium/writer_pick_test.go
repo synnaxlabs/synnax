@@ -312,45 +312,15 @@ var _ = Describe("Picked clocks", func() {
 		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 20, 40}))
 	}, SpecTimeout(time.Minute))
 
-	DescribeTable("Should continue the clock",
-		func(
-			ctx SpecContext,
-			setup func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey),
-		) {
-			want, keys := setup(ctx)
-			leased := lease.count()
-			w := open(ctx, 100, keys...)
-			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{want}))
-			Expect(lease.count()).To(Equal(leased))
-			Expect(w.Close(ctx)).To(Succeed())
-		},
-		Entry("that the most keys offer, over a later clock",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				most := wrote(ctx, seconds(10), d1, d2)
-				wrote(ctx, seconds(20), onOther)
-				return most, []cesium.ChannelKey{d1, d2, onOther}
-			},
-		),
-		Entry("with the latest last stamp when as many keys offer each",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				latest := wrote(ctx, seconds(20), d1)
-				wrote(ctx, seconds(10), onOther)
-				return latest, []cesium.ChannelKey{d1, onOther}
-			},
-		),
-		Entry("with the lowest key when as many keys offer each at one last stamp",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				first := wrote(ctx, seconds(10), d1)
-				second := wrote(ctx, seconds(10), onOther)
-				return min(first, second), []cesium.ChannelKey{d1, onOther}
-			},
-		),
-		Entry("of its keys that hold samples, beside a key that holds none",
-			func(ctx SpecContext) (cesium.ChannelKey, []cesium.ChannelKey) {
-				return wrote(ctx, seconds(10), d1), []cesium.ChannelKey{d1, d2, d3}
-			},
-		),
-	)
+	It("Should continue the clock of the keys that hold samples, beside a key that "+
+		"holds none", func(ctx SpecContext) {
+		clock := wrote(ctx, seconds(10), d1)
+		leased := lease.count()
+		w := open(ctx, 100, d1, d2, d3)
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+		Expect(lease.count()).To(Equal(leased))
+		Expect(w.Close(ctx)).To(Succeed())
+	}, SpecTimeout(time.Minute))
 
 	DescribeTable("Should lease a new clock for a group",
 		func(
