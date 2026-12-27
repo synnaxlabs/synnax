@@ -2859,6 +2859,29 @@ var _ = Describe("Calculator", Ordered, func() {
 		BeforeEach(func() {
 			graph = calculator.Config{TimeKeys: new(calculator.TimeKeys)}
 		})
+
+		It("Should fail to open on a clock whose key is the time key of another", func(
+			ctx SpecContext,
+		) {
+			clocks := newClocks(1)
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}}
+			calc, _ := open(ctx, clocks, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+			}, graph)
+			Expect(calc).ToNot(BeNil())
+			// The first time key of a graph is the largest key below those of a node.
+			c, err := calculator.Open(ctx, graph, calculator.Config{
+				Module: compiler.Module{Clock: 1<<20 - 1},
+			})
+			Expect(err).To(MatchError(ContainSubstring("time key 1048575 is in use")))
+			Expect(c).To(BeNil())
+		})
+
 		It(
 			"Should aggregate ReadFrom keys from all calculators",
 			func(ctx SpecContext) {

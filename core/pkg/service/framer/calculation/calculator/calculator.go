@@ -286,7 +286,6 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		cfg.TimeKeys = &cfg.History.Numbering.keys
 	}
 	var (
-		cs      calcState
 		timeKey uint32
 		groups  []stlchannels.Group
 		closers closers
@@ -300,18 +299,20 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if timeKey, groups, err = takeTimeKey(cfg); err != nil {
 		return nil, err
 	}
-	cs.channel = stlchannels.NewProgramState(
-		cfg.Module.Dependencies.ChannelDigests,
-		groups,
-	)
-	cs.series = series.NewProgramState()
-	cs.strings = stlstrings.NewProgramState()
+	cs := newCalcState(cfg.Module, groups)
 	js := &joinState{}
 	f, budget, err := openFactory(ctx, cfg, cs, js, &closers)
 	if err != nil {
 		return nil, err
 	}
-	sched, err := newScheduler(f, cfg.Module, &cs)
+	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
+		return nil, err
+	}
+	nodes, err := createNodes(f, cfg.Module, cs.nodes)
+	if err != nil {
+		return nil, err
+	}
+	sched, err := scheduler.New(cfg.Module.IR, nodes)
 	if err != nil {
 		return nil, err
 	}
@@ -338,22 +339,14 @@ func (c *Calculator) keepError(_ context.Context, _ string, err error) {
 	}
 }
 
-// newScheduler returns the scheduler of the nodes of mod, which f creates. It sets the
-// node state of cs.
-func newScheduler(
-	f node.CompoundFactory,
-	mod compiler.Module,
-	cs *calcState,
-) (*scheduler.Scheduler, error) {
-	var err error
-	if cs.nodes, err = node.New(mod.IR); err != nil {
-		return nil, err
+// newCalcState returns the state of the programs of mod, whose channels are in groups,
+// with no node state.
+func newCalcState(mod compiler.Module, groups []stlchannels.Group) calcState {
+	return calcState{
+		channel: stlchannels.NewProgramState(mod.Dependencies.ChannelDigests, groups),
+		series:  series.NewProgramState(),
+		strings: stlstrings.NewProgramState(),
 	}
-	nodes, err := createNodes(f, mod, cs.nodes)
-	if err != nil {
-		return nil, err
-	}
-	return scheduler.New(mod.IR, nodes)
 }
 
 // takeTimeKey returns the key under which the calculator of cfg keeps the time of its
