@@ -22,6 +22,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // checkpointsDir is the directory in the key-value store that holds a copy of the store
@@ -37,9 +38,9 @@ const checkpointsDir = "synnax-kv.checkpoints"
 // it.
 //
 // Writes go on during the call. While w is slow, the disk keeps the files of the store
-// that the backup still needs. WriteBackup writes nothing and returns ErrDiskFull when
-// the disk has no room for a second copy of the store. When it fails later, the archive
-// in w is not complete.
+// that the backup still needs. WriteBackup writes nothing and returns ErrDiskFull, with
+// the space that it needs, when the disk has no room for a second copy of the store.
+// When it fails later, the archive in w is not complete.
 func (s *Layer) WriteBackup(ctx context.Context, w io.Writer) error {
 	return s.checkpoints.write(ctx, w)
 }
@@ -60,8 +61,9 @@ func (c checkpoints) path() string {
 }
 
 // checkRoom returns ErrDiskFull when a second copy of the store would bring its disk to
-// the reserve. The Core stops when a write of the store finds a full disk, so a backup
-// must never fill it. Most file systems share the tables and need less.
+// the reserve. A backup takes that much when the store rewrites its files while a
+// client reads slowly. The Core stops when a write of the store finds a full disk, so a
+// backup must never fill it.
 func (c checkpoints) checkRoom() error {
 	usage, err := c.kvFS.GetDiskUsage(c.kvFS.PathJoin(c.cfg.Dirname, kvDir))
 	if errors.Is(err, vfs.ErrUnsupported) {
@@ -70,11 +72,17 @@ func (c checkpoints) checkRoom() error {
 	if err != nil {
 		return err
 	}
-	size := c.db.Metrics().DiskSpaceUsage()
-	if usage.AvailBytes < diskReserve(c.cfg, usage)+size {
-		return ErrDiskFull
+	needed := diskReserve(c.cfg, usage) + c.db.Metrics().DiskSpaceUsage()
+	if usage.AvailBytes >= needed {
+		return nil
 	}
-	return nil
+	const megabyte = uint64(telem.Megabyte)
+	return errors.Wrapf(
+		ErrDiskFull,
+		"a backup needs %d MB of free space, and the disk has %d MB",
+		(needed+megabyte-1)/megabyte,
+		usage.AvailBytes/megabyte,
+	)
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {

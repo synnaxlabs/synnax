@@ -205,7 +205,12 @@ var _ = Describe("Free space of the disk", func() {
 		l := open(ctx)
 		Expect(l.DiskFull()).To(BeFalse())
 		var archive bytes.Buffer
-		Expect(l.WriteBackup(ctx, &archive)).To(MatchError(storage.ErrDiskFull))
+		Expect(l.WriteBackup(ctx, &archive)).To(SatisfyAll(
+			MatchError(storage.ErrDiskFull),
+			MatchError(MatchRegexp(
+				`needs 100[1-9] MB of free space, and the disk has 1000 MB`,
+			)),
+		))
 		Expect(archive.Len()).To(BeZero())
 		disk.set(2*gb, nil)
 		Expect(l.WriteBackup(ctx, &archive)).To(Succeed())
