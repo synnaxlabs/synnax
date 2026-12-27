@@ -468,7 +468,7 @@ describe("Store", () => {
       ["a channel that only streams", { virtual: true }, 1],
       ["a stored channel", {}, undefined],
       ["a calculated channel", { virtual: true, calculated: true }, undefined],
-    ])("should keep it only for a channel with no samples: %s", (_, props, value) => {
+    ])("should keep it only for a live channel: %s", (_, props, value) => {
       const known = new cacheStore.Store();
       known.setChannel(createPayload(props));
       known.recordStreamed(1, createPiece(0, [1]));

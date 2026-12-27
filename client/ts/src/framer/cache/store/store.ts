@@ -639,8 +639,8 @@ export class Store {
   }
 
   /**
-   * Records a series the stream carried for the channel, unless the Core stores samples
-   * of it. A series older than the one held is dropped, so the newest sample stays.
+   * Records a series the stream carried for the channel, unless the channel is stored
+   * or calculated. A series older than the one held is dropped, so the newest stays.
    */
   recordStreamed(ch: channel.Key, s: Series): void {
     const state = this.channelState(ch);
