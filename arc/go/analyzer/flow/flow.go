@@ -1240,9 +1240,7 @@ func analyzeInputRoutingEntry(
 		return
 	}
 
-	// TODO: Check that the output type of the chain matches the type of the parameter.
-	// See
-	// https://linear.app/synnax/issue/SY-3176/implement-full-type-checking-for-arc-flow-statements
+	// SY-3176: nothing checks the output type of the chain against the parameter yet.
 	for i := range len(flowNodes) - 1 {
 		analyzeNode(ctx.Child(flowNodes[i]), nil, false)
 	}
