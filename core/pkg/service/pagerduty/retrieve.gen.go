@@ -26,7 +26,8 @@ import (
 
 // taskConfigReferences returns the references of TaskConfig.
 //
-// ownRack stands in for the rack field, which TaskConfig does not have.
+// ownRack stands in for the rack field, which TaskConfig does not
+// have.
 func taskConfigReferences(ownRack rack.Key) []gorp.Reference[uuid.UUID, *TaskConfig] {
 	return []gorp.Reference[uuid.UUID, *TaskConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *TaskConfig, secret.Key]{
