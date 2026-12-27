@@ -440,20 +440,6 @@ func (db *testDB) openSession(
 	}))
 }
 
-// mustOpenWriter opens a framer writer on the channels of cfg that closes when the
-// spec ends. A writer that a spec fails closes with its validation error.
-func (db *testDB) mustOpenWriter(
-	ctx context.Context,
-	cfg storageConfig,
-) *storageWriter {
-	GinkgoHelper()
-	w := MustSucceed(db.OpenWriter(ctx, cfg))
-	DeferCleanup(func() {
-		Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-	})
-	return w
-}
-
 // Write writes fr through a writer of its own that starts at start, commits it, also
 // after a write refused for no control, and closes the writer.
 func (db *testDB) Write(

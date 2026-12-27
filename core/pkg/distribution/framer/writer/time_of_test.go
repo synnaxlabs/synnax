@@ -29,20 +29,23 @@ import (
 )
 
 // The source is keyA, and the data that take its stamps are keyB and keyA2.
+// dataConfig returns the configuration of a writer of data on keys that takes the
+// stamps
+// of keyA and starts at 10.
+func dataConfig(
+	name string,
+	auth control.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return timeOf(keysConfig(name, auth, keys...), keyA)
+}
+
 var _ = Describe("Data at the stamps of a source", func() {
 	var s *storeSpec
 	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
 	inMode := func(cfg writer.Config, mode writer.Mode) writer.Config {
 		cfg.Mode = mode
 		return cfg
-	}
-	// data returns the configuration of a writer of data on keys that starts at 10.
-	data := func(
-		name string,
-		auth control.Authority,
-		keys ...channel.Key,
-	) writer.Config {
-		return timeOf(keysConfig(name, auth, keys...), keyA)
 	}
 	src := keysConfig("src", 5, groupA...)
 	noStart := SatisfyAll(
@@ -76,11 +79,11 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("live"),
 			writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
 			closeStep("first"),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			spanStep("d", groupB, 10, 11, 20).
 				holds("A 10 11 | 20 | 30", "B 10 11 | 20"),
 			closeStep("d"),
-			openStep(autoHourly(from(data("e", 5, keyB), 30))),
+			openStep(autoHourly(from(dataConfig("e", 5, keyB), 30))),
 			writeStep("e", 30, keyB).
 				holds("A 10 11 | 20 | 30", "B 10 11 | 20 | 30"),
 			closeStep("e"),
@@ -90,7 +93,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
 			writeStep("src", 11, keyA).holds("A 10 11"),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11", "B 10 11"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
@@ -108,7 +111,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10 | 100"),
 			writeStep("src", 11, keyA).holds("A 10 11 | 100"),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11 | 100", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11 | 100", "B 10 11"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
@@ -122,7 +125,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
 			writeStep("src", 11, keyA).holds("A 10 11").syncs(),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11", "B 10"),
 			writeStep("src", 12, keyA).holds("A 10 11 12", "B 10"),
 			spanStep("d", groupB, 11, 12).holds("A 10 11 12", "B 10 11 12"),
@@ -134,8 +137,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(src),
 			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
-			openStep(data("d", 5, keyB)),
-			openStep(data("e", 4, keyB)),
+			openStep(dataConfig("d", 5, keyB)),
+			openStep(dataConfig("e", 4, keyB)),
 			spanStep("d", groupB, 10, 11, 12),
 			commitStep("d", after(12), true).holds("A 10 11 12 13", "B 10 11 12"),
 			writeStep("d", 13, keyB),
@@ -147,8 +150,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(src),
 			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
-			openStep(autoHourly(data("d", 5, keyB))),
-			openStep(data("e", 4, keyB)),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
+			openStep(dataConfig("e", 4, keyB)),
 			spanStep("d", groupB, 10, 11, 12).
 				holds("A 10 11 12 13", "B 10 11 12"),
 			commitStep("d", after(12), true),
@@ -161,8 +164,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(src),
 			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
-			openStep(data("d", 5, keyB)),
-			openStep(data("e", 4, keyB)),
+			openStep(dataConfig("d", 5, keyB)),
+			openStep(dataConfig("e", 4, keyB)),
 			spanStep("d", groupB, 10, 11, 12),
 			commitStep("d", after(12), true).holds("A 10 11 12 13", "B 10 11 12"),
 			setStep("e", 6),
@@ -178,7 +181,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			writeStep("src", 20, keyA),
 			commitStep("src", after(20), true).holds("A 10 11 | 20"),
 			closeStep("src"),
-			openStep(data("d", 1, keyB, keyA2)),
+			openStep(dataConfig("d", 1, keyB, keyA2)),
 			writeStep("d", 10, keyB, keyA2),
 			openStep(
 				streamsOnly(keysConfig("viewer", 9, keyA2)),
@@ -186,7 +189,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10"),
 			refusedSpan("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 11, 20),
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10 11 | 20"),
-			failedOpen(persistOnly(data("backfill", 9, keyA2)), SatisfyAll(
+			failedOpen(persistOnly(dataConfig("backfill", 9, keyA2)), SatisfyAll(
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring("because writer [d]<d-key> holds it")),
 			)),
@@ -204,7 +207,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			writeStep("src", 20, keyA),
 			commitStep("src", after(20), true).holds("A 10 11 | 20"),
 			closeStep("src"),
-			openStep(data("d", 1, keyB, keyA2)),
+			openStep(dataConfig("d", 1, keyB, keyA2)),
 			openStep(
 				streamsOnly(keysConfig("viewer", 9, keyA2)),
 			),
@@ -217,7 +220,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				20,
 			),
 			commitStep("d", after(20), false).holds("A 10 11 | 20", "B 10 11 | 20"),
-			openStep(persistOnly(data("backfill", 9, keyA2))),
+			openStep(persistOnly(dataConfig("backfill", 9, keyA2))),
 			spanStep("backfill", channel.Keys{keyA2}, 10, 11),
 			commitStep("backfill", after(11), true).
 				holds("A 10 11 | 20", "A2 10 11", "B 10 11 | 20"),
@@ -237,7 +240,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				openStep(inMode(autoHourly(src), source)),
 				writeStep("src", 10, keyA).holds("A 10"),
 				writeStep("src", 11, keyA).holds("A 10 11").syncs(),
-				openStep(inMode(from(data("d", 5, keyB), 11), mode)),
+				openStep(inMode(from(dataConfig("d", 5, keyB), 11), mode)),
 				writeStep("d", 11, keyB),
 				commitStep("d", after(11), true).
 					holds("A 10 11", "B 11").syncs("A 10 11", "B 11"),
@@ -268,7 +271,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				closeStep("live"),
 				writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
 				closeStep("first"),
-				openStep(data("d", 5, keyB)),
+				openStep(dataConfig("d", 5, keyB)),
 				spanStep("d", groupB, 10, 11),
 				// A write at the stamps of another writer commits those before it.
 				writeStep("d", 20, keyB).holds("A 10 11 | 20 | 30", "B 10 11"),
@@ -286,7 +289,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			"a higher writer of the source did not commit it",
 			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10", "B 10"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
@@ -302,7 +305,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("old"),
 			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10 | 100"),
-			openStep(autoHourly(data("d", 5, keyB))),
+			openStep(autoHourly(dataConfig("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 | 100", "B 10"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
@@ -315,18 +318,18 @@ var _ = Describe("Data at the stamps of a source", func() {
 			"the writer of the source lost control before it committed it",
 			openStep(src),
 			writeStep("src", 10, keyA),
-			failedOpen(data("early", 5, keyB), noStart),
+			failedOpen(dataConfig("early", 5, keyB), noStart),
 			commitStep("src", after(10), true).holds("A 10"),
 			spanStep("src", groupA, 11, 12, 13),
 			openStep(from(keysConfig("other", 6, groupA...), 14)),
 			commitStep("src", 0, false),
-			failedOpen(from(data("early", 5, keyB), 11), noStart),
-			openStep(data("d", 5, keyB)),
+			failedOpen(from(dataConfig("early", 5, keyB), 11), noStart),
+			openStep(dataConfig("d", 5, keyB)),
 			failedSpan("d", notStored, groupB, 10, 11, 12, 13),
 			failedClose("d", MatchError(validate.ErrValidation)),
 			closeStep("other"),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
-			openStep(data("late", 5, keyB)),
+			openStep(dataConfig("late", 5, keyB)),
 			spanStep("late", groupB, 10, 11, 12, 13),
 			commitStep("late", after(13), true).
 				holds("A 10 11 12 13", "B 10 11 12 13"),
@@ -343,7 +346,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				openStep(persistOnly(src)),
 				writeStep("src", 10, keyA),
 				commitStep("src", after(10), true).holds("A 10"),
-				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(dataConfig("d", 5, keyB), mode))),
 				writeStep("src", 11, keyA),
 				failedWrite("d", 11, notStored, keyB),
 				failedClose("d", MatchError(validate.ErrValidation)),
@@ -370,7 +373,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 		return []storeStep{
 			openStep(autoHourly(persistOnly(src))),
 			writeStep("src", 10, keyA).holds("A 10"),
-			openStep(inMode(data("d", 5, keyB), mode)),
+			openStep(inMode(dataConfig("d", 5, keyB), mode)),
 			writeStep("d", 10, keyB),
 			commitStep(
 				"d",
@@ -450,7 +453,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			steps := []storeStep{
 				openStep(autoHourly(persistOnly(src))),
 				writeStep("src", 10, keyA).holds("A 10"),
-				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(dataConfig("d", 5, keyB), mode))),
 				writeStep("d", 10, keyB).holds("A 10", "B 10"),
 				writeStep("src", 11, keyA).holds("A 10 11", "B 10"),
 				writeStep("d", 11, keyB).holds("A 10 11", "B 10 11").syncs(),
@@ -505,7 +508,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				ctx, s.visible,
 				openStep(autoHourly(persistOnly(src))),
 				writeStep("src", 10, keyA).holds("A 10"),
-				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(dataConfig("d", 5, keyB), mode))),
 				writeStep("d", 10, keyB).holds("A 10", "B 10"),
 				writeStep("src", 11, keyA).holds("A 10 11", "B 10"),
 				writeStep("d", 11, keyB).holds("A 10 11", "B 10 11"),
@@ -586,7 +589,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			seconds := lo.RangeFrom(telem.TimeStamp(100), n)
 			w := s.open(ctx, autoHourly(inMode(src, source)))
 			Expect(w.Write(clockedFrame(w, groupA, seconds...))).To(BeTrue())
-			cfg := data("d", 5, keyB)
+			cfg := dataConfig("d", 5, keyB)
 			if autoCommit {
 				cfg = autoHourly(cfg)
 			}
@@ -695,7 +698,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 					return allowed("a commit", ok, err)
 				}
 				Expect(write(w, groupA, 0)).To(Succeed())
-				d := s.open(ctx, startsHere(data("d", 5, keyB)))
+				d := s.open(ctx, startsHere(dataConfig("d", 5, keyB)))
 				Expect(write(d, groupB, 0)).To(Succeed())
 				Expect(commit(d)).To(Succeed())
 				// ready counts the batches of the source that committed.
