@@ -581,6 +581,10 @@ var _ = Describe("Projects", func() {
 			}
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.DeleteTombstones(ctx, g.Key); err != nil {
+						return err
+					}
 					return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
 				})).To(Succeed())
 			})
