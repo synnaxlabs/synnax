@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { Toolbars } from "@/app/toolbars";
 import { Nav } from "@/platform/nav";
 import { Session } from "@/session";
 
-export const Left = (): ReactElement => {
+export const Left = ({ children }: PropsWithChildren): ReactElement => {
   const { selected, hover, size } = Session.Nav.useSelectLeft();
   const dispatch = Session.useDispatch();
   // A toolbar the subject may not open cannot stay open behind its hidden bar item,
@@ -35,7 +35,7 @@ export const Left = (): ReactElement => {
       onCollapse={handleCollapse}
       onStopHover={handleStopHover}
     >
-      {content}
+      {children ?? content}
     </Nav.Drawer>
   );
 };

@@ -17,6 +17,7 @@ export * from "@/session/haul";
 export * from "@/session/icd";
 export * from "@/session/lineplot";
 export * from "@/session/link";
+export * from "@/session/linked";
 export * from "@/session/log";
 export * from "@/session/modals";
 export * from "@/session/nav";

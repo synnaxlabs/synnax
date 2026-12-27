@@ -250,7 +250,15 @@ const CreateButton = (): ReactElement | null => {
   );
 };
 
-const Internal = (): ReactElement => {
+export interface SelectorProps {
+  /**
+   * Whether the window shows the panels of this strip. When false, no tab is selected,
+   * so a click on any tab selects it.
+   */
+  active?: boolean;
+}
+
+const Internal = ({ active = true }: SelectorProps): ReactElement => {
   const dispatch = useDispatch();
   const selected = Session.Panel.useSelectSelected();
   const ordered = Session.Panel.useSelectOrderedKeys();
@@ -273,7 +281,7 @@ const Internal = (): ReactElement => {
       <Menu.ContextMenu menu={contextMenu} {...menuProps}>
         <Tabs.Frame
           className={CSS.B("panel-selector")}
-          value={selected ?? ""}
+          value={active ? (selected ?? "") : ""}
           onChange={handleSelect}
           x
           align="center"
@@ -305,8 +313,8 @@ const Internal = (): ReactElement => {
 // client throws straight out of the query, so every failure shows no strip.
 const SelectorFallback = (): null => null;
 
-export const Selector = (): ReactElement => (
+export const Selector = (props: SelectorProps): ReactElement => (
   <Errors.SuspenseBoundary FallbackComponent={SelectorFallback}>
-    <Internal />
+    <Internal {...props} />
   </Errors.SuspenseBoundary>
 );

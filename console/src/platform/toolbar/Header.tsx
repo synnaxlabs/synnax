@@ -17,6 +17,8 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
+import { Linked } from "@/platform/linked";
+import { Session } from "@/session";
 
 export interface ContentProps extends Flex.BoxProps {}
 
@@ -28,13 +30,28 @@ export interface BodyProps extends Errors.SuspenseBoundaryProps {}
 
 /** Suspension and error scope for everything below a toolbar's header, so a slow or
  * failing read leaves the header painted. */
-export const Body = (props: BodyProps): ReactElement => (
-  <Errors.SuspenseBoundary {...props} />
-);
+export const Body = (props: BodyProps): ReactElement | null => {
+  const group = Session.Linked.useGroup();
+  if (group?.open === false) return null;
+  return <Errors.SuspenseBoundary {...props} />;
+};
 
 export interface HeaderProps extends PHeader.HeaderProps {}
 
-export const Header = ({ className, ...rest }: HeaderProps): ReactElement => (
+/** The heading of a toolbar. In a toolbar that several Cores share, it names the Core. */
+export const Header = (props: HeaderProps): ReactElement => {
+  const group = Session.Linked.useGroup();
+  const core = Session.Linked.useKey();
+  if (group == null) return <BaseHeader {...props} />;
+  return (
+    <PHeader.Group {...group} actions={props.children}>
+      <Linked.LinkIndicator core={core} />
+      {Session.Linked.nameOf(core)}
+    </PHeader.Group>
+  );
+};
+
+const BaseHeader = ({ className, ...rest }: HeaderProps): ReactElement => (
   <PHeader.Header
     className={CSS.cls(CSS.BE("toolbar", "header"), className)}
     level="h5"

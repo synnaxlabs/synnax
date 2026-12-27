@@ -30,9 +30,10 @@ export interface ListProps extends Palette.ListProps<resource.Resource> {
   items: Search.ListItems;
 }
 
-interface ListItemProps extends Base.ItemProps<string>, Pick<ListProps, "items"> {}
+export interface ListItemProps
+  extends Base.ItemProps<string>, Pick<ListProps, "items"> {}
 
-const ListItem = ({ items, ...props }: ListItemProps): ReactElement | null => {
+export const ListItem = ({ items, ...props }: ListItemProps): ReactElement | null => {
   const item = Base.useItem<string, resource.Resource>(props.itemKey);
   if (item == null) return null;
   const Item = items[item.id.type];
@@ -40,12 +41,12 @@ const ListItem = ({ items, ...props }: ListItemProps): ReactElement | null => {
   return <Item {...props} />;
 };
 
-interface PartProps extends Pick<ListProps, "items"> {
+export interface PartProps extends Pick<ListProps, "items"> {
   itemKey: string;
   part: "Pane" | "ContextMenu";
 }
 
-const Part = ({ items, itemKey, part }: PartProps): ReactElement | null => {
+export const Part = ({ items, itemKey, part }: PartProps): ReactElement | null => {
   const item = Base.useItem<string, resource.Resource>(itemKey);
   if (item == null) return null;
   const Component = items[item.id.type]?.[part];

@@ -55,17 +55,30 @@ const LeftMenu = () => {
   );
 };
 
-export const Left = (): ReactElement => (
+export interface LeftProps {
+  /** Replaces the project picker. */
+  selector?: ReactElement;
+  /** Replaces the button that opens the palette. */
+  palette?: ReactElement;
+}
+
+const SELECTOR = <Project.Selector />;
+const PALETTE = <Palette.Palette />;
+
+export const Left = ({
+  selector = SELECTOR,
+  palette = PALETTE,
+}: LeftProps): ReactElement => (
   <PlatformNav.Bar
     location="left"
     size="var(--console-left-bar-size)"
     data-tauri-drag-region
   >
     <Nav.Bar.Start bordered align="center" data-tauri-drag-region>
-      <Project.Selector />
+      {selector}
     </Nav.Bar.Start>
     <Nav.Bar.Content align="center" data-tauri-drag-region>
-      <Palette.Palette />
+      {palette}
       <LeftMenu />
     </Nav.Bar.Content>
     <Nav.Bar.End bordered data-tauri-drag-region>

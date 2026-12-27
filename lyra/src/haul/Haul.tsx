@@ -56,6 +56,8 @@ export type Item<
 export interface DraggingState {
   source: Item;
   items: Item[];
+  /** The name of the {@link Scope} that the drag started in, if any. */
+  scope?: string;
 }
 
 /** Empty {@link Item}, used as a zero value. */
@@ -124,6 +126,7 @@ export interface ContextValue {
     source: Item,
     items: Item[],
     onSuccessfulDrop?: (props: OnSuccessfulDropProps) => void,
+    scope?: string,
   ) => void;
   /**
    * Ends the drag at `cursor`, running bound interceptors to resolve any drop. Set
@@ -153,6 +156,8 @@ export interface ContextValue {
   stateRef: RefObject<DraggingState>;
   /** A live ref to the drag this window started. It is empty in every other window. */
   startedRef: RefObject<DraggingState>;
+  /** The name of the {@link Scope} that a drag from here starts in, if any. */
+  scope?: string;
 }
 
 /**
@@ -258,10 +263,10 @@ export const Provider = memo(
       watchers.current.forEach((watcher) => watcher(landed));
     };
 
-    const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
+    const start: ContextValue["start"] = (source, items, onSuccessfulDrop, scope) => {
       const key = id.create();
-      ref.current = { key, source, items, onSuccessfulDrop };
-      const next = { key, source, items };
+      ref.current = { key, source, items, scope, onSuccessfulDrop };
+      const next = { key, source, items, scope };
       // A drop target's handler for the event that started the drag must see it.
       stateRef.current = next;
       setDragging(next);
@@ -365,6 +370,66 @@ export const Provider = memo(
   },
 );
 Provider.displayName = "HaulProvider";
+
+const isForeign = ({ items, scope }: DraggingState, name: string): boolean =>
+  items.length > 0 && scope != null && scope !== name;
+
+// scopeRef reads a live drag as empty while it belongs to another scope.
+const scopeRef = (
+  ref: RefObject<DraggingState>,
+  name: string,
+): RefObject<DraggingState> => ({
+  get current() {
+    return isForeign(ref.current, name) ? ZERO_DRAGGING_STATE : ref.current;
+  },
+  set current(_) {
+    throw new Error("the drag state of a scope is read only");
+  },
+});
+
+const scopeControls = (ctx: ContextValue, name: string): ContextValue => ({
+  ...ctx,
+  scope: name,
+  start: (source, items, onSuccessfulDrop) =>
+    ctx.start(source, items, onSuccessfulDrop, name),
+  stateRef: scopeRef(ctx.stateRef, name),
+});
+
+const [ForeignContext, useForeignContext] = context.create<DraggingState | null>({
+  defaultValue: null,
+  displayName: "Haul.ForeignContext",
+});
+
+/** The contexts of this module, for a bridge to another place in the React tree. */
+export const CONTEXTS = [Context, StateContext, ForeignContext];
+
+/** Props for {@link Scope}. */
+export interface ScopeProps extends PropsWithChildren {
+  /** Names the scope. Two scopes with one name are one scope. */
+  name: string;
+}
+
+/**
+ * Keeps the drags of its children to itself. A drop target in the scope sees no drag
+ * that started in another scope, so it cannot take one. A drag that started in no scope
+ * passes.
+ */
+export const Scope = ({ name, children }: ScopeProps): ReactNode => {
+  const ctx = useContext();
+  const dragging = useStateContext();
+  const scoped = ctx == null ? null : scopeControls(ctx, name);
+  const foreign = isForeign(dragging, name);
+  return (
+    <Context value={scoped}>
+      <StateContext value={foreign ? ZERO_DRAGGING_STATE : dragging}>
+        <ForeignContext value={foreign ? dragging : null}>{children}</ForeignContext>
+      </StateContext>
+    </Context>
+  );
+};
+
+/** Returns the drag in flight that started in another {@link Scope}, or null. */
+export const useForeignDrag = (): DraggingState | null => useForeignContext();
 
 /** Returns a ref tracking the live {@link DraggingState} without re-rendering. */
 export const useDraggingRef = (): RefObject<DraggingState> => {

@@ -58,6 +58,9 @@ const [CurrentContext, useIsCurrent] = context.create<boolean>({
   displayName: "Synnax.CurrentContext",
 });
 
+/** The contexts of this module that belong to one Core, for a bridge to a Core. */
+export const CONTEXTS = [ClientContext, StatusContext, CurrentContext];
+
 /** Returns the page client only while it belongs to the selected Core. */
 export const useCurrent = (): Synnax | null => {
   const client = useClientContext();

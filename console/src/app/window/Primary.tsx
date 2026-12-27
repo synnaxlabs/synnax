@@ -15,6 +15,7 @@ import type { ReactElement } from "react";
 
 import { Command } from "@/app/command";
 import { Link } from "@/app/link";
+import { Linked } from "@/app/linked";
 import { Menu } from "@/app/menu";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
@@ -59,14 +60,16 @@ export const Primary = (): ReactElement => {
   const os = OS.use();
   const fullWidthTop = os === "macOS" && Session.Runtime.ENGINE === "tauri";
   const menu = Menu.useCommandKeys();
+  const linked = Session.Linked.useOption() !== "today";
   return (
     <>
       <SideEffect />
       <Command.Handlers menu={menu} />
       <Command.Sheet />
       <Menu.Bar />
+      {Session.Linked.ENABLED && !linked && <Linked.Logins />}
       <Guard.Guard>
-        <Command.WorkspaceHandlers menu={menu} />
+        {!linked && <Command.WorkspaceHandlers menu={menu} />}
         <ProjectSideEffect />
         <div
           className={CSS.cls(
@@ -74,15 +77,21 @@ export const Primary = (): ReactElement => {
             fullWidthTop && CSS.M("full-width-top"),
           )}
         >
-          <Nav.Bar.Top />
-          <Nav.Bar.Left />
-          <Flex.Box y gap="small" className={CSS.BE("main", "content")}>
-            <Flex.Box x gap="small" grow className={CSS.BE("main", "row")}>
-              <Nav.Drawer.Left />
-              <Mosaic.Mosaic />
-            </Flex.Box>
-            <Nav.Drawer.Bottom />
-          </Flex.Box>
+          {linked ? (
+            <Linked.Workspace menu={menu} />
+          ) : (
+            <>
+              <Nav.Bar.Top />
+              <Nav.Bar.Left />
+              <Flex.Box y gap="small" className={CSS.BE("main", "content")}>
+                <Flex.Box x gap="small" grow className={CSS.BE("main", "row")}>
+                  <Nav.Drawer.Left />
+                  <Mosaic.Mosaic />
+                </Flex.Box>
+                <Nav.Drawer.Bottom />
+              </Flex.Box>
+            </>
+          )}
         </div>
       </Guard.Guard>
     </>

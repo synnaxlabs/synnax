@@ -17,6 +17,7 @@ import {
   useConfirm,
   useConfirmWithOption,
 } from "@/platform/modals/useConfirm";
+import { Session } from "@/session";
 
 interface UseConfirmDeleteProps {
   /** Singular, capitalized noun for the resource, e.g. "Range". */
@@ -75,11 +76,12 @@ export const useConfirmDelete = ({
 }: UseConfirmDeleteProps) => {
   const confirm = useConfirm();
   const confirmWithOption = useConfirmWithOption();
+  const onCore = Session.Linked.useOnCore();
   const paramsOf = (items_: ConfirmDeleteItems): ConfirmParams => {
     const items = array.toArray(items_);
-    let message = `Are you sure you want to delete ${items.length} ${plural}?`;
+    let message = `Are you sure you want to delete ${items.length} ${plural}${onCore}?`;
     if (items.length === 1)
-      message = `Are you sure you want to delete ${items[0].name}?`;
+      message = `Are you sure you want to delete ${items[0].name}${onCore}?`;
     return {
       message,
       description,

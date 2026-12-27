@@ -11,15 +11,21 @@ import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Header } from "@synnaxlabs/lyra/header";
 import type { ReactElement } from "react";
 
+import { Session } from "@/session";
+
 const GAP = 1.5;
 
 export interface TitleProps extends Pick<Header.TitleProps, "children"> {}
 
-export const Title = ({ children }: TitleProps): ReactElement => (
-  <Header.Title color={10} weight={500} gap={GAP} overflow="fade">
-    {children}
-  </Header.Title>
-);
+export const Title = ({ children }: TitleProps): ReactElement | null => {
+  // the heading of a group names the Core, and the toolbar above it has the title
+  if (Session.Linked.useGroup() != null) return null;
+  return (
+    <Header.Title color={10} weight={500} gap={GAP} overflow="fade">
+      {children}
+    </Header.Title>
+  );
+};
 
 export interface TitleSegmentProps extends Pick<Breadcrumb.SegmentProps, "children"> {}
 

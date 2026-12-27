@@ -21,6 +21,7 @@ import { Docs } from "@/feature/docs";
 import { Embedded } from "@/feature/embedded";
 import { Panel } from "@/feature/panel";
 import { CSS } from "@/platform/css";
+import { Linked } from "@/platform/linked";
 import { Nav as PlatformNav } from "@/platform/nav";
 import { Version } from "@/platform/version";
 import { Window } from "@/platform/window";
@@ -57,14 +58,55 @@ const BottomToggleButton = (): ReactElement => {
   );
 };
 
+interface EndProps extends Pick<TopProps, "secondary"> {}
+
+/** The end of the top bar: what acts on one Core, or on the whole Console. */
+export const TopEnd = ({ secondary = false }: EndProps): ReactElement => {
+  const os = OS.use();
+  return (
+    <>
+      <Core.SavingIndicator />
+      {secondary ? (
+        os === "macOS" && <BottomToggleButton />
+      ) : (
+        <>
+          <Version.Badge />
+          {DESKTOP && <Embedded.ConnectButton />}
+          <Docs.OpenButton />
+          <Library.Button />
+          <Settings.Button />
+          {DESKTOP ? (
+            <Embedded.Indicator />
+          ) : (
+            <Core.Badge
+              accountItems={<Settings.AccountItems />}
+              coreItems={<Settings.CoreItems />}
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+};
+
 export interface TopProps {
   /** Renders the bar of a secondary window: it hides the version badge, the Docs,
    * Library, and Settings buttons, and the Core or embedded Core controls, and shows
    * the Controls toggle on macOS and Windows. */
   secondary?: boolean;
+  /** Replaces the strip of panels. */
+  strip?: ReactElement;
+  /** Replaces the end of the bar. */
+  end?: ReactElement;
 }
 
-export const Top = ({ secondary = false }: TopProps): ReactElement => {
+const STRIP = <Panel.Selector />;
+
+export const Top = ({
+  secondary = false,
+  strip = STRIP,
+  end,
+}: TopProps): ReactElement => {
   const os = OS.use();
   return (
     <PlatformNav.Bar
@@ -75,30 +117,13 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
       <Nav.Bar.Start data-tauri-drag-region gap="large">
         <Window.Controls visibleIfOS="macOS" forceOS={os} />
         {secondary && os === "Windows" && <BottomToggleButton />}
-        <Panel.Selector />
+        {strip}
       </Nav.Bar.Start>
-      <Nav.Bar.Content data-tauri-drag-region grow />
+      <Nav.Bar.Content data-tauri-drag-region grow>
+        <Linked.OptionSwitch />
+      </Nav.Bar.Content>
       <Nav.Bar.End justify="end" align="center" data-tauri-drag-region gap="small">
-        <Core.SavingIndicator />
-        {secondary ? (
-          os === "macOS" && <BottomToggleButton />
-        ) : (
-          <>
-            <Version.Badge />
-            {DESKTOP && <Embedded.ConnectButton />}
-            <Docs.OpenButton />
-            <Library.Button />
-            <Settings.Button />
-            {DESKTOP ? (
-              <Embedded.Indicator />
-            ) : (
-              <Core.Badge
-                accountItems={<Settings.AccountItems />}
-                coreItems={<Settings.CoreItems />}
-              />
-            )}
-          </>
-        )}
+        {end ?? <TopEnd secondary={secondary} />}
         <Window.Controls visibleIfOS="Windows" forceOS={os} />
       </Nav.Bar.End>
     </PlatformNav.Bar>

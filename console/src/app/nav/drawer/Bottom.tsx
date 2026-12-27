@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { Toolbars } from "@/app/toolbars";
 import { Nav } from "@/platform/nav";
 import { Session } from "@/session";
 
-export const Bottom = (): ReactElement | null => {
+export const Bottom = ({ children }: PropsWithChildren): ReactElement | null => {
   const { visible, hover, size } = Session.Nav.useSelectBottom();
   const dispatch = Session.useDispatch();
   const handleResizeEnd = (size: number) =>
@@ -32,7 +32,7 @@ export const Bottom = (): ReactElement | null => {
       onCollapse={handleCollapse}
       onStopHover={handleStopHover}
     >
-      {content}
+      {children ?? content}
     </Nav.Drawer>
   );
 };

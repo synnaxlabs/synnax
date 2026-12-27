@@ -31,6 +31,7 @@ import { ICD } from "@/session/icd";
 import { Legacy } from "@/session/legacy";
 import { LinePlot } from "@/session/lineplot";
 import { Link } from "@/session/link";
+import { Linked } from "@/session/linked";
 import { Log } from "@/session/log";
 import { Nav } from "@/session/nav";
 import { Panel } from "@/session/panel";
@@ -229,6 +230,7 @@ const DEFAULT_WINDOW_PROPS: Omit<Drift.WindowProps, "key"> = {
 };
 
 const BASE_MIDDLEWARE = [
+  ...Linked.MIDDLEWARE,
   Window.removalMiddleware,
   ...Core.MIDDLEWARE,
   ...ICD.MIDDLEWARE,
@@ -302,6 +304,15 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
     defaultWindowProps: DEFAULT_WINDOW_PROPS,
   });
   if (invite != null) store.dispatch(Link.receiveInvite(invite));
+  if (Linked.ENABLED && enablePersistence) {
+    const { cores } = store.getState()[Core.SLICE_NAME];
+    store.dispatch(
+      Core.remove(Object.keys(cores).filter((key) => !Linked.isHome(key))),
+    );
+    const [home] = Linked.CORES;
+    if (cores[home.key] == null)
+      store.dispatch(Core.set({ ...home, username: "", password: "", insecure: true }));
+  }
   return store;
 };
 

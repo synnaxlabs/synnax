@@ -79,7 +79,7 @@ const ALL_SYNCHRONIZERS: Synchronizer.Synchronizers<State, Action> = [
   ...MAIN_SYNCHRONIZERS,
 ];
 
-const SettledContext = createContext(false);
+export const SettledContext = createContext(false);
 SettledContext.displayName = "Settled";
 
 /**

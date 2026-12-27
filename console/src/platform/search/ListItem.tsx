@@ -18,6 +18,7 @@ import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+import { Linked } from "@/platform/linked";
 import { Modals } from "@/platform/modals";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
@@ -120,6 +121,7 @@ export const Row = ({
           {children}
         </Flex.Box>
       )}
+      <Linked.Tag />
     </Palette.ListItem>
   );
 };

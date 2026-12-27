@@ -1,0 +1,79 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-core-part {
+    display: contents;
+}
+
+.console-strip {
+    min-width: 0;
+}
+
+.console-strip__group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.console-core-switcher {
+    flex-shrink: 0;
+}
+
+.console-core-groups {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+.console-core-groups__content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+
+    & + .console-core-part > * > .console-core-groups__content {
+        border-top: var(--pluto-border);
+    }
+}
+
+.console-core-groups__content--closed {
+    flex: 0 0 auto;
+}
+
+.console-core-panels {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+}
+
+.console-lost-link {
+    align-items: center;
+    flex-shrink: 0;
+    gap: 1.5rem;
+    padding: 0.75rem 0.75rem 0.75rem 1.5rem;
+}
+
+.console-foreign-drag {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    border: 1px dashed var(--pluto-warning-z);
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--pluto-gray-l0) 85%, transparent);
+}

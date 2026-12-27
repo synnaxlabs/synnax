@@ -21,6 +21,9 @@ import { Fallback, type FallbackProps } from "@/errors/Fallback";
 
 const [ResetContext] = context.create({ defaultValue: 0, displayName: "Errors.Reset" });
 
+/** The contexts of this module that belong to one Core, for a bridge to a Core. */
+export const CONTEXTS = [ResetContext];
+
 export interface ResetProviderProps extends PropsWithChildren {
   value: number;
 }

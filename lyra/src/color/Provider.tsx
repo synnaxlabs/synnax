@@ -40,6 +40,9 @@ const [Context, useContext] = context.create<ContextValue>({
   defaultValue: { ...ZERO_CONTEXT_STATE, presets: [], updateFrequent: () => undefined },
   displayName: "Color.Context",
 });
+
+/** The contexts of this module, for a bridge to another place in the React tree. */
+export const CONTEXTS = [Context];
 export { useContext };
 
 const RECENCY_WEIGHT = 0.6;

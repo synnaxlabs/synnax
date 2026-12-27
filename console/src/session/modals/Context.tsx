@@ -159,6 +159,9 @@ const [BaseContext, useStore] = context.create<Store>({
   providerName: "Modal.StoreProvider",
 });
 
+/** The contexts of this module, for a bridge to another place in the React tree. */
+export const CONTEXTS = [BaseContext];
+
 export { useStore };
 
 /**

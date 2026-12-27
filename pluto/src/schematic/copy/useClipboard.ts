@@ -12,6 +12,7 @@ import {
   DisconnectedError,
   schematic,
   type Synnax as Client,
+  ValidationError,
 } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -26,6 +27,7 @@ import {
   take,
 } from "@/schematic/copy/items";
 import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
 import type { Diagram } from "@/vis/diagram";
@@ -41,15 +43,30 @@ interface Payload extends Items {
   anchor: xy.XY;
   /** configs is always empty, but a v0.62 Console cannot paste without it. */
   configs: Record<string, never>;
+  /** core is the Core that the copy comes from. */
+  core?: { key: string; name: string };
 }
 
-const createPayload = (items: Items): Payload => {
+const coreOf = (client: Client | null): Payload["core"] => {
+  const key = client?.connection.status.details.clusterKey ?? "";
+  return key === "" ? undefined : { key, name: client?.params.name ?? "another Core" };
+};
+
+const usesChannels = ({ nodes }: Items): boolean =>
+  nodes.some(({ config }) =>
+    [...Node.channelsOf(config), ...Node.commandChannelsOf(config)].some(
+      (key) => key !== 0,
+    ),
+  );
+
+const createPayload = (items: Items, core: Payload["core"]): Payload => {
   const { nodes } = items;
   const sum = nodes.reduce((at, n) => xy.translate(at, n.position), xy.ZERO);
   return {
     version: VERSION,
     ...items,
     configs: {},
+    core,
     anchor: xy.scale(sum, 1 / Math.max(nodes.length, 1)),
   };
 };
@@ -150,7 +167,7 @@ export const useClipboard = ({
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
-    const json = JSON.stringify(createPayload(items));
+    const json = JSON.stringify(createPayload(items, coreOf(client)));
     e.clipboardData.setData(MIME, json);
     e.clipboardData.setData(
       "text/plain",
@@ -184,6 +201,13 @@ export const useClipboard = ({
     handleError(async () => {
       if (client == null)
         throw new DisconnectedError("Cannot paste: no Core connected.");
+      // A channel key means a different channel on another Core.
+      const [from, to] = [payload.core, coreOf(client)];
+      if (from != null && to != null && from.key !== to.key && usesChannels(payload))
+        throw new ValidationError(
+          `The symbols use channels of ${from.name}. A schematic on ${to.name} can ` +
+            `only use channels of ${to.name}.`,
+        );
       const items = await dropMissingColors(client, payload);
       const { actions, keys } = place({
         items,

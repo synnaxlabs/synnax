@@ -19,7 +19,13 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+} from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -50,6 +56,8 @@ export interface BaseListProps<E extends record.Keyed<string>>
   search: (term: string) => void;
   more?: () => void;
   inputPlaceholder: ReactElement;
+  /** A line between the search field and the results. */
+  notice?: ReactNode;
   /** Renders the details and actions of the highlighted result beside the list. */
   pane?: Component.RenderProp<PaneProps>;
   /** Renders the menu of a result. */
@@ -110,6 +118,7 @@ export const BaseList = <E extends record.Keyed<string>>({
   more,
   prefix = "",
   inputPlaceholder,
+  notice,
   emptyContent,
   onChange,
   value,
@@ -153,6 +162,7 @@ export const BaseList = <E extends record.Keyed<string>>({
             autoComplete="off"
             full="x"
           />
+          {notice}
           <Flex.Box
             x
             gap={0}

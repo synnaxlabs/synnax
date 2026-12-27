@@ -43,6 +43,9 @@ const [Context, useContext] = context.create<ContextValue>({
   displayName: "Aether.Context",
 });
 
+/** The contexts of this module that belong to one Core, for a bridge to a Core. */
+export const CONTEXTS = [Context];
+
 export interface ProviderProps extends PropsWithChildren {
   /** URL of the worker script to spawn. Ignored when {@link worker} is set. */
   workerURL?: string | URL;
