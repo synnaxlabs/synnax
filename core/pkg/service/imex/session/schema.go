@@ -245,31 +245,20 @@ func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) err
 	return nil
 }
 
-// dropText takes the field that t keeps in a file of its own out of the schema of rec,
-// with each object on the way that holds nothing else, as imex.Envelope.TakeText does.
+// dropText takes the field that holds the text of t out of the schema of rec: the one
+// in the variant with a text. Several records can share that variant, so the field can
+// be gone.
 func (b *schemaBuilder) dropText(rec *jsonschema.Schema, t imex.TextFile) error {
-	steps := strings.Split(t.Path, ".")
-	holders := make([]*jsonschema.Schema, len(steps))
-	holder := rec
-	for i, step := range steps {
-		holders[i] = holder
-		field, ok := holder.Properties[step]
-		if !ok {
-			return errors.Newf("the schema holds no text at %s", t.Path)
-		}
-		holder = field
-		if name, ok := field.DefName(); ok {
-			if holder = b.root.Defs[name]; holder.AllOf != nil {
-				holder = b.root.Defs[name+"."+t.Variant]
-			}
-		}
-	}
-	for i, holder := range slices.Backward(holders) {
-		if delete(holder.Properties, steps[i]); len(holder.Properties) > 0 {
+	union, _, _ := strings.Cut(t.Union, ".")
+	if field, ok := rec.Properties[union]; ok {
+		name, _ := field.DefName()
+		if variant, ok := b.root.Defs[name+"."+t.Variant]; ok {
+			held, _, _ := strings.Cut(strings.TrimPrefix(t.Path, union+"."), ".")
+			delete(variant.Properties, held)
 			return nil
 		}
 	}
-	return nil
+	return errors.Newf("the schema holds no variant %q at %s", t.Variant, t.Union)
 }
 
 // setHeaders gives file the version and the type that a file starts with.
