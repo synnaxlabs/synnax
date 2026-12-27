@@ -488,7 +488,7 @@ var _ = Describe("Writer groups", func() {
 			ctx SpecContext,
 		) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
-			clock, clock2 := w.Clocks()[0], w.Clocks()[1]
+			clock := w.Clocks()[0]
 			first, second := domains(ctx, w, 10)
 			Expect(w.EndDomain(ctx, skipping(clock))).To(BeTrue())
 			kept, ended := domains(ctx, w, 11)
@@ -504,7 +504,7 @@ var _ = Describe("Writer groups", func() {
 			ctx SpecContext,
 		) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
-			clock, clock2 := w.Clocks()[0], w.Clocks()[1]
+			clock2 := w.Clocks()[1]
 			first, second := domains(ctx, w, 10)
 			Expect(w.EndDomain(ctx, nil, clock2)).To(BeFalse())
 			kept, ended := domains(ctx, w, 11)
