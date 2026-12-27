@@ -9,6 +9,7 @@
 
 #include <condition_variable>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -55,6 +56,8 @@ Message echo(const TimeSpan sent, const TimeSpan delay = TimeSpan(0)) {
     return m;
 }
 
+constexpr int MAX_HELD = 100;
+
 /// @brief a stream whose messages carry the time that they arrive.
 class Link {
     std::mutex mu;
@@ -65,6 +68,8 @@ class Link {
 
 public:
     int echo_requests = 0;
+    /// @brief the number of messages that a hold receives before its deadline.
+    int before_deadline = std::numeric_limits<int>::max();
 
     void push(const Message &m) {
         {
@@ -82,7 +87,7 @@ public:
         this->cv.notify_all();
     }
 
-    Config<Message> config(const TimeSpan max_hold = x::telem::MINUTE) {
+    Config<Message> config() {
         return {
             .receive = [this]() -> std::pair<Message, x::errors::Error> {
                 std::unique_lock lock(this->mu);
@@ -103,8 +108,13 @@ public:
                     return this->now;
                 },
             .answers_echoes = true,
-            .max_hold = max_hold,
-            .max_held = 100,
+            .max_held = MAX_HELD,
+            .wait =
+                [this](const auto &next, const auto) {
+                    if (this->before_deadline-- == 0) return false;
+                    next.wait();
+                    return true;
+                },
         };
     }
 };
@@ -195,7 +205,8 @@ TEST(LinkReceiver, CountsAHangOfTheFirstMessage) {
 /// sender answers.
 TEST(LinkReceiver, EndsAHoldWithNoEcho) {
     Link link;
-    Receiver<Message> receiver(link.config(20 * MILLISECOND), Message{});
+    link.before_deadline = 1;
+    Receiver<Message> receiver(link.config(), Message{});
     link.push(message(1, 1 * SECOND));
     link.push(message(2, 2 * SECOND, 12 * SECOND));
     link.push(message(3, 6 * SECOND, 8 * SECOND));
@@ -211,12 +222,72 @@ TEST(LinkReceiver, EndsAHoldWithNoEcho) {
     const Received arrived{{4, 15 * SECOND + OFFSET}, {5, 28 * SECOND + OFFSET}};
     EXPECT_EQ(receive(receiver, 2), arrived);
     EXPECT_EQ(link.echo_requests, 1);
+    link.before_deadline = 1;
     link.push(echo(29 * SECOND));
     link.push(message(6, 30 * SECOND, 12 * SECOND));
     link.push(echo(42 * SECOND));
     const Received again{{6, 30 * SECOND + OFFSET}};
     EXPECT_EQ(receive(receiver, 1), again);
     EXPECT_EQ(link.echo_requests, 2);
+}
+
+/// @brief it should count what the held messages prove when more come than it holds,
+/// and the whole delay of the messages that it still holds when the echo arrives.
+TEST(LinkReceiver, CountsAHangOfMoreMessagesThanItHolds) {
+    constexpr int COUNT = 3 * MAX_HELD;
+    const auto gap = 40 * MILLISECOND;
+    // The link hangs from 2 s to 14 s.
+    const auto end = 14 * SECOND;
+    Link link;
+    Receiver<Message> receiver(link.config(), Message{});
+    link.push(message(0, 1 * SECOND));
+    Received want{{0, 1 * SECOND + OFFSET}};
+    for (int i = 1; i <= COUNT; i++) {
+        const auto sent = 2 * SECOND + i * gap;
+        link.push(message(i, sent, end - sent));
+        // At first, the echo is not among the held messages.
+        const bool proven = i + MAX_HELD - 1 > COUNT;
+        want.emplace_back(i, (proven ? sent : end - (MAX_HELD - 1) * gap) + OFFSET);
+    }
+    link.push(echo(end));
+    link.push(message(COUNT + 1, 15 * SECOND));
+    want.emplace_back(COUNT + 1, 15 * SECOND + OFFSET);
+    EXPECT_EQ(receive(receiver, want.size()), want);
+    EXPECT_EQ(link.echo_requests, 1);
+}
+
+/// @brief it should keep the order of a message in a hold that does not tell when it
+/// was sent.
+TEST(LinkReceiver, KeepsTheOrderOfAMessageWithNoSentTime) {
+    Link link;
+    Receiver<Message> receiver(link.config(), Message{});
+    link.push(message(1, 1 * SECOND));
+    link.push(message(2, 2 * SECOND, 12 * SECOND));
+    link.push({.id = 3, .arrives = 14 * SECOND});
+    link.push(echo(14 * SECOND));
+    const Received want{
+        {1, 1 * SECOND + OFFSET},
+        {2, 2 * SECOND + OFFSET},
+        {3, TimeSpan(0)},
+    };
+    EXPECT_EQ(receive(receiver, 3), want);
+}
+
+/// @brief it should ask for one echo when the clocks drift apart by 1 s, and count no
+/// delay.
+TEST(LinkReceiver, AsksOneEchoForADrift) {
+    // The clock of the sender loses 10 ms per second.
+    const auto drift = 10 * MILLISECOND;
+    Link link;
+    Receiver<Message> receiver(link.config(), Message{});
+    Received want;
+    for (int i = 1; i <= 150; i++) {
+        link.push(message(i, i * SECOND, i * drift));
+        if (i == 101) link.push(echo(i * SECOND + MILLISECOND, i * drift));
+        want.emplace_back(i, i * SECOND + i * drift + OFFSET);
+    }
+    EXPECT_EQ(receive(receiver, want.size()), want);
+    EXPECT_EQ(link.echo_requests, 1);
 }
 
 /// @brief it should count a message from its arrival when the sender answers no echoes.
@@ -251,7 +322,8 @@ TEST(LinkReceiver, LeavesNoReceiveBehind) {
     for (const bool drains: {true, false}) {
         SCOPED_TRACE(drains);
         Link link;
-        Receiver<Message> receiver(link.config(MILLISECOND), Message{});
+        link.before_deadline = 0;
+        Receiver<Message> receiver(link.config(), Message{});
         link.push(message(1, 1 * SECOND));
         link.push(message(2, 2 * SECOND, 12 * SECOND));
         EXPECT_EQ(receive(receiver, 2).size(), 2);

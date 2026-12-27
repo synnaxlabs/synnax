@@ -18,7 +18,6 @@
 #include <optional>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/time_span.h"
@@ -58,8 +57,18 @@ struct Config {
     x::telem::TimeSpan min_delay = x::telem::SECOND;
     /// @brief the longest time that the receiver holds a message.
     x::telem::TimeSpan max_hold = 2 * x::telem::SECOND;
-    /// @brief the most messages that the receiver holds.
+    /// @brief the most messages that the receiver holds. When one more comes, it
+    /// returns the oldest with the delay that the others prove.
     std::size_t max_held = 4096;
+    /// @brief waits for next until deadline.
+    /// @returns whether next is ready.
+    std::function<bool(
+        const std::future<Arrival<M>> &next,
+        std::chrono::steady_clock::time_point deadline
+    )>
+        wait = [](const auto &next, const auto deadline) {
+            return next.wait_until(deadline) == std::future_status::ready;
+        };
 };
 
 /// @brief receives the messages of a stream in order, each with the time that the
@@ -83,7 +92,9 @@ class Receiver {
     /// @brief true while the sender has not answered an echo request.
     bool asked = false;
     /// @brief the messages to return before the next one of the stream.
-    std::deque<Arrival<M>> ready;
+    std::deque<Arrival<M>> held;
+    /// @brief ends the open hold. Unset when none is open.
+    std::optional<std::chrono::steady_clock::time_point> deadline;
     /// @brief a receive that a hold did not wait for.
     std::future<Arrival<M>> next;
 
@@ -107,37 +118,32 @@ class Receiver {
         return a.at - x::telem::TimeSpan(a.msg.sent());
     }
 
-    /// @brief receives messages after first until an echo arrives or a limit ends the
-    /// hold, and makes them ready.
-    void hold(Arrival<M> first) {
-        std::vector<Arrival<M>> held;
-        held.push_back(std::move(first));
-        if (!this->asked) {
-            this->asked = true;
-            this->cfg.request_echo();
-            const auto deadline = std::chrono::steady_clock::now() +
-                                  this->cfg.max_hold.chrono();
-            while (held.size() < this->cfg.max_held) {
-                if (!this->next.valid())
-                    this->next = std::async(std::launch::async, [this] {
-                        return this->read();
-                    });
-                if (this->next.wait_until(deadline) != std::future_status::ready) break;
-                held.push_back(this->next.get());
-                if (held.back().err || this->take(held.back())) break;
-            }
+    /// @brief receives one more message into the open hold. An echo, an error, or the
+    /// deadline ends the hold.
+    void hold() {
+        if (!this->next.valid())
+            this->next = std::async(std::launch::async, [this] {
+                return this->read();
+            });
+        if (this->cfg.wait(this->next, *this->deadline)) {
+            this->held.push_back(this->next.get());
+            if (!this->held.back().err && !this->take(this->held.back())) return;
         }
-        // The fastest of the later messages gives the best bound. The messages before
-        // the hold no longer count, since the clock of the sender can have stopped
-        // after them.
+        this->deadline.reset();
+        this->prove();
+    }
+
+    /// @brief sets when the sender sent each held message, from the delay that the
+    /// messages after it prove. The fastest of those gives the best bound. The messages
+    /// before the hold no longer count, since the clock of the sender can have stopped
+    /// after them.
+    void prove() {
         this->fastest.reset();
-        for (auto it = held.rbegin(); it != held.rend(); ++it) {
+        for (auto it = this->held.rbegin(); it != this->held.rend(); ++it) {
             if (!timed(*it)) continue;
             this->observe(*it);
             it->sent = x::telem::TimeSpan(it->msg.sent()) + *this->fastest;
         }
-        for (auto &a: held)
-            if (a.err || !a.msg.echo()) this->ready.push_back(std::move(a));
     }
 
     /// @returns how much longer a took than the fastest message since the last hold.
@@ -168,7 +174,18 @@ public:
 
     /// @returns the next message that is not an echo, or the error of the stream.
     Arrival<M> receive() {
-        while (this->ready.empty()) {
+        while (true) {
+            if (this->deadline.has_value() && this->held.size() < this->cfg.max_held) {
+                this->hold();
+                continue;
+            }
+            if (!this->held.empty()) {
+                if (this->deadline.has_value()) this->prove();
+                auto a = std::move(this->held.front());
+                this->held.pop_front();
+                if (!a.err && a.msg.echo()) continue;
+                return a;
+            }
             auto a = this->next.valid() ? this->next.get() : this->read();
             const bool echo = this->take(a);
             a.sent = a.at;
@@ -176,11 +193,16 @@ public:
             const bool late = this->observe(a) >= this->cfg.min_delay;
             if (echo) continue;
             if (!late) return a;
-            this->hold(std::move(a));
+            if (this->asked) {
+                this->fastest = offset(a);
+                return a;
+            }
+            this->asked = true;
+            this->held.push_back(std::move(a));
+            this->cfg.request_echo();
+            this->deadline = std::chrono::steady_clock::now() +
+                             this->cfg.max_hold.chrono();
         }
-        auto a = std::move(this->ready.front());
-        this->ready.pop_front();
-        return a;
     }
 
     /// @brief drops each message until the stream ends.

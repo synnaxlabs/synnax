@@ -54,7 +54,8 @@ type Config[M Message] struct {
 	//
 	// [REQUIRED]
 	MaxHold time.Duration
-	// MaxHeld is the most messages that the Receiver holds.
+	// MaxHeld is the most messages that the Receiver holds. When one more comes, it
+	// returns the oldest with the delay that the others prove.
 	//
 	// [REQUIRED]
 	MaxHeld int
@@ -84,8 +85,7 @@ type arrival[M Message] struct {
 // sender sent it. It never compares the clocks of the two hosts.
 //
 // A message that took much longer than the fastest one before was late, or the clock of
-// the
-// sender stopped, as in a paused virtual machine. To tell, the Receiver holds the
+// the sender stopped, as in a paused virtual machine. To tell, the Receiver holds the
 // message and those after it until an echo arrives. When the sender sent a later
 // message S after this one by its own clock, and it arrived R after this one, this one
 // took at least S-R. A stopped clock only makes S smaller, so the delay is never too
@@ -104,8 +104,10 @@ type Receiver[M Message] struct {
 	known   bool
 	// asked is true while the sender has not answered an echo request.
 	asked bool
-	// ready holds the messages to return before the next one of the stream.
-	ready []arrival[M]
+	// held holds the messages to return before the next one of the stream.
+	held []arrival[M]
+	// deadline ends the open hold. It is nil when none is open.
+	deadline <-chan time.Time
 	// next gives the result of a Receive that a hold did not wait for.
 	next chan arrival[M]
 }
@@ -123,9 +125,19 @@ func NewReceiver[M Message](cfg Config[M]) (*Receiver[M], error) {
 // when the sender sent it. The uptime is zero when the sender did not tell.
 func (r *Receiver[M]) Receive() (M, time.Duration, error) {
 	for {
-		if len(r.ready) > 0 {
-			a := r.ready[0]
-			r.ready = r.ready[1:]
+		if r.deadline != nil && len(r.held) < r.cfg.MaxHeld {
+			r.hold()
+			continue
+		}
+		if len(r.held) > 0 {
+			if r.deadline != nil {
+				r.prove()
+			}
+			a := r.held[0]
+			r.held = r.held[1:]
+			if a.err == nil && a.msg.GetEcho() {
+				continue
+			}
 			return a.msg, a.sent, a.err
 		}
 		a := r.receive()
@@ -140,7 +152,15 @@ func (r *Receiver[M]) Receive() (M, time.Duration, error) {
 		if !late {
 			return a.msg, a.at, nil
 		}
-		r.hold(a)
+		if r.asked {
+			r.known = false
+			r.observe(a)
+			return a.msg, a.at, nil
+		}
+		r.asked = true
+		r.held = append(r.held, a)
+		r.deadline = r.cfg.After(r.cfg.MaxHold)
+		go r.cfg.RequestEcho()
 	}
 }
 
@@ -166,45 +186,39 @@ func (r *Receiver[M]) take(a arrival[M]) bool {
 	return echo
 }
 
-// hold receives messages after first until an echo arrives or a limit ends the hold,
-// and makes them ready.
-func (r *Receiver[M]) hold(first arrival[M]) {
-	held := []arrival[M]{first}
-	if !r.asked {
-		r.asked = true
-		go r.cfg.RequestEcho()
-		deadline := r.cfg.After(r.cfg.MaxHold)
-		for open := true; open && len(held) < r.cfg.MaxHeld; {
-			if r.next == nil {
-				next := make(chan arrival[M], 1)
-				r.next = next
-				go func() { next <- r.read() }()
-			}
-			select {
-			case a := <-r.next:
-				r.next = nil
-				held = append(held, a)
-				open = a.err == nil && !r.take(a)
-			case <-deadline:
-				open = false
-			}
-		}
+// hold receives one more message into the open hold. An echo, an error, or the deadline
+// ends the hold.
+func (r *Receiver[M]) hold() {
+	if r.next == nil {
+		next := make(chan arrival[M], 1)
+		r.next = next
+		go func() { next <- r.read() }()
 	}
-	// The fastest of the later messages gives the best bound. The messages before the
-	// hold no longer count, since the clock of the sender can have stopped after them.
+	select {
+	case a := <-r.next:
+		r.next = nil
+		r.held = append(r.held, a)
+		if a.err == nil && !r.take(a) {
+			return
+		}
+	case <-r.deadline:
+	}
+	r.deadline = nil
+	r.prove()
+}
+
+// prove sets when the sender sent each held message, from the delay that the messages
+// after it prove. The fastest of those gives the best bound. The messages before the
+// hold no longer count, since the clock of the sender can have stopped after them.
+func (r *Receiver[M]) prove() {
 	r.known = false
-	for i := len(held) - 1; i >= 0; i-- {
-		a := &held[i]
+	for i := len(r.held) - 1; i >= 0; i-- {
+		a := &r.held[i]
 		if a.err != nil || a.msg.GetSent() == 0 {
 			continue
 		}
 		r.observe(*a)
 		a.sent = time.Duration(a.msg.GetSent()) + r.fastest
-	}
-	for _, a := range held {
-		if a.err != nil || !a.msg.GetEcho() {
-			r.ready = append(r.ready, a)
-		}
 	}
 }
 

@@ -52,7 +52,7 @@ var _ = Describe("Receiver", func() {
 		receiver *link.Receiver[message]
 	)
 	BeforeEach(func() {
-		messages = make(chan message, maxHeld+10)
+		messages = make(chan message, 10*maxHeld)
 		echoes = make(chan struct{}, 10)
 		deadline = make(chan time.Time)
 		// An echo request can still run when the next spec replaces the channels.
@@ -189,6 +189,27 @@ var _ = Describe("Receiver", func() {
 		Eventually(echoes).Should(Receive())
 	})
 
+	It("Should ask for one echo when the clocks drift apart by 1 s", func() {
+		// The clock of the sender loses 10 ms per second.
+		const drift = 10 * ms
+		for i := 1; i <= 150; i++ {
+			send(i, time.Duration(i)*s, time.Duration(i)*drift)
+			if i == 101 {
+				messages <- message{
+					sent:    time.Duration(i)*s + ms,
+					echo:    true,
+					arrived: time.Duration(i)*(s+drift) + ms + offset,
+				}
+			}
+		}
+		for i := 1; i <= 150; i++ {
+			expectNext(received{i, time.Duration(i)*(s+drift) + offset})
+		}
+		Eventually(echoes).Should(Receive())
+		expectEnd()
+		Consistently(echoes, 20*ms).ShouldNot(Receive())
+	})
+
 	It("Should return the held messages before the end of the stream", func() {
 		send(1, 1*s, 0)
 		send(2, 2*s, 12*s)
@@ -199,16 +220,37 @@ var _ = Describe("Receiver", func() {
 		}
 	})
 
-	It("Should end a hold when it holds the most messages", func() {
-		send(0, 1*s, 0)
-		for i := range maxHeld {
-			send(i+1, 2*s, 12*s)
-		}
-		for i := range maxHeld + 1 {
-			m, _ := MustSucceed2(receiver.Receive())
-			Expect(m.id).To(Equal(i))
-		}
-	})
+	It(
+		"Should count what the held messages prove when more come than it holds",
+		func() {
+			const (
+				count = 3 * maxHeld
+				gap   = 12 * s / count
+				// The link hangs from 2 s to 14 s.
+				end = 14*s + offset
+			)
+			send(0, 1*s, 0)
+			for i := 1; i <= count; i++ {
+				sent := 2*s + time.Duration(i)*gap
+				send(i, sent, 14*s-sent)
+			}
+			messages <- message{sent: 14 * s, echo: true, arrived: end}
+			send(count+1, 15*s, 0)
+			expectNext(received{0, 1*s + offset})
+			for i := 1; i <= count; i++ {
+				sent := 2*s + time.Duration(i)*gap + offset
+				if i+maxHeld-1 <= count {
+					// The echo is not among the held messages yet.
+					sent = end - (maxHeld-1)*gap
+				}
+				expectNext(received{i, sent})
+			}
+			expectNext(received{count + 1, 15*s + offset})
+			Eventually(echoes).Should(Receive())
+			expectEnd()
+			Consistently(echoes, 20*ms).ShouldNot(Receive())
+		},
+	)
 
 	It("Should ask nothing of a sender that does not tell when it sent", func() {
 		messages <- message{id: 1, arrived: 1 * s}
