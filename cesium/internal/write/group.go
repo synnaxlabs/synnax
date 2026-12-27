@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package write writes frames to the segments of their channels and commits them to the
-// log.
+// log. It also counts and copies the stamps that no key uses.
 package write
 
 import (
@@ -505,7 +505,7 @@ func checkDataKey(
 	clocks func() (set.Set[channel.Key], error),
 ) error {
 	picked := clock == 0
-	known, own, err := newestStamps(e, key)
+	known, own, err := read.StoresOwnStamps(e, key)
 	moved := known && !own && err == nil
 	own, err = partFault(e, own, err)
 	if err != nil {
@@ -609,7 +609,7 @@ func checkWriterKeys(e *store.Engine, cfg WriterConfig, noClock bool) error {
 // timedByOther reports whether key holds segments and none of them hold the stamps of
 // key itself, so that key is a channel that another clock times.
 func timedByOther(e *store.Engine, key channel.Key) (bool, error) {
-	known, own, err := newestStamps(e, key)
+	known, own, err := read.StoresOwnStamps(e, key)
 	return known && !own, err
 }
 

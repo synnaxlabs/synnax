@@ -255,7 +255,7 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 			record.Part = p.ID
 			records[key] = append(records[key], record)
 		}
-		err := rp.ckpt.Cache().Scan(p, KillsIn(p, keys, chs), add)
+		err := rp.ckpt.Cache().Scan(p, checkpoint.KillsIn(p, keys, chs), add)
 		if bad, ok := errors.AsType[checkpoint.PartError](err); ok {
 			name, aside, nameErr := rp.partFile(p.ID)
 			if nameErr != nil {
@@ -269,7 +269,7 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 			})
 			var lost checkpoint.Lost
 			lost, err = rp.ckpt.Cache().
-				Salvage(p, name, KillsIn(p, keys, chs), files.keyOf, add)
+				Salvage(p, name, checkpoint.KillsIn(p, keys, chs), files.keyOf, add)
 			rp.listUnread(p, bad.TimeRange, lost, chs)
 			err = errors.Join(err, files.err)
 		}
@@ -307,7 +307,7 @@ func (rp *repairer) listUnread(
 ) {
 	for _, ch := range chs {
 		n, counted := lost.Keys[ch.Key]
-		unknown := lost.Unnamed && MayHold(p, ch)
+		unknown := lost.Unnamed && ch.MayHold(p.ID)
 		if unknown {
 			n = 0
 		}
