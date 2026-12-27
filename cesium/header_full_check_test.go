@@ -682,11 +682,19 @@ func (c headerCase) reopen(
 	)
 	images := fstestutil.Intercept(disk)
 	images.After(fstestutil.Changes, im.take)
-	next = triedNextFS{
-		FS: noNextLogFS{
-			FS:  images,
-			end: &atomic.Int64{},
+	// A process whose log 1 is not live never creates log 2, so the rule meets each
+	// open.
+	images.Add(
+		fstestutil.On(fstestutil.OpOpen),
+		func(c *fstestutil.Call, next func() error) error {
+			if createsLog2(c) {
+				return errNoLog2
+			}
+			return next()
 		},
+	)
+	next = triedNextFS{
+		FS:    images,
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}
@@ -1074,10 +1082,9 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			// fits is the count of Syncs that log 1 takes when log 2 never comes.
 			var fits int64
 			e := newSteadyExecutor()
-			db := MustSucceed(openHeaderDB(ctx, noNextLogFS{
-				FS:  MustSucceed(fault.New(fault.Config{})),
-				end: &atomic.Int64{},
-			}, cesium.WithExecutor(e.run)))
+			noRoom := fstestutil.Intercept(MustSucceed(fault.New(fault.Config{})))
+			failEach(noRoom, createsLog2, errNoLog2)
+			db := MustSucceed(openHeaderDB(ctx, noRoom, cesium.WithExecutor(e.run)))
 			stop := GoRun(ctx, db.Run)
 			Expect(commitHeaderClock(ctx, db, 1, func() bool { return fits > 1_000 },
 				func(n int64) {

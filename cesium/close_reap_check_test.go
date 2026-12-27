@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,34 +22,10 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// reapRemoveFS fails each Remove of a segment file whose name starts with prefix while
-// on is set.
-type reapRemoveFS struct {
-	xfs.FS
-	prefix string
-	on     *atomic.Bool
-}
-
-func (f reapRemoveFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f reapRemoveFS) Remove(name string) error {
-	if f.on.Load() && strings.HasPrefix(name, f.prefix) &&
-		strings.HasSuffix(name, ".seg") {
-		return errRemoveFault
-	}
-	return f.FS.Remove(name)
-}
 
 // reapSegs returns the names of the segment files of key in fs.
 func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
@@ -74,9 +48,9 @@ func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
 // which discard makes dead.
 type reapEnv struct {
 	mem                xfs.FS
+	disk               *fstestutil.Interceptor
 	db                 *cesium.DB
 	faults             *syncFaults
-	part               *atomic.Bool
 	other, idx, data   cesium.ChannelKey
 	clean, faulted     *cesium.Writer
 	release, cancelRun func()
@@ -90,28 +64,13 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			e := &reapEnv{
 				mem:    xfs.NewMem(),
 				faults: &syncFaults{},
-				part:   new(atomic.Bool),
 				other:  GenerateChannelKey(),
 				idx:    GenerateChannelKey(),
 				data:   GenerateChannelKey(),
 			}
-			// The held removal of gone keeps Run in removeDeleted, so no reap of Run
-			// takes the dead segments.
 			gone := GenerateChannelKey()
-			hold := removeHoldFS{
-				FS:      e.mem,
-				name:    strconv.Itoa(int(gone)),
-				err:     xerrors.New("the held removal failed"),
-				held:    new(atomic.Bool),
-				entered: make(chan struct{}, 1),
-				fail:    make(chan struct{}),
-			}
-			e.release = sync.OnceFunc(func() { close(hold.fail) })
-			fs := reapRemoveFS{
-				FS:     syncFaultFS{FS: hold, faults: e.faults},
-				prefix: fmt.Sprintf("%d/", e.data),
-				on:     e.part,
-			}
+			e.disk = fstestutil.Intercept(e.mem)
+			fs := syncFaultFS{FS: e.disk, faults: e.faults}
 			e.db = MustSucceed(cesium.Open(
 				ctx,
 				"",
@@ -144,8 +103,14 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			))
 			MustSucceed2(held.Commit(ctx, nil))
 			Expect(held.Close(ctx)).To(Succeed())
+			// The held removal of gone keeps Run in removeDeleted, so no reap of Run
+			// takes the dead segments.
+			removal := removeOf(strconv.Itoa(int(gone)))
+			failNext(e.disk, removal, xerrors.New("the held removal failed"))
+			hold := e.disk.Hold(removal)
+			e.release = hold.Release
 			Expect(e.db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
-			Eventually(hold.entered).Should(Receive())
+			Eventually(hold.Held).Should(BeClosed())
 			e.clean = MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{e.other},
 				Clock:    e.other,
@@ -255,7 +220,10 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			func(ctx SpecContext) {
 				handled, taken := make(chan error, 8), make(chan error, 8)
 				e := setup(ctx, split(handled, taken))
-				e.part.Store(true)
+				fault := failEach(e.disk, func(c *fstestutil.Call) bool {
+					return segmentRemove(c) &&
+						strings.HasPrefix(c.Path, fmt.Sprintf("%d/", e.data))
+				}, errRemoveFault)
 				discard(ctx, e)
 				expectTaken(e, taken)
 				Expect(e.clean.Close(ctx)).To(Succeed())
@@ -263,7 +231,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Eventually(handled).Should(Receive(&got))
 				Eventually(func() []string { return reapSegs(e.mem, e.idx) }).
 					Should(BeEmpty())
-				e.part.Store(false)
+				fault.Stop()
 				Expect(got).To(SatisfyAll(
 					beMarked(cesium.ErrCleanFailed),
 					MatchError(errRemoveFault),

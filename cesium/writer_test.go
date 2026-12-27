@@ -3130,6 +3130,18 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)).Error().To(noType(key))
 				})
+				Specify("Clock with no data type that the writer does not write", func(
+					ctx SpecContext,
+				) {
+					idx, data, clock := GenerateChannelKey(), GenerateChannelKey(),
+						GenerateChannelKey()
+					Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+						Channels: []cesium.ChannelKey{idx, data},
+						Clock:    clock,
+						Start:    10 * telem.SecondTS,
+					})).Error().To(noType(clock))
+				})
 				Specify(
 					"Channel with no data type beside channels that have one",
 					func(ctx SpecContext) {
