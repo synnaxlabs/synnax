@@ -43,12 +43,10 @@ func (s *Service) DeleteTimeRange(
 	timeRanges ...telem.TimeRange,
 ) error {
 	stored, clocks, err := s.cut(ctx, keys, timeRanges)
-	if err != nil {
-		return s.writer.NameHolder(err)
+	if err == nil {
+		err = s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...)
 	}
-	return s.writer.NameHolder(
-		s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...),
-	)
+	return s.writer.NameHolder(err)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
