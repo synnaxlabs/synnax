@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"path"
 	"slices"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -268,7 +269,7 @@ var _ = Describe("Tree of channels", func() {
 				added, _ := lo.Difference(after, before)
 				Expect(added).To(HaveLen(5))
 				Expect(added).To(HaveEach(
-					HaveField("Project", PointTo(Equal(made.Project.Key))),
+					HaveField("Project", HaveValue(Equal(made.Project.Key))),
 				))
 			})
 
@@ -285,6 +286,29 @@ var _ = Describe("Tree of channels", func() {
 					MatchError(ContainSubstring("Site.power.meter_01_kw")),
 				))
 		})
+
+		DescribeTable("Should name the field of an entry that is wrong",
+			func(ctx SpecContext, from, to, at string) {
+				fill(ctx)
+				files := exported(ctx, c, stand.Key)
+				Expect(files[pressure]).To(ContainSubstring(from))
+				files[pressure] = strings.Replace(files[pressure], from, to, 1)
+				next := openCore(ctx)
+				createSite(ctx, next)
+				Expect(copyTo(ctx, next, files)).Error().To(
+					MatchError(ContainSubstring(pressure + ": " + at)),
+				)
+			},
+			Entry(
+				"a data type that its expression does not give",
+				`"float32"`, `"float64"`, "channels.0.data_type",
+			),
+			Entry(
+				"an expression that is no text",
+				`"return Site.power.meter_01_kw - pressure.pt_avg"`, "5",
+				"channels.0.calculation",
+			),
+		)
 
 		It("Should refuse a folder whose name a global one holds, since text names it",
 			func(ctx SpecContext) {

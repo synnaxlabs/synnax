@@ -12,19 +12,20 @@ package session_test
 import (
 	"cmp"
 	"context"
-	"fmt"
+	"os"
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -34,6 +35,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -268,78 +271,196 @@ var _ = Describe("Files of an older version", func() {
 		Entry("a field of another type", "logs/events.json",
 			`{"version":6,"type":"log","name":"Events","channels":"pressure"}`,
 			`decode envelope body: failed to decode v6.Log: field "channels"`),
-		Entry("a project file from before trees", "project.json",
-			`{"version":3,"type":"project","name":"Stand 3"}`,
-			"version: project version 3 is too old for a tree (oldest: 4)"),
 		Entry("a newer project file", "project.json",
 			`{"version":99,"type":"project","name":"Stand 3"}`,
 			"version: project version 99 is newer than this Core supports"),
 	)
 
-	// The lift of a file from before trees can lose what only its import by itself
-	// reads, so each file here is of the first version that a tree held.
-	DescribeTable("Should refuse a file from before trees", func(
-		ctx SpecContext, at string,
-	) {
-		text := string(LoadBundle("testdata/format_1")[at])
-		header := regexp.MustCompile(`"version": (\d+)`)
-		first := MustSucceed(strconv.Atoi(header.FindStringSubmatch(text)[1]))
-		text = strings.Replace(
-			text, header.FindString(text), fmt.Sprintf(`"version": %d`, first-1), 1,
+	// The files of a release from before trees, as that release exported them.
+	Context("from before trees", func() {
+		// The channel keys of the files are of another Core.
+		DescribeTable("Should apply the file, and export it as a file of today", func(
+			ctx SpecContext, typ resource.Type, at, fixture string,
+		) {
+			text := string(MustSucceed(os.ReadFile(path.Join("..", "..", fixture))))
+			unit := session.Unit{
+				Files: map[string]string{at: text}, Commit: firstCommit,
+			}
+			rest, inStand := strings.CutPrefix(at, standFolder+"/")
+			var owner resource.ID
+			if inStand {
+				p := c.createProject(ctx, "Stand 3")
+				owner = p.ResourceID()
+				unit = unitOf(ctx, p, map[string]string{rest: text})
+			}
+			var picks []impact.UnitPick
+			if typ == resource.TypeTask {
+				picks = append(picks, impact.UnitPick{
+					Path: rest, Rack: new(embeddedRack),
+				})
+			}
+			Expect(apply(ctx, unit, picks...).Lines).To(HaveExactElements(
+				HaveField("Change", impact.UnitChangeCreate),
+			))
+			stored := texts(c.files(ctx, owner, nil, typ))
+			Expect(stored).To(HaveLen(1))
+			if inStand {
+				own := standFolder + "/project.json"
+				stored[own] = unit.Files[own]
+			}
+			again := unit
+			again.Files = stored
+			Expect(MustSucceed(plan(ctx, again, session.UnitOptions{})).Lines).
+				To(BeEmpty())
+			// The file is as the last apply read it, so the record stays as it is.
+			unit.Base, unit.BaseFiles = new(firstCommit), unit.Files
+			Expect(apply(ctx, unit).Lines).To(HaveExactElements(SatisfyAll(
+				HaveField("Side", impact.UnitSideCore),
+				HaveField("Choice", HaveValue(Equal(impact.UnitChoiceKeep))),
+			)))
+			Expect(MustSucceed(plan(ctx, again, session.UnitOptions{})).Lines).
+				To(BeEmpty())
+		},
+			Entry("a symbol", resource.TypeSymbol, "symbols/two states.json",
+				"schematic/symbol/versions/testdata/import_v3.json"),
+			Entry("a line plot", resource.TypeLineplot,
+				standFolder+"/lineplots/zeros.json",
+				"lineplot/versions/testdata/import_v8_zeros.json"),
+			Entry("a log", resource.TypeLog, standFolder+"/logs/events.json",
+				"log/versions/testdata/import_v5.json"),
+			Entry("a table", resource.TypeTable, standFolder+"/tables/readings.json",
+				"table/versions/testdata/import_v6.json"),
+			Entry("a table with no type and no name", resource.TypeTable,
+				standFolder+"/tables/readings.json",
+				"table/versions/testdata/import_v0_state.json"),
+			Entry("a task", resource.TypeTask, standFolder+"/tasks/http read.json",
+				"task/testdata/released/v0.62.0/http_read.json"),
+			Entry("a schematic", resource.TypeSchematic,
+				standFolder+"/schematics/readouts.json",
+				"schematic/testdata/released/v0.62.0/readouts.json"),
 		)
-		unit := session.Unit{Files: map[string]string{at: text}, Commit: firstCommit}
-		if rest, ok := strings.CutPrefix(at, standFolder+"/"); ok {
-			unit = unitOf(
-				ctx, c.createProject(ctx, "Stand 3"), map[string]string{rest: text},
-			)
-		}
-		Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(MatchRegexp(
-				`%s: (colors\.0\.)?version: \S+ version %d is too old for a tree `+
-					`\(oldest: %d\)`,
-				regexp.QuoteMeta(at), first-1, first,
-			)),
-		))
-	},
-		Entry("a certificate", "certificates/plant.json"),
-		Entry("a color", "colors/alarms/colors.json"),
-		Entry("an enumeration", "enumerations/valve state.json"),
-		Entry("an ICD", "icds/flow meter.json"),
-		Entry("a label", "labels/critical.json"),
-		Entry("a policy", "policies/read states.json"),
-		Entry("a secret", "secrets/plc password.json"),
-		Entry("a symbol", "symbols/valves/ball valve.json"),
-		Entry("an Arc with a text", standFolder+"/arc/interlock.json"),
-		Entry("an Arc with a graph", standFolder+"/arc/drawn.json"),
-		Entry("a line plot", standFolder+"/lineplots/feed a_b/pressure.json"),
-		Entry("a log", standFolder+"/logs/events.json"),
-		Entry("a panel", standFolder+"/panels/operations.json"),
-		Entry("a schematic", standFolder+"/schematics/feed a_b/overview.json"),
-		Entry("a table", standFolder+"/tables/readings.json"),
-		Entry("an EtherCAT read task", "tasks/ethercat read.json"),
-		Entry("an EtherCAT write task", "tasks/ethercat write.json"),
-		Entry("an HTTP read task", "tasks/http read.json"),
-		Entry("an HTTP write task", "tasks/http write.json"),
-		Entry("a Kafka read task", "tasks/kafka read.json"),
-		Entry("a Kafka write task", "tasks/kafka write.json"),
-		Entry("a LabJack read task", "tasks/labjack read.json"),
-		Entry("a LabJack write task", "tasks/labjack write.json"),
-		Entry("a Modbus read task", "tasks/modbus read.json"),
-		Entry("a Modbus write task", "tasks/modbus write.json"),
-		Entry("an MQTT read task", "tasks/mqtt read.json"),
-		Entry("a Sparkplug edge node", "tasks/mqtt sparkplug edge.json"),
-		Entry("an MQTT write task", "tasks/mqtt write.json"),
-		Entry("an NI analog read task", "tasks/ni analog read.json"),
-		Entry("an NI analog write task", "tasks/ni analog write.json"),
-		Entry("an NI counter read task", "tasks/ni counter read.json"),
-		Entry("an NI digital read task", "tasks/ni digital read.json"),
-		Entry("an NI digital write task", "tasks/ni digital write.json"),
-		Entry("an OPC UA read task", "tasks/opc read.json"),
-		Entry("an OPC UA write task", "tasks/opc write.json"),
-		Entry("a PagerDuty alert task", "tasks/pagerduty alert.json"),
-		Entry("a Sift stream task", "tasks/sift stream.json"),
-	)
+
+		It("Should give an ICD the enumerations of its fields", func(ctx SpecContext) {
+			apply(ctx, session.Unit{
+				Files: map[string]string{"icds/plant a.json": string(MustSucceed(
+					os.ReadFile("../../icd/testdata/released/v0.62.0/plant_a.json"),
+				))},
+				Commit: firstCommit,
+			})
+			files := texts(c.files(ctx, resource.ID{}, nil, resource.TypeICD))
+			Expect(files["icds/plant a.json"]).
+				To(MatchRegexp(`"enumeration":"[^"]+"`))
+		})
+
+		It("Should keep the options and the custom drawings of a schematic", func(
+			ctx SpecContext,
+		) {
+			released := func(name string) string {
+				GinkgoHelper()
+				return string(MustSucceed(os.ReadFile(path.Join(
+					"../../schematic/testdata/released/v0.62.0", name,
+				))))
+			}
+			state := func(key, name, paint string) string {
+				return `{"key":"` + key + `","name":"` + name + `","regions":[{` +
+					`"key":"body","name":"Body","selectors":[".body"],` +
+					`"stroke_color":"` + paint + `","fill_color":"` + paint + `"}]}`
+			}
+			apply(ctx, session.Unit{
+				Files: map[string]string{
+					"symbols/vent valve.json": `{"version":3,` +
+						`"type":"schematic_symbol","name":"Vent valve","data":{` +
+						`"svg":"<svg><rect class=\"body\"/></svg>",` +
+						`"variant":"actuator","handles":[],"scale":1,"states":[` +
+						state("base", "Base", "#111111") + `,` +
+						state("active", "Active", "#222222") + `]}}`,
+				},
+				Commit: firstCommit,
+			})
+			var vent symbol.Symbol
+			Expect(c.Schematic.Symbol.NewRetrieve().
+				Entry(&vent).
+				Exec(ctx, c.db)).To(Succeed())
+			p := c.createProject(ctx, "Stand 3")
+			apply(ctx, unitOf(ctx, p, map[string]string{
+				"schematics/equipment.json": strings.ReplaceAll(
+					released("equipment.json"),
+					"9287f219-b51f-42ef-b572-da6e885cd1a7",
+					vent.Key.String(),
+				),
+				"schematics/valve panel a.json": released("valve_panel_a.json"),
+			}))
+			nodes := func(name string) map[string]schematic.NodeConfigVariant {
+				GinkgoHelper()
+				var all []schematic.Schematic
+				Expect(c.Schematic.NewRetrieve().Entries(&all).Exec(ctx, c.db)).
+					To(Succeed())
+				sch := MustBeOK(lo.Find(all, func(s schematic.Schematic) bool {
+					return s.Name == name
+				}))
+				out := make(map[string]schematic.NodeConfigVariant, len(sch.Nodes))
+				for _, n := range sch.Nodes {
+					out[n.Key] = n.Config.Variant
+				}
+				return out
+			}
+			entries := func(key *enumeration.Key) []string {
+				GinkgoHelper()
+				Expect(key).ToNot(BeNil())
+				var e enumeration.Enumeration
+				Expect(c.Enumeration.NewRetrieve().
+					Where(enumeration.MatchKeys(*key)).
+					Entry(&e).
+					Exec(ctx, c.db)).To(Succeed())
+				return lo.Map(e.Entries, func(e enumeration.Entry, _ int) string {
+					return e.Name
+				})
+			}
+			panel := nodes("Valve panel A")
+			Expect(panel["ind-state"]).To(BeAssignableToTypeOf(
+				schematic.ReadoutNodeConfig{},
+			))
+			Expect(
+				entries(panel["ind-state"].(schematic.ReadoutNodeConfig).Enumeration),
+			).
+				To(ConsistOf("Empty", "Full"))
+			Expect(panel["sel-mode"]).To(BeAssignableToTypeOf(
+				schematic.SelectNodeConfig{},
+			))
+			Expect(entries(panel["sel-mode"].(schematic.SelectNodeConfig).Enumeration)).
+				To(ConsistOf("Off", "Auto", "Manual"))
+			equipment := nodes("Equipment")
+			drawn := symbol.RefVariant(symbol.CustomRef{Key: vent.Key})
+			Expect(equipment["n084"]).To(HaveField("Spec.Variant", drawn))
+			// This node paints the drawing in its own colors.
+			Expect(equipment["n106"]).To(SatisfyAll(
+				HaveField("Spec.Variant", drawn),
+				HaveField("States", HaveExactElements(
+					HaveField("Enumeration", Not(BeNil())),
+				)),
+			))
+		})
+
+		It("Should refuse to give a task the file of another type", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			text := string(MustSucceed(os.ReadFile(
+				"../../task/testdata/released/v0.62.0/http_read.json",
+			)))
+			unit := unitOf(ctx, p, map[string]string{"tasks/http read.json": text})
+			apply(ctx, unit, impact.UnitPick{
+				Path: "tasks/http read.json", Rack: new(embeddedRack),
+			})
+			unit.Files[standFolder+"/tasks/http read.json"] = `{"version":2,` +
+				`"type":"mqtt_read","name":"http_read"}`
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(MatchError(
+				ContainSubstring(
+					`"http_read" is a http_read, and the file holds a mqtt_read`,
+				),
+			))
+		})
+	})
 })
 
 // nextPlots stands for the line plots of a release whose files have one more version.

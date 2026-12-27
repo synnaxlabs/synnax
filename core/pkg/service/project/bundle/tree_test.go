@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -39,6 +41,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -98,7 +101,7 @@ var _ = Describe("Tree", func() {
 			})
 		})).To(Succeed())
 		stand = p.Key
-		files, _ = MustSucceed2(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
+		files = MustSucceed(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
 	// load imports files for a person who can do every action to each record.
@@ -131,7 +134,7 @@ var _ = Describe("Tree", func() {
 			ctx SpecContext,
 		) {
 			indented := xjson.NewCodec(jsontext.WithIndent("  "))
-			files, shown := MustSucceed2(
+			files := MustSucceed(
 				l.Bundle.Export(ctx, core, stand, indented, readAll),
 			)
 			Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
@@ -147,16 +150,61 @@ var _ = Describe("Tree", func() {
 			Expect(string(files["projects/stand 3/project.json"])).To(HaveSuffix(
 				",\n  \"type\": \"project\",\n  \"name\": \"Stand 3\"\n}\n",
 			))
-			Expect(shown).To(HaveLen(4))
-			Expect(shown).To(ContainElement(project.ResourceID(stand)))
 		})
 
 		It("Should give the same bytes each time", func(ctx SpecContext) {
-			again, _ := MustSucceed2(
-				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
-			)
-			Expect(again).To(Equal(files))
+			Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll)).
+				To(Equal(files))
 		})
+
+		DescribeTable("Should refuse a record that the subject cannot read",
+			func(ctx SpecContext, hidden resource.Type) {
+				Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, func(
+					id resource.ID,
+				) bool {
+					return id.Type != hidden
+				})).Error().To(HaveField("Refused.Type", hidden))
+			},
+			Entry("the project", resource.TypeProject),
+			Entry("a panel", resource.TypePanel),
+			Entry("an Arc", resource.TypeArc),
+		)
+
+		It("Should refuse a calculation when the subject cannot read a channel of it",
+			func(ctx SpecContext) {
+				var (
+					secret channel.Channel
+					calc   calculation.Calculation
+				)
+				Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+					w := l.Channel.NewWriter(tx)
+					secret = channel.Channel{
+						Name: "secret", DataType: telem.Float32T, Virtual: true,
+					}
+					if err := w.Create(ctx, &secret); err != nil {
+						return err
+					}
+					output := channel.Channel{
+						Name:     "double",
+						DataType: telem.Float32T,
+						Virtual:  true,
+						Project:  &stand,
+					}
+					if err := w.Create(ctx, &output); err != nil {
+						return err
+					}
+					calc.Output = output.Key()
+					calc.Expression = "return secret * 2"
+					return l.Calculation.NewWriter(tx).Create(ctx, &calc)
+				})).To(Succeed())
+				Expect(l.Bundle.Export(ctx, core, stand, xjson.Codec, func(
+					id resource.ID,
+				) bool {
+					return id != secret.ResourceID()
+				})).Error().To(MatchError(resource.DeniedError{
+					ID: calculation.ResourceID(calc.Key), Refused: secret.ResourceID(),
+				}))
+			})
 
 		It("Should return not found for a project that does not exist", func(
 			ctx SpecContext,
@@ -261,28 +309,50 @@ var _ = Describe("Tree", func() {
 		}
 		export := func(ctx SpecContext) {
 			GinkgoHelper()
-			files, _ = MustSucceed2(
+			files = MustSucceed(
 				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
 			)
+		}
+
+		remove := func(ctx SpecContext, name string) {
+			GinkgoHelper()
+			var t task.Task
+			Expect(l.Task.NewRetrieve().
+				Where(task.MatchNames(name)).
+				Entry(&t).
+				Exec(ctx, core)).To(Succeed())
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
 		}
 
 		It("Should list each one that starts", func(ctx SpecContext) {
 			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
 			export(ctx)
-			var tasks []task.Task
-			Expect(l.Task.NewRetrieve().
-				Where(task.MatchNames("Read")).
-				Entries(&tasks).
-				Exec(ctx, core)).To(Succeed())
-			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Task.NewWriter(tx).Delete(ctx, tasks[0].Key, false)
-			})).To(Succeed())
+			remove(ctx, "Read")
 			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", starting),
 				HaveField("Description", SatisfyAll(
 					HaveSuffix("\n- `projects/stand 3/tasks/read.json`"),
 					Not(ContainSubstring("Auto start is off")),
+				)),
+			)))
+		})
+
+		It("Should list the tasks of both kinds in one status", func(ctx SpecContext) {
+			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
+			create(ctx, "Spare", createDevice(ctx, "T8", 470010002))
+			export(ctx)
+			remove(ctx, "Spare")
+			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+				HaveField("Message", starting),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("\n- `projects/stand 3/tasks/spare.json`\n\n"+
+						"Auto start is off on the tasks below"),
+					HaveSuffix(
+						"\n- `projects/stand 3/tasks/read.json`, on LabJack device `T7`",
+					),
 				)),
 			)))
 		})

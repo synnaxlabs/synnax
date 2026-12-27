@@ -72,20 +72,6 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrTooOld reports that given is a version of typ from before trees, whose first
-// one held the version oldest. The error is path-scoped to the "version" field.
-func NewErrTooOld(typ string, given, oldest Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"%s version %d is too old for a tree (oldest: %d): import the file by "+
-				"itself, then export it again",
-			typ, given, oldest,
-		),
-		"version",
-	)
-}
-
 // NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
 // whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {

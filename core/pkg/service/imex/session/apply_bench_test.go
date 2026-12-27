@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -48,20 +49,29 @@ var benchTypes = map[resource.Type]func(
 	resource.TypeChannel: func(
 		ctx context.Context, tx gorp.Tx, l *service.Layer, proj project.Key, i int,
 	) error {
-		return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+		ch := channel.Channel{
 			Name:        fmt.Sprintf("bench_%d", i),
 			Description: fmt.Sprintf("Channel %d", i),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Project:     &proj,
+		}
+		err := l.Channel.NewWriter(tx).Create(ctx, &ch)
+		if err != nil || i%10 != 9 {
+			return err
+		}
+		return l.Calculation.NewWriter(tx).Create(ctx, &calculation.Calculation{
+			Output:     ch.Key(),
+			Expression: fmt.Sprintf("return bench_%d * 2", i-1),
 		})
 	},
 }
 
 // BenchmarkUnit measures the plan of a project with n logs, each in a file of its own,
-// or n channels in one file, once with no change and once with a new name for each. A
-// plan writes what an apply writes, so it also holds the write lock as long. It reports
-// the time per record, which stays flat as n grows.
+// or n channels in one file, a tenth of which are calculated, once with no change and
+// once with a new name for each. A plan writes what an apply writes, so it also holds
+// the write lock as long. It reports the time per record, which stays flat as n grows,
+// and the time in the lock.
 func BenchmarkUnit(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
@@ -98,7 +108,7 @@ func benchUnit(
 	renamed := unit
 	renamed.Files = maps.Clone(unit.Files)
 	for at, text := range renamed.Files {
-		renamed.Files[at] = strings.ReplaceAll(text, `"bench_`, `"renamed_`)
+		renamed.Files[at] = strings.ReplaceAll(text, "bench_", "renamed_")
 	}
 	for _, c := range []struct {
 		name  string
@@ -107,6 +117,7 @@ func benchUnit(
 	}{{"same", unit, 0}, {"renamed", renamed, n}} {
 		b.Run(fmt.Sprintf("%s/%s/%d", t, c.name, n), func(b *testing.B) {
 			b.ReportAllocs()
+			var locked time.Duration
 			start := time.Now()
 			for b.Loop() {
 				read, err := l.Applier.Read(ctx, c.unit)
@@ -114,6 +125,7 @@ func benchUnit(
 					b.Fatalf("failed to read the files: %v", err)
 				}
 				tx := db.OpenTx()
+				opened := time.Now()
 				res, err := l.Applier.Plan(ctx, tx, read, session.UnitOptions{})
 				if err != nil {
 					b.Fatalf("failed to plan: %v", err)
@@ -121,12 +133,16 @@ func benchUnit(
 				if err = tx.Close(); err != nil {
 					b.Fatalf("failed to roll back: %v", err)
 				}
+				locked += time.Since(opened)
 				if len(res.Lines) != c.lines {
 					b.Fatalf("got %d lines, want %d", len(res.Lines), c.lines)
 				}
 			}
 			b.ReportMetric(
 				float64(time.Since(start).Nanoseconds())/float64(b.N*n), "ns/record",
+			)
+			b.ReportMetric(
+				float64(locked.Milliseconds())/float64(b.N), "locked-ms/op",
 			)
 		})
 	}

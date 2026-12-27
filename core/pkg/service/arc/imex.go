@@ -135,8 +135,8 @@ type RetiredIndexes struct {
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write puts the Arc of a file of a tree in the project and the directory of opts,
-// or changes the Arc opts.Record, and gives the Arc the task of the file. It refuses a
-// file older than versions.PathVersion there, whose text names channels in another way.
+// or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
+// than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
 // From any other file, it makes a new global Arc in the root directory, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
@@ -151,51 +151,66 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		if opts.Tree {
-			if env.Version < versions.PathVersion {
-				return resource.ID{}, imex.NewErrTooOld(
-					env.Type, env.Version, versions.PathVersion,
-				)
-			}
+		old := env.Version < versions.PathVersion
+		if opts.Tree && !old {
 			return s.writeTree(ctx, tx, a, fields, opts)
 		}
 		var reads, writes []channel.Key
-		if env.Version < versions.PathVersion {
-			var (
-				retired RetiredIndexes
-				err     error
-			)
-			if s.cfg.ImportRetired != nil && opts.Move != nil {
-				if retired, err = s.cfg.ImportRetired(ctx, tx, a, opts); err != nil {
-					return resource.ID{}, err
-				}
-			}
-			if reads, writes, err = s.writePaths(
-				ctx, tx, &a, retired.Names, opts,
-			); err != nil {
+		if old {
+			var err error
+			if reads, writes, err = s.convertOld(ctx, tx, &a, opts); err != nil {
 				return resource.ID{}, err
-			}
-			if retired.Convert != nil {
-				if err = retired.Convert(ctx, &a); err != nil {
-					return resource.ID{}, err
-				}
 			}
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		w := s.NewWriter(tx)
-		if err := w.Create(ctx, &a); err != nil {
+		if opts.Tree {
+			id, err := s.writeOldTree(ctx, tx, a, opts)
+			if err != nil {
+				return resource.ID{}, err
+			}
+			b := a.Base()
+			if b.Key, err = resource.ParseUUIDKey(id); err != nil {
+				return resource.ID{}, err
+			}
+			a.SetBase(b)
+		} else if err := s.NewWriter(tx).Create(ctx, &a); err != nil {
 			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {
-			if err := w.storeKeys(ctx, a.Base().Key, reads, writes); err != nil {
+			if err := s.NewWriter(tx).storeKeys(
+				ctx, a.Base().Key, reads, writes,
+			); err != nil {
 				return resource.ID{}, err
 			}
 		}
 		return a.ResourceID(), nil
 	}, nil
+}
+
+// convertOld changes a, the Arc of a file older than versions.PathVersion, so that its
+// texts name each channel by its path and use no index channel that the upgrade
+// removed. It returns the lists that writePaths returns.
+func (s *Service) convertOld(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	opts imex.ImportOptions,
+) (reads, writes []channel.Key, err error) {
+	var retired RetiredIndexes
+	if s.cfg.ImportRetired != nil && opts.Move != nil {
+		if retired, err = s.cfg.ImportRetired(ctx, tx, *a, opts); err != nil {
+			return nil, nil, err
+		}
+	}
+	if reads, writes, err = s.writePaths(
+		ctx, tx, a, retired.Names, opts,
+	); err != nil || retired.Convert == nil {
+		return reads, writes, err
+	}
+	return reads, writes, retired.Convert(ctx, a)
 }
 
 // decodeFile returns the Arc of env, and the fields that a file of a tree adds to it.

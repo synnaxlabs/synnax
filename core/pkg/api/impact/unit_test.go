@@ -270,6 +270,52 @@ var _ = Describe("Units", func() {
 		Expect(res.CommitPath).To(HaveValue(Equal(folder)))
 	})
 
+	It("Should delete a record only for a subject who can delete it", func(
+		ctx SpecContext,
+	) {
+		held := defaults.Fill(log.Log{Name: "Pressures", Project: &proj.Key})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Log.NewWriter(tx).Create(ctx, &held); err != nil {
+				return err
+			}
+			return layer.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+				Project: &proj.Key, Hash: hash, Path: folder,
+			})
+		})).To(Succeed())
+		u := createUser(ctx)
+		grant(
+			ctx,
+			u,
+			access.ActionRetrieve,
+			proj.ResourceID(),
+			resource.ID{Type: resource.TypeLog},
+		)
+		grant(ctx, u, access.ActionUpdate, proj.ResourceID())
+		for _, a := range []access.Action{access.ActionCreate, access.ActionUpdate} {
+			grant(ctx, u, a, resource.ID{Type: resource.TypeCommit})
+		}
+		body := func() apiimpact.UnitFiles {
+			all := files()
+			for _, at := range []string{"/project.json", "/logs/pressures.json"} {
+				all["base/"+folder+at] = all["files/"+folder+at]
+			}
+			delete(all, "files/"+folder+"/logs/pressures.json")
+			return all
+		}
+		req := apiimpact.UnitApplyParams{
+			Path:       folder,
+			Project:    &proj.Key,
+			Commit:     hash,
+			BaseCommit: new(hash),
+		}
+		Expect(apply(AuthedCtx(ctx, u), body(), req)).
+			Error().To(MatchError(access.ErrDenied))
+		Expect(logs(ctx)).To(HaveLen(1))
+		grant(ctx, u, access.ActionDelete, held.ResourceID())
+		MustSucceed(apply(AuthedCtx(ctx, u), body(), req))
+		Expect(logs(ctx)).To(BeEmpty())
+	})
+
 	Describe("Delete of a running task", func() {
 		var (
 			running task.Task

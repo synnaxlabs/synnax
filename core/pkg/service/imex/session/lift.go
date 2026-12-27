@@ -24,14 +24,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filename"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// oldestVersions holds the version of each file type in the first tree that an export
-// wrote. The lift of an older file can lose data, because its import by itself takes
-// steps that need the Core or that read the version of the file. A type that is not
-// here was at version 0. A new version of a type never changes its entry.
-var oldestVersions = map[string]imex.Version{
+// firstVersions holds the version of each file type in the first tree that an export
+// wrote. A type that is not here was at version 0. A new version of a type never
+// changes its entry.
+var firstVersions = map[string]imex.Version{
 	"arc":                 5,
 	"arc-automation":      5,
 	"arc-module":          5,
@@ -74,12 +74,28 @@ var oldestVersions = map[string]imex.Version{
 	"table":               7,
 }
 
-// checkAge returns a validation error when env is of a version from before trees.
-func checkAge(env imex.Envelope) error {
-	if oldest := oldestVersions[env.Type]; env.Version < oldest {
-		return imex.NewErrTooOld(env.Type, env.Version, oldest)
+// beforeTrees reports whether env is a file from before trees. Such a file names each
+// record by its key. Its import takes steps that need the Core or that read the version
+// of the file, so its write needs the file as it is.
+func beforeTrees(env imex.Envelope) bool {
+	return env.Version < firstVersions[env.Type]
+}
+
+// identify returns env, the file at p, with its type and its name. A file from before
+// trees can leave out both. Its name is then the one of the file.
+func identify(
+	registry *imex.Service,
+	env imex.Envelope,
+	p string,
+) (imex.Envelope, error) {
+	var err error
+	if env.Type, err = registry.ResolveType(env); err != nil {
+		return imex.Envelope{}, err
 	}
-	return nil
+	if env.Name == "" && beforeTrees(env) {
+		env.Name = filename.Stem(p)
+	}
+	return env, nil
 }
 
 // lifter brings the files of a tree to the form that an export writes today. It is not
@@ -118,10 +134,11 @@ func newLifter(ctx context.Context, registry *imex.Service) *lifter {
 	}
 }
 
-// lift returns the file env of a tree as an export writes it today. text is the text of
-// the file, and beside is the text of the file beside it (imex.Format.Text), or nil. A
-// field that the file leaves out gets its default, but a link that it leaves out stays
-// out. lift does not look for the records that the links name.
+// lift returns the file env of a tree as an export writes it today, or as it is when it
+// is from before trees. text is the text of the file, and beside is the text of the
+// file beside it (imex.Format.Text), or nil. A field that the file leaves out gets its
+// default, but a link that it leaves out stays out. lift does not look for the records
+// that the links name.
 func (l *lifter) lift(
 	env imex.Envelope,
 	text string,
@@ -154,8 +171,8 @@ func (l *lifter) liftNew(
 	if err != nil {
 		return liftedFile{}, err
 	}
-	if err = checkAge(env); err != nil {
-		return liftedFile{}, err
+	if beforeTrees(env) {
+		return liftedFile{env: env, text: text, beside: beside}, nil
 	}
 	whole, err := putText(env, format, beside)
 	if err != nil {
@@ -302,13 +319,14 @@ func isEmpty(v any) bool {
 	}
 }
 
-// putText returns env with beside, the text of the file beside it, in its place.
+// putText returns env with beside, the text of the file beside it, in its place. A file
+// from before trees holds its text itself.
 func putText(
 	env imex.Envelope,
 	format imex.Format,
 	beside *string,
 ) (imex.Envelope, error) {
-	if format.Text == (imex.TextFile{}) {
+	if format.Text == (imex.TextFile{}) || beside == nil && beforeTrees(env) {
 		return env, nil
 	}
 	return env.PutText(format.Text, beside)
