@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -206,6 +207,7 @@ func analogReadServiceConfig(
 			analogReadSamplesMigration,
 		},
 		Points:          analogReadPoints,
+		Wiring:          wiring.Of(analogReadSlots, places(devices)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_read",
 		Rates:           analogReadRates,
@@ -248,6 +250,7 @@ func analogWriteServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          analogWritePoints,
+		Wiring:          wiring.Of(analogWriteSlots, places(devices)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_write",
 		Rates:           analogWriteRates,
@@ -286,6 +289,7 @@ func counterReadServiceConfig(
 			counterReadSamplesMigration,
 		},
 		Points:          counterReadPoints,
+		Wiring:          wiring.Of(counterReadSlots, places(devices)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_counter_read",
 		Rates:           counterReadRates,
@@ -330,6 +334,7 @@ func digitalReadServiceConfig(
 			digitalReadSamplesMigration,
 		},
 		Points:          digitalReadPoints,
+		Wiring:          wiring.Of(digitalReadSlots, places(devices)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_read",
 		Rates:           digitalReadRates,
@@ -372,6 +377,7 @@ func digitalWriteServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          digitalWritePoints,
+		Wiring:          wiring.Of(digitalWriteSlots, places(devices)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_write",
 		Rates:           digitalWriteRates,

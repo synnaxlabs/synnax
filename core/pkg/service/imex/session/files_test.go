@@ -132,7 +132,7 @@ func (c core) files(
 ) []session.TreeFile {
 	GinkgoHelper()
 	tree := session.NewTree(
-		ctx, c.ImEx, c.Channel, c.Resource, c.db, readable, owner,
+		ctx, c.ImEx, c.Channel, c.Resource, c.TaskWired, c.db, readable, owner,
 	)
 	return MustSucceed(tree.Files(types...))
 }
@@ -638,7 +638,7 @@ var _ = Describe("Tree", func() {
 
 	It("Should refuse a type that has no folder", func(ctx SpecContext) {
 		tree := session.NewTree(
-			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, resource.ID{},
+			ctx, c.ImEx, c.Channel, c.Resource, c.TaskWired, c.db, nil, resource.ID{},
 		)
 		Expect(tree.Files(resource.TypeRack)).Error().
 			To(MatchError(ContainSubstring("no folder for records of type")))
@@ -648,7 +648,7 @@ var _ = Describe("Tree", func() {
 		ctx SpecContext,
 	) {
 		tree := session.NewTree(
-			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil,
+			ctx, c.ImEx, c.Channel, c.Resource, c.TaskWired, c.db, nil,
 			project.ResourceID(uuid.New()),
 		)
 		Expect(tree.Files(resource.TypeColor)).Error().

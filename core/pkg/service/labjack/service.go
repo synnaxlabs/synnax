@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
@@ -148,6 +149,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Points:          readPoints,
+			Wiring:          wiring.Of(readSlots, places(s.Devices)),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_read",
 			Rates:           readRates,
@@ -236,6 +238,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Points:          writePoints,
+			Wiring:          wiring.Of(writeSlots, places(s.Devices)),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "labjack_write",
 			Rates:           writeRates,

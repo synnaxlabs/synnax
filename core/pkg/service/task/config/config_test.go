@@ -1165,7 +1165,7 @@ var _ = Describe("Service", func() {
 				"module": arcKey,
 			}))
 			MustSucceed(older.Normalize(ctx, db))
-			MustSucceed(older.Import(ctx, db, "Tank farm", imex.ImportOptions{}))
+			MustSucceed2(older.Import(ctx, db, "Tank farm", imex.ImportOptions{}))
 			Expect(migrated).To(HaveExactElements(
 				HaveKeyWithValue("arc_key", arcKey),
 				HaveKeyWithValue("arc_key", arcKey),

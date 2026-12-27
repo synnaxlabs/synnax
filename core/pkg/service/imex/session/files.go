@@ -18,9 +18,11 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -116,16 +118,21 @@ type Unnamed struct {
 type Tree struct {
 	export *Export
 	recs   *records
+	wired  config.WiredFunc
 }
 
 // NewTree returns a Tree for the records of project in snap, or for the global records
 // when project is zero. No link of a file names a record that readable refuses. Nil
-// accepts every record.
+// accepts every record. wired finds the channels that the file of a task leaves out,
+// because the file of its device holds them, or is nil to leave none out. The file
+// keeps
+// a channel of a device that readable refuses.
 func NewTree(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
 	resources *resource.Service,
+	wired config.WiredFunc,
 	snap gorp.Snapshot,
 	readable func(resource.ID) bool,
 	project resource.ID,
@@ -133,6 +140,7 @@ func NewTree(
 	return &Tree{
 		export: NewExport(ctx, registry, channels, snap, readable),
 		recs:   newRecords(ctx, snap, resources, readable, project),
+		wired:  wired,
 	}
 }
 
@@ -392,6 +400,44 @@ func (t *Tree) writeRecords(
 	return append(files, packed), taken, nil
 }
 
+// withoutWired returns env, the file of the record id, without the channels that the
+// files of its devices hold.
+func (t *Tree) withoutWired(
+	id resource.ID,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, error) {
+	if t.wired == nil || id.Type != resource.TypeTask {
+		return env, nil
+	}
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	slots, err := t.wired(t.export.ctx, t.export.snap, env.Type, key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if len(slots) == 0 {
+		return env, nil
+	}
+	var links []imex.Link
+	for _, l := range format.Links {
+		if l.Type == resource.TypeChannel {
+			links = append(links, l)
+		}
+	}
+	return env.MapLinks(links, func(
+		_ imex.Link,
+		at []string,
+		from imex.Name,
+	) (imex.Name, bool, error) {
+		return from, !slices.ContainsFunc(slots, func(s wiring.Slot) bool {
+			return slices.Equal(s.Path, at) && t.recs.readable(s.Device)
+		}), nil
+	})
+}
+
 // file returns the file of the record id, with its format and the links that it leaves
 // out.
 func (t *Tree) file(
@@ -406,6 +452,9 @@ func (t *Tree) file(
 		return imex.Envelope{}, imex.Format{}, nil, err
 	}
 	if env, err = env.WithoutFields(format.Carried...); err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	if env, err = t.withoutWired(id, env, format); err != nil {
 		return imex.Envelope{}, imex.Format{}, nil, err
 	}
 	var unnamed []Unnamed

@@ -116,7 +116,7 @@ var _ = Describe("Project files", func() {
 		header := func(ctx SpecContext, owner resource.ID) session.TreeFile {
 			GinkgoHelper()
 			return MustSucceed(session.NewTree(
-				ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, owner,
+				ctx, c.ImEx, c.Channel, c.Resource, c.TaskWired, c.db, nil, owner,
 			).Header())
 		}
 
@@ -142,7 +142,7 @@ var _ = Describe("Project files", func() {
 			ctx SpecContext,
 		) {
 			tree := session.NewTree(
-				ctx, c.ImEx, c.Channel, c.Resource, c.db, nil,
+				ctx, c.ImEx, c.Channel, c.Resource, c.TaskWired, c.db, nil,
 				project.ResourceID(uuid.New()),
 			)
 			Expect(tree.Header()).Error().To(MatchError(query.ErrNotFound))

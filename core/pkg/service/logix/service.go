@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -98,6 +99,7 @@ func (s *Service) openRead(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Wiring:          wiring.Of(readSlots, places(s.Controllers)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Rates:           readRates,
@@ -126,6 +128,7 @@ func (s *Service) openWrite(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Wiring:          wiring.Of(writeSlots, places(s.Controllers)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,
 		Ladder:          versions.WriteConfigLadder,

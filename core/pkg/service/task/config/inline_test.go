@@ -57,7 +57,7 @@ var _ = Describe("InlineReads", func() {
 	})
 	importWith := func(ctx context.Context, move gorp.MoveFunc) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := decoded.Import(ctx, tx, "Scan", imex.ImportOptions{Move: move})
+			_, _, err := decoded.Import(ctx, tx, "Scan", imex.ImportOptions{Move: move})
 			return err
 		})
 	}

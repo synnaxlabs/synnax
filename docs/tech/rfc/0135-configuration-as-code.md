@@ -355,8 +355,18 @@ scan finds the second kind, but the Driver writes two fields of an OPC UA server
 
 - **Wiring lives on the device**: The device maps each port, or each Modbus location, to
   a channel path (RFC 0081 port maps). A task entry names the device and the port, and
-  how to sample it. Apply fills the task config's `channel` field from the device. The
-  config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
+  how to sample it. The task file leaves out the channel of an entry when the stored
+  device holds exactly that channel for its place. Any other entry keeps its path, such
+  as one whose place the device does not wire, or wires to another channel. So each file
+  holds what its own record holds, and no export loses a channel.
+- **A channel from the device**: An apply gives an entry with no channel the one that
+  its device holds for its place. A path in the task file wins. When the device holds
+  none or several, the entry stays empty, and the apply warns and names the place. The
+  config keeps its copy of the channel until a follow-up to RFC 0120 Phase 54 removes
+  it.
+- **A change of only the device file**: A stored task keeps its copy of the old channel
+  until an apply writes the task again. So the plan gives a line to each task of a
+  device that it changes, and writes the task after the device.
 - **Shared connections**: A CAN bus, serial port, TCP server, UDP socket, WebSocket
   server, MQTT broker, or Kafka cluster is a connection that many units share. A task
   entry stands for one unit and holds its channels (`docs/agents/domain-model.md`), so

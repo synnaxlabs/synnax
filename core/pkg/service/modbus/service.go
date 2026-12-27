@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
@@ -219,6 +220,7 @@ func readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Wiring:          wiring.Of(readSlots, places(servers)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_read",
 		Rates:           readRates,
@@ -257,6 +259,7 @@ func writeServiceConfig(
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Wiring:          wiring.Of(writeSlots, places(servers)),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_write",
 		LegacyVersion:   legacy.LastVersion,

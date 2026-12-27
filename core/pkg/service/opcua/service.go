@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -148,12 +149,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg),
+		ctx, readServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, writeServiceConfig(cfg),
+		ctx, writeServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -177,14 +178,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// writeServiceConfig returns the config of the store of write tasks.
+// writeServiceConfig returns the config of the store of write tasks, whose devices
+// servers holds.
 func writeServiceConfig(
 	cfg ServiceConfig,
+	servers *server.Service,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Wiring:          wiring.Of(writeSlots, servers.Places),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
 		Migrations: []gorp.Migration{
@@ -199,14 +203,17 @@ func writeServiceConfig(
 	}
 }
 
-// readServiceConfig returns the config of the store of read tasks.
+// readServiceConfig returns the config of the store of read tasks, whose devices
+// servers holds.
 func readServiceConfig(
 	cfg ServiceConfig,
+	servers *server.Service,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Wiring:          wiring.Of(readSlots, servers.Places),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
 		Rates:           readRates,

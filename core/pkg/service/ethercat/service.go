@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
@@ -147,6 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Points:          readPoints,
+			Wiring:          wiring.Of(readSlots, places(s.Slaves)),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_read",
 			Rates:           readRates,
@@ -189,6 +191,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Points:          writePoints,
+			Wiring:          wiring.Of(writeSlots, places(s.Slaves)),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_write",
 			Rates:           writeRates,

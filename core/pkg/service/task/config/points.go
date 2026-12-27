@@ -15,7 +15,10 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
 
 // Point is a place where a task reads or writes a channel.
@@ -38,6 +41,16 @@ type PointsFunc func(
 	snap gorp.Snapshot,
 	holder gorp.Target,
 ) (map[channel.Key][]Point, error)
+
+// WiredFunc returns the channel fields of the task of type typ with key that a file of
+// a
+// tree leaves out, as Registry.Wired does.
+type WiredFunc func(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	typ string,
+	key uuid.UUID,
+) ([]wiring.Slot, error)
 
 // DeviceID returns the ID that toID gives the device with key, or the zero ID when key
 // is nil.
@@ -69,4 +82,21 @@ func (s *Service[T, E]) Points(
 		return nil, err
 	}
 	return s.cfg.Points(e), nil
+}
+
+// Wired implements Store.
+func (s *Service[T, E]) Wired(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) ([]wiring.Slot, error) {
+	if s.cfg.Wiring == nil {
+		return nil, nil
+	}
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, errors.Skip(err, query.ErrNotFound)
+	}
+	slots, err := s.cfg.Wiring(ctx, snap, e)
+	return wiring.Covered(slots), err
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
@@ -118,6 +119,15 @@ type Store interface {
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
 	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
+	// Wired returns the channel fields of the record stored under key that a file of a
+	// tree leaves out, because an import takes their channels from the devices of the
+	// record. It returns none when no record exists, and for a type that sets no
+	// ServiceConfig.Wiring.
+	Wired(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) ([]wiring.Slot, error)
 	// Format returns the form of the files that Export writes.
 	Format() imex.Format
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
@@ -146,7 +156,7 @@ type Decoded struct {
 		tx gorp.Tx,
 		name string,
 		opts imex.ImportOptions,
-	) (msgpack.EncodedJSON, error)
+	) (msgpack.EncodedJSON, []wiring.Slot, error)
 }
 
 // Normalize drops each target of the config's references that does not exist in tx and
@@ -161,12 +171,15 @@ func (d Decoded) Normalize(
 // Import returns the config as Normalize does, for a file whose task takes the name
 // name, with its targets moved by opts.Move first (gorp.Table.MoveTargets). It makes
 // the changes that only an import needs, and it can report them to the user through tx.
+// With opts.Tree, a field that holds no channel takes the one that its device holds for
+// the same place. unwired are the fields that the file leaves out and that stay without
+// a channel.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
 	opts imex.ImportOptions,
-) (msgpack.EncodedJSON, error) {
+) (data msgpack.EncodedJSON, unwired []wiring.Slot, err error) {
 	return d.importAs(ctx, tx, name, opts)
 }
 
@@ -344,6 +357,15 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Wiring returns the channel fields of an entry whose places a device can hold
+	// channels for, each with those channels.
+	//
+	// [OPTIONAL] - nil when no device holds channels for the entry.
+	Wiring func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		e E,
+	) ([]wiring.Slot, error)
 	alamos.Instrumentation
 }
 
@@ -372,6 +394,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Wiring = override.Nil(c.Wiring, other.Wiring)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -848,13 +871,30 @@ func (s *Service[T, E]) Decode(
 			tx gorp.Tx,
 			name string,
 			opts imex.ImportOptions,
-		) (msgpack.EncodedJSON, error) {
-			if s.cfg.ImportEntry == nil {
-				return convert(ctx, tx, opts.Move, nil)
-			}
-			return convert(ctx, tx, opts.Move, func() error {
-				return s.cfg.ImportEntry(ctx, tx, name, opts, older, e)
+		) (msgpack.EncodedJSON, []wiring.Slot, error) {
+			var unwired []wiring.Slot
+			out, err := convert(ctx, tx, opts.Move, func() error {
+				if s.cfg.ImportEntry != nil {
+					if err := s.cfg.ImportEntry(
+						ctx, tx, name, opts, older, e,
+					); err != nil {
+						return err
+					}
+				}
+				if !opts.Tree || s.cfg.Wiring == nil {
+					return nil
+				}
+				slots, err := s.cfg.Wiring(ctx, tx, e)
+				if err != nil {
+					return err
+				}
+				unwired = slices.DeleteFunc(
+					wiring.Take(slots),
+					func(slot wiring.Slot) bool { return slot.In(data) },
+				)
+				return nil
 			})
+			return out, unwired, err
 		},
 	}, nil
 }
@@ -990,6 +1030,21 @@ func (r Registry) Points(
 		return nil, err
 	}
 	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+}
+
+// Wired returns what Store.Wired returns for the config with key of type typ, or none
+// when no store has typ.
+func (r Registry) Wired(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	typ string,
+	key uuid.UUID,
+) ([]wiring.Slot, error) {
+	s, ok := r.stores[typ]
+	if !ok {
+		return nil, nil
+	}
+	return s.Wired(ctx, snap, key)
 }
 
 // Types returns the task types the registry routes, in no particular order.

@@ -11,13 +11,18 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -110,7 +115,8 @@ func (s *Service) Format(typ string) imex.Format {
 //
 // The Write creates the task in the project of a tree file (project.SharedOwner), and
 // as a global task from any other file. It takes no group from its options, because a
-// task has none.
+// task has none. It warns the user of each channel that a tree file leaves to a device
+// that does not hold it.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -145,9 +151,21 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Import(ctx, tx, env.Name, opts)
+		config, unwired, err := decoded.Import(ctx, tx, env.Name, opts)
 		if err != nil {
 			return resource.ID{}, err
+		}
+		if len(unwired) > 0 {
+			if err = report.Write(
+				ctx,
+				tx,
+				opts,
+				s.cfg.Status,
+				s.cfg.Instrumentation,
+				unwiredWarning(env.Name, unwired),
+			); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		if opts.Record != nil {
 			key, err := resource.ParseUUIDKey(*opts.Record)
@@ -190,4 +208,24 @@ func fileError(err error) error {
 	}
 	pathErr.Path = pathErr.Path[1:]
 	return pathErr
+}
+
+// unwiredWarning returns the warning for the task named name, whose file leaves the
+// channel of each of slots to a device that does not hold it.
+func unwiredWarning(name string, slots []wiring.Slot) status.Status[any] {
+	places := make([]string, len(slots))
+	for i, s := range slots {
+		places[i] = s.Place
+	}
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported a task without some of its channels",
+		Description: fmt.Sprintf(
+			"The file leaves the channels of these places to the device, but the "+
+				"device holds no channel, or more than one, for them: %s. Pick a "+
+				"channel for each one in the task.",
+			strings.Join(places, ", "),
+		),
+	}
 }
