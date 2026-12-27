@@ -1361,7 +1361,7 @@ var _ = Describe("Applier", func() {
 			Expect(w.Write(frame.NewUnary(
 				ch.Key(), telem.NewSeriesV[float32](1, 2),
 			))).To(BeTrue())
-			MustSucceed(w.Commit())
+			MustSucceed2(w.Commit())
 		}
 
 		It("Should have no line for channels that the Core holds", func(
@@ -1649,7 +1649,8 @@ var _ = Describe("Applier", func() {
 					Where(arc.MatchKeys(program.Base().Key)).
 					Entry(&a).
 					Exec(ctx, c.db)).To(Succeed())
-				source := MustBeOK(a.Base().Source.Variant.(arc.TextSource))
+				source, ok := a.Base().Source.Variant.(arc.TextSource)
+				Expect(ok).To(BeTrue())
 				return source.Text.Materialize().Raw
 			}
 			createProgram := func(ctx SpecContext, owner *project.Key) {

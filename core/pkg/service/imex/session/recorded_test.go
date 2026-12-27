@@ -60,7 +60,7 @@ var _ = Describe("Recorded data", func() {
 		Expect(w.Write(frame.NewUnary(
 			ch.Key(), telem.NewSeriesV[float32](1, 2),
 		))).To(BeTrue())
-		MustSucceed(w.Commit())
+		MustSucceed2(w.Commit())
 		Expect(w.Close()).To(Succeed())
 
 		tree := session.NewTree(
