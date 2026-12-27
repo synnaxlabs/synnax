@@ -267,16 +267,19 @@ describe("Uses", () => {
   describe("the points of a task", () => {
     const createTask = async (channels: channel.Channel[]) => {
       const rack = await client.racks.create({ name: `uses-${id.create()}` });
-      const dev = await client.labjack.devices.create({
-        rack: rack.key,
-        name: `uses-${id.create()}`,
-        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-        connection: "LJM_ctUSB",
-        model: "t7",
-        ports: { model: "t7" },
-      });
-      const configOf = (port: string) => ({
-        device: dev.key,
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: rack.key,
+          name: `uses-${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          ports: { model: "t7" },
+        });
+      const dev = await createDevice();
+      const other = await createDevice();
+      const configOf = (port: string, device = dev.key) => ({
+        device,
         channels: channels.map((ch, i) => ({
           type: "analog",
           key: `${i}`,
@@ -300,15 +303,15 @@ describe("Uses", () => {
           },
         ],
       });
-      const move = async (port: string): Promise<void> => {
+      const move = async (port: string, device?: string): Promise<void> => {
         await client.tasks.configure({
           key: tsk.key,
           name: tsk.name,
           type: "labjack_read",
-          config: configOf(port),
+          config: configOf(port, device),
         });
       };
-      return { tsk, use, move };
+      return { tsk, dev, other, use, move };
     };
 
     const usesRequest = (ch: channel.Channel) => ({
@@ -335,6 +338,59 @@ describe("Uses", () => {
       expect(cachedUses()).toEqual([use("AIN0")]);
       await move("AIN5");
       await expect.poll(cachedUses).toEqual([use("AIN5")]);
+    });
+
+    describe("on a device", () => {
+      const onDevice = (key: string) => ({
+        where: { devices: [labjack.device.resourceID(key)] },
+        includeUses: true,
+      });
+      // The reader is another session, which hears of each change from the Core.
+      const watchDevices = async (...keys: string[]) => {
+        const reader = createTestClient();
+        onTestFinished(async () => await reader.close());
+        await reader.connect();
+        await waitForStreamLive(reader.connection);
+        return await Promise.all(
+          keys.map(async (key) => {
+            const live = reader.channels.watch(onDevice(key));
+            onTestFinished(live.onChange(() => {}));
+            await live.retrieve();
+            return () =>
+              live.getCached()?.records.map(({ key, uses }) => ({ key, uses }));
+          }),
+        );
+      };
+
+      it("should list the channels that tasks use on the device", async () => {
+        const [first, second] = [await createChannel(), await createChannel()];
+        await createChannel();
+        const { dev, other } = await createTask([first, second]);
+        const keysOn = async (key: string) =>
+          (await client.channels.retrieve(onDevice(key))).map(({ key }) => key).sort();
+        expect(await keysOn(dev.key)).toEqual([first.key, second.key].sort());
+        expect(await keysOn(other.key)).toEqual([]);
+      });
+
+      it("should follow a port change that keeps the channel", async () => {
+        const ch = await createChannel();
+        const { dev, use, move } = await createTask([ch]);
+        const [cached] = await watchDevices(dev.key);
+        expect(cached()).toEqual([{ key: ch.key, uses: [use("AIN0")] }]);
+        await move("AIN5");
+        await expect.poll(cached).toEqual([{ key: ch.key, uses: [use("AIN5")] }]);
+      });
+
+      it("should follow a channel that moves to another device", async () => {
+        const ch = await createChannel();
+        const { dev, other, move } = await createTask([ch]);
+        const [from, to] = await watchDevices(dev.key, other.key);
+        expect(from()?.map(({ key }) => key)).toEqual([ch.key]);
+        expect(to()).toEqual([]);
+        await move("AIN0", other.key);
+        await expect.poll(() => to()?.map(({ key }) => key)).toEqual([ch.key]);
+        await expect.poll(from).toEqual([]);
+      });
     });
 
     it("should fetch no uses after a rename of the task", async () => {
