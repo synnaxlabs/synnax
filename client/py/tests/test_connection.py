@@ -38,12 +38,14 @@ def _make_response(
     node_time: Timestamp | None = None,
     node_version: str = "0.54.0",
     license: LicenseState = "ok",
+    name: str | None = None,
 ) -> _CheckResponse:
     return _CheckResponse(
         cluster_key="test-cluster",
         node_version=node_version,
         node_time=node_time or Timestamp.now(),
         license=license,
+        name=name,
     )
 
 
@@ -326,12 +328,19 @@ class TestChecker:
 
     def test_name_from_check(self) -> None:
         """Should hold the name of the Core, and none when the Core sends none."""
-        named = _make_response()
-        named.name = "Core A"
-        checker = _checker(_make_response(), named)
-        assert checker.state.name is None
+        checker = _checker(_make_response(), _make_response(name="Core A"))
+        assert checker.state.core_name is None
         checker.check()
-        assert checker.state.name == "Core A"
+        assert checker.state.core_name == "Core A"
+        checker.stop()
+
+    def test_on_change_fires_on_a_new_name(self) -> None:
+        """Should fire onChange when only the name of the Core changes."""
+        checker = _checker(_make_response(name="Core A"), _make_response(name="Core B"))
+        changes: list[State] = []
+        checker.on_change(lambda s: changes.append(s))
+        checker.check()
+        assert [c.core_name for c in changes] == ["Core B"]
         checker.stop()
 
     def test_license_state_from_check(self) -> None:

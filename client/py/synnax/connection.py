@@ -37,7 +37,7 @@ class State:
     client_version: str = ""
     client_server_compatible: bool = False
     node_version: str = ""
-    name: str | None = None
+    core_name: str | None = None
     """The name that an administrator gave the Core, or None when nobody has named
     it."""
     clock_skew: TimeSpan = dataclasses.field(default_factory=lambda: TimeSpan(0))
@@ -238,6 +238,7 @@ class Checker:
             prev_status = self._state.status
             prev_skew_exceeded = self._state.clock_skew_exceeded
             prev_license = self._state.license
+            prev_core_name = self._state.core_name
 
         skew_calc = ClockSkewCalculator(now=self._now)
         reset = self._skew_calc.set(skew_calc)
@@ -316,7 +317,7 @@ class Checker:
                 self._state.message = f"Connected to {self._name or 'cluster'}"
                 self._state.cluster_key = res.cluster_key
                 self._state.node_version = res.node_version
-                self._state.name = res.name
+                self._state.core_name = res.name
                 self._state.license = res.license
                 state = dataclasses.replace(self._state)
         finally:
@@ -326,6 +327,7 @@ class Checker:
             prev_status != state.status
             or prev_skew_exceeded != state.clock_skew_exceeded
             or prev_license != state.license
+            or prev_core_name != state.core_name
         )
         if changed and self._on_change_handlers:
             for handler in self._on_change_handlers:

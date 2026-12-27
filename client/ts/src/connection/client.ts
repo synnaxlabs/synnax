@@ -123,7 +123,7 @@ const sendCheck = async (
       clusterKey: res.clusterKey,
       nodeVersion: res.nodeVersion,
       nodeKey: res.nodeKey,
-      name: res.name,
+      coreName: res.name,
       clockSkew: skew.skew,
       roundTrip: skew.roundTrip,
       license: res.license,

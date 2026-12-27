@@ -19,6 +19,7 @@ import (
 	"sync"
 	"uuid"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for the connectivity API service.
@@ -55,6 +57,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Replayable func() []bind.Route
+	// Instrumentation logs the reads of the name that fail.
+	//
+	// [OPTIONAL] - Defaults to noop instrumentation.
+	alamos.Instrumentation
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -70,6 +76,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Core = override.Nil(c.Core, other.Core)
 	c.License = override.Nil(c.License, other.License)
 	c.Replayable = override.Nil(c.Replayable, other.Replayable)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
@@ -86,6 +93,7 @@ func (c ServiceConfig) Validate() error {
 }
 
 type Service struct {
+	alamos.Instrumentation
 	db         *gorp.DB
 	identity   cluster.Identity
 	core       *core.Service
@@ -104,11 +112,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		db:         cfg.DB,
-		identity:   cfg.Identity,
-		core:       cfg.Core,
-		license:    cfg.License,
-		replayable: cfg.Replayable,
+		Instrumentation: cfg.Instrumentation,
+		db:              cfg.DB,
+		identity:        cfg.Identity,
+		core:            cfg.Core,
+		license:         cfg.License,
+		replayable:      cfg.Replayable,
 	}, nil
 }
 
@@ -122,7 +131,8 @@ type CheckRequest struct {
 // CheckResponse describes the Core and the state of its license.
 type CheckResponse struct {
 	auth.ClusterInfo
-	// Name is the name of the Core. It is left out when nobody has given it one.
+	// Name is the name of the Core. It is left out when nobody has given it one, and
+	// when the Core cannot read it.
 	Name string `json:"name,omitempty"`
 	// License is the state of the Core's license.
 	License license.State `json:"license"`
@@ -136,7 +146,8 @@ type CheckResponse struct {
 func (s *Service) Check(ctx context.Context, req CheckRequest) (CheckResponse, error) {
 	name, _, err := s.core.Name(ctx, s.db)
 	if err != nil {
-		return CheckResponse{}, err
+		// A client takes a failed check for a Core that is down.
+		s.L.Warn("failed to read the name of the Core", zap.Error(err))
 	}
 	// Every route is bound before the Core serves its first check, and the list does
 	// not change after that.
