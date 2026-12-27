@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -711,6 +712,55 @@ var _ = Describe("Retrieve", func() {
 		Expect(res.Tasks).To(ConsistOf(
 			HaveField("Key", saved.Key),
 			HaveField("Key", draft.Key),
+		))
+	})
+
+	It("Should keep only the tasks whose config uses the given devices", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+			Type: resource.TypeTask,
+		})
+		createDevice := func(serial uint32) ljdevice.Key {
+			GinkgoHelper()
+			dev := ljdevice.Device{
+				Rack:       svc.Rack.EmbeddedKey,
+				Name:       uuid.New().String(),
+				Serial:     serial,
+				Connection: ljdevice.ConnectionUSB,
+				Model:      ljdevice.ModelT7,
+				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			return dev.Key
+		}
+		createUsing := func(device ljdevice.Key, r *rack.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Type:   "labjack_read",
+				Rack:   r,
+				Name:   "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"device": device.String()},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		used := createDevice(470020001)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createDevice(470020002), new(svc.Rack.EmbeddedKey))
+		createTask(ctx)
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+			Where: &task.Where{Devices: []resource.ID{ljdevice.ResourceID(used)}},
+		}))
+		Expect(res.Tasks).To(ConsistOf(
+			HaveField("Key", saved),
+			HaveField("Key", draft),
 		))
 	})
 

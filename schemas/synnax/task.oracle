@@ -9,6 +9,7 @@
 
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -176,6 +177,10 @@ Where filter Task {
     icds     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that use any of the ICDs with the given keys."
+    }
+    devices  resource.ID[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the given devices."
     }
     projects project.Key[] {
         @cpp omit

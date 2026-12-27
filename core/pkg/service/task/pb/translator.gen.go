@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
@@ -220,6 +221,13 @@ func WhereToPB(r task.Where) (*Where, error) {
 	if r.ICDs != nil {
 		pb.Icds = &UuidList{Values: lo.Map(r.ICDs, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -321,6 +329,13 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.ICDs = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return task.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
 	}
 	return r, nil
 }

@@ -14,8 +14,11 @@ package task
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/validate"
+	"strconv"
 	"uuid"
 )
 
@@ -118,6 +121,27 @@ type Where struct {
 	Arcs []uuid.UUID `json:"arcs,omitzero" msgpack:"arcs,omitempty"`
 	// ICDs matches the tasks that use any of the ICDs with the given keys.
 	ICDs []uuid.UUID `json:"icds,omitzero" msgpack:"icds,omitempty"`
+	// Devices matches the tasks that use any of the given devices.
+	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
 	// Projects matches the tasks in any of the given projects.
 	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Where) Validate() error {
+	v := validate.New()
+	for i := range w.And {
+		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
+	}
+	for i := range w.Or {
+		v.Exec(func() error { return validate.PathedError(w.Or[i].Validate(), "or", strconv.Itoa(i)) })
+	}
+	if w.Not != nil {
+		v.Exec(func() error { return validate.PathedError(w.Not.Validate(), "not") })
+	}
+	for i := range w.Devices {
+		v.Exec(func() error { return validate.PathedError(w.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }
