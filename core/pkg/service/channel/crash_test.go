@@ -439,26 +439,7 @@ func (e *crashEngine) Commit(
 	if err := e.create(ctx, &scratch); err != nil {
 		return 0, err
 	}
-	frame := telem.MultiFrame(
-		[]cesium.ChannelKey{
-			cesium.ChannelKey(e.clock.Key()),
-			cesium.ChannelKey(data.Key()),
-			cesium.ChannelKey(scratch.Key()),
-		},
-		[]telem.Series{
-			stamps(r.ID, len(r.Payload)),
-			telem.NewSeries(r.Payload),
-			telem.NewSeries(r.Payload),
-		},
-	)
-	start := telem.TimeStamp(r.ID) * telem.SecondTS
-	if err := commitFrame(
-		ctx,
-		e.cesium,
-		cesium.ChannelKey(e.clock.Key()),
-		start,
-		frame,
-	); err != nil {
+	if err := writePair(ctx, e, r.ID, data, scratch, r.Payload); err != nil {
 		return 0, err
 	}
 	if err := crash.Writeback(e.fs); err != nil {
@@ -739,6 +720,44 @@ func (e refusedDelete) Commit(
 
 var errCommit = errors.New("commit failed")
 
+// createPair creates the channels d<id> and s<id>.
+func createPair(
+	ctx context.Context,
+	e *crashEngine,
+	id uint64,
+) (channel.Channel, channel.Channel) {
+	GinkgoHelper()
+	name := strconv.FormatUint(id, 10)
+	data, scratch := e.samples("d"+name), e.samples("s"+name)
+	Expect(e.create(ctx, &data)).To(Succeed())
+	Expect(e.create(ctx, &scratch)).To(Succeed())
+	return data, scratch
+}
+
+// writePair writes payload to the clock, data, and scratch, from second id.
+func writePair(
+	ctx context.Context,
+	e *crashEngine,
+	id uint64,
+	data, scratch channel.Channel,
+	payload []byte,
+) error {
+	clock := cesium.ChannelKey(e.clock.Key())
+	start := telem.TimeStamp(id) * telem.SecondTS
+	return commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
+		[]cesium.ChannelKey{
+			clock,
+			cesium.ChannelKey(data.Key()),
+			cesium.ChannelKey(scratch.Key()),
+		},
+		[]telem.Series{
+			stamps(id, len(payload)),
+			telem.NewSeries(payload),
+			telem.NewSeries(payload),
+		},
+	))
+}
+
 var _ = Describe("Crash adapter on the channel services", func() {
 	var (
 		disk *fault.FS
@@ -760,22 +779,8 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		payload []byte,
 	) (data, scratch channel.Channel) {
 		GinkgoHelper()
-		data, scratch = e.samples("d1"), e.samples("s1")
-		Expect(e.create(ctx, &data)).To(Succeed())
-		Expect(e.create(ctx, &scratch)).To(Succeed())
-		clock := cesium.ChannelKey(e.clock.Key())
-		Expect(commitFrame(ctx, e.cesium, clock, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{
-				clock,
-				cesium.ChannelKey(data.Key()),
-				cesium.ChannelKey(scratch.Key()),
-			},
-			[]telem.Series{
-				stamps(1, len(payload)),
-				telem.NewSeries(payload),
-				telem.NewSeries(payload),
-			},
-		))).To(Succeed())
+		data, scratch = createPair(ctx, e, 1)
+		Expect(writePair(ctx, e, 1, data, scratch, payload)).To(Succeed())
 		return data, scratch
 	}
 
