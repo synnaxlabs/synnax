@@ -1,0 +1,116 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path"
+	"uuid"
+
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+)
+
+// checkpointsDir holds a copy of the key-value store for each backup that WriteBackup
+// makes at the moment.
+const checkpointsDir = "checkpoints"
+
+// WriteBackup writes a new backup of the metadata to w while the Layer is in use. The
+// backup is a tar archive of the key-value store and of the file that holds the version
+// of the data, and holds no telemetry. It has every change that was stored before the
+// call. It also holds every credential of the Core, so only an administrator may get
+// it.
+//
+// Writes go on during the call. While w is slow, the disk keeps the files of the store
+// that the backup still needs. WriteBackup returns ErrDiskFull while the disk has no
+// room for telemetry. When it fails, the archive in w is not complete.
+func (s *Layer) WriteBackup(ctx context.Context, w io.Writer) error {
+	if s.DiskFull() {
+		return ErrDiskFull
+	}
+	return s.checkpoints.write(ctx, w)
+}
+
+// checkpoints makes the backups of a data directory in use.
+type checkpoints struct {
+	dirname string
+	db      *pebble.DB
+	kvFS    vfs.FS
+	fs      xfs.FS
+}
+
+// clear removes the checkpoints that a crash left.
+func (c checkpoints) clear() error {
+	return c.kvFS.RemoveAll(c.kvFS.PathJoin(c.dirname, checkpointsDir))
+}
+
+func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {
+	dir := c.kvFS.PathJoin(c.dirname, checkpointsDir, uuid.New().String())
+	if err = c.db.Checkpoint(dir); err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, c.kvFS.RemoveAll(dir)) }()
+	files, err := c.kvFS.List(dir)
+	if err != nil {
+		return err
+	}
+	tw := tar.NewWriter(w)
+	if err = writeDir(tw, kvDir); err != nil {
+		return err
+	}
+	for _, file := range files {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = c.writeKVFile(tw, dir, file); err != nil {
+			return err
+		}
+	}
+	if err = c.writeVersion(tw); err != nil {
+		return err
+	}
+	return tw.Close()
+}
+
+func (c checkpoints) writeKVFile(tw *tar.Writer, dir, name string) (err error) {
+	f, err := c.kvFS.Open(c.kvFS.PathJoin(dir, name), vfs.SequentialReadsOption)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return writeFile(tw, path.Join(kvDir, name), info.Size(), f)
+}
+
+// writeVersion writes the version file, when a Core recorded a version.
+func (c checkpoints) writeVersion(tw *tar.Writer) error {
+	version, err := xfs.ReadFile(c.fs, path.Join(c.dirname, versionFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return writeFile(
+		tw,
+		versionFile,
+		int64(len(version)),
+		bytes.NewReader(version),
+	)
+}

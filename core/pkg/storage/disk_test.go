@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"io"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -194,6 +195,15 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(raised).To(ConsistOf(
 			storage.DiskFullError{Since: telem.NewTimeStamp(start)},
 		))
+	})
+
+	It("Should refuse a backup while the disk is full", func(ctx SpecContext) {
+		disk.free = 0
+		l := open(ctx)
+		Expect(l.WriteBackup(ctx, io.Discard)).To(MatchError(storage.ErrDiskFull))
+		disk.set(500*gb, nil)
+		read(0)
+		Expect(l.WriteBackup(ctx, io.Discard)).To(Succeed())
 	})
 
 	It("Should keep its state over a reading that fails", func(ctx SpecContext) {

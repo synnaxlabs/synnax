@@ -268,8 +268,9 @@ type Layer struct {
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
 	// disk is nil when nothing watches the free space.
-	disk   *disk
-	tsSize sizeWatch
+	disk        *disk
+	tsSize      sizeWatch
+	checkpoints checkpoints
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -365,7 +366,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 
-	if l.KV, err = openKV(cfg, kvFS, cache); !ok(err, l.KV) {
+	l.checkpoints = checkpoints{dirname: cfg.Dirname, kvFS: kvFS, fs: tsFS}
+	if err = l.checkpoints.clear(); !ok(err, nil) {
+		return nil, err
+	}
+	if l.KV, l.checkpoints.db, err = openKV(cfg, kvFS, cache); !ok(err, l.KV) {
 		return nil, err
 	}
 	l.Gorp = gorp.Wrap(
@@ -656,19 +661,25 @@ func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
 	}), nil
 }
 
-func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
+// openKV opens the key-value store. It returns the Pebble database below it too, which
+// makes the checkpoints of the store.
+func openKV(
+	cfg LayerConfig,
+	fs vfs.FS,
+	cache *pebble.Cache,
+) (kv.DB, *pebble.DB, error) {
 	ins := cfg.Child("kv")
 	dirname := fs.PathJoin(cfg.Dirname, kvDir)
 	requiresMigration, err := pebblekv.RequiresMigration(dirname, fs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if requiresMigration {
 		cfg.L.Info(
 			"existing key-value store requires migration. this may take a moment. Be patient and do not kill this process or risk corrupting data",
 		)
 		if err = pebblekv.Migrate(dirname, ins); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -679,7 +690,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	}
 	db, err := pebble.Open(dirname, opts)
 	if err != nil {
-		return nil, errors.Wrapf(
+		return nil, nil, errors.Wrapf(
 			err,
 			"[storage] - failed to open key-value store in %s",
 			dirname,
@@ -687,9 +698,9 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	}
 	if err = deleteAspenKeys(db); err != nil {
 		err = errors.Wrap(err, "failed to delete the Aspen digest and version keys")
-		return nil, errors.Combine(err, db.Close())
+		return nil, nil, errors.Combine(err, db.Close())
 	}
-	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
+	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), db, nil
 }
 
 // report sends err to the error handler of cfg, when it has one.
