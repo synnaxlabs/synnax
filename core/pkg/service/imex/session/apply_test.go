@@ -63,6 +63,7 @@ var _ = Describe("Applier", func() {
 			Project:  c.Project,
 			Group:    c.Group,
 			Arc:      c.Arc,
+			Task:     c.Task,
 			Impact:   c.Impact,
 			Commit:   c.Commit,
 			Rack:     c.Rack,
