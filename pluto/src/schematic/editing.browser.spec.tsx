@@ -3824,6 +3824,23 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should select one symbol after an undo takes the copy away", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      focusCanvas();
+      await pressDuplicate();
+      const copy = (await nodesOf(s, 2)).find((n) => n.key !== "a")!;
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+      s.undo();
+      await nodesOf(s, 1);
+      await tap(body("a"));
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual(["a"]),
+      );
+      expect(document.querySelector(`.${CSS.BM("schematic", "multi")}`)).toBeNull();
+    });
+
     it("should repeat the person's move of the copy on a second Control+D", async () => {
       const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
       focusCanvas();

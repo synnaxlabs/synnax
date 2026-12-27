@@ -14,7 +14,13 @@ import { type RefObject, useState } from "react";
 
 import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
-import { useAllEdges, useParentOf, useRead, useReadConfig } from "@/schematic/queries";
+import {
+  useAllEdges,
+  useParentOf,
+  usePresent,
+  useRead,
+  useReadConfig,
+} from "@/schematic/queries";
 import { sameKind } from "@/schematic/select/select";
 
 /** Click is a click with no drag on the canvas. */
@@ -30,6 +36,9 @@ export interface Click {
 
 /** Selection holds what a person selects on the canvas, and how a press changes it. */
 export interface Selection {
+  /** keys holds the selected keys. An undo or another person can remove an item that
+   * the caller still selects, so it holds only what the schematic has. */
+  keys: string[];
   /** ref holds the selected keys, for a handler to read when it runs. */
   ref: RefObject<string[]>;
   /**
@@ -70,20 +79,23 @@ export interface UseSelectionParams {
   onChange?: (selected: string[]) => void;
 }
 
+const NONE: string[] = [];
+
 /** useSelection gives the canvas the selection that its caller holds. */
 export const useSelection = ({
-  selected = [],
+  selected = NONE,
   onChange,
 }: UseSelectionParams): Selection => {
   const read = useRead();
   const readConfig = useReadConfig();
   const edges = useAllEdges();
   const parentOf = useParentOf();
-  const ref = useSyncedRef(selected);
+  const keys = usePresent({ keys: selected });
+  const ref = useSyncedRef(keys);
   const [entered, setEntered] = useState<string | null>(null);
-  const focus = Group.focusOf(entered, selected, parentOf);
+  const focus = Group.focusOf(entered, keys, parentOf);
   const focusRef = useSyncedRef(focus);
-  const several = Group.unitsOf(selected, parentOf, edges).length > 1;
+  const several = Group.unitsOf(keys, parentOf, edges).length > 1;
 
   const readDoc = (): Doc => {
     const { nodes, edges } = read() ?? { nodes: [], edges: [] };
@@ -189,6 +201,7 @@ export const useSelection = ({
   };
 
   return {
+    keys,
     ref,
     focus,
     several,

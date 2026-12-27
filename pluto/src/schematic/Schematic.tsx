@@ -231,7 +231,6 @@ const Canvas = ({
     onNodeDoubleClick?.(e, node);
   };
 
-  const hasSelection = (selected?.length ?? 0) > 0;
   const multi = editable && selection.several;
   return (
     <FocusContext value={selection.focus ?? undefined}>
@@ -262,7 +261,7 @@ const Canvas = ({
           onPaste={onPaste}
           nodes={editable ? Group.pinNodes(nodes, pinned) : nodes}
           edges={editable ? Group.pinLines(edges, pinned) : edges}
-          selected={selected}
+          selected={selection.keys}
           {...dragProps}
           {...dropProps}
           {...props}
@@ -272,17 +271,17 @@ const Canvas = ({
             onSelectAll={selection.all}
             onDuplicate={duplicate}
             onSelectKind={selection.kind}
-            onClearSelection={hasSelection ? selection.leave : undefined}
+            onClearSelection={selection.keys.length > 0 ? selection.leave : undefined}
             onUndo={undo}
             onRedo={redo}
             onGroup={group}
             onUngroup={ungroup}
             onToggleLock={() => lock.toggle(selection.ref.current)}
             editable={editable}
-            menuKeys={editable ? (selected ?? []) : []}
+            menuKeys={editable ? selection.keys : []}
             onOpenMenu={items == null ? undefined : (keys, at) => open({ keys, at })}
           />
-          {editable && selected != null && <DimensionGrips selected={selected} />}
+          {editable && <DimensionGrips selected={selection.keys} />}
           {editable && <Select.Clicks selection={selection} />}
           <SelectContext value={selection.select}>
             <Menu.OpenContext value={open}>{children}</Menu.OpenContext>
