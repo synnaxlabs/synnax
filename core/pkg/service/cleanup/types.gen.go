@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"strconv"
 )
@@ -27,6 +28,27 @@ type Protection = versions.Protection
 
 // Rule tells the Core how long to keep the telemetry of its target.
 type Rule = versions.Rule
+
+// Preview is what a cleanup rule deletes and keeps of the samples in storage. The sizes
+// are estimates, because a preview reads no samples.
+type Preview struct {
+	// Starts is when the rule starts to delete. A save that makes a time shorter moves
+	// it to 24 hours after the save.
+	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
+	// Size is the disk space of the samples that the rule deletes when it starts, or
+	// now when it has started.
+	Size telem.Size `json:"size" msgpack:"size"`
+	// Freed is the disk space that the delete gives back. It can be less than size,
+	// because a file with samples that stay gives back space only once enough of it is
+	// deleted. It can be more than size, because it counts what earlier deletes left in
+	// the same files.
+	Freed telem.Size `json:"freed" msgpack:"freed"`
+	// KeptSize is the disk space of the samples that are older than the base time and
+	// that keep_longer keeps.
+	KeptSize telem.Size `json:"kept_size" msgpack:"kept_size"`
+	// KeptRanges is how many ranges keep samples that are older than the base time.
+	KeptRanges uint32 `json:"kept_ranges" msgpack:"kept_ranges"`
+}
 
 // Where is a filter that selects cleanup rules.
 type Where struct {

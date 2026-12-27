@@ -57,8 +57,8 @@ func (w Writer) Create(ctx context.Context, r *Rule) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()
 	}
-	r.Starts = w.start()
-	if err := w.check(ctx, *r); err != nil {
+	r.Starts = startFrom(w.clock)
+	if err := check(ctx, w.tx, *r); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
@@ -97,12 +97,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			if shortens(*r, next) {
-				next.Starts = w.start()
+				next.Starts = startFrom(w.clock)
 				added = []Action{
 					NewStartsChangedAction(StartsChangedPayload{Starts: next.Starts}),
 				}
 			}
-			if err := w.check(ctx, next); err != nil {
+			if err := check(ctx, w.tx, next); err != nil {
 				return nil, err
 			}
 			return &next, nil
@@ -132,18 +132,19 @@ func (w Writer) DeleteGroups(ctx context.Context, keys ...group.Key) error {
 		Exec(ctx, w.tx)
 }
 
-func (w Writer) start() telem.TimeStamp {
-	return telem.NewTimeStamp(w.clock.Now()).Add(startDelay)
+// startFrom returns when a rule that a person saves now starts to delete.
+func startFrom(clock xtime.Clock) telem.TimeStamp {
+	return telem.NewTimeStamp(clock.Now()).Add(startDelay)
 }
 
-func (w Writer) check(ctx context.Context, r Rule) error {
+func check(ctx context.Context, snap gorp.Snapshot, r Rule) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
 	if err := checkLabels(r.KeepLonger); err != nil {
 		return err
 	}
-	return w.checkFolder(ctx, r.Target)
+	return checkFolder(ctx, snap, r.Target)
 }
 
 // checkLabels returns a validation error when two entries have the same label, or two
@@ -165,7 +166,11 @@ func checkLabels(entries []Protection) error {
 
 // checkFolder returns a validation error when target is a folder that holds no
 // channels. The store refuses a folder that does not exist.
-func (w Writer) checkFolder(ctx context.Context, target *resource.ID) error {
+func checkFolder(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	target *resource.ID,
+) error {
 	if target == nil || target.Type != resource.TypeGroup {
 		return nil
 	}
@@ -173,7 +178,7 @@ func (w Writer) checkFolder(ctx context.Context, target *resource.ID) error {
 	if err != nil {
 		return validate.PathedError(err, "target")
 	}
-	g, err := retrieve[group.Key, group.Group](ctx, w.tx, key)
+	g, err := retrieve[group.Key, group.Group](ctx, snap, key)
 	if err != nil {
 		return errors.Skip(err, query.ErrNotFound)
 	}

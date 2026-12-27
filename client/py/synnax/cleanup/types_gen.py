@@ -40,6 +40,31 @@ class Protection(BaseModel):
     )
 
 
+class Preview(BaseModel):
+    """Is what a cleanup rule deletes and keeps of the samples in storage. The sizes are
+    estimates, because a preview reads no samples.
+
+    Attributes:
+        starts: Is when the rule starts to delete. A save that makes a time shorter
+            moves it to 24 hours after the save.
+        size: Is the disk space of the samples that the rule deletes when it starts, or
+            now when it has started.
+        freed: Is the disk space that the delete gives back. It can be less than size,
+            because a file with samples that stay gives back space only once enough of
+            it is deleted. It can be more than size, because it counts what earlier
+            deletes left in the same files.
+        kept_size: Is the disk space of the samples that are older than the base time
+            and that keep_longer keeps.
+        kept_ranges: Is how many ranges keep samples that are older than the base time.
+    """
+
+    starts: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    size: telem.Size = Field(ge=-9223372036854775808, le=9223372036854775807)
+    freed: telem.Size = Field(ge=-9223372036854775808, le=9223372036854775807)
+    kept_size: telem.Size = Field(ge=-9223372036854775808, le=9223372036854775807)
+    kept_ranges: int = Field(ge=0, le=4294967295)
+
+
 class Where(BaseModel):
     """Is a filter that selects cleanup rules.
 

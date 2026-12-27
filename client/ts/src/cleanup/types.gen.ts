@@ -41,6 +41,40 @@ export interface ProtectionZ extends ProtectionZSchema {}
 /** Protection keeps the data inside ranges longer than the base time of a rule. */
 export const protectionZ: ProtectionZ = protectionZSchema;
 export interface Protection extends z.infer<typeof protectionZ> {}
+const previewZSchema = z.object({
+  /**
+   * starts is when the rule starts to delete. A save that makes a time shorter moves it
+   * to 24 hours after the save.
+   */
+  starts: telem.timeStampZ,
+  /**
+   * size is the disk space of the samples that the rule deletes when it starts, or now
+   * when it has started.
+   */
+  size: telem.sizeZ,
+  /**
+   * freed is the disk space that the delete gives back. It can be less than size,
+   * because a file with samples that stay gives back space only once enough of it is
+   * deleted. It can be more than size, because it counts what earlier deletes left in
+   * the same files.
+   */
+  freed: telem.sizeZ,
+  /**
+   * keptSize is the disk space of the samples that are older than the base time and
+   * that keep_longer keeps.
+   */
+  keptSize: telem.sizeZ,
+  /** keptRanges is how many ranges keep samples that are older than the base time. */
+  keptRanges: z.uint32(),
+});
+type PreviewZSchema = typeof previewZSchema;
+export interface PreviewZ extends PreviewZSchema {}
+/**
+ * Preview is what a cleanup rule deletes and keeps of the samples in storage. The sizes
+ * are estimates, because a preview reads no samples.
+ */
+export const previewZ: PreviewZ = previewZSchema;
+export interface Preview extends z.infer<typeof previewZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
