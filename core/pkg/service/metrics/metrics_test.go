@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
+	"path"
 	"runtime"
 	"time"
 
@@ -711,7 +711,7 @@ var _ = Describe("Metrics", func() {
 		}
 		Eventually(func(g Gomega) { g.Expect(math.IsNaN(size(g))).To(BeTrue()) }).
 			Should(Succeed())
-		dir := MustSucceed(disk.Sub(filepath.Join("cesium", "7")))
+		dir := MustSucceed(disk.Sub(path.Join("cesium", "7")))
 		Expect(xfs.WriteFile(dir, "samples", make([]byte, 2_000_000))).To(Succeed())
 		StartRun(stored.Run)
 		Eventually(func(g Gomega) {
