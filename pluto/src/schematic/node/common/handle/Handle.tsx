@@ -15,6 +15,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { useOccupiedContext } from "@/schematic/node/common/handle/occupied";
 import { adjust, smart, swap } from "@/schematic/node/common/handle/position";
+import { Diagram } from "@/vis/diagram";
 
 export interface HandleProps extends Omit<RFHandleProps, "type" | "position"> {
   orientation: location.Outer;
@@ -48,6 +49,7 @@ export const Handle = ({
       className={CSS.cls(
         CSS.B("handle"),
         CSS.BE("handle", rest.id),
+        Diagram.ZOOM_CLASS,
         occupied && CSS.BM("handle", "occupied"),
       )}
       style={mergedStyle}

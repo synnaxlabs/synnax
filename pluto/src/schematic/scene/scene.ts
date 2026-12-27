@@ -54,7 +54,7 @@ const wallOf = (
   at: box.Box,
   trace: Node.GroupBox.Trace | undefined,
 ): Edge.Lines.Wall | undefined => {
-  if (config.variant !== Node.GroupBox.VARIANT || config.wall == null) return undefined;
+  if (!Node.GroupBox.isContainer(config)) return undefined;
   const { width, height } = config.wall.dimensions;
   const origin = xy.translate(box.center(at), { x: -width / 2, y: -height / 2 });
   return {

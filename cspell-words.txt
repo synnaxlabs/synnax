@@ -308,6 +308,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo

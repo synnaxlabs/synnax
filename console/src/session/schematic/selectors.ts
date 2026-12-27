@@ -14,6 +14,7 @@ import {
   type Diagram,
   type Properties,
   Schematic,
+  type Viewport,
 } from "@synnaxlabs/pluto";
 import type { control, record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
@@ -28,7 +29,6 @@ import {
   type StoreState,
   type ToolbarState,
   type ToolbarTab,
-  type Viewport,
   ZERO_STATE,
 } from "@/session/schematic/slice";
 import { Window } from "@/session/window";
@@ -45,23 +45,19 @@ const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
   return Schematic.Scope.bindHook(useSelect);
 };
 
-const createGetter = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useGetter = (): ((args?: { key?: schematic.Key }) => R) => {
-    const store = useStore<StoreState>();
-    const scopeKey = Schematic.Scope.useOptional();
-    return (args) =>
-      selector({
-        state: store.getState(),
-        key: Schematic.Scope.require(args?.key ?? scopeKey),
-      });
-  };
-  return useGetter;
-};
-
 const selectState = ({ state, key }: KeyedSelectorParams): State =>
   Window.selectDocument(state, selectSliceState(state), key) ?? ZERO_STATE;
 
-export const useGet = createGetter(selectState);
+/** @returns a function that reads the state of the schematic when it runs. */
+export const useGet = (): ((args?: { key?: schematic.Key }) => State) => {
+  const store = useStore<StoreState>();
+  const scopeKey = Schematic.Scope.useOptional();
+  return (args) =>
+    selectState({
+      state: store.getState(),
+      key: Schematic.Scope.require(args?.key ?? scopeKey),
+    });
+};
 
 const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
   selectSliceState(state).copied;
@@ -92,8 +88,6 @@ export const useSelectSelected = createSelector(selectSelected);
 
 const selectControlStatus = (params: KeyedSelectorParams): Control.Status =>
   selectState(params).control.status;
-
-export const useSelectControlStatus = createSelector(selectControlStatus);
 
 const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
   selectControlStatus(params) === "acquired";
@@ -168,11 +162,10 @@ const selectLayers = (params: KeyedSelectorParams): LayersState =>
 
 export const useSelectLayers = createSelector(selectLayers);
 
-export const selectViewport = (params: KeyedSelectorParams): Viewport =>
-  selectState(params).viewport;
+export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
+  selectState(params).viewport.mode;
 
-export const useSelectViewport = createSelector(selectViewport);
-export const useGetViewport = createGetter(selectViewport);
+export const useSelectViewportMode = createSelector(selectViewportMode);
 
 export interface UseSelectEditableReturn {
   isCurrentlyEditable: boolean;

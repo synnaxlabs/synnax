@@ -14,7 +14,6 @@ import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Viewport as BaseViewport } from "@/viewport";
-import { useContext } from "@/vis/diagram/Context";
 import { View } from "@/vis/diagram/view";
 
 const FIT_VIEW_BINDING = BaseViewport.bindingOf(
@@ -25,11 +24,10 @@ export interface FitViewProps extends Omit<Button.ButtonProps, "children"> {}
 
 export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
   const fitView = View.useFit();
-  const { fitViewOptions } = useContext();
   return (
     <Button.Button
       onClick={(e) => {
-        fitView(fitViewOptions);
+        fitView();
         onClick?.(e);
       }}
       tooltip={tooltip}
