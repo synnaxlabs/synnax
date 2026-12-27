@@ -23,20 +23,11 @@ const retrieveChain = async (
   client: Client,
   key: group.Key,
 ): Promise<group.Group[]> => {
-  const [folder, ancestors] = await Promise.all([
+  await Promise.all([
     client.groups.retrieve(key),
     client.groups.retrieve({ ancestorsOf: [key] }),
   ]);
-  const byKey = new Map(ancestors.map((g) => [g.key, g]));
-  const chain = [folder];
-  let above = folder;
-  while (above.parent?.type === group.TYPE_RESOURCE_ID.type) {
-    const next = byKey.get(above.parent.key);
-    if (next == null) break;
-    chain.push(next);
-    above = next;
-  }
-  return chain;
+  return client.groups.getCachedChain(key).groups;
 };
 
 /**

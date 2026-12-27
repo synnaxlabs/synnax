@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { project } from "@synnaxlabs/client";
+import { type group, project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
@@ -17,7 +17,7 @@ import { Modals } from "@/platform/modals";
 export interface UseCreateFolderProps {
   /** The project to create the folder at the top of. Without it, it is global. */
   project?: project.Key;
-  onCreate: (key: string) => void;
+  onCreate: (key: group.Key) => void;
 }
 
 /**
