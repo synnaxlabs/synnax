@@ -378,6 +378,9 @@ const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
 /** viewOf returns the transform of the view, which a fit changes. */
 const viewOf = (): string => getComputedStyle(query(".react-flow__viewport")).transform;
 
+// React Flow zooms ten times as far for the same pinch step on macOS.
+const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
+
 /**
  * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
  * a fit after it moves the view.
@@ -392,7 +395,7 @@ const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
         cancelable: true,
         clientX: at.x,
         clientY: at.y,
-        deltaY,
+        deltaY: deltaY * PINCH,
         ctrlKey: true,
       }),
     );

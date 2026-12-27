@@ -284,11 +284,9 @@ describe("Schematic", () => {
     const { key, utils } = await renderSchematic();
     const label = await utils.findByText("Pump");
     const send = spyOnSend(client);
-    // React Flow hides the nodes the stub leaves unmeasured, and a hidden element
-    // reads no innerText.
-    label
-      .closest<HTMLElement>(".react-flow__node")
-      ?.style.setProperty("visibility", "visible");
+    // React Flow hides a node until it has a size, and a hidden element reads no
+    // innerText.
+    await waitFor(() => expect(label).toBeVisible());
     fireEvent.dblClick(label);
     label.innerText = "Valve";
     fireEvent.keyDown(label, { key: "Enter" });
@@ -765,11 +763,16 @@ describe("Schematic", () => {
         parent: "g1",
       },
     ]);
-    // Nodes stay unmeasured, so the far corner is the position of n2.
+    // The box ends 20 px past the far corner of n2.
     await waitFor(() => {
       const box = utils.container.querySelector<HTMLElement>(".pluto-group-box");
-      expect(box?.style.width).toBe("140px");
-      expect(box?.style.height).toBe("120px");
+      const n2 = utils.container.querySelector<HTMLElement>(
+        ".react-flow__node[data-id='n2']",
+      );
+      assertDefined(n2);
+      expect(n2.offsetWidth).toBeGreaterThan(0);
+      expect(box?.style.width).toBe(`${20 + 100 + n2.offsetWidth + 20}px`);
+      expect(box?.style.height).toBe(`${40 + 60 + n2.offsetHeight + 20}px`);
     });
   });
 
@@ -1408,13 +1411,7 @@ describe("Schematic", () => {
       ],
       { editable: false, registry: symbolNode.REGISTRY },
     );
-    // React Flow hides unmeasured nodes, so role queries cannot see the button.
-    const button = await waitFor(() => {
-      const el = utils.container.querySelector<HTMLElement>(".react-flow__node button");
-      if (el == null) throw new Error("no symbol button yet");
-      return el;
-    });
-    return { utils, button };
+    return { utils, button: await utils.findByRole("button") };
   };
 
   // A pointer that rests on a symbol while the schematic leaves edit mode moves with no
