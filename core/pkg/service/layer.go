@@ -1884,6 +1884,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {

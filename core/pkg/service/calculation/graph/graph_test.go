@@ -269,7 +269,7 @@ var _ = Describe("Graph", func() {
 		)
 
 		It(
-			"Should open with a valid calculated channel and set no status",
+			"Should clear the status of a valid calculated channel at open",
 			func(ctx SpecContext) {
 				base := channel.Channel{
 					Name:     "hy_valid_base",
@@ -283,6 +283,20 @@ var _ = Describe("Graph", func() {
 					Name: "hy_valid_calc", DataType: telem.Int64T,
 					Expression: "return hy_valid_base * 2",
 				}))
+				g := openGraph(ctx)
+				Expect(g.SetRuntimeStatus(
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					&calculation.Status{
+						Name:    "hy_valid_calc",
+						Variant: status.VariantError,
+						Message: "Failed to run calculation",
+						Time:    telem.Now(),
+					},
+				)).To(Succeed())
+				expectStatus(ctx, calc.Key())
+				Expect(g.Close()).To(Succeed())
 				openGraph(ctx)
 				eventuallyExpectNoStatus(ctx, calc.Key())
 			},
@@ -1352,19 +1366,35 @@ var _ = Describe("Graph", func() {
 			It(
 				"Should auto-fix a chain when a deleted base is recreated",
 				func(ctx SpecContext) {
-					openGraph(ctx)
+					g := openGraph(ctx)
 					calc1 := createBrokenCalc(
 						ctx,
 						"rc_unres_chain_c1",
 						"rc_unres_chain_base",
 					)
 					expectStatus(ctx, calc1.Key())
+					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name: "rc_unres_chain_c2", DataType: telem.Int64T,
+						Expression: "return rc_unres_chain_c1 * 2",
+					}))
+					settle(ctx, "rc_unres_chain_settle")
+					told := make(chan struct{}, 1)
+					defer g.Observe().
+						OnChange(func(_ context.Context, r graph.Changes) {
+							if batchWrites(r, "rc_unres_chain_c2") {
+								select {
+								case told <- struct{}{}:
+								default:
+								}
+							}
+						})()
 
 					By("Recreating the deleted base")
 					createDep(ctx, "rc_unres_chain_base")
 
-					By("calc1 should auto-heal")
+					By("calc1 should auto-heal, and the graph names its reader")
 					eventuallyExpectNoStatus(ctx, calc1.Key())
+					Eventually(told).Should(Receive())
 				},
 			)
 		})
@@ -1568,6 +1598,10 @@ var _ = Describe("Graph", func() {
 				})).
 					To(Succeed())
 				expectRuntimeStatusHeld()
+				Eventually(func() string {
+					st, _ := fetchStatus(ctx, calc.Key())
+					return st.Name
+				}).Should(Equal("st_keep_renamed"))
 
 				By("Retyping the upstream node so the graph reconciles a dependent")
 				makeStale(ctx, mid, telem.Float64T)

@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
@@ -53,10 +54,15 @@ describe("Channel.ContextMenu", () => {
     const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
     assertDefined(builtin);
     await renderResourceMenu(
-      <Channel.ContextMenu keys={[builtin.key]} onRename={() => {}} />,
+      <Channel.ContextMenu
+        keys={[builtin.key]}
+        onRename={() => {}}
+        editMenuItems="Edit items"
+      />,
       { client },
     );
-    expect(await screen.findByText("Copy link")).toBeTruthy();
+    // The edit items wait for the update grant too, so the grant does not hide Rename.
+    expect(await screen.findByText("Edit items")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
@@ -123,10 +129,16 @@ describe("Channel.ContextMenu", () => {
         retrieve: [channel.TYPE_RESOURCE_ID],
         delete: [channel.resourceID(ch.key)],
       });
-      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
-        client: subject,
-      });
-      // Delete proves the grants answered, so the missing panel grant is the gate.
+      const TabGrant = () => `Can open a tab: ${Panel.useCanOpenTab()}`;
+      await renderResourceMenu(
+        <>
+          <Channel.ContextMenu keys={[ch.key]} />
+          <TabGrant />
+        </>,
+        { client: subject },
+      );
+      // Delete and Open wait for separate grants, so the spec waits for both answers.
+      expect(await screen.findByText("Can open a tab: false")).toBeTruthy();
       expect(await screen.findByText("Delete")).toBeTruthy();
       expect(screen.queryByText("Open")).toBeNull();
     });
