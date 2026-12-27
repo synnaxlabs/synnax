@@ -23,7 +23,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
@@ -687,16 +687,18 @@ describe("Channel.Overview", () => {
 
   describe("folder", () => {
     it("should name the project of a channel in no folder", async () => {
-      const project = await client.projects.create({ name: uniqueName("project") });
-      onTestFinished(async () => await client.projects.delete(project.key));
+      const { project, setTabResource } = await renderOverview(
+        (await createChannel()).key,
+      );
       const ch = await client.channels.create({
         name: uniqueName("held"),
         dataType: DataType.FLOAT32,
         virtual: true,
-        project: project.key,
+        project,
       });
-      await renderOverview(ch.key);
-      expect(await screen.findByText(project.name)).toBeVisible();
+      await setTabResource(channel.resourceID(ch.key));
+      const { name } = await client.projects.retrieve(project);
+      expect(await screen.findByText(name)).toBeVisible();
     });
 
     it("should say that a channel in no folder and no project is global", async () => {
