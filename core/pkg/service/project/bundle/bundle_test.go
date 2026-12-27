@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -42,6 +43,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -360,7 +362,16 @@ var _ = Describe("Export", func() {
 			Group: &palette.Key,
 		}
 		flowMeter := icd.ICD{Name: "Flow meter", Project: &proj.Key}
+		supply := channel.Channel{
+			Name:     "helium_supply",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Project:  &proj.Key,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := channelSvc.NewWriter(tx).Create(ctx, &supply); err != nil {
+				return err
+			}
 			if err := groupSvc.NewWriter(tx).Create(ctx, &palette); err != nil {
 				return err
 			}
@@ -369,8 +380,9 @@ var _ = Describe("Export", func() {
 			}
 			return icdSvc.NewWriter(tx).Create(ctx, &flowMeter)
 		})).To(Succeed())
-		Expect(projectSvc.Children(ctx, db, proj.Key)).
-			To(ContainElements(coolant.ResourceID(), flowMeter.ResourceID()))
+		Expect(projectSvc.Children(ctx, db, proj.Key)).To(ContainElements(
+			coolant.ResourceID(), flowMeter.ResourceID(), supply.ResourceID(),
+		))
 		files, members := MustSucceed2(
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)

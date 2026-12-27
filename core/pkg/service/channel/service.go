@@ -107,6 +107,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// Internal reports whether the Core keeps a channel that people can see, as it
+	// keeps its metrics channels (resource.Placed).
+	//
+	// [OPTIONAL] - Defaults to keeping no such channel.
+	Internal func(Channel) bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -140,6 +145,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.Internal = override.Nil(c.Internal, other.Internal)
 	return c
 }
 

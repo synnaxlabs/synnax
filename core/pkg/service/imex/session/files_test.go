@@ -202,6 +202,28 @@ type folders struct {
 	keys  map[string]*group.Key
 }
 
+// newFolders returns the folders of files, the files of the records of scope in owner.
+func newFolders(
+	c core,
+	files []session.TreeFile,
+	owner resource.ID,
+	scope resource.Type,
+) folders {
+	d := folders{
+		core:  c,
+		owner: owner,
+		scope: scope,
+		names: make(map[string]string),
+		keys:  make(map[string]*group.Key),
+	}
+	for _, f := range files {
+		if path.Base(f.Path) == imex.FolderFilename {
+			d.names[path.Dir(f.Path)] = f.Envelope.Name
+		}
+	}
+	return d
+}
+
 // key returns the key of the group of the folder at, which it makes when it is not
 // stored. It returns nil for the folder of a type, which is no group.
 func (d folders) key(ctx SpecContext, at string) *group.Key {
@@ -243,18 +265,9 @@ func (c core) apply(
 	typ resource.Type,
 ) {
 	GinkgoHelper()
-	d := folders{
-		core:  c,
-		owner: owner,
-		scope: lo.Ternary(group.InProject(typ), resource.TypeProject, typ),
-		names: make(map[string]string),
-		keys:  make(map[string]*group.Key),
-	}
-	for _, f := range files {
-		if path.Base(f.Path) == imex.FolderFilename {
-			d.names[path.Dir(f.Path)] = f.Envelope.Name
-		}
-	}
+	d := newFolders(
+		c, files, owner, lo.Ternary(group.InProject(typ), resource.TypeProject, typ),
+	)
 	for _, f := range files {
 		if len(f.Records) == 0 {
 			continue
@@ -289,7 +302,7 @@ func (c core) texts(f session.TreeFile) []string {
 	var env imex.Envelope
 	Expect(json.Unmarshal(text, &env)).To(Succeed())
 	if format := MustSucceed(c.ImEx.Format(env)); format.List != "" {
-		return MustSucceed(env.Unpack(format.List))
+		return MustSucceed(env.Unpack(format))
 	}
 	return []string{string(text)}
 }

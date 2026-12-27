@@ -49,7 +49,10 @@ func OwnersOf(opts imex.ImportOptions) (rack.Key, *project.Key, error) {
 		return 0, nil, validate.PathedError(err, "rack")
 	}
 	p, err := project.SharedOwner(opts.Parent, opts.Tree)
-	return r, p, err
+	if err != nil {
+		return 0, nil, err
+	}
+	return r, p, nil
 }
 
 // KeyBindings gives a key to each of bindings that has none: the key of the binding of

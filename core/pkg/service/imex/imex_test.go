@@ -1117,6 +1117,17 @@ var _ = Describe("ImEx", func() {
 		})
 	})
 
+	Describe("NewErrTooOld", func() {
+		It("Should name the type, the version, and the oldest one", func() {
+			Expect(imex.NewErrTooOld("icd", 0, 1)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"version: icd version 0 is too old for a tree (oldest: 1)",
+				)),
+			))
+		})
+	})
+
 	Describe("NewErrUnsupportedVersion", func() {
 		It(
 			"Should produce a message naming the resource type, given, and supported versions",

@@ -72,6 +72,20 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+// NewErrTooOld reports that a tree cannot hold a file of typ at version given. The
+// oldest version that it can hold is oldest. The error is path-scoped to the "version"
+// field.
+func NewErrTooOld(typ string, given, oldest Version) error {
+	return validate.PathedError(
+		errors.Wrapf(
+			validate.ErrValidation,
+			"%s version %d is too old for a tree (oldest: %d)",
+			typ, given, oldest,
+		),
+		"version",
+	)
+}
+
 // NewErrUnsupportedVersion reports that given exceeds the highest version this Core
 // supports for typ. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
@@ -616,7 +630,8 @@ type ImportOptions struct {
 
 // CheckTree returns a validation error unless the envelope is a file of a tree. The
 // importers of access records, credentials, and devices call it, because their files
-// name records that a key does not name on another Core.
+// name records that a key does not name on another Core. So do those of channels and
+// calculations, which are entries of the one file of a folder.
 func (o ImportOptions) CheckTree(t resource.Type) error {
 	if o.Tree {
 		return nil

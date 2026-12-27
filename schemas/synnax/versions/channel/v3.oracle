@@ -62,6 +62,7 @@ Channel struct {
         clients should use APIChannel instead.
     """
     @go entry
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "channel"
