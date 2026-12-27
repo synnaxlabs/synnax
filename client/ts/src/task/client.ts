@@ -396,7 +396,11 @@ const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   });
 
 const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ tasks: payloadZ(schemas).array(), dispatchKey: z.string() });
+  z.object({
+    tasks: payloadZ(schemas).array(),
+    dispatchKey: z.string(),
+    renameIfTaken: z.boolean().optional(),
+  });
 const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -544,15 +548,28 @@ export class Client extends query.Retriever<
     this.dispatcher = dispatcher;
   }
 
-  async create(task: New): Promise<Task>;
-  async create(tasks: New[]): Promise<Task[]>;
+  async create(task: New, schemas?: undefined, opts?: query.NameOptions): Promise<Task>;
+  async create(
+    tasks: New[],
+    schemas?: undefined,
+    opts?: query.NameOptions,
+  ): Promise<Task[]>;
 
-  async create<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
-  async create<S extends Schemas>(tasks: New<S>[], schemas: S): Promise<Task<S>[]>;
+  async create<S extends Schemas>(
+    task: New<S>,
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>>;
+  async create<S extends Schemas>(
+    tasks: New<S>[],
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>[]>;
 
   async create<S extends Schemas>(
     task: New<S> | New<S>[],
     schemas?: S,
+    { renameIfTaken }: query.NameOptions = {},
   ): Promise<Task<S> | Task<S>[]> {
     const isSingle = !Array.isArray(task);
     const tasks = array.toArray(task);
@@ -564,7 +581,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/task/create",
-          { tasks, dispatchKey },
+          { tasks, dispatchKey, renameIfTaken },
           createReq,
           createRes,
         ),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, dimensions, location, scale, xy } from "@synnaxlabs/x";
+import { box, dimensions, location, xy } from "@synnaxlabs/x";
 import type {
   InternalNode,
   NodeChange as RFNodeChange,
@@ -26,8 +26,11 @@ export const selectNode = (key: string): HTMLDivElement => {
 /** BOX_SELECTOR matches the box around a selection, which covers its items. */
 export const BOX_SELECTOR = ".react-flow__nodesselection";
 
+/** NODE_SELECTOR matches the nodes of a diagram. */
+export const NODE_SELECTOR = ".react-flow__node";
+
 /** ITEM_SELECTOR matches the nodes and edges of a diagram. */
-export const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
+export const ITEM_SELECTOR = `${NODE_SELECTOR}, .react-flow__edge`;
 
 /**
  * itemUnder returns the node or edge that a press at the point would reach if the box
@@ -244,52 +247,30 @@ export const measureNode = (key: string, position: xy.XY, zoom: number): NodeLay
   return new NodeLayout(key, box.construct(position, dims), handles);
 };
 
-export const calculateCursorPosition = (
-  region: box.Box,
-  cursor: xy.Crude,
-  viewport: diagram.Viewport,
-): xy.XY => {
-  const zoomXY = xy.construct(viewport.zoom);
-  const s = scale.XY.translate(xy.scale(box.topLeft(region), -1))
-    .translate(xy.scale(viewport.position, -1))
-    .magnify(xy.reciprocal(zoomXY));
-  return s.pos(xy.construct(cursor));
-};
-
 export interface PartitionedNodeChanges {
-  /** @brief changes that should be forwarded to the diagram's onNodesChange handler. */
-  passthrough: RFNodeChange[];
-  /**
-   * @brief finalized measured dimensions keyed by node id. Excludes in-progress
-   * resizes and zero-area measurements, which react-flow emits before a node has
-   * actually been laid out.
-   */
+  /** The nodes that moved. */
+  moves: diagram.Move[];
+  /** The size of each node that React Flow measured, with its key. */
   sizes: [string, dimensions.Dimensions][];
-  /** @brief ids of removed nodes, whose stale measurements should be discarded. */
-  removed: string[];
 }
 
 /**
- * @brief splits raw react-flow node changes into measured dimensions, removals, and
- * the changes that should be passed through to the diagram. Dimension changes that are
- * still resizing or report a zero width or height are dropped, since react-flow emits
- * those before a node has settled into its final layout.
+ * partitionNodeChanges splits the node changes of React Flow into moves and measured
+ * sizes. It drops the sizes of a resize in progress, and a size with no area, which
+ * React Flow reports before it lays out a node.
  */
 export const partitionNodeChanges = (
   changes: Iterable<RFNodeChange>,
 ): PartitionedNodeChanges => {
-  const passthrough: RFNodeChange[] = [];
+  const moves: diagram.Move[] = [];
   const sizes: [string, dimensions.Dimensions][] = [];
-  const removed: string[] = [];
-  for (const change of changes) {
-    if (change.type === "dimensions") {
-      const d = change.dimensions;
-      if (d == null || d.width === 0 || d.height === 0 || change.resizing) continue;
+  for (const change of changes)
+    if (change.type === "position" && change.position != null)
+      moves.push({ key: change.id, position: xy.construct(change.position) });
+    else if (change.type === "dimensions") {
+      const { dimensions: d, resizing } = change;
+      if (d == null || d.width === 0 || d.height === 0 || resizing) continue;
       sizes.push([change.id, { width: d.width, height: d.height }]);
-      continue;
     }
-    if (change.type === "remove") removed.push(change.id);
-    passthrough.push(change);
-  }
-  return { passthrough, sizes, removed };
+  return { moves, sizes };
 };

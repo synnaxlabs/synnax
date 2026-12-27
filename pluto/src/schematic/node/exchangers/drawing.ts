@@ -10,12 +10,12 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
-import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
 import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
@@ -1138,10 +1138,10 @@ type CoilConfig = Partial<
 const fitWinding = (config: CoilConfig, scale = config.scale) => {
   const { turns = 4, tubeSize = 1, coilDepth, coilSpan } = config;
   const px = Primitive.resolveScale(scale);
-  const factor = Math.max(1, COIL_MIN_SCALE / px);
-  const span = (COIL_WIDTH * factor) / 2;
-  const height = (COIL_HEIGHT * factor) / 2;
-  const room = COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS);
+  const factor = Math.max(1, Coil.MIN_SCALE / px);
+  const span = (Coil.WIDTH * factor) / 2;
+  const height = (Coil.HEIGHT * factor) / 2;
+  const room = Coil.HEIGHT * Math.max(Coil.MIN_SCALE, px) - Math.max(...Tube.WIDTHS);
   const sizes = (count: number, depth: number) =>
     Tube.WIDTHS.findLastIndex((width) => 2 * count * (width + WALL) <= depth) + 1;
   const fittedSize = Math.min(tubeSize, sizes(1, room));
@@ -1188,8 +1188,8 @@ const coilLimits = (config: CoilConfig): Custom.Winding => fitWinding(config).li
 const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
   const { width, minSpan, maxSpan, depth, minDepth, maxDepth, radius, limits } =
     fitWinding(config);
-  const x = COIL_WIDTH / 2;
-  const y = COIL_HEIGHT / 2;
+  const x = Coil.WIDTH / 2;
+  const y = Coil.HEIGHT / 2;
   // Use the right bend nearest the center, away from the corner controls.
   const step = (depth - 2 * radius) / (2 * limits.turns - 1);
   const gripY = y + (limits.turns % 2 === 0 ? step : -step) / 2;
@@ -1280,7 +1280,7 @@ export const IMMERSION_COIL = {
   dimensions: coilDimensions,
   winding: coilLimits,
   // The scale editor writes whole percentages. Round up to keep one full turn.
-  minScale: Math.ceil(COIL_MIN_SCALE * 100) / 100,
+  minScale: Math.ceil(Coil.MIN_SCALE * 100) / 100,
 } satisfies Omit<Custom.Definition, "name">;
 
 // Keep one wall of clearance between adjacent ports. The plate frame already
