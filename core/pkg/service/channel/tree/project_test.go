@@ -187,10 +187,14 @@ var _ = Describe("Projects", Ordered, func() {
 			return err
 		})).To(Succeed())
 	}
-	setProject := func(p project.Key) channel.Action {
-		return channel.NewSetAction(channel.SetPayload{
-			Path: []string{"project"}, Value: p,
-		})
+	// setProject returns the action that puts a channel at the top of the project p, or
+	// of Global for nil.
+	setProject := func(p *project.Key) channel.Action {
+		payload := channel.SetPayload{Path: []string{"project"}}
+		if p != nil {
+			payload.Value = *p
+		}
+		return channel.NewSetAction(payload)
 	}
 
 	// deleteShown creates a channel named name in the folder g, shows it in a schematic
@@ -478,7 +482,7 @@ var _ = Describe("Projects", Ordered, func() {
 		ch := channelIn(ctx, g, UniqueChannelName())
 		path := g.Name + "." + ch.Name
 		wide, mine := arcOf(ctx, nil, path), arcOf(ctx, stand3, path)
-		dispatch(ctx, ch.Key(), setProject(*stand3))
+		dispatch(ctx, ch.Key(), setProject(stand3))
 		moved := stored(ctx, ch.Key())
 		Expect(moved.Group).To(BeNil())
 		Expect(moved.Project).To(Equal(stand3))
@@ -486,37 +490,46 @@ var _ = Describe("Projects", Ordered, func() {
 		Expect(arcText(ctx, wide)).To(Equal(fn(path)))
 	})
 
-	It("Should heal a tombstone at the top of the project a dispatch names", func(
-		ctx SpecContext,
-	) {
-		deleted := channelAt(ctx, stand3, UniqueChannelName())
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = deleted.Key()
-		s := schematic.Schematic{
-			Name:    UniqueChannelName(),
-			Project: stand3,
-			Nodes: []schematic.Node{{
-				Key:    "value",
-				Config: schematic.NodeConfig{Variant: value},
-			}},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Schematic.NewWriter(tx).Create(ctx, &s)
-		})).To(Succeed())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Delete(ctx, deleted.Key(), false)
-		})).To(Succeed())
-		live := channelAt(ctx, stand4, deleted.Name)
-		dispatch(ctx, live.Key(), setProject(*stand3))
-		var healed schematic.Schematic
-		Expect(layer.Schematic.NewRetrieve().
-			Where(schematic.MatchKeys(s.Key)).
-			Entry(&healed).
-			Exec(ctx, db)).To(Succeed())
-		Expect(healed.Nodes[0].Config.Variant).
-			To(HaveField("Channel", Equal(live.Key())))
-	})
+	DescribeTable(
+		"Should heal a tombstone at the top that a dispatch moves a channel to",
+		func(ctx SpecContext, from, to func() *project.Key) {
+			deleted := channelAt(ctx, to(), UniqueChannelName())
+			var value schematic.ReadoutNodeConfig
+			value.SetDefaults()
+			value.Channel = deleted.Key()
+			s := schematic.Schematic{
+				Name:    UniqueChannelName(),
+				Project: stand3,
+				Nodes: []schematic.Node{{
+					Key:    "value",
+					Config: schematic.NodeConfig{Variant: value},
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, deleted.Key(), false)
+			})).To(Succeed())
+			live := channelAt(ctx, from(), deleted.Name)
+			dispatch(ctx, live.Key(), setProject(to()))
+			var healed schematic.Schematic
+			Expect(layer.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&healed).
+				Exec(ctx, db)).To(Succeed())
+			Expect(healed.Nodes[0].Config.Variant).
+				To(HaveField("Channel", Equal(live.Key())))
+		},
+		Entry("of another project",
+			func() *project.Key { return stand4 },
+			func() *project.Key { return stand3 },
+		),
+		Entry("of Global",
+			func() *project.Key { return stand3 },
+			func() *project.Key { return nil },
+		),
+	)
 
 	It("Should refuse the token of a plan from before a move between tiers", func(
 		ctx SpecContext,
@@ -525,7 +538,7 @@ var _ = Describe("Projects", Ordered, func() {
 		next := UniqueChannelName()
 		rename := svc.Rename(ch.Key(), next)
 		planned := MustSucceed(svc.Plan(ctx, db, rename, nil, impact.PlanOptions{}))
-		dispatch(ctx, ch.Key(), setProject(*stand4))
+		dispatch(ctx, ch.Key(), setProject(stand4))
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.Apply(
 				ctx, tx, rename, nil, impact.ApplyOptions{Token: planned.Token},
