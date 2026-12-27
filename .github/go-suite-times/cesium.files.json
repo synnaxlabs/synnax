@@ -147,7 +147,6 @@
     "repair_two_parts_check_test.go": 0.2,
     "restart_fault_test.go": 10.5,
     "restart_head_check_test.go": 134.9,
-    "resume_report_check_test.go": 0.0,
     "reuse_seek_check_test.go": 0.2,
     "run_wait_test.go": 0.4,
     "scan_cache_check_test.go": 4.1,

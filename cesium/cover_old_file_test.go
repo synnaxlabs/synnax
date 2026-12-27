@@ -42,13 +42,13 @@ func (o *logFirst) exec(f func()) {
 			f()
 			o.steppedOnce.Do(func() { close(o.stepped) })
 		}()
-	case strings.Contains(name, "(*engine).unlinkLater."):
+	case strings.Contains(name, "(*Engine).unlinkLater."):
 		o.held.Store(true)
 		go func() {
 			<-o.ended
 			f()
 		}()
-	case strings.Contains(name, "(*engine).orphanPass."):
+	case strings.Contains(name, "(*Engine).orphanPass."):
 		go func() {
 			<-o.stepped
 			f()

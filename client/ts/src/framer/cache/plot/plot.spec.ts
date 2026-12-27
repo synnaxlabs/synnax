@@ -974,6 +974,22 @@ describe("Plot", () => {
       expect(points.value().series.length).toBeGreaterThanOrEqual(12_000);
     });
 
+    it("should read a tile again after a failed read", async () => {
+      const core = createCore();
+      await using h = createPlot(core, {
+        onRead: () => {
+          if (h.reads.length === 1) throw new Error("connection reset");
+        },
+      });
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await expect.poll(() => h.reads.length, POLL).toBeGreaterThan(0);
+      const [{ tr }] = h.reads;
+      await expect
+        .poll(() => h.reads.filter((r) => r.tr.equals(tr)).length, POLL)
+        .toBe(2);
+      await loads(points);
+    });
+
     it("should stop finding a channel once its retries run out", async () => {
       const core = createCore();
       let retrieves = 0;

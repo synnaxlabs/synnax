@@ -378,7 +378,8 @@ describe("copy properties", () => {
       client,
       resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
     });
-    fireEvent.click(await screen.findByText("Copy as JSON"));
+    fireEvent.click(await screen.findByText("Copy"));
+    fireEvent.click(await screen.findByText("JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
         binary.JSON_CODEC.encodeString(ch.payload),
@@ -395,7 +396,7 @@ describe("permission to write the channel", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
     });
-    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
+    expect(await screen.findByText("Copy")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
