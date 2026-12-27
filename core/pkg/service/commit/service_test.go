@@ -73,7 +73,7 @@ var _ = Describe("OpenService", func() {
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		svc := MustOpen(commit.OpenService(ctx, commit.ServiceConfig{DB: other}))
-		before := telem.Now()
+		before := telem.NewTimeStamp(time.Now())
 		c := commit.Commit{Hash: hashA}
 		Expect(svc.NewWriter(other).Set(ctx, &c)).To(Succeed())
 		Expect(c.Time).To(BeNumerically(">=", before))

@@ -235,7 +235,7 @@ describe("Table cell menu", () => {
       await open("a");
       await choose("Open line plot");
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
         expect(plot?.name).toBe(name);
         expect(plot?.channels.y1).toEqual([number.key]);
       });
@@ -266,7 +266,7 @@ describe("Table cell menu", () => {
       await open("a");
       await choose("Open line plot");
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: name });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: name });
         expect(plot?.channels.y1).toEqual([read.key, drawn[0].key]);
       });
     });

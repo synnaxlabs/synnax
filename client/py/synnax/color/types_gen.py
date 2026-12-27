@@ -51,7 +51,7 @@ class Named(BaseModel):
         light: Is the color in the light theme.
         dark: Is the color in the dark theme. When absent, the theme derives it.
         group: Is the palette that holds the color, if any.
-        project: Is the project that holds the color. Absent when Core-wide.
+        project: Is the project that holds the color. Absent when global.
         position: Is where the color sits in its palette, as a fractional index. A
             palette sorts its colors by position, compared by code point, and a color
             with none comes last.

@@ -99,7 +99,7 @@ describe("Navigate.useHandleNodeClick", () => {
   });
 
   it("navigates to a referenced line plot", async () => {
-    const target = await client.lineplots.create({
+    const target = await client.linePlots.create({
       project: await testProjectKey(),
       name: uniqueName("target"),
     });

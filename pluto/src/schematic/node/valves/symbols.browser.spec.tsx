@@ -28,6 +28,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -629,8 +630,8 @@ interface PistonProps {
 const Piston = ({ open }: PistonProps): ReactElement => {
   const spec = Node.BUILTINS.get("globe_valve_piston");
   if (spec == null) throw new Error("expected the piston valve");
-  const value = new Map(open == null ? [] : [["active", open]]);
-  const paints = Node.Custom.usePaints(spec, value, { builtin: true });
+  const readings = open == null ? Node.Custom.NO_READINGS : createReadings(spec, open);
+  const paints = Node.Custom.usePaints(spec, readings, { builtin: true });
   return (
     <Node.Primitive.Div>
       <Node.Custom.Drawing spec={spec} builtin paints={paints} />

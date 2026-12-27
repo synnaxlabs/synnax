@@ -32,7 +32,7 @@ export const kindOf = ({ config }: schematic.Node): Accessory | undefined => {
   if (config.variant === "tank" && config.jacketCoverage != null) return "jacket";
   if (config.variant !== "symbol" || config.spec.type !== "builtin") return;
   if (config.spec.name === "immersion_coil") return "coil";
-  return Node.mounted(config.spec.name) ? "agitator" : undefined;
+  return Node.definitionOf(config.spec)?.mounted === true ? "agitator" : undefined;
 };
 
 const partOf = (tank: Tank, parent: string, kind: Preset): schematic.Node => {
@@ -186,7 +186,10 @@ const agitator = (tank: Tank, parent: string, edges: readonly schematic.Edge[]) 
   }
   const neck = Diagram.snap.GRID;
   const center = xy.translate(tank.position, spot.point);
-  const position = xy.sub({ x: center.x, y: center.y - neck }, unitMount("agitator")!);
+  const position = xy.sub(
+    { x: center.x, y: center.y - neck },
+    unitMount({ type: "builtin", name: "agitator" })!,
+  );
   const node = schematic.nodeZ.parse({
     key,
     position,

@@ -54,11 +54,12 @@ interface Start extends xy.XY {
 }
 
 const startOf = (
-  { rows }: table.Table,
+  t: table.Table,
   count: number,
   { target, selected }: PlanOptions,
 ): Start => {
-  const layout = layoutOf(rows);
+  const { rows } = t;
+  const layout = layoutOf(t);
   const at = target == null ? null : findCellPosition(layout, target);
   if (target == null || at == null)
     // A new table has empty rows, which take the channels before any new row.

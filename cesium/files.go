@@ -372,6 +372,9 @@ func (s *fileHandles) close() error {
 	all := s.all
 	s.all, s.idle = nil, nil
 	s.mu.Unlock()
+	if invariants.Enabled && all == nil {
+		panic(errors.Newf("cesium: the read handles of %s close twice", s.name))
+	}
 	var err error
 	for _, h := range all {
 		err = errors.Join(err, h.Close())

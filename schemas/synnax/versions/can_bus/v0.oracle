@@ -260,7 +260,7 @@ Bus struct {
     }
     project     project.Key?              {
         @doc value """
-            is the project that holds the bus. Absent when the bus is Core-wide.
+            is the project that holds the bus. Absent when the bus is global.
         """
     }
 
