@@ -41,7 +41,7 @@ func PreviewDelete(
 	keys, clocks []channel.Key,
 	timeRanges, inside []telem.TimeRange,
 ) (DeletePreview, error) {
-	if err := WaitForRanges(ctx, r.E, slices.Concat(timeRanges, inside)); err != nil {
+	if err := r.E.WaitForRanges(ctx, slices.Concat(timeRanges, inside)); err != nil {
 		return DeletePreview{}, err
 	}
 	c := deleteCount{
@@ -114,7 +114,7 @@ func eachDeleted(
 	}
 	if err := r.EachRecord(
 		ctx,
-		read.LiveKeys(r.E),
+		r.E.LiveKeys(),
 		func(key channel.Key, seg state.Segment) {
 			u := uses[seg.Clock]
 			switch _, ok := slices.BinarySearch(keys, key); {
