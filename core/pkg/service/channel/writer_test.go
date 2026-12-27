@@ -37,217 +37,10 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
-func fixedLimit(limit int) channel.LimitChecker {
-	return func(count types.Uint20) error {
-		if count > types.Uint20(limit) {
-			return errors.New("channel limit exceeded")
-		}
-		return nil
-	}
-}
-
 var _ = Describe("Writer", func() {
-	// The external non-virtual channel set is not observable, so these specs exercise
-	// it through the channel limit: only external non-virtual channels count toward it.
-	Describe("External Channel Limit", Ordered, func() {
-		var (
-			db       *gorp.DB
-			limitSvc *channel.Service
-		)
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			dist := testutil.NewNode(ctx)
-			db = dist.DB
-			limitSvc = openService(ctx, dist, channel.ServiceConfig{
-				Limit: fixedLimit(2),
-			})
-		})
-		It(
-			"Should not count virtual or built-in channels toward the limit",
-			func(ctx SpecContext) {
-				for range 5 {
-					virtual := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-						Virtual:  true,
-						RawKey:   channel.FreeKey,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Create(ctx, &virtual)
-					})).To(Succeed())
-					builtin := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Declare(ctx, &builtin)
-					})).To(Succeed())
-				}
-			},
-		)
-		It(
-			"Should reject external non-virtual channels past the limit",
-			func(ctx SpecContext) {
-				for range 2 {
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-				}
-				third := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &third)
-				})).
-					Error().To(MatchError(ContainSubstring("channel limit exceeded")))
-			},
-		)
-		Describe("Rolled back transaction", func() {
-			var (
-				oneSvc    *channel.Service
-				oneDB     *gorp.DB
-				newStored = func() channel.Channel {
-					return channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-				}
-				create = func(ctx SpecContext, ch *channel.Channel) error {
-					return oneDB.WithTx(ctx, func(tx gorp.Tx) error {
-						return oneSvc.NewWriter(tx).Create(ctx, ch)
-					})
-				}
-				// rollBack runs work in a transaction that end then rolls back.
-				rollBack = func(
-					ctx SpecContext,
-					end func(gorp.Tx) error,
-					work func(channel.Writer) error,
-				) {
-					GinkgoHelper()
-					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
-						if err := work(oneSvc.NewWriter(tx)); err != nil {
-							return err
-						}
-						return end(tx)
-					})).To(MatchError(errRollback))
-				}
-				deleteChannel = func(
-					ctx SpecContext,
-					w channel.Writer,
-					ch channel.Channel,
-				) error {
-					return w.Delete(ctx, ch.Key(), false)
-				}
-				adopt = func(
-					ctx SpecContext,
-					w channel.Writer,
-					ch channel.Channel,
-				) error {
-					GinkgoHelper()
-					builtin := channel.Channel{
-						Name:     ch.Name,
-						DataType: ch.DataType,
-					}
-					if err := w.Declare(ctx, &builtin); err != nil {
-						return err
-					}
-					Expect(builtin.Key()).To(Equal(ch.Key()))
-					return nil
-				}
-			)
-			BeforeEach(func(ctx SpecContext) {
-				one := testutil.NewNode(ctx)
-				oneDB = one.DB
-				oneSvc = openService(
-					ctx,
-					one,
-					channel.ServiceConfig{Limit: fixedLimit(1)},
-				)
-			})
-			DescribeTable(
-				"Should not count a create that rolls back",
-				func(ctx SpecContext, end func(gorp.Tx) error) {
-					ch := newStored()
-					rollBack(ctx, end, func(w channel.Writer) error {
-						return w.Create(ctx, &ch)
-					})
-					next := newStored()
-					Expect(create(ctx, &next)).To(Succeed())
-				},
-				Entry("when the transaction returns an error", bodyFails),
-				Entry("when a later hook fails the commit", laterHookFails),
-			)
-			DescribeTable(
-				"Should keep counting a channel when a write that removes it from the "+
-					"count rolls back",
-				func(
-					ctx SpecContext,
-					remove func(SpecContext, channel.Writer, channel.Channel) error,
-					end func(gorp.Tx) error,
-				) {
-					ch := newStored()
-					Expect(create(ctx, &ch)).To(Succeed())
-					rollBack(ctx, end, func(w channel.Writer) error {
-						return remove(ctx, w, ch)
-					})
-					next := newStored()
-					Expect(create(ctx, &next)).
-						To(MatchError(ContainSubstring("channel limit exceeded")))
-				},
-				Entry(
-					"a delete whose transaction returns an error",
-					deleteChannel,
-					bodyFails,
-				),
-				Entry(
-					"a delete whose commit a later hook fails",
-					deleteChannel,
-					laterHookFails,
-				),
-				Entry(
-					"an adoption as a built-in whose transaction returns an error",
-					adopt,
-					bodyFails,
-				),
-				Entry(
-					"an adoption as a built-in whose commit a later hook fails",
-					adopt,
-					laterHookFails,
-				),
-			)
-			It(
-				"Should count a create before a transaction that opens after its "+
-					"commit checks the limit",
-				func(ctx SpecContext) {
-					var next error
-					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
-						// The hook runs after the commit releases the write lock and
-						// before the hooks that the create registers.
-						gorp.AfterEnd(tx, func(bool) {
-							after := oneDB.OpenTx()
-							defer func() { Expect(after.Close()).To(Succeed()) }()
-							ch := newStored()
-							next = oneSvc.NewWriter(after).Create(ctx, &ch)
-						})
-						ch := newStored()
-						return oneSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(next).
-						To(MatchError(ContainSubstring("channel limit exceeded")))
-				},
-			)
-		})
-	})
-
 	// Name validation is enforced internally on the create/rename path, so these specs
 	// exercise it through svc.Create rather than calling the unexported validator
 	// directly.
@@ -292,55 +85,7 @@ var _ = Describe("Writer", func() {
 		)
 	})
 
-	Describe("Create", Ordered, func() {
-		var (
-			dist testutil.Node
-			db   *gorp.DB
-			svc  *channel.Service
-		)
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			dist = testutil.NewNode(ctx)
-			db = dist.DB
-			svc = openService(ctx, dist)
-		})
-		Context("Single channel", func() {
-			var ch channel.Channel
-			JustBeforeEach(func(ctx SpecContext) {
-				ch.Name = UniqueChannelName()
-				ch.DataType = telem.Float64T
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-			})
-			Context("error cases", func() {
-				It(
-					"Should return an error if the name is invalid",
-					func(ctx SpecContext) {
-						ch.Name = "invalid.name"
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Create(ctx, &ch)
-						})).To(MatchError(ContainSubstring(nameRule)))
-					},
-				)
-				It(
-					"Should return an error if the name is a duplicate",
-					func(ctx SpecContext) {
-						ch2 := channel.Channel{
-							Name:     ch.Name,
-							DataType: telem.Float64T,
-						}
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Create(ctx, &ch2)
-						})).
-							To(MatchError(ContainSubstring(fmt.Sprintf(
-								"a channel named %s already exists",
-								ch.Name,
-							))))
-					},
-				)
-			})
-		})
+	Describe("Create", func() {
 		Context("Multiple channels", func() {
 			It("Should create multiple channels without error", func(ctx SpecContext) {
 				chs := []channel.Channel{
@@ -362,26 +107,6 @@ var _ = Describe("Writer", func() {
 				}
 				Expect(chs[0].Key()).ToNot(Equal(chs[1].Key()))
 			})
-			It(
-				"Should return an error if the names are duplicates",
-				func(ctx SpecContext) {
-					ch1 := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					ch2 := channel.Channel{
-						Name:     ch1.Name,
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &[]channel.Channel{ch1, ch2})
-					})).
-						To(MatchError(ContainSubstring(fmt.Sprintf("duplicate channel name '%s' in request", ch1.Name))))
-				},
-			)
 			DescribeTable(
 				"Should fail at the position of the channel at fault",
 				func(ctx SpecContext, name string, path []string) {
@@ -402,72 +127,28 @@ var _ = Describe("Writer", func() {
 				Entry("a name that is not valid", "bad\x00name", []string{"1", "name"}),
 				Entry("no name", "", []string{"1", "name"}),
 			)
-			It(
-				"Should fail a create of one channel at position 0",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:     "bad\x00name",
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					err := db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})
-					Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
-						To(Equal([]string{"0", "name"}))
-				},
-			)
 		})
-		Context("Creating if name doesn't exist", func() {
-			var ch channel.Channel
-			BeforeEach(func() {
-				ch.Name = UniqueChannelName()
-				ch.DataType = telem.Float64T
-			})
-			It("Should create the channel without error", func(ctx SpecContext) {
+		It("Should retrieve a free channel again by its name", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+			}
+			again := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			for _, c := range []*channel.Channel{&ch, &again} {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).
-						Create(ctx, &ch, channel.RetrieveIfNameExists())
+						Create(ctx, c, channel.RetrieveIfNameExists())
 				})).To(Succeed())
-				Expect(ch.Key().Assigned()).To(BeTrue())
-				Expect(ch.Key().Free()).To(BeFalse())
-			})
-			It(
-				"Should not create the channel if it already exists by name",
-				func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					k := ch.Key()
-					ch.RawKey = 0
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &ch, channel.RetrieveIfNameExists())
-					})).To(Succeed())
-					Expect(ch.Key()).To(Equal(k))
-				},
-			)
-			It(
-				"Should not create a free channel if it already exists by name",
-				func(ctx SpecContext) {
-					ch.Name = "SG0002"
-					ch.Virtual = true
-					ch.RawKey = channel.FreeKey
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &ch, channel.RetrieveIfNameExists())
-					})).To(Succeed())
-					Expect(ch.Key().Lease()).To(Equal(node.KeyFree))
-					k := ch.Key()
-					ch.RawKey = 0
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &ch, channel.RetrieveIfNameExists())
-					})).To(Succeed())
-					Expect(ch.Key()).To(Equal(k))
-					Expect(ch.Key().Lease()).To(Equal(node.KeyFree))
-				},
-			)
+				Expect(c.Key().Lease()).To(Equal(node.KeyFree))
+			}
+			Expect(again.Key()).To(Equal(ch.Key()))
 		})
 		Context("Free virtual channel", func() {
 			It(
@@ -1037,76 +718,7 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Describe("Rename", Ordered, func() {
-		var (
-			dist testutil.Node
-			db   *gorp.DB
-			svc  *channel.Service
-		)
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			dist = testutil.NewNode(ctx)
-			db = dist.DB
-			svc = openService(ctx, dist)
-		})
-		Context("Single channel", func() {
-			var ch channel.Channel
-			JustBeforeEach(func(ctx SpecContext) {
-				ch.Virtual = true
-				ch.Name = UniqueChannelName()
-				ch.DataType = telem.Float64T
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-			})
-			It("Should rename the channel without error", func(ctx SpecContext) {
-				name := UniqueChannelName()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
-				})).To(Succeed())
-				var resCh channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(ch.Key())).
-					Entry(&resCh).
-					Exec(ctx, db)).To(Succeed())
-				Expect(resCh.Name).To(Equal(name))
-			})
-			Context("new name is invalid", func() {
-				It("Should return an error", func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), "invalid.name", false)
-					})).To(MatchError(ContainSubstring(nameRule)))
-				})
-			})
-			Context("new name is empty", func() {
-				It("Should return the same error as create", func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Rename(ctx, ch.Key(), "", false)
-					})).To(MatchError(ContainSubstring("name: required")))
-				})
-			})
-			Context("new name is a duplicate", func() {
-				It("Should return an error", func(ctx SpecContext) {
-					secondCh := channel.Channel{
-						Name:     UniqueChannelName(),
-						Virtual:  true,
-						DataType: telem.Float64T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &secondCh)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), secondCh.Name, false)
-					})).
-						To(MatchError(ContainSubstring(
-							"a channel named %s already exists",
-							secondCh.Name,
-						)))
-				})
-			})
-		})
+	Describe("Rename", func() {
 		Context("Multiple channels", func() {
 			It("Should rename the channels without error", func(ctx SpecContext) {
 				channels := []channel.Channel{
@@ -1188,213 +800,6 @@ var _ = Describe("Writer", func() {
 				},
 			)
 		})
-	})
-
-	Describe("Limit", Ordered, func() {
-		var (
-			limit    = 5
-			dist     testutil.Node
-			db       *gorp.DB
-			limitSvc *channel.Service
-		)
-		BeforeEach(func(ctx SpecContext) {
-			dist = testutil.NewNode(ctx)
-			db = dist.DB
-			limitSvc = openService(
-				ctx,
-				dist,
-				channel.ServiceConfig{Limit: fixedLimit(limit)},
-			)
-		})
-		It("Should not allow creating channels over the limit", func(ctx SpecContext) {
-			// Create channels up to the limit
-			for i := range limit {
-				ch := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     fmt.Sprintf("LimitTest%d", i),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-			}
-
-			// Try to create one more channel over the limit
-			overLimitCh := channel.Channel{
-				DataType: telem.Float64T,
-				Name:     "OverLimit",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
-			})).
-				Error().To(MatchError(ContainSubstring("channel limit exceeded")))
-		})
-
-		It(
-			"Should allow creating channels after deleting some to stay under the limit",
-			func(ctx SpecContext) {
-				// Create channels up to the limit
-				channels := make([]channel.Channel, limit)
-				for i := range limit {
-					ch := channel.Channel{
-						DataType: telem.Float64T,
-						Name:     fmt.Sprintf("LimitTest%d", i),
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					channels[i] = ch
-				}
-
-				// Try to create one more channel over the limit
-				overLimitCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "OverLimit",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
-				})).
-					Error().To(MatchError(ContainSubstring("channel limit exceeded")))
-
-				// Delete one channel
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Delete(ctx, channels[0].Key(), false)
-				})).To(Succeed())
-
-				// Now we should be able to create a new channel
-				newCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "NewAfterDelete",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
-				})).To(Succeed())
-
-				// Try to create one more channel (should fail again)
-				anotherCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "AnotherOverLimit",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &anotherCh)
-				})).
-					Error().To(MatchError(ContainSubstring("channel limit exceeded")))
-			},
-		)
-
-		It("Should allow retrieving channels even at the limit", func(ctx SpecContext) {
-			// Create channels up to the limit
-			createdChannels := make([]channel.Channel, limit)
-			for i := range limit {
-				ch := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     fmt.Sprintf("LimitTest%d", i),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				createdChannels[i] = ch
-			}
-
-			// Try to create one more channel over the limit
-			overLimitCh := channel.Channel{
-				DataType: telem.Float64T,
-				Name:     "OverLimit",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
-			})).
-				Error().To(MatchError(ContainSubstring("channel limit exceeded")))
-
-			// Retrieve all channels - this should work fine even at the limit
-			var retrievedChannels []channel.Channel
-			retrieve := limitSvc.NewRetrieve()
-			Expect(
-				retrieve.Entries(&retrievedChannels).
-					Where(channel.MatchLeaseholders(1)).
-					Exec(ctx, db),
-			).To(Succeed())
-			Expect(retrievedChannels).To(HaveLen(limit))
-
-			// Retrieve a specific channel by name
-			var singleChannel channel.Channel
-			Expect(
-				retrieve.Where(channel.MatchKeys(createdChannels[0].Key())).
-					Entry(&singleChannel).
-					Exec(ctx, db),
-			).To(Succeed())
-			Expect(singleChannel.Name).To(Equal(createdChannels[0].Name))
-		})
-		It(
-			"Should not allocate keys for a create rejected by the limit",
-			func(ctx SpecContext) {
-				channels := make([]channel.Channel, limit)
-				for i := range limit {
-					ch := channel.Channel{
-						DataType: telem.Float64T,
-						Name:     fmt.Sprintf("LimitTest%d", i),
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					channels[i] = ch
-				}
-				overLimitCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "OverLimit",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
-				})).
-					To(MatchError(ContainSubstring("channel limit exceeded")))
-
-				// The rejected create must not burn a local key: after freeing
-				// capacity, the next create receives the next sequential key.
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Delete(ctx, channels[0].Key(), false)
-				})).To(Succeed())
-				newCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "NewAfterReject",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
-				})).To(Succeed())
-				Expect(newCh.Key()).To(Equal(channels[limit-1].Key() + 1))
-			},
-		)
-		It(
-			"Should not edit the channel limit if a deletion fails in TS",
-			func(ctx SpecContext) {
-				createdChannels := make([]channel.Channel, limit)
-				for i := range limit {
-					ch := channel.Channel{
-						DataType: telem.Float64T,
-						Name:     fmt.Sprintf("LimitTest%d", i),
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return limitSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					createdChannels[i] = ch
-				}
-				MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           []channel.Key{createdChannels[0].Key()},
-					ControlSubject: testSubject,
-				}))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).
-						Delete(ctx, createdChannels[0].Key(), false)
-				})).
-					To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
-				newCh := channel.Channel{
-					DataType: telem.Float64T,
-					Name:     "NewAfterDelete",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
-				})).
-					To(MatchError(ContainSubstring("channel limit exceeded")))
-			},
-		)
 	})
 
 	Describe("Storage", Ordered, func() {

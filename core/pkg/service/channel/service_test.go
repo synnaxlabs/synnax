@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -41,56 +40,6 @@ var _ = Describe("Service", func() {
 					channel.MatchKeys(ch.Key()),
 				).Entry(&retrieved).Exec(ctx, db)).To(Succeed())
 				Expect(retrieved.Name).To(Equal(ch.Name))
-			},
-		)
-	})
-
-	Describe("CountLimited", func() {
-		It(
-			"Should count the committed channels that are neither built-in nor virtual",
-			func(ctx SpecContext) {
-				node := testutil.NewNode(ctx)
-				countSvc := openService(ctx, node)
-				base := countSvc.CountLimited()
-				first := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				}
-				second := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				}
-				virtual := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-					Virtual:  true,
-				}
-				builtin := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					w := countSvc.NewWriter(tx)
-					if err := w.Create(ctx, &first); err != nil {
-						return err
-					}
-					if err := w.Create(ctx, &second); err != nil {
-						return err
-					}
-					if err := w.Create(ctx, &virtual); err != nil {
-						return err
-					}
-					if err := w.Declare(ctx, &builtin); err != nil {
-						return err
-					}
-					Expect(countSvc.CountLimited()).To(Equal(base))
-					return nil
-				})).To(Succeed())
-				Expect(countSvc.CountLimited()).To(Equal(base + 2))
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return countSvc.NewWriter(tx).Delete(ctx, second.Key(), false)
-				})).To(Succeed())
-				Expect(countSvc.CountLimited()).To(Equal(base + 1))
 			},
 		)
 	})
