@@ -15,7 +15,7 @@ import { Synnax } from "@/synnax";
 import type { ConfirmLosses } from "@/table/change";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
 import { useTextWidth } from "@/table/fit";
-import { useGetCurrent, useSingleDispatch } from "@/table/queries";
+import { useRead, useSingleDispatch } from "@/table/queries";
 
 // The widest that a column gets for a name, in px. A longer name wraps.
 const MAX_WIDTH = 280;
@@ -39,7 +39,7 @@ export const useChannels = ({
   options: Pick<PlanOptions, "target" | "selected">,
 ) => void) => {
   const client = Synnax.use();
-  const getCurrent = useGetCurrent();
+  const getCurrent = useRead();
   const dispatch = useSingleDispatch();
   const textWidth = useTextWidth();
   const handleError = Status.useErrorHandler();

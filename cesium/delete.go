@@ -11,15 +11,9 @@ package cesium
 
 import (
 	"context"
-	"path"
 	"time"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -90,51 +84,27 @@ func (cfg GCConfig) Validate() error {
 // leaves it with no error.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
-	if err := db.restartError(); err != nil {
+	if err := db.engine.writeError(); err != nil {
 		return err
 	}
 	<-db.engine.ready
-	return db.deleteLog(keys)
+	return deleteChannels(db.reads, keys)
 }
 
-// removeFailedError returns err, a failed removal of the files of the deleted key,
-// marked with ErrRemoveFailed.
-func removeFailedError(key ChannelKey, err error) error {
-	return channel.Wrap(key, errors.Mark(
-		errors.Wrap(err, "failed to remove the files of a deleted channel"),
-		ErrRemoveFailed,
-	))
-}
-
-// removeChannelDir removes the data files of the channel directory name in fs, then its
-// metadata, then the directory, so that a directory with no metadata holds no data. It
-// keeps the files of an undone pointer log layout, and then syncs the directory in
-// place of removing it.
-func removeChannelDir(fs xfs.FS, name string) error {
-	entries, err := fs.List(name)
-	if err != nil {
-		return err
-	}
-	undone := false
-	for _, e := range entries {
-		if names.IsUndone(e.Name()) {
-			undone = true
-			continue
-		}
-		if e.Name() == meta.File {
-			continue
-		}
-		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
-			return err
-		}
-	}
-	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
-		return err
-	}
-	if undone {
-		return fs.SyncDir(name)
-	}
-	return fs.Remove(name)
+// WaitRemoved returns nil once the removal by Run ended for each key of keys. It
+// returns at once for a key with no pending removal, and a key whose directory a
+// removal left after its Drop counts as done. The directory of a key can outlast the
+// wait, until each read that uses its files and each removal of one of its files in
+// progress ends. A failure of that later removal goes only to the error handler. It
+// returns the failed removal of a key of keys, marked with ErrRemoveFailed, until a
+// later delete of the key asks for its removal again. While a key of keys waits for
+// other keys to go, such as an index for its deleted data channels, it also returns the
+// failed removal of another key, as Run tries that key again only at its next delete or
+// at the next Open. Otherwise a failed removal of another key does not end the wait. It
+// returns an error when Run returns before the removals end, and ctx.Err() when ctx
+// ends.
+func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
+	return db.engine.keys.waitRemoved(ctx, keys)
 }
 
 // Clocks returns, in rising order, the clocks with no channel that the deletes of keys
@@ -157,7 +127,7 @@ func (db *DB) Clocks(
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
 	db.guard.check()
-	return db.clocksLog(ctx, keys, tr)
+	return clocksOfDelete(ctx, db.engine, keys, tr)
 }
 
 // DeleteTimeRange deletes the data of the given channels in each of timeRanges. It
@@ -211,28 +181,33 @@ func (db *DB) DeleteTimeRange(
 	timeRanges ...telem.TimeRange,
 ) error {
 	db.guard.check()
-	return db.deleteTimeRangesLog(ctx, keys, clocks, timeRanges)
+	return deleteTimeRanges(
+		ctx,
+		db.engine,
+		db.historyChanges.Notify,
+		keys,
+		clocks,
+		timeRanges,
+	)
 }
 
-// clockInUse returns the refusal of a delete of tr from clock while dependent, a
-// channel that clock times, holds data in tr.
-func clockInUse(clock, dependent ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(clock, errors.Wrapf(
-		channel.Wrap(dependent, errors.New("needs these timestamps")),
-		"cannot delete the timestamps in the time range %s",
-		tr,
-	))
-}
-
-// uncheckedFall returns the refusal of a delete of tr from key, which would cut a
-// pointer at a stamp above its last one, where converted stamps fall that no check
-// cut yet.
-func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(key, errors.Wrapf(
-		validate.ErrValidation,
-		"cannot delete the time range %s yet, since the stamps of the converted data "+
-			"fall at one of its ends; the delete works once the check has checked "+
-			"those samples",
-		tr,
-	))
+// PreviewDelete returns what a DeleteTimeRange of keys and clocks over each of
+// timeRanges takes and frees, and how much of it lies in each of inside. It deletes
+// nothing, claims nothing, and never makes a write wait. It reads the records of the
+// samples and no sample, so it estimates a time range that starts or ends inside a
+// stretch of samples. It counts the samples that a delete keeps for a recording or for
+// later video as deleted.
+//
+// It returns the errors of DeleteTimeRange for a key, a time range, a closed DB, and a
+// pending recovery entry, but not the refusals of a delete that a writer or the use of
+// an index causes. It returns an error that wraps ErrPartReadFailed when it cannot read
+// a part that can hold samples of the delete, or any part when it counts clocks, since
+// that part can hold samples that use their stamps.
+func (db *DB) PreviewDelete(
+	ctx context.Context,
+	keys, clocks []ChannelKey,
+	timeRanges, inside []telem.TimeRange,
+) (DeletePreview, error) {
+	db.guard.check()
+	return previewDelete(ctx, db.reads, keys, clocks, timeRanges, inside)
 }

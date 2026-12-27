@@ -108,16 +108,20 @@ describe("Panel tab", () => {
       });
       const schem = await client.schematics.create({ project, name: "Guarded" });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(schem.key),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(schem.key),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client,
         panelKey: existing.key,
@@ -192,16 +196,20 @@ describe("Panel tab", () => {
         project,
       });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(resourceKey),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(resourceKey),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client: as,
         panelKey: existing.key,

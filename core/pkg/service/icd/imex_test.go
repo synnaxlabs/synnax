@@ -514,6 +514,14 @@ var _ = Describe("ImEx", func() {
 				To(Equal(&projectKey))
 		})
 
+		It("Should put the ICD of a tree file in its project", func(ctx SpecContext) {
+			projectKey := intoProject(ctx)
+			ic := importFile(ctx, export(ctx, plant), imex.ImportOptions{
+				Tree: true, Parent: project.ResourceID(projectKey),
+			})
+			Expect(ic.Project).To(Equal(&projectKey))
+		})
+
 		It("Should give each field the copy or stored record of its enumeration", func(
 			ctx SpecContext,
 		) {

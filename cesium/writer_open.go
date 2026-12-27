@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/config"
@@ -252,28 +253,39 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	return c
 }
 
-// OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed. It refuses a writer that stores data while the recovery
-// entry of Open is pending, and returns the cause. When a group needs a new clock, it
-// returns the error of the function of WithClockKeys, or an error when db has none.
-func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	db.guard.check()
+// writers opens the writers of a DB, and holds what they share.
+type writers struct {
+	e *engine
+	// clockKeys returns new clock keys. It is nil without WithClockKeys.
+	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
+	// history gets each change of the stored samples that a writer makes.
+	history func(context.Context, HistoryChange)
+	guard   *skipGuard
+	// opened counts the writers that opened.
+	opened atomic.Uint64
+}
+
+// openWriter opens a Writer of cfgs, as DB.OpenWriter does.
+func (ws *writers) openWriter(
+	ctx context.Context,
+	cfgs ...WriterConfig,
+) (*Writer, error) {
 	cfg, err := config.New(WriterConfig{EnableAutoCommit: new(false)}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	groups, err := db.openLogWriters(ctx, cfg)
+	groups, err := ws.openLogWriters(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	w := &Writer{
 		lock:       groups[0].lock,
-		order:      db.writers.Add(1),
+		order:      ws.opened.Add(1),
 		autoCommit: *cfg.EnableAutoCommit,
-		guard:      &db.guard,
+		guard:      ws.guard,
 		groups:     groups,
 		due:        groups[0].due,
-		db:         db,
+		writers:    ws,
 	}
 	if invariants.Enabled {
 		w.guarded = w.callSkip
@@ -286,7 +298,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, er
 
 // checkStart refuses a writer of cfg that does not write its clock and has no start,
 // since it writes against stamps that its clock already stores.
-func (db *DB) checkStart(cfg WriterConfig) error {
+func checkStart(cfg WriterConfig) error {
 	if !cfg.Start.IsZero() || slices.Contains(cfg.Channels, cfg.Clock) {
 		return nil
 	}

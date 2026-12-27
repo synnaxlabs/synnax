@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -103,17 +104,18 @@ func (s *Service) Export(
 }
 
 // Decode decodes env into an ICD that its Write persists. The key and the project on
-// the wire are discarded: a new ICD is global and gets a new key, and opts.Record keeps
-// its own key and project. Message and field keys are kept, so references to them
-// survive. Each field links the stored enumeration with the key that the file gives it
-// when that one holds each entry that a word names with the same key and value, and
-// either opts.Record links it already, or it is global and opts.Retrievable allows it.
+// the wire are discarded: a new ICD gets a new key, in the project of a file of a tree
+// (project.SharedOwner) and global for any other file, and opts.Record keeps its own
+// key and project. Message and field keys are kept, so references to them survive. Each
+// field links the stored enumeration with the key that the file gives it when that one
+// holds each entry that a word names with the same key and value, and either
+// opts.Record links it already, or it is global and opts.Retrievable allows it.
 // Otherwise the field links a new global copy of the enumeration that the file carries.
 // Each number and boolean field of a v0 file with enum values gets a new enumeration,
 // as at upgrade, shared with equal values of the same file. Decode returns a
 // path-scoped validation error when a field links an enumeration that the file does not
-// carry, or two carried enumerations share a key. The Write ignores opts.Parent and
-// opts.Group: an ICD has no parent and no group.
+// carry, or two carried enumerations share a key. The Write ignores opts.Group: an ICD
+// has no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	ic, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -135,7 +137,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		ic.Project = nil
+		owner, err := project.SharedOwner(opts)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		ic.Project = owner
 		mayLink, err := s.newLinkCheck(ctx, tx, opts)
 		if err != nil {
 			return resource.ID{}, err

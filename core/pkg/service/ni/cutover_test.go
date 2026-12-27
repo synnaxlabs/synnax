@@ -11,6 +11,7 @@ package ni_test
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -797,6 +798,34 @@ var _ = Describe("Cutover", func() {
 			map[string]any{"command": 1},
 		),
 	)
+
+	It("Should name the report of a renamed device as the device", func(
+		ctx SpecContext,
+	) {
+		for i, key := range []legacy.Key{"01BB4F2A", "01BB4F2B"} {
+			createLegacy(ctx, legacy.Device{
+				Key:  key,
+				Name: "NI 9205",
+				Make: "NI",
+				Properties: msgpack.EncodedJSON{
+					"resource_name": "Dev" + strconv.Itoa(i),
+					"analogInput": map[string]any{
+						"channels": map[string]any{"ai0": 1},
+					},
+				},
+			})
+		}
+		openNI(ctx)
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
+			To(Succeed())
+		for _, name := range []string{"NI 9205", "NI 9205 (1)"} {
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", name),
+				HaveField("Message", "Removed ports in the update"),
+			)))
+		}
+	})
 
 	It("Should run once", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
