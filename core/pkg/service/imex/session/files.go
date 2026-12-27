@@ -285,8 +285,11 @@ func (t *Tree) joinPart(
 		return imex.Envelope{}, err
 	}
 	partID, ok, err := t.recs.at(part.Type, rec.folder(), rec.Name)
-	if err != nil || !ok {
-		return env, err
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if !ok {
+		return env, nil
 	}
 	file, _, unnamed, err := t.file(partID)
 	if err != nil {

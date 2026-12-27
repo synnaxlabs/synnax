@@ -148,7 +148,10 @@ func (w Writer) update(
 	if next.DataType == prev.DataType {
 		return key, nil
 	}
-	return key, w.ChangeDataType(ctx, key, next.DataType)
+	if err := w.ChangeDataType(ctx, key, next.DataType); err != nil {
+		return 0, err
+	}
+	return key, nil
 }
 
 // changes returns the actions that give prev the name, the place, and the description

@@ -157,8 +157,14 @@ func (f Format) unpackEntry(headers []child, entry child) ([]string, string, err
 	fields = slices.Concat(headers, fields)
 	if f.Part != nil {
 		files, err := f.Part.split(fields)
-		return files, name, err
+		if err != nil {
+			return nil, "", err
+		}
+		return files, name, nil
 	}
 	text, err := joined('{', fields)
-	return []string{string(text)}, name, err
+	if err != nil {
+		return nil, "", err
+	}
+	return []string{string(text)}, name, nil
 }

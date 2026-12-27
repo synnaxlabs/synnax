@@ -88,8 +88,11 @@ func (p Part) split(fields []child) ([]string, error) {
 		record = append(record, c)
 	}
 	whole, err := joined('{', record)
-	if err != nil || held == nil {
-		return []string{string(whole)}, err
+	if err != nil {
+		return nil, err
+	}
+	if held == nil {
+		return []string{string(whole)}, nil
 	}
 	if version == nil {
 		return nil, validate.PathedError(errors.Wrapf(

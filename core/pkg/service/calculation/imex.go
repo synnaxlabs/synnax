@@ -175,7 +175,10 @@ func (s *Service) outputAt(
 			validate.ErrValidation, "the folder has no channel named %q", name,
 		), "name")
 	}
-	return output, err
+	if err != nil {
+		return channel.Channel{}, err
+	}
+	return output, nil
 }
 
 // importWriter returns a writer whose errors name only the channels that
