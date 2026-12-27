@@ -345,6 +345,13 @@ declared with `await using` closes when its block ends.
   continues.
 </Field.Item>
 
+<Field.Item name="project" id="python-project" type="str | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
@@ -390,6 +397,13 @@ declared with `await using` closes when its block ends.
   can cover several access changes. `ranges` maps each channel that lost samples to the
   time range of those samples. A zero range means that the time is unknown, and `ranges`
   is undefined when the Core sends no ranges. The stream continues.
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>

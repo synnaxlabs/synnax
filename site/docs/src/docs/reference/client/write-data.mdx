@@ -697,6 +697,13 @@ await writer.write({
   writer is not open on. Other writes still raise.
 </Field.Item>
 
+<Field.Item name="project" id="python-project" type="str | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
@@ -792,6 +799,13 @@ await writer.write({
   Fail to open when another writer controls one of the channels. When false, the writer
   opens, and the Core drops its writes to channels that it does not control, with no
   error. To check for control, see [auto-commit](#auto-commit).
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>
