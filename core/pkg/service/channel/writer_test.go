@@ -376,6 +376,29 @@ var _ = Describe("Writer", func() {
 					Expect(channels[3].Key()).To(Equal(channels[1].Key() + 1))
 				},
 			)
+			It("Should give no channel of a batch a key when the free keys are used up",
+				func(ctx SpecContext) {
+					dist := testutil.NewNode(ctx)
+					svc := openService(ctx, dist)
+					last := MustSucceed(dist.Channel.Allocate(ctx, 1, true))[0]
+					left := 1<<20 - 1 - int(last.LocalKey())
+					Expect(dist.Channel.Allocate(ctx, left, true)).To(HaveLen(left))
+					channels := []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
+						},
+					}
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).CreateMany(ctx, &channels)
+					})).To(MatchError(ContainSubstring("maximum number of channels")))
+					Expect(channels[0].Key()).To(BeZero())
+					Expect(channels[1].Key()).To(Equal(channel.FreeKey))
+				},
+			)
 			It("Should create multiple channels without error", func(ctx SpecContext) {
 				chs := []channel.Channel{
 					{
