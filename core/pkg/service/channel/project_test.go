@@ -376,24 +376,15 @@ var _ = Describe("Channels in projects", func() {
 			p *project.Key,
 			keys ...channel.Key,
 		) error {
-			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).MoveToTop(ctx, p, keys...)
+			return x.write(ctx, func(w channel.Writer) error {
+				return w.MoveToTop(ctx, p, keys...)
 			})
-		}
-		stored := func(ctx SpecContext, k channel.Key) channel.Channel {
-			GinkgoHelper()
-			var ch channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(k)).
-				Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
-			return ch
 		}
 
 		It("Should move channels out of their folders to Global and to a project", func(
 			ctx SpecContext,
 		) {
-			inner := create(
+			inner := x.createIn(
 				ctx,
 				UniqueChannelName(),
 				folder(ctx, UniqueChannelName(), new(stand3.ResourceID())),
@@ -402,8 +393,8 @@ var _ = Describe("Channels in projects", func() {
 			for _, p := range []*project.Key{nil, &stand4.Key, &stand3.Key} {
 				Expect(moveToTop(ctx, p, inner.Key(), top.Key())).To(Succeed())
 				for _, k := range []channel.Key{inner.Key(), top.Key()} {
-					Expect(stored(ctx, k).Group).To(BeNil())
-					Expect(stored(ctx, k).Project).To(Equal(p))
+					Expect(x.stored(ctx, k).Group).To(BeNil())
+					Expect(x.stored(ctx, k).Project).To(Equal(p))
 				}
 			}
 		})
@@ -420,7 +411,7 @@ var _ = Describe("Channels in projects", func() {
 				"0.name: a channel named " + held.Name +
 					" already exists in a project",
 			))
-			Expect(stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
+			Expect(x.stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {

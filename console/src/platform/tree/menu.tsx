@@ -110,8 +110,9 @@ export const useMenu = ({
     // A selected node's own children do not count, since an action on the node carries
     // them along. Flat search results show both at the same depth.
     const contained = store.getContained(keys);
+    const outermost = keys.filter((key) => !contained.has(key));
     const top = Base.getAllNodesOfMinDepth(
-      Base.filterShape(state.shape, (key) => keys.includes(key) && !contained.has(key)),
+      Base.filterShape(state.shape, (key) => outermost.includes(key)),
     );
     const parents = unique.by(
       top.map((key) => store.getAncestors(key)[0]),
@@ -122,6 +123,7 @@ export const useMenu = ({
         rootID: root,
         parentID: parents.length === 1 ? parents[0] : null,
         ids,
+        outermost: outermost.map((key) => resource.parseID(key)),
         top: top.map((key) => resource.parseID(key)),
       },
       state,

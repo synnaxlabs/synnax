@@ -78,19 +78,22 @@ var _ = Describe("Moves between tiers", Ordered, func() {
 		u := r.createUserWith(
 			ctx, all, ch.ResourceID(), g.ResourceID(), stand3.ResourceID(),
 		)
-		for _, change := range []apiimpact.Change{toProject, toGlobal} {
+		for _, move := range []struct {
+			change apiimpact.Change
+			to     *project.Key
+		}{{toProject, &stand3.Key}, {toGlobal, nil}} {
 			res := MustSucceed(plan(
-				AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: change},
+				AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: move.change},
 			))
-			planned := res.Variant.(apiimpact.MoveToTierResponse).Plan
-			Expect(planned.Records).
+			moved, ok := res.Variant.(apiimpact.MoveToTierResponse)
+			Expect(ok).To(BeTrue())
+			Expect(moved.Plan.Records).
 				To(Equal([]resource.ID{ch.ResourceID(), g.ResourceID()}))
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-				Change: change,
-				Token:  planned.Token,
+				Change: move.change,
+				Token:  moved.Plan.Token,
 			})).To(Equal(res))
-			to := change.Variant.(apiimpact.MoveToTierChange).Project
-			Expect(projectOf(ctx)).To(Equal(to))
+			Expect(projectOf(ctx)).To(Equal(move.to))
 		}
 	})
 

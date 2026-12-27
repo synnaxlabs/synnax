@@ -140,7 +140,7 @@ export const createTreeItems = (
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
-      selection: { ids, top, rootID, parentID },
+      selection: { ids, outermost, rootID, parentID },
       state,
     } = props;
     const { getChildren } = state;
@@ -196,7 +196,7 @@ export const createTreeItems = (
             CreateItems != null && <CreateItems key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
-        <Impact.MoveToTierItem ids={top} />
+        <Impact.MoveToTierItem ids={outermost} />
         <Menu.Divider />
         <Tree.CopyContextMenuItem resources={resources} />
         {isSingle && (

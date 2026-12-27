@@ -59,7 +59,9 @@ export interface ContextMenuProps extends BaseProps {
     parentID: resource.ID | null;
     rootID: resource.ID;
     ids: resource.ID[];
-    /** The shallowest selected items, without any inside another selected item. */
+    /** The selected items that sit inside no other selected item. */
+    outermost: resource.ID[];
+    /** The shallowest of the outermost items. */
     top: resource.ID[];
   };
   state: TreeState;

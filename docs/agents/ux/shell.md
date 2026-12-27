@@ -125,7 +125,8 @@
 - A drag of a top-level channel or group from one part to the other moves it between the
   project and Global. A closed "Global" opens after the drag rests on it for 0.5 s.
 - The menu has the same moves: "Move to Global", and "Move to <project>" for the open
-  project. The items show only when each selected item sits at the top level.
+  project. The items show only when each selected item sits at the top level, or in a
+  selected folder that takes it along.
 - A move goes through the change dialog (`confirms.md`). One that breaks a link does not
   happen, and the dialog says "A global record can use only global records." or "A
   project cannot use another project's records."

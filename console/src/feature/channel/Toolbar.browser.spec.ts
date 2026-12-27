@@ -211,6 +211,14 @@ const createFolder = async (proj?: project.Project): Promise<group.Group> =>
     ...(proj != null && { parent: project.resourceID(proj.key) }),
   });
 
+const createChannelIn = async (folder: group.Group): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName("ch"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: folder.key,
+  });
+
 const findGlobal = async (): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: "Global" });
 
@@ -286,12 +294,7 @@ describe("channel/Toolbar moves between parts", () => {
       name: uniqueName("inner"),
       parent: group.resourceID(folder.key),
     });
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: inner.key,
-    });
+    const ch = await createChannelIn(inner);
     await renderChannelToolbar({ open });
     dragOnto(await findTreeRow(folder.name), await findGlobal());
     await waitFor(async () => expect(await parentKeyOf(folder)).toBeUndefined());
@@ -352,12 +355,7 @@ describe("channel/Toolbar moves between parts", () => {
   it("should not take a channel out of its folder", async () => {
     const open = await createProject();
     const folder = await createFolder(open);
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder.key,
-    });
+    const ch = await createChannelIn(folder);
     await renderChannelToolbar({ open });
     const row = await findTreeRow(folder.name);
     fireEvent.click(row);
@@ -443,18 +441,41 @@ describe("channel/Toolbar menus", () => {
   it("should not offer the move for a channel in a folder", async () => {
     const open = await createProject();
     const folder = await createFolder(open);
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder.key,
-    });
+    const ch = await createChannelIn(folder);
     await renderChannelToolbar({ open });
     fireEvent.click(await findTreeRow(folder.name));
     await openTreeRowContextMenu(ch.name);
     // The same permission shows both items.
     await screen.findByText("Group selection");
     expect(screen.queryByText("Move to Global")).toBeNull();
+  });
+
+  it("should not offer the move when part of the selection is in a folder", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const other = await createFolder(open);
+    const ch = await createChannelIn(other);
+    await renderChannelToolbar({ open });
+    fireEvent.click(await findTreeRow(other.name));
+    fireEvent.click(await findTreeRow(ch.name));
+    fireEvent.click(await findTreeRow(folder.name), { ctrlKey: true, metaKey: true });
+    await openTreeRowContextMenu(folder.name);
+    // The same permission shows both items.
+    await screen.findByText("Group selection");
+    expect(screen.queryByText("Move to Global")).toBeNull();
+  });
+
+  it("should move a folder selected with a channel in it as one item", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const ch = await createChannelIn(folder);
+    await renderChannelToolbar({ open });
+    fireEvent.click(await findTreeRow(folder.name));
+    fireEvent.click(await findTreeRow(ch.name), { ctrlKey: true, metaKey: true });
+    await openTreeRowContextMenu(folder.name);
+    fireEvent.click(await screen.findByText("Move to Global"));
+    await waitFor(async () => expect(await parentKeyOf(folder)).toBeUndefined());
+    expect((await client.channels.retrieve(ch.key)).group).toBe(folder.key);
   });
 
   it("should put a new group at the top of the part it is made in", async () => {

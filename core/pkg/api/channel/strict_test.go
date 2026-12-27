@@ -443,7 +443,7 @@ func otherWhereFields() []TableEntry {
 		if slices.Contains([]string{"Key", "Name", "Path", "Or"}, field) {
 			continue
 		}
-		var w channel.Where
+		w := channel.Where{Name: &filter.String{In: []string{"x"}}}
 		set(reflect.ValueOf(&w).Elem().Field(i))
 		entries = append(entries, Entry(field, w))
 	}
