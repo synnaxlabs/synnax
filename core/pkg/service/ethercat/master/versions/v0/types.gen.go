@@ -57,8 +57,7 @@ type Master struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the master sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the master. Absent when the master is
-	// Core-wide.
+	// Project is the project that holds the master. Absent when the master is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

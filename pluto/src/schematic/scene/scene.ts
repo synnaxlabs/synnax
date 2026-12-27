@@ -141,8 +141,7 @@ const fittingOf = (
   if (config?.variant !== "symbol" || Node.routingOf(config) !== "around") return {};
   if (!Node.takesEnds(config, port)) return {};
   const look = config.ends ?? ends;
-  const { spec } = config;
-  const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
+  const faced = Node.definitionOf(config.spec)?.flangeFaced === true;
   return { fitting: look === "flanged" && faced ? "mate" : look };
 };
 

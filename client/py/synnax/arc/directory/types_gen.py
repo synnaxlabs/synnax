@@ -49,7 +49,7 @@ class Directory(BaseModel):
         name: Is the name of the directory, one segment of an import path.
         parent: Is the directory that holds this directory. The root has none.
         project: Is the project that holds the directory. Absent when the directory is
-            Core-wide.
+            global.
     """
 
     key: Key

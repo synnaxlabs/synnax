@@ -28,8 +28,9 @@ import {
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
-import type { CellProps } from "@/table/cells/Cells";
+import { Content } from "@/table/cells/Cell";
+import type { VariantProps } from "@/table/cells/Cells";
+import { useEditable } from "@/table/cells/editable";
 import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
@@ -42,8 +43,8 @@ import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
 
-/** @returns the key of the element that follows the state channel of a control. */
-export const stateKey = (cellKey: string): string => `${cellKey}-state`;
+// stateKey returns the key of the element that follows the state channel of a control.
+const stateKey = (cellKey: string): string => `${cellKey}-state`;
 
 /** The name of each control cell. */
 export const CONTROL_NAMES = {
@@ -74,12 +75,12 @@ const STATE_PART = 0.4;
 const stateBox = (cell: box.Box): box.Box => {
   const free = box.width(cell) - ICON_SIZE - 4 * PADDING;
   return box.construct(
-    { x: box.left(cell) + PADDING, y: box.top(cell) },
+    { x: PADDING, y: 0 },
     { width: Math.max(0, Math.round(free * STATE_PART)), height: box.height(cell) },
   );
 };
 
-interface StatefulProps extends Pick<CellProps, "box"> {
+interface StatefulProps extends Pick<VariantProps, "box"> {
   stateChannel: channel.Key;
 }
 
@@ -118,13 +119,25 @@ const useCommand = (
   };
 };
 
-interface FrameProps
-  extends
-    PropsWithChildren,
-    Pick<
-      CellProps,
-      "cellKey" | "box" | "borderRadius" | "fill" | "selected" | "editable" | "onSelect"
-    > {
+interface UseSettableReturn extends UseCommandReturn {
+  /** The last value sent, by any session. */
+  value: number | null;
+  send: (value: number) => void;
+}
+
+// Registers the command of a cell that follows the value it sends.
+const useSettable = (variant: Variant, props: UseCommandProps): UseSettableReturn => {
+  const { cellKey, commandChannel } = props;
+  const command = useCommand(variant, props);
+  const { set, value } = BaseSetpoint.use({
+    aetherKey: cellKey,
+    sink: control.setChannelValue({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel }),
+  });
+  return { ...command, value, send: command.guard(set) };
+};
+
+interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
   stale?: boolean;
@@ -138,56 +151,45 @@ interface FrameProps
 const Frame = ({
   variant,
   cellKey,
-  box: b,
-  borderRadius,
-  fill,
-  selected,
-  editable,
-  onSelect,
   deleted,
   stale = false,
   state,
   controlRef,
   children,
-}: FrameProps): ReactElement => (
-  <Base
-    cellKey={cellKey}
-    box={b}
-    borderRadius={borderRadius}
-    fill={fill}
-    selected={selected}
-    onSelect={onSelect}
-    className={CSS.BEM("table", "cell", "control")}
-  >
-    {deleted ? (
-      <Channel.Deleted />
-    ) : (
-      <>
-        {state}
-        <div
-          ref={controlRef}
-          className={CSS.cls(
-            CSS.BE("table", "control"),
-            CSS.BEM("table", "control", variant),
-          )}
-          inert={editable}
-        >
-          {children}
-        </div>
-        {stale && <StaleBadge />}
-      </>
-    )}
-    <Control.Parts.Icon
-      part={cellKey}
-      inert={editable}
-      propagateClick={editable}
-      room
-    />
-  </Base>
-);
+}: FrameProps): ReactElement => {
+  const editable = useEditable();
+  return (
+    <Content kind="control">
+      {deleted ? (
+        <Channel.Deleted />
+      ) : (
+        <>
+          {state}
+          <div
+            ref={controlRef}
+            className={CSS.cls(
+              CSS.BE("table", "control"),
+              CSS.BEM("table", "control", variant),
+            )}
+            inert={editable}
+          >
+            {children}
+          </div>
+          {stale && <StaleBadge />}
+        </>
+      )}
+      <Control.Parts.Icon
+        part={cellKey}
+        inert={editable}
+        propagateClick={editable}
+        room
+      />
+    </Content>
+  );
+};
 
 /** Button is a cell that sends a command on a press. */
-export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement => {
+export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElement => {
   const { cellKey, commandChannel, mode, onClickDelay, label } = props;
   const resolve = Color.useResolve();
   const { deleted, disabled, guard } = useCommand("button", props);
@@ -226,16 +228,10 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
  * never what was sent. A click asks for the value when the device reports neither side,
  * or does not follow the last command.
  */
-export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
-    props;
+export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
+  const { cellKey, stateChannel, stalenessTimeout, onClickDelay } = props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard } = useCommand("switch", props);
-  const { set, value: commanded } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, guard, value, send } = useSettable("switch", props);
   const { key, stale } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
     source: telem.streamChannelValue({ channel: stateChannel }),
@@ -243,10 +239,9 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  const pending = state != null && commanded != null && commanded !== state.value;
+  const pending = state != null && value != null && value !== state.value;
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
-  const send = guard(set);
   const ask = guard(() => setAsking(true));
   const handleChange = (): void => {
     if (state == null || pending) ask();
@@ -295,7 +290,7 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   );
 };
 
-interface StateProps extends PropsWithChildren, Pick<CellProps, "box"> {
+interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {
   stale: boolean;
 }
 
@@ -312,7 +307,7 @@ const State = ({ box: b, stale, children }: StateProps): ReactElement => {
 };
 
 interface NumberStateProps extends Pick<
-  CellProps<table.SetpointCellConfig>,
+  VariantProps<table.SetpointCellConfig>,
   "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
 > {}
 
@@ -344,15 +339,12 @@ const NumberState = ({
  * Setpoint is a cell that sends a number. Its field holds the last commanded number,
  * and the number that the device reports shows beside it.
  */
-export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, units, level, onClickDelay } = props;
+export const Setpoint = (
+  props: VariantProps<table.SetpointCellConfig>,
+): ReactElement => {
+  const { units, level, onClickDelay } = props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard } = useCommand("setpoint", props);
-  const { set, value } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, value, send } = useSettable("setpoint", props);
   return (
     <Frame
       {...props}
@@ -362,7 +354,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
     >
       <Command.NumberField
         value={value}
-        onSend={guard(set)}
+        onSend={send}
         units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
         fillColor={resolve(props.fillColor)}
         size={Component.TEXT_LEVEL_SIZES[level]}
@@ -378,7 +370,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
 
 // OptionState shows the name of the state that the device reports. A number that no
 // entry names shows as itself.
-const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => {
+const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
   const t = Theming.use();
   const { ready, entry, unnamed, stale } = Readout.useEntry({
@@ -409,16 +401,11 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
  * Select is a cell that sends one of the states of an enumeration. Its field holds the
  * last commanded state, and the state that the device reports shows beside it.
  */
-export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, enumeration, onClickDelay } = props;
+export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
+  const { enumeration, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
-  const { deleted, disabled, guard } = useCommand("select", props);
-  const { set, value } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, value, send } = useSettable("select", props);
   return (
     <Frame
       {...props}
@@ -429,7 +416,7 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
       <Command.SelectField
         value={options.find((o) => o.value === value)?.key ?? null}
         options={options}
-        onSend={guard(set)}
+        onSend={send}
         fillColor={resolve(props.fillColor)}
         size="small"
         level="h5"

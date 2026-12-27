@@ -102,8 +102,8 @@ const clickOf = (e: React.MouseEvent): Click => ({
 });
 
 interface PreviewProps {
-  /** value holds the state values. A state with no value draws at its default. */
-  value: Schematic.Node.Custom.StateValues;
+  /** A state with no reading draws at its default. */
+  readings: Schematic.Node.Custom.Readings;
   /** unscoped draws only the looks of every state, with no state value in scope. */
   unscoped?: boolean;
   selectedHandle?: string;
@@ -132,7 +132,7 @@ interface PreviewProps {
 
 interface DrawingProps {
   spec: schematic.symbol.Spec;
-  value: Schematic.Node.Custom.StateValues;
+  readings: Schematic.Node.Custom.Readings;
   nodeColor: color.Crude;
   onMount: (drawing: SVGGElement) => void;
   /** onPaint receives the paints on the drawing each time they change. */
@@ -143,12 +143,12 @@ interface DrawingProps {
 // preview theme.
 const Drawing = ({
   spec,
-  value,
+  readings,
   nodeColor,
   onMount,
   onPaint,
 }: DrawingProps): ReactElement => {
-  const paints = Schematic.Node.Custom.usePaints(spec, value, { nodeColor });
+  const paints = Schematic.Node.Custom.usePaints(spec, readings, { nodeColor });
   const setDrawing = Schematic.Node.Custom.useRender({ spec, paints, onMount });
   useEffect(() => onPaint(paints), [paints]);
   return <g ref={setDrawing} />;
@@ -166,7 +166,7 @@ const useMark = (drawing: Element | null, selectors: string, className: string) 
   }, [drawing, selectors, className]);
 
 export const Preview = ({
-  value,
+  readings,
   unscoped = false,
   selectedHandle,
   selected = "",
@@ -530,7 +530,7 @@ export const Preview = ({
                           ? { ...spec, looks: spec.looks.filter((l) => l.when == null) }
                           : spec
                       }
-                      value={value}
+                      readings={readings}
                       nodeColor={nodeColor}
                       onMount={onMount}
                       onPaint={setPaints}

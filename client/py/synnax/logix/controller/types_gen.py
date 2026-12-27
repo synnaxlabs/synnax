@@ -198,7 +198,7 @@ class Controller(BaseModel):
         status: Is the current connection status of the controller.
         group: Is the group the controller sits in, if any.
         project: Is the project that holds the controller. Absent when the controller is
-            Core-wide.
+            global.
     """
 
     key: Key = Field(default_factory=uuid4)

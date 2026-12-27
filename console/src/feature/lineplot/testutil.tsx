@@ -203,7 +203,7 @@ export const createLinePlotWrapper = async ({
   as = client,
   additionalRegistry,
 }: RenderLinePlotOptions = {}) => {
-  const created = await client.lineplots.create({
+  const created = await client.linePlots.create({
     project: await project(),
     name: "Test Plot",
     ...overrides,
