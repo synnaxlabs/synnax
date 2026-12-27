@@ -19,9 +19,10 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Tree as App } from "@/app/tree";
@@ -48,8 +49,24 @@ const CONNECTED: connection.Status = {
   variant: "success",
 };
 
-/** Renders records on their own, as the Devices toolbar shows them. */
-const renderRecords = async (...records: Tree.Resource[]): Promise<void> => {
+const Target = ({ onDrop }: { onDrop: (items: Haul.Item[]) => void }): ReactElement => {
+  const props = Haul.useDrop({
+    type: "target",
+    canDrop: () => true,
+    onDrop: ({ items }) => {
+      onDrop(items);
+      return items;
+    },
+  });
+  return <div {...props}>Drop here</div>;
+};
+
+/**
+ * Renders records on their own, as the Devices toolbar shows them, beside a target that
+ * accepts any drop.
+ */
+const renderRecords = async (...records: Tree.Resource[]) => {
+  const onDrop = vi.fn<(items: Haul.Item[]) => void>();
   const source: Tree.Source = {
     retrieve: async () => ({ resources: records, more: false }),
     more: async () => {},
@@ -67,11 +84,13 @@ const renderRecords = async (...records: Tree.Resource[]): Promise<void> => {
               <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
             </div>
           </Channel.Values>
+          <Target onDrop={onDrop} />
         </App.Context>
       </Haul.Provider>
     </Synnax.TestProvider>,
     { wrapper },
   );
+  return { onDrop };
 };
 
 const open = async (name: string): Promise<void> => {
@@ -259,6 +278,24 @@ describe("channels of a device", () => {
     fireEvent.click(await screen.findByText("Rename"));
     const editing = await awaitTextEditingElement();
     expect(second).toContainElement(editing);
+  });
+
+  it("should drag a channel out of its device, and not into another device", async () => {
+    const on = await createRack();
+    const [device, other] = [await createLabJack(on), await createLabJack(on)];
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+    const { onDrop } = await renderRecords(toResource(device), toResource(other));
+    await open(device.name);
+    const dragged = await findTreeRow(ch.name);
+    fireEvent.dragStart(dragged, { dataTransfer: new DataTransfer() });
+    const row = await findTreeRow(other.name);
+    fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+    expect(row).not.toHaveAttribute("data-drag-over");
+    fireEvent.drop(screen.getByText("Drop here"), { dataTransfer: new DataTransfer() });
+    expect(onDrop).toHaveBeenCalledWith(
+      expect.arrayContaining([PChannel.createHaulItem(ch.key)]),
+    );
   });
 
   it("should show the ports of a channel that uses several as a count", async () => {
