@@ -56,16 +56,22 @@ describe("Scale.Editor", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
-  const renderEditor = async (key: scale.Key, Wrapper = wrapper): Promise<void> => {
+  const renderAs = async (key: scale.Key, as: FC<PropsWithChildren>): Promise<void> => {
     await act(async () => {
       render(
         <Suspense>
           <Scale.Editor scale={key} />
         </Suspense>,
-        { wrapper: Wrapper },
+        { wrapper: as },
       );
     });
     await screen.findByText("Scale by");
+  };
+
+  const renderEditor = async (key: scale.Key): Promise<void> => {
+    await renderAs(key, wrapper);
+    // The fields stay read-only until the Core answers what the user can edit.
+    await screen.findByLabelText("Unit of the reading");
   };
 
   it("should save the units", async () => {
@@ -188,7 +194,7 @@ describe("Scale.Editor", () => {
     };
     const key = await createScale({ curve });
     await renderEditor(key);
-    commit("Reading 1", "5");
+    commit("Reading (V) 1", "5");
     expect(
       await screen.findByText("Each reading must be higher than the one before it"),
     ).toBeTruthy();
@@ -224,7 +230,7 @@ describe("Scale.Editor", () => {
     const viewer = await createAsyncSynnaxWrapper({
       client: await new RoleClients(client).get("Viewer"),
     });
-    await renderEditor(key, viewer);
+    await renderAs(key, viewer);
     expect(screen.getByText("88213")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Linear" })).toBeNull();
