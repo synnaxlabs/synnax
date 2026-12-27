@@ -455,6 +455,39 @@ describe("Store", () => {
     });
   });
 
+  describe("the newest streamed series", () => {
+    const createPayload = (props: { virtual?: boolean; calculated?: boolean }) =>
+      new channel.Channel({
+        key: 1,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        ...props,
+      }).payload;
+
+    it.each([
+      ["a channel that only streams", { virtual: true }, 1],
+      ["a stored channel", {}, undefined],
+      ["a calculated channel", { virtual: true, calculated: true }, undefined],
+    ])("should keep it only for a channel with no samples: %s", (_, props, value) => {
+      const known = new cacheStore.Store();
+      known.setChannel(createPayload(props));
+      known.recordStreamed(1, createPiece(0, [1]));
+      expect(known.newestStreamed(1)?.at(0)).toBe(value);
+
+      const found = new cacheStore.Store();
+      found.recordStreamed(1, createPiece(0, [1]));
+      found.setChannel(createPayload(props));
+      expect(found.newestStreamed(1)?.at(0)).toBe(value);
+    });
+
+    it("should keep the newest one when an older one comes last", () => {
+      const store = new cacheStore.Store();
+      store.recordStreamed(1, createPiece(10, [2]));
+      store.recordStreamed(1, createPiece(0, [1]));
+      expect(store.newestStreamed(1)?.at(0)).toBe(2);
+    });
+  });
+
   describe("raw", () => {
     it("should cache an empty raw block on first access", () => {
       const store = new cacheStore.Store();

@@ -433,6 +433,7 @@ export class Store {
     const state = this.channelState(p.key);
     state.name = p.name;
     state.leaseholder = p.virtual ? undefined : p.leaseholder;
+    if (!p.virtual || p.calculated) state.streamed = null;
     if (!p.calculated) return;
     state.calculated = true;
     if (state.clock != null) this.clockState(state.clock).calculation = true;
@@ -638,12 +639,12 @@ export class Store {
   }
 
   /**
-   * Records a series the stream carried for the channel. A series older than the one
-   * held is dropped, so a request whose lookup settles late cannot put back an older
-   * sample.
+   * Records a series the stream carried for the channel, unless the Core stores samples
+   * of it. A series older than the one held is dropped, so the newest sample stays.
    */
   recordStreamed(ch: channel.Key, s: Series): void {
     const state = this.channelState(ch);
+    if (state.leaseholder != null || state.calculated) return;
     const held = state.streamed;
     if (held == null || !s.timeRange.end.before(held.timeRange.end)) state.streamed = s;
   }

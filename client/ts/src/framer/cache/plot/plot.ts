@@ -65,6 +65,10 @@ interface Held extends cacheTile.Result {
   stale: boolean;
 }
 
+// Why a tile does not read again: its read runs, it failed and waits out the breaker,
+// or a definitive failure stopped it.
+type ReadState = "reading" | "waiting" | "rejected";
+
 interface Memo {
   snapshot: Snapshot;
   // The store's epoch of the channel when the snapshot was built.
@@ -77,13 +81,26 @@ interface Memo {
   times?: Series[];
   // The position of the served series that the stream grows, or -1.
   growing: number;
+  // True when the stream grew that series since the last value.
+  grown: boolean;
 }
 
 // The stream and join of a window that reaches past the commit point.
 interface Live {
   demand: cacheStreamer.Demand;
   leave: destructor.Destructor;
-  keys: channel.Key[];
+  // Ends the wait of a raw read for the stream's ack.
+  abort: AbortController;
+}
+
+// The read of the newest stored sample of a window that streams: of any sample for a
+// dynamic window, and of one in the window for a static one. A read supersedes the one
+// before it, and keeps what that one found until it lands.
+interface Newest {
+  // The end of the sample's span. It is null when there is none, and undefined until
+  // the first read lands.
+  end?: TimeStamp | null;
+  failure: status.Status | null;
 }
 
 // The ranges whose nearest stored samples join the tiles to the samples past them, or
@@ -124,8 +141,6 @@ const slideKey = ({ view, bound, ...rest }: PlotLimit): Partial<PlotLimit> => re
  */
 export class Plot {
   private resolved = false;
-  // clock is the clock of the channel's newest stored series, once its read lands.
-  private clock: number | null = null;
   // parked holds the failure that stops the channel for good.
   private parked: status.Status | null = null;
   private readFailure: status.Status | null = null;
@@ -133,11 +148,8 @@ export class Plot {
   private rejection: status.Status | null = null;
   private live: Live | null = null;
   private readonly held = new Map<string, Held>();
-  private readonly pending = new Set<string>();
-  // retrying holds failed tiles that wait out the breaker. rejected holds tiles that a
-  // definitive failure stopped.
-  private readonly retrying = new Set<string>();
-  private readonly rejected = new Set<string>();
+  // reads holds the tiles that do not read again for now.
+  private readonly reads = new Map<string, ReadState>();
   private readonly stopInvalidations: destructor.Destructor;
   // boundary is where tiles end and raw samples begin. It trails rawFrom until the
   // tiles that replace the samples before it land, so no span goes blank.
@@ -155,9 +167,7 @@ export class Plot {
   private rawRead: "idle" | "reading" | "stopped" = "idle";
   private loading = true;
   private pins = new Set<cacheBlock.Block>();
-  private generation = 0;
-  // abort ends the wait of a raw read for the stream's ack.
-  private abort = new AbortController();
+  private closed = false;
   private readonly notifier = new sync.Notifier();
   private readonly breaker: breaker.Breaker;
   private readonly tileBreaker: breaker.Breaker;
@@ -169,16 +179,8 @@ export class Plot {
   // when the store changes the series of the channel's raw blocks, or when the clock
   // reaches its validUntil.
   private memo: Memo | null = null;
-  // grown is true when the stream grew the newest raw series since the last value.
-  private grown = false;
-  // stored is the end of the newest stored sample's span for a window that streams: of
-  // any sample for a dynamic window, and of one in the window for a static one. It is
-  // null when there is none, and undefined until the first read lands. A read
-  // supersedes the reads before it.
-  private stored?: TimeStamp | null;
-  private storedRead = 0;
-  // storedFailure counts only while the window streams, as stored does.
-  private storedFailure: status.Status | null = null;
+  // newest counts only while the window streams.
+  private newest: Newest = { failure: null };
   // tileKeys holds what tilesOf gave for the limit since the last rebuild or boundary
   // move, so a view that slides works out its tiles once per update.
   private tileKeys: string | null = null;
@@ -257,7 +259,7 @@ export class Plot {
       limit.aggregation !== prev.aggregation ||
       limit.extremesKept !== prev.extremesKept
     ) {
-      this.rejected.clear();
+      this.clearReads("rejected");
       this.rejection = null;
       this.before.reset();
       this.after.reset();
@@ -267,8 +269,7 @@ export class Plot {
     if (moved) this.moveBoundary();
     // A dynamic window reads the newest sample of any time, which a new span keeps.
     if (moved && this.streaming && !(wasDynamic && this.dynamic)) {
-      this.stored = undefined;
-      this.storedFailure = null;
+      this.newest = { failure: null };
       void this.readStored();
     }
   }
@@ -288,11 +289,11 @@ export class Plot {
     )
       return this.rebuild(now);
     const status = this.status();
-    if (!this.grown && status === memo.snapshot.status) return memo.snapshot;
+    if (!memo.grown && status === memo.snapshot.status) return memo.snapshot;
     const end = this.end(memo.tail);
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
-    this.grown = false;
+    memo.grown = false;
     const { series } = memo.snapshot;
     let { time } = memo.snapshot;
     if (memo.times != null && memo.growing >= 0) {
@@ -307,7 +308,6 @@ export class Plot {
   // Reconciles the tiles, raw samples, reads, and pins with the window as of now, and
   // caches the snapshot they make.
   private rebuild(now: TimeStamp): Snapshot {
-    this.grown = false;
     this.tileKeys = null;
     const epoch = this.props.store.epoch(this.key);
     if (!this.resolved) {
@@ -322,6 +322,7 @@ export class Plot {
         validUntil: TimeStamp.MAX.valueOf(),
         tail: [],
         growing: -1,
+        grown: false,
       };
       return snapshot;
     }
@@ -367,6 +368,7 @@ export class Plot {
       tail: tailSeries,
       times,
       growing: growing < 0 ? -1 : tiled.length + growing,
+      grown: false,
     };
     return snapshot;
   }
@@ -450,9 +452,7 @@ export class Plot {
 
   /** Releases every tile, block, and stream the channel holds. */
   close(): void {
-    this.generation++;
-    this.storedRead++;
-    this.abort.abort();
+    this.closed = true;
     this.notifier.notify();
     this.stopInvalidations();
     this.before.close();
@@ -461,9 +461,7 @@ export class Plot {
     this.pins.clear();
     this.held.clear();
     this.raw = [];
-    this.live?.demand.close();
-    this.live?.leave();
-    this.live = null;
+    this.endLive();
   }
 
   private home(): TimeRange {
@@ -505,11 +503,10 @@ export class Plot {
   // Resolves the channel, then streams and joins the window's edge. A failure
   // that is definitive or outlasts the breaker stops the channel for good.
   private async resolve(): Promise<void> {
-    const generation = this.generation;
-    while (generation === this.generation)
+    while (!this.closed)
       try {
         const [payload] = await this.props.retrieveChannels([this.key]);
-        if (generation !== this.generation) return;
+        if (this.closed) return;
         if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
         if (payload.virtual && !payload.calculated)
           throw new ValidationError(
@@ -525,7 +522,7 @@ export class Plot {
         this.changed();
         return;
       } catch (e) {
-        if (generation !== this.generation) return;
+        if (this.closed) return;
         this.fail(e);
         if (isDefinitive(e) || !(await this.breaker.wait())) {
           this.parked = this.readFailure;
@@ -539,8 +536,10 @@ export class Plot {
   // window stops streaming. A failure that is definitive or outlasts the breaker stops
   // the channel for good.
   private async readStored(): Promise<void> {
-    const read = ++this.storedRead;
-    const current = (): boolean => read === this.storedRead && this.streaming;
+    const read = { ...this.newest };
+    this.newest = read;
+    const current = (): boolean =>
+      !this.closed && read === this.newest && this.streaming;
     const brk = createBreaker(this.notifier, this.props.breaker);
     const tr = this.dynamic ? TimeRange.MAX : this.home();
     while (current())
@@ -548,27 +547,25 @@ export class Plot {
         const frame = await this.props.readLatest([this.key], 1, tr);
         if (!current()) return;
         const newest = frame.get(this.key).series.findLast((s) => !s.timeRange.isZero);
-        this.stored = newest?.timeRange.end ?? null;
-        if (newest != null && newest.clock !== 0) {
-          this.clock = newest.clock;
-          this.joinClock();
-        }
-        this.storedFailure = null;
+        read.end = newest?.timeRange.end ?? null;
+        read.failure = null;
+        if (newest != null && newest.clock !== 0)
+          this.joinClock(this.props.store.clock(this.key) ?? newest.clock);
         this.changed();
         return;
       } catch (e) {
         if (!current()) return;
         // The Core stores no samples for a calculation over virtual channels.
         if (UnsupportedError.matches(e)) {
-          this.stored = null;
-          this.storedFailure = null;
+          read.end = null;
+          read.failure = null;
           this.changed();
           return;
         }
-        this.storedFailure = status.fromException(e, READ_FAILED);
+        read.failure = status.fromException(e, READ_FAILED);
         this.changed();
         if (isDefinitive(e) || !(await brk.wait())) {
-          this.parked = this.storedFailure;
+          this.parked = read.failure;
           return;
         }
       }
@@ -581,40 +578,38 @@ export class Plot {
       this.joinClock();
       return;
     }
-    if (this.live != null) {
-      this.live.demand.close();
-      this.live.leave();
-      this.live = null;
-      this.abort.abort();
-      this.abort = new AbortController();
-      return;
-    }
-    const keys = [this.key];
-    const demand = this.props.streamer.demand(keys, (frame) => {
+    if (this.live != null) return this.endLive();
+    const demand = this.props.streamer.demand([this.key], (frame) => {
       if (!frame.has(this.key)) return;
       // A waiting join holds the frame, which adds to the held samples drawn.
-      if (this.props.joins.joined(this.key)) this.grown = true;
-      else this.memo = null;
+      if (!this.props.joins.joined(this.key)) this.memo = null;
+      else if (this.memo != null) this.memo.grown = true;
       this.notify();
     });
     demand.onStatusChange(() => this.notify());
-    this.live = { demand, leave: this.join(), keys };
+    const leave = this.join(this.props.store.clock(this.key));
+    this.live = { demand, leave, abort: new AbortController() };
+  }
+
+  private endLive(): void {
+    this.live?.demand.close();
+    this.live?.leave();
+    this.live?.abort.abort();
+    this.live = null;
   }
 
   // Joins the channel to its clock, or with no known clock, to the clock of its first
   // streamed series.
-  private join(): destructor.Destructor {
-    const clock = this.props.store.clock(this.key) ?? this.clock;
+  private join(clock?: number): destructor.Destructor {
     return this.props.joiner.join(this.key, clock ?? null, () => this.changed());
   }
 
-  // Moves a join that waits for its first streamed series to the clock a read named.
-  private joinClock(): void {
+  // Moves a join that waits for its first streamed series to the clock, once known.
+  private joinClock(clock = this.props.store.clock(this.key)): void {
     const { live } = this;
-    if (live == null || this.props.joins.has(this.key)) return;
-    if ((this.props.store.clock(this.key) ?? this.clock) == null) return;
+    if (live == null || clock == null || this.props.joins.has(this.key)) return;
     live.leave();
-    live.leave = this.join();
+    live.leave = this.join(clock);
   }
 
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
@@ -640,7 +635,7 @@ export class Plot {
   }
 
   private floor(): cacheStore.Floor | undefined {
-    const clock = this.props.store.clock(this.key) ?? this.clock;
+    const clock = this.props.store.clock(this.key);
     return clock == null ? undefined : this.props.store.floor(clock);
   }
 
@@ -887,19 +882,16 @@ export class Plot {
     if (
       this.limit.settling === true ||
       this.held.get(key)?.stale === false ||
-      this.pending.has(key) ||
-      this.retrying.has(key) ||
-      this.rejected.has(key)
+      this.reads.has(key)
     )
       return;
-    const generation = this.generation;
     const { tiles, store } = this.props;
-    this.pending.add(key);
+    this.reads.set(key, "reading");
     tiles
       .read(spec)
       .then((result) => {
-        if (generation !== this.generation) return;
-        this.pending.delete(key);
+        if (this.closed) return;
+        this.reads.delete(key);
         const block = cacheTile.isCut(spec)
           ? undefined
           : store.get(cacheTile.storeKey(spec));
@@ -909,23 +901,29 @@ export class Plot {
         this.changed();
       })
       .catch((e: unknown) => {
-        if (generation !== this.generation) return;
-        this.pending.delete(key);
+        if (this.closed) return;
+        const waiting = this.anyRead("waiting");
+        this.reads.set(key, isDefinitive(e) ? "rejected" : "waiting");
         this.fail(e);
-        if (isDefinitive(e)) {
-          this.rejected.add(key);
-          this.rejection = this.readFailure;
-          return;
-        }
-        const waiting = this.retrying.size > 0;
-        this.retrying.add(key);
-        if (!waiting) void this.retryTiles(generation);
+        if (isDefinitive(e)) this.rejection = this.readFailure;
+        else if (!waiting) void this.retryTiles();
       });
   }
 
-  private async retryTiles(generation: number): Promise<void> {
-    if (!(await this.tileBreaker.wait()) || generation !== this.generation) return;
-    this.retrying.clear();
+  private anyRead(state: ReadState): boolean {
+    for (const s of this.reads.values()) if (s === state) return true;
+    return false;
+  }
+
+  private clearReads(state: ReadState): void {
+    this.reads.forEach((s, key) => {
+      if (s === state) this.reads.delete(key);
+    });
+  }
+
+  private async retryTiles(): Promise<void> {
+    if (!(await this.tileBreaker.wait()) || this.closed) return;
+    this.clearReads("waiting");
     this.changed();
   }
 
@@ -977,7 +975,7 @@ export class Plot {
       this.live != null &&
       (this.props.joins.has(this.key)
         ? !this.props.joins.joined(this.key)
-        : this.stored === undefined);
+        : this.newest.end === undefined);
     const filling = new Set(
       blocks
         .filter((b) => (b.tile < joinFrom ? !b.covers(stored) : waiting))
@@ -1035,34 +1033,33 @@ export class Plot {
   // stops streaming, its samples are committed, so the read stops waiting.
   private readRaw(tr: TimeRange): void {
     if (this.rawRead !== "idle") return;
-    const generation = this.generation;
     const { reader, streamer } = this.props;
-    const { live, abort } = this;
+    const { live } = this;
     this.rawRead = "reading";
     let after: "idle" | "stopped" = "idle";
     const read = async (): Promise<void> => {
       if (live != null)
         try {
-          await streamer.waitAcked(live.keys, abort.signal);
+          await streamer.waitAcked([this.key], live.abort.signal);
         } catch (e) {
-          if (!abort.signal.aborted) throw errors.fromUnknown(e);
+          if (!live.abort.signal.aborted) throw errors.fromUnknown(e);
         }
-      if (generation === this.generation) await reader.fill(tr, this.key);
+      if (!this.closed) await reader.fill(tr, this.key);
     };
     read()
       .then(() => {
-        if (generation !== this.generation) return;
+        if (this.closed) return;
         this.breaker.reset();
         this.readFailure = null;
       })
       .catch(async (e: unknown) => {
-        if (generation !== this.generation) return;
+        if (this.closed) return;
         this.fail(e);
         if (isDefinitive(e)) return void (this.parked = this.readFailure);
         if (!(await this.breaker.wait())) after = "stopped";
       })
       .finally(() => {
-        if (generation !== this.generation) return;
+        if (this.closed) return;
         this.rawRead = after;
         this.changed();
       });
@@ -1102,7 +1099,7 @@ export class Plot {
   // when a window that streams has a newer one.
   private end(tail: Series[]): TimeStamp | undefined {
     const drawn = this.drawnTime(tail);
-    const stored = this.streaming ? this.stored : null;
+    const stored = this.streaming ? this.newest.end : null;
     if (stored == null) return drawn;
     return drawn == null ? stored : TimeStamp.max(drawn, stored);
   }
@@ -1118,22 +1115,21 @@ export class Plot {
   }
 
   private status(): status.Status {
-    const { live } = this;
     const worst = status.worst(
       this.parked,
       this.rejection,
       this.readFailure,
-      this.streaming ? this.storedFailure : null,
+      this.streaming ? this.newest.failure : null,
       this.props.joiner.status(this.key),
-      ...(live?.keys.map((k) => live.demand.status(k)) ?? []),
+      this.live?.demand.status(this.key),
     );
     if (worst != null && worst.variant !== "success") return worst;
     const loading =
       this.loading ||
-      this.pending.size > 0 ||
+      this.anyRead("reading") ||
       this.before.pending ||
       this.after.pending ||
-      (this.streaming && this.stored === undefined);
+      (this.streaming && this.newest.end === undefined);
     return loading ? this.statuses.loading : this.statuses.success;
   }
 
