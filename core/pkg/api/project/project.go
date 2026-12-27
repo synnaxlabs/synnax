@@ -245,7 +245,9 @@ func (r ExportRequest) Named() []resource.ID {
 }
 
 // Export exports the project as a tree of files, with each global record that it uses.
-// It requires retrieve access on every record and folder in the files.
+// It requires retrieve access on every record and folder in the files, and on every
+// other record that the read of one needs, such as a channel of a calculation. A denial
+// on such an other record does not name it.
 func (s *Service) Export(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -255,11 +257,14 @@ func (s *Service) Export(
 	if err != nil {
 		return nil, err
 	}
-	files, members, err := s.bundle.Export(ctx, snap, req.Key, encoder, snap.Allowed)
-	if err != nil {
-		return nil, err
+	files, err := s.bundle.Export(ctx, snap, req.Key, encoder, snap.Allowed)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		err = snap.Enforce(denied.Refused)
+		if denied.Refused != denied.ID {
+			err = bind.Redact(err, snap.Allowed)
+		}
 	}
-	if err = snap.Enforce(members...); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return files, nil

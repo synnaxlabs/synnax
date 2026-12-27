@@ -246,7 +246,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	})
 
 	It("Should name the channel by its path in every member", func(ctx SpecContext) {
-		files, _ := MustSucceed2(
+		files := MustSucceed(
 			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		linked := 0
@@ -268,7 +268,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	It("Should bind the channel of every member again on import", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(
+		files := MustSucceed(
 			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		b := MustSucceed(l.Bundle.Decode(ctx, files, "Paths.zip", readAll, nil))

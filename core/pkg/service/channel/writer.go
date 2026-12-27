@@ -737,8 +737,9 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 }
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. When the transaction commits, it records them in the
-// external non-virtual set, and gives storage the keys of new channels of timestamps.
+// and writes them to the table. It records them in the external non-virtual set, and
+// when the transaction commits, it gives storage the keys of new channels of
+// timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
@@ -783,15 +784,13 @@ func (w Writer) allocateAndWrite(
 	return nil
 }
 
-// recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeClock is true, it then gives storage the recorded clocks.
+// recordCreated counts keys toward the channel limit at once, so that a later create of
+// the transaction counts them too, and takes them out again when the transaction does
+// not commit. When madeClock is true, a commit gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
-	gorp.BeforeCommit(w.tx, func(context.Context) error {
-		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Insert(keys...)
-		w.svc.mu.Unlock()
-		return nil
-	})
+	w.svc.mu.Lock()
+	w.svc.mu.externalNonVirtualSet.Insert(keys...)
+	w.svc.mu.Unlock()
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
 			if madeClock {

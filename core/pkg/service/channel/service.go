@@ -186,9 +186,9 @@ type Service struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
-		// than the committed channels. A write adds keys under the write lock of the DB
-		// and takes them out again when its commit fails. A write removes keys only
-		// after its commit.
+		// than the committed channels. A create adds keys under the write lock of the
+		// DB and takes them out again when its transaction does not commit. A write
+		// removes keys only after its commit.
 		externalNonVirtualSet set.Integer[Key]
 		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
 		owedTimes map[Key]owedCopy
