@@ -808,7 +808,7 @@ describe("table/Toolbar permissions", () => {
 
   it("should hide the tabs and the cell controls from a viewer", async () => {
     const { name } = await renderToolbar({
-      tableState: { editable: true, selectedCells: ["a"], lastSelected: "a" },
+      tableState: { editable: true, selectedCells: ["a"] },
       as: await roles.get("Viewer"),
     });
     // The message shows only after the grant loads as a denial.
