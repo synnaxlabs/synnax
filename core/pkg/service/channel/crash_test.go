@@ -737,6 +737,8 @@ func (e refusedDelete) Commit(
 	})
 }
 
+var errCommit = errors.New("commit failed")
+
 var _ = Describe("Crash adapter on the channel services", func() {
 	var (
 		disk *fault.FS
@@ -747,10 +749,18 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func(ctx SpecContext) { Expect(e.Close(ctx)).To(Succeed()) })
 	})
-	// write creates the channels d1 and s1, writes payload to both, and returns s1.
-	write := func(ctx context.Context, payload []byte) channel.Channel {
+	restart := func(ctx context.Context) {
 		GinkgoHelper()
-		data, scratch := e.samples("d1"), e.samples("s1")
+		Expect(e.Close(ctx)).To(Succeed())
+		e = MustSucceed(openCrashEngine(ctx, disk))
+	}
+	// write creates the channels d1 and s1, and writes payload to both at second 1.
+	write := func(
+		ctx context.Context,
+		payload []byte,
+	) (data, scratch channel.Channel) {
+		GinkgoHelper()
+		data, scratch = e.samples("d1"), e.samples("s1")
 		Expect(e.create(ctx, &data)).To(Succeed())
 		Expect(e.create(ctx, &scratch)).To(Succeed())
 		clock := cesium.ChannelKey(e.clock.Key())
@@ -766,14 +776,13 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				telem.NewSeries(payload),
 			},
 		))).To(Succeed())
-		return scratch
+		return data, scratch
 	}
 
 	It("Should recover the samples of each data channel after a reopen",
 		func(ctx SpecContext) {
 			write(ctx, []byte("taco"))
-			Expect(e.Close(ctx)).To(Succeed())
-			e = MustSucceed(openCrashEngine(ctx, disk))
+			restart(ctx)
 			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{
 				{ID: 1, Payload: []byte("taco")},
 			}))
@@ -811,7 +820,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 
 	It("Should report a deleted channel that kept its record and lost its samples",
 		func(ctx SpecContext) {
-			scratch := write(ctx, []byte("taco"))
+			_, scratch := write(ctx, []byte("taco"))
 			Expect(e.store.Set(ctx, written(scratch), nil)).To(Succeed())
 			Expect(e.cesium.Delete(
 				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
@@ -823,6 +832,114 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			).To(MatchError("s1 kept its record and lost its samples"))
 		},
 	)
+
+	Describe("Kept data", func() {
+		// loseRecord deletes the record of ch and nothing else, as a lost Pebble tail
+		// does.
+		loseRecord := func(ctx context.Context, ch channel.Channel) {
+			GinkgoHelper()
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewDelete[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
+					Exec(ctx, tx)
+			})).To(Succeed())
+		}
+		// stored tells whether storage holds a directory of key.
+		stored := func(key channel.Key) bool {
+			GinkgoHelper()
+			return MustSucceed(e.ts.Exists(strconv.FormatUint(uint64(key), 10)))
+		}
+		remove := func(ctx context.Context, key channel.Key) error {
+			return e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.svc.NewWriter(tx).Delete(ctx, key, false)
+			})
+		}
+
+		It("Should keep a channel whose delete failed to commit, with no pending drop",
+			func(ctx SpecContext) {
+				data, _ := write(ctx, []byte("taco"))
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := e.svc.NewWriter(tx).
+						Delete(ctx, data.Key(), false); err != nil {
+						return err
+					}
+					gorp.BeforeCommit(
+						tx,
+						func(context.Context) error { return errCommit },
+					)
+					return nil
+				})).To(MatchError(errCommit))
+				restart(ctx)
+				Expect(e.read(ctx, data)).To(Equal([]byte("taco")))
+				// The pending drop rolled back with the delete of the record.
+				Expect(pendingDrops(ctx, e.db)).To(BeEmpty())
+				clock := cesium.ChannelKey(e.clock.Key())
+				Expect(
+					commitFrame(
+						ctx,
+						e.cesium,
+						clock,
+						2*telem.SecondTS,
+						telem.MultiFrame(
+							[]cesium.ChannelKey{
+								clock,
+								cesium.ChannelKey(data.Key()),
+							},
+							[]telem.Series{stamps(2, 2), telem.NewSeries([]byte("ab"))},
+						),
+					),
+				).To(Succeed())
+				Expect(e.read(ctx, data)).To(Equal([]byte("tacoab")))
+			},
+		)
+
+		It("Should keep the samples of a kept channel that a delete names",
+			func(ctx SpecContext) {
+				data, _ := write(ctx, []byte("taco"))
+				loseRecord(ctx, data)
+				restart(ctx)
+				Expect(stored(data.Key())).To(BeTrue())
+				Expect(remove(ctx, data.Key())).To(Succeed())
+				Expect(stored(data.Key())).To(BeTrue())
+				restart(ctx)
+				Expect(stored(data.Key())).To(BeTrue())
+			},
+		)
+
+		It("Should open a kept data channel whose index a delete removed",
+			func(ctx SpecContext) {
+				data, _ := write(ctx, []byte("taco"))
+				loseRecord(ctx, data)
+				Expect(remove(ctx, e.clock.Key())).To(Succeed())
+				restart(ctx)
+				Expect(stored(data.Key())).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should give a new channel no key that storage keeps",
+			func(ctx SpecContext) {
+				data, scratch := write(ctx, []byte("taco"))
+				kept := []channel.Key{e.clock.Key(), data.Key(), scratch.Key()}
+				held := e.cesium.Identity().DB
+				Expect(held).ToNot(BeZero())
+				Expect(e.Close(ctx)).To(Succeed())
+				// The metadata store comes back with only the identity of the Cesium
+				// root, as
+				// after an undo to before the first channel.
+				Expect(disk.Remove("kv")).To(Succeed())
+				e = MustSucceed(openEngineHeld(ctx, disk, false, held))
+				fresh := e.samples("d2")
+				Expect(e.create(ctx, &fresh)).To(Succeed())
+				Expect(kept).ToNot(ContainElement(e.clock.Key()))
+				Expect(kept).ToNot(ContainElement(fresh.Key()))
+				Expect(e.read(ctx, fresh)).To(BeEmpty())
+				for _, k := range kept {
+					Expect(stored(k)).To(BeTrue())
+				}
+			},
+		)
+	})
 })
 
 // commitSamples writes two samples of key, 1s and 2s, on a clock that no channel has.
@@ -838,3 +955,144 @@ func commitSamples(
 		[]telem.Series{telem.NewSeriesSecondsTSV(1, 2), samples},
 	))
 }
+
+// deleteCases counts the crash images that a recovery finds in each state of a delete
+// of a channel. The Core removes the record and saves a pending drop in one commit.
+// Cesium logs a delete intent, the Core clears the pending drop, and Cesium removes the
+// directory in the background and then ends the intent.
+type deleteCases struct {
+	// recorded is a pending drop whose record survived. The Core saves the pending drop
+	// with the delete of the record, so no image holds one.
+	recorded int
+	// committed is a pending drop whose channel Cesium still holds.
+	committed int
+	// cutRemoval is a pending drop whose channel Cesium dropped, and whose directory a
+	// crash kept.
+	cutRemoval int
+	// cutClear is a pending drop whose channel and directory are gone. Only a removal
+	// that ends before the clear of the pending drop reaches it, so no spec needs one.
+	cutClear int
+	// swept is a delete intent of Cesium whose pending drop the Core cleared: the
+	// removal of the directory is left to the recovery of Cesium.
+	swept int
+}
+
+// observe counts the state of each delete of image. It reads an exact copy of image,
+// so the recovery under test opens the files as the crash left them.
+func (c *deleteCases) observe(ctx context.Context, image *fault.FS) {
+	GinkgoHelper()
+	if !MustSucceed(image.Exists("kv")) || !MustSucceed(image.Exists("cesium")) {
+		return
+	}
+	cp := MustSucceed(image.Crash(fault.CrashConfig{}))
+	e := &crashEngine{fs: cp, removing: &atomic.Int32{}}
+	defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
+	Expect(e.openKV(ctx, MustSucceed(cp.Sub("kv")))).To(Succeed())
+	pending := pendingDrops(ctx, e.db)
+	// The recovery under test reports an image that Cesium cannot open.
+	ts, err := openCrashCesium(
+		ctx,
+		MustSucceed(cp.Sub("cesium")),
+		cesium.WithIdentity(MustSucceed(e.identity())),
+	)
+	if err != nil {
+		return
+	}
+	e.closers = append(e.closers, func() error { return ts.Close(ctx) })
+	// Open loads the intents, and Run ends them, so the keys come before Run.
+	live, deleting := set.New[cesium.ChannelKey](), set.New[cesium.ChannelKey]()
+	for _, k := range MustSucceed(ts.Keys()) {
+		if k.Deleted {
+			deleting.Add(k.Key)
+		} else {
+			live.Add(k.Key)
+		}
+	}
+	e.closers = append(e.closers, goRun(ctx, ts.Run))
+	c.tally(ctx, image, e, pending, live, deleting)
+}
+
+// tally counts each key of pending and of deleting, the keys whose delete intent
+// Cesium holds.
+func (c *deleteCases) tally(
+	ctx context.Context,
+	image *fault.FS,
+	e *crashEngine,
+	pending []channel.PendingDrop,
+	live, deleting set.Set[cesium.ChannelKey],
+) {
+	GinkgoHelper()
+	recorded := func(key channel.Key) bool {
+		GinkgoHelper()
+		ch := new(channel.Channel)
+		err := gorp.NewRetrieve[channel.Key, *channel.Channel]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).
+			Entry(&ch).
+			Exec(ctx, e.db)
+		if err == nil {
+			return true
+		}
+		Expect(err).To(MatchError(query.ErrNotFound))
+		return false
+	}
+	for _, d := range pending {
+		for _, key := range d.Keys {
+			k := cesium.ChannelKey(key)
+			deleting.Remove(k)
+			switch {
+			case recorded(key):
+				c.recorded++
+			case live.Contains(k):
+				c.committed++
+			case MustSucceed(image.Exists(fmt.Sprintf("cesium/%d", k))):
+				c.cutRemoval++
+			default:
+				c.cutClear++
+			}
+		}
+	}
+	for k := range deleting {
+		if !recorded(channel.Key(k)) {
+			c.swept++
+		}
+	}
+}
+
+// run runs the crash table in one mode under profile, and counts the cases it reaches.
+func (c *deleteCases) run(
+	ctx context.Context,
+	profile crash.Profile,
+	dirsDurable bool,
+) {
+	GinkgoHelper()
+	_, err := crash.Run(ctx, crash.Config{
+		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+			if image, ok := fs.(*fault.FS); ok {
+				c.observe(ctx, image)
+			}
+			return openEngine(ctx, fs, dirsDurable)
+		},
+		Commits:    4,
+		Stride:     1,
+		Profile:    profile,
+		Exhaustive: true,
+	})
+	var v *crash.Violation
+	Expect(err == nil || errors.As(err, &v)).To(BeTrue(), "run failed: %v", err)
+}
+
+var _ = Describe("Crash adapter, delete cases", func() {
+	It("Should reach each crash case of a delete in the crash table",
+		func(ctx SpecContext) {
+			var cases deleteCases
+			for _, profile := range []crash.Profile{crash.Strict, crash.Partial} {
+				cases.run(ctx, profile, false)
+				cases.run(ctx, profile, true)
+			}
+			Expect(cases.recorded).To(BeZero())
+			Expect(cases.committed).To(BeNumerically(">", 0))
+			Expect(cases.cutRemoval).To(BeNumerically(">", 0))
+			Expect(cases.swept).To(BeNumerically(">", 0))
+		},
+	)
+})
