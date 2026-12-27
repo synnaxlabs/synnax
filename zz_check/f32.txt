@@ -1,0 +1,79 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"math/rand/v2"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+const (
+	breakIdx  cesium.ChannelKey = 1
+	breakData cesium.ChannelKey = 2
+)
+
+func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+	GinkgoHelper()
+	db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
+	stop := StartRun(db.Run)
+	return db, func() {
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+	}
+}
+
+func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{breakIdx, breakData}
+	values := make([]int64, len(seconds))
+	for i, s := range seconds {
+		values[i] = int64(s)
+	}
+	Expect(commitOn(
+		ctx, db, breakIdx, seconds[0]*telem.SecondTS,
+		testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
+		telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			telem.NewSeries(values),
+		}),
+	)).To(Succeed())
+}
+
+func breakValues(ctx context.Context, db *cesium.DB) []int64 {
+	GinkgoHelper()
+	return MustSucceed(breakRead(ctx, db))
+}
+
+// breakRead reads every sample of breakData in db.
+func breakRead(ctx context.Context, db *cesium.DB) ([]int64, error) {
+	fr, err := db.Read(ctx, telem.TimeRangeMax, breakData)
+	if err != nil {
+		return nil, err
+	}
+	series := fr.Get(breakData).Series
+	out := make([]int64, 0, len(series))
+	for _, s := range series {
+		out = append(out, s.Unmarshal[int64]()...)
+	}
+	return out, nil
+}
+
+func breakSegments(fs xfs.FS) []string {
+	GinkgoHelper()
+	return segFiles(fs, breakData)
+}
