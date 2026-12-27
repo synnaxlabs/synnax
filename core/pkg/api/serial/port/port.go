@@ -129,7 +129,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	w := s.cfg.Port.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Ports {
-		req.Ports[i] = withoutStatus(req.Ports[i])
+		req.Ports[i].Status = nil
 		if err := w.Create(ctx, &req.Ports[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -176,12 +176,6 @@ func (s *Service) Retrieve(
 		res.Ports[i].Status = st
 	}
 	return res, nil
-}
-
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(p port.Port) port.Port {
-	p.Status = nil
-	return p
 }
 
 // DispatchRequest carries an action sequence to apply to one port.
