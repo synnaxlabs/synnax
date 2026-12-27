@@ -23,15 +23,15 @@ describe("LinePlot.TABS restore", () => {
     assert(restore != null);
     const from = await client.projects.create({ name: uniqueName("from") });
     const to = await client.projects.create({ name: uniqueName("to") });
-    const created = await client.lineplots.create({
+    const created = await client.linePlots.create({
       project: from.key,
       name: uniqueName("line plot"),
     });
-    await client.lineplots.retrieve(created.key);
-    await client.lineplots.delete(created.key);
+    await client.linePlots.retrieve(created.key);
+    await client.linePlots.delete(created.key);
     await waitFor(() =>
       expect(
-        query.Deleted.matches(client.lineplots.watch(created.key).getCached()),
+        query.Deleted.matches(client.linePlots.watch(created.key).getCached()),
       ).toBe(true),
     );
     await restore({
@@ -39,7 +39,23 @@ describe("LinePlot.TABS restore", () => {
       project: to.key,
       resource: lineplot.resourceID(created.key),
     });
-    const restored = await createTestClient().lineplots.retrieve(created.key);
+    const restored = await createTestClient().linePlots.retrieve(created.key);
     expect(restored.project).toEqual(to.key);
+  });
+
+  it("should number a restored line plot whose name another one took", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.linePlots.create({ project, name: "taken" });
+    await client.linePlots.retrieve(key);
+    await client.linePlots.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.linePlots.watch(key).getCached())).toBe(true),
+    );
+    await client.linePlots.create({ project, name: "taken" });
+    await restore({ client, project, resource: lineplot.resourceID(key) });
+    const restored = await createTestClient().linePlots.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
   });
 });

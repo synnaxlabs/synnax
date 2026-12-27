@@ -156,7 +156,7 @@ Controller struct {
         @cpp omit
         @doc value     """
             is the project that holds the controller. Absent when the controller is
-            Core-wide.
+            global.
         """
         @patch
         @pb omit

@@ -100,11 +100,10 @@ describe("Access Queries", () => {
       const { result } = await renderRangeGranted(userClient);
       await waitForValue(result, true);
       expect(result.current).toBe(true);
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
-      expect(policies[0].name).toBe(policyName);
     });
 
     it("should re-evaluate the grant when a policy is removed, without a remount", async () => {
@@ -281,8 +280,8 @@ describe("Access Queries", () => {
       );
       const { result: grantedResult } = await renderRangeGranted(userClient);
       await waitForValue(grantedResult, true);
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
       const resultRetrieve = Access.isGranted({
@@ -584,8 +583,8 @@ describe("Access Queries", () => {
       await renderHookSuspended(() => Access.useEnsurePermissions({}), {
         wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
       });
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
       expect(policies[0].actions).toContain("retrieve");

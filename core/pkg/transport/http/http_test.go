@@ -185,6 +185,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
 			Entry(
 				"unary frame time ranges",

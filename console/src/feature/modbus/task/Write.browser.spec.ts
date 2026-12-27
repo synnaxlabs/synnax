@@ -65,7 +65,10 @@ const ZERO_DRAFT: task.New<Modbus.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: task.Payload<Modbus.Task.WriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Write", () => {
   it("should name the device in the redeploy tooltip", async () => {

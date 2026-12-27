@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -30,8 +31,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -646,7 +649,8 @@ var _ = Describe("Metrics", func() {
 			Expect(tsSizeSeries.DataType).To(Equal(telem.Float32T))
 			Expect(tsSizeSeries.Len()).To(Equal(int64(1)))
 			tsSize := tsSizeSeries.ValueAt[float32](0)
-			Expect(tsSize).To(BeNumerically(">", 0))
+			stored := MustBeOK(dist.Storage.TSSize())
+			Expect(tsSize).To(Equal(float32(stored.Gigabytes())))
 
 			kvSizeSeries := series(names[4])
 			Expect(kvSizeSeries.DataType).To(Equal(telem.Float32T))
@@ -660,6 +664,59 @@ var _ = Describe("Metrics", func() {
 			totalSize := totalSizeSeries.ValueAt[float32](0)
 			Expect(totalSize).To(BeNumerically("~", tsSize+kvSize, 0.0001))
 		})
+	})
+
+	It("Should write NaN as the size of the telemetry before its first measure", func(
+		ctx SpecContext,
+	) {
+		disk := xfs.NewMem()
+		stored := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory: new(true),
+			TSFS:     disk,
+		}))
+		svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+			Status:             statusSvc,
+			Channel:            channelSvc,
+			Calculation:        calcSvc,
+			Group:              groupSvc,
+			DB:                 dist.DB,
+			Framer:             framerSvc,
+			HostKey:            dist.Identity.HostKey,
+			Storage:            stored,
+			CollectionInterval: 20 * time.Millisecond,
+		}))
+		StartRun(svc.Run)
+		var ch channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchNames(getNames(dist.Identity.HostKey)[3])).
+			Entry(&ch).
+			Exec(ctx, dist.DB)).To(Succeed())
+		streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+			Keys: channel.Keys{ch.Key()},
+		}))
+		sCtx, cancel := signal.WithCancel(context.Background())
+		DeferCleanup(cancel)
+		requests, responses := confluencetestutil.Attach(streamer)
+		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		DeferCleanup(func() {
+			requests.Close()
+			Eventually(responses.Outlet()).Should(BeClosed())
+		})
+		size := func(g Gomega) float64 {
+			var res framer.StreamerResponse
+			g.Eventually(responses.Outlet()).Should(Receive(&res))
+			series := res.Frame.Get(ch.Key()).Series
+			g.Expect(series).ToNot(BeEmpty())
+			return float64(series[0].ValueAt[float32](0))
+		}
+		Eventually(func(g Gomega) { g.Expect(math.IsNaN(size(g))).To(BeTrue()) }).
+			Should(Succeed())
+		dir := MustSucceed(disk.Sub(filepath.Join("cesium", "7")))
+		Expect(xfs.WriteFile(dir, "samples", make([]byte, 2_000_000))).To(Succeed())
+		StartRun(stored.Run)
+		Eventually(func(g Gomega) {
+			g.Expect(size(g)).To(BeNumerically("~", 0.002, 1e-6))
+		}).Should(Succeed())
 	})
 
 	Describe("Collection Failure", func() {
@@ -721,7 +778,7 @@ var _ = Describe("Metrics", func() {
 						To(BeTrue())
 					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[1])))).
 						To(BeTrue())
-					g.Expect(value(g, res.Frame, names[3])).To(BeNumerically(">", 0))
+					g.Expect(value(g, res.Frame, names[3])).To(BeNumerically(">=", 0))
 				}).Should(Succeed())
 				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
 				Eventually(func(g Gomega) {
