@@ -178,6 +178,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			g.Expect(resolver.New(svc, db, nil).Search(ctx, "flow_11")).
 				To(ContainElement(HaveField("ID", int(near.Key()))))
 		}).Should(Succeed())
+		Expect(newHidden().Search(ctx, "flow_11")).To(BeEmpty())
 		Expect(analyzeError(ctx, newHidden(), "return flow_12 * 2")).To(SatisfyAll(
 			MatchError(ContainSubstring("undefined symbol: flow_12")),
 			Not(MatchError(ContainSubstring("flow_11"))),

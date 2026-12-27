@@ -397,6 +397,24 @@ func storeName(
 		To(Succeed())
 }
 
+// createFolder creates a channel folder named name in tx and returns its key. The
+// folder sits under parent, or at the top when parent is nil.
+func createFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups *group.Service,
+	name string,
+	parent *group.Key,
+) group.Key {
+	GinkgoHelper()
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+	return g.Key
+}
+
 // corrupt overwrites the stored T with key, so that each decode of it fails.
 func corrupt[T any, E interface {
 	*T

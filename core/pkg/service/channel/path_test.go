@@ -246,9 +246,7 @@ var _ = Describe("Paths", Ordered, func() {
 	) {
 		name, dir := UniqueChannelName(), UniqueChannelName()
 		tx := DeferClose(x.db.OpenTx())
-		folder := group.Group{Name: dir, Scope: resource.TypeChannel}
-		Expect(x.groups.NewWriter(tx).Create(ctx, &folder)).To(Succeed())
-		k := create(ctx, tx, name, &folder.Key)
+		k := create(ctx, tx, name, new(createFolder(ctx, tx, x.groups, dir, nil)))
 		Expect(x.keysAt(ctx, tx, channel.MatchPaths(dir+"."+name))).To(ConsistOf(k))
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(dir+"."+name))).To(BeEmpty())
 	})
