@@ -90,6 +90,7 @@ var expectedServiceNames = []string{
 	"grpc.rack.RackDeleteService",
 	"grpc.rack.RackDispatchService",
 	"grpc.rack.RackRetrieveService",
+	"grpc.rack.RackWriteLogService",
 	"grpc.ranger.RangeCreateService",
 	"grpc.ranger.RangeDispatchService",
 	"grpc.ranger.RangeRetrieveService",

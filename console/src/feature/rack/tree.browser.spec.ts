@@ -26,10 +26,10 @@ import {
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { binary } from "@synnaxlabs/x";
+import { binary, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/feature/group";
 import { Logix } from "@/feature/logix";
@@ -458,6 +458,71 @@ describe("copy properties", () => {
   });
 });
 
+describe("rack log", () => {
+  const openLog = async (r: rack.Rack): Promise<HTMLElement> => {
+    await renderMenu([r]);
+    fireEvent.click(await screen.findByText("Show log"));
+    return await screen.findByRole("dialog");
+  };
+
+  it("should say that a Driver has sent no lines yet", async () => {
+    const r = await createRack();
+    const dialog = await openLog(r);
+    expect(dialog.textContent).toContain(r.name);
+    expect(
+      await screen.findByText(
+        "The Driver has sent no log lines since the Core started.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("should show the lines of the Driver, and copy them with a header", async () => {
+    const writeText = stubClipboardWriteText();
+    const r = await createRack();
+    const spy = vi.spyOn(client.racks, "retrieveLog").mockResolvedValue([
+      {
+        time: new TimeStamp(1_790_014_509_000_000_000n),
+        level: "warn",
+        logger: "ethercat",
+        message: "slow bus",
+      },
+    ]);
+    onTestFinished(() => spy.mockRestore());
+    await openLog(r);
+    const log = await screen.findByLabelText("Log");
+    await waitFor(() => expect(log.textContent).toContain("WARN ethercat slow bus"));
+    expect(spy).toHaveBeenCalledWith(r.key);
+    fireEvent.click(findModalButton("Copy logs"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0][0]).toMatch(
+      new RegExp(
+        `^Synnax Driver log\\nName: ${r.name}\\nVersion: unknown\\nState: .+\\n` +
+          "Copied: \\S+Z\\n\\n\\S+Z WARN ethercat slow bus$",
+      ),
+    );
+  });
+
+  it("should say why it cannot read the log", async () => {
+    const r = await createRack();
+    const spy = vi
+      .spyOn(client.racks, "retrieveLog")
+      .mockRejectedValue(new Error("no answer"));
+    onTestFinished(() => spy.mockRestore());
+    await openLog(r);
+    expect(await screen.findByText("Failed to read the log")).toBeTruthy();
+    expect(screen.getByText("no answer")).toBeTruthy();
+  });
+
+  it("should offer no log for the embedded Driver", async () => {
+    const [embedded] = await client.racks.retrieve({
+      where: { embedded: { eq: true } },
+    });
+    await renderMenu([embedded]);
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
+    expect(screen.queryByText("Show log")).toBeNull();
+  });
+});
+
 describe("permission to write the rack", () => {
   it("should withhold rename, arc creation, and delete from a viewer", async () => {
     const r = await createArcRack();
@@ -465,6 +530,7 @@ describe("permission to write the rack", () => {
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
+    expect(screen.queryByText("Show log")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 

@@ -12,6 +12,7 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/installation/proto.gen.h"
 #include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/task/task.h"
@@ -26,12 +27,14 @@ Client::Client(
     std::unique_ptr<RetrieveClient> rack_retrieve_client,
     std::unique_ptr<DeleteClient> rack_delete_client,
     std::unique_ptr<DispatchClient> rack_dispatch_client,
+    std::unique_ptr<WriteLogClient> rack_write_log_client,
     task::Client tasks
 ):
     rack_create_client(std::move(rack_create_client)),
     rack_retrieve_client(std::move(rack_retrieve_client)),
     rack_delete_client(std::move(rack_delete_client)),
     rack_dispatch_client(std::move(rack_dispatch_client)),
+    rack_write_log_client(std::move(rack_write_log_client)),
     tasks(std::move(tasks)) {}
 
 std::pair<Rack, x::errors::Error>
@@ -104,5 +107,16 @@ x::errors::Error Client::del(const Key key) const {
     auto req = grpc::rack::DeleteRequest();
     req.add_keys(key);
     return rack_delete_client->send("/rack/delete", req).second;
+}
+
+x::errors::Error
+Client::write_log(const std::vector<installation::LogEntry> &entries) const {
+    grpc::rack::WriteLogRequest req;
+    for (const auto &entry: entries) {
+        auto [pb, err] = entry.to_proto();
+        if (err) return err;
+        *req.add_entries() = std::move(pb);
+    }
+    return this->rack_write_log_client->send("/rack/log/write", req).second;
 }
 }

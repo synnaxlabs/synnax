@@ -295,4 +295,17 @@ TEST(RackTests, testDispatchRefusesInvalidUTF8) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should refuse log lines from a client that is not a rack.
+TEST(RackTests, testWriteLogRefusesUser) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.racks.write_log({{
+            .time = x::telem::Timestamp::now(),
+            .level = installation::LOG_LEVEL_INFO,
+            .message = "hello",
+        }}),
+        auth::ERR_ACCESS_DENIED
+    );
+}
 }

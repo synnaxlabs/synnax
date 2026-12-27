@@ -335,6 +335,13 @@ type Transport struct {
 	RackDelete   freighter.UnaryServer[rack.DeleteRequest, struct{}]
 	// RackDispatch applies actions to a rack.
 	RackDispatch freighter.UnaryServer[rack.DispatchRequest, rack.DispatchResponse]
+	// RackWriteLog adds entries to the log of the rack that calls it.
+	RackWriteLog freighter.UnaryServer[rack.WriteLogRequest, struct{}]
+	// RackRetrieveLog returns the end of the log of a rack.
+	RackRetrieveLog freighter.UnaryServer[
+		rack.RetrieveLogRequest,
+		rack.RetrieveLogResponse,
+	]
 	// TASK
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
 	TaskRetrieve freighter.UnaryServer[task.RetrieveRequest, task.RetrieveResponse]
@@ -897,6 +904,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.RackRetrieve,
 		t.RackDelete,
 		t.RackDispatch,
+		t.RackWriteLog,
+		t.RackRetrieveLog,
 
 		// TASK
 		t.TaskCreate,
@@ -1356,6 +1365,8 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
+	t.RackWriteLog.BindHandler(bind.Read(l.binder, l.Rack.WriteLog))
+	t.RackRetrieveLog.BindHandler(bind.Read(l.binder, l.Rack.RetrieveLog))
 
 	// TASK
 	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())

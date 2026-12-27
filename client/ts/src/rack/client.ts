@@ -14,6 +14,7 @@ import * as z from "zod";
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
 import { group } from "@/group";
+import { installation } from "@/installation";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/rack/actions";
 import {
@@ -88,6 +89,9 @@ const createResZ = z.object({ racks: payloadZ.array() });
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
+
+const retrieveLogReqZ = z.object({ key: keyZ });
+const retrieveLogResZ = z.object({ entries: installation.logEntryZ.array() });
 
 /** Drops includeStatus when unset so equivalent queries hash identically. */
 const normalizeSingle = (params: RetrieveSingleParams): SingleQuery => {
@@ -224,6 +228,24 @@ export class Client extends query.Retriever<
 
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * @returns the newest entries of the log of the Driver on the rack, oldest first, also
+   * when the Driver is out of reach. The Core keeps them until it stops.
+   * @throws {AccessDeniedError} if the caller cannot update the rack.
+   * @throws {NotFoundError} if the rack does not exist.
+   * @throws {ValidationError} if the rack is embedded, as the log of the Core holds the
+   * entries of its Driver.
+   */
+  async retrieveLog(key: Key): Promise<installation.LogEntry[]> {
+    const { entries } = await this.cfg.unary.send(
+      "/rack/log/retrieve",
+      { key },
+      retrieveLogReqZ,
+      retrieveLogResZ,
+    );
+    return entries;
   }
 
   /**

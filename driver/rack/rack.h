@@ -55,6 +55,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/log/log.h"
 #include "driver/logix/names.h"
 #include "driver/opcua/opcua.h"
 #include "driver/rack/status/status.h"
@@ -823,6 +824,9 @@ class Rack {
     bool ended = false;
     /// @brief what ends the Core calls of the run. Set by start.
     Cancelers cancelers;
+    /// @brief holds the log lines that the Core does not have yet. Null once the rack
+    /// is known to be embedded, because its Core reads the output of the process.
+    std::unique_ptr<log::Buffer> log = std::make_unique<log::Buffer>();
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
@@ -860,10 +864,11 @@ class Rack {
     void run(x::args::Parser &args, const std::function<void()> &on_shutdown);
 
 public:
-    /// @brief creates a rack that backs off from transient Core errors with
-    /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit. Tasks reach the Core again only
-    /// after the rack does, so the default waits no longer than a task pipeline.
+    /// @brief creates a rack, and starts to collect the log lines of this process for
+    /// the Core. The rack backs off from transient Core errors with breaker_config.
+    /// Before its first run, it waits within the startup_timeout of its config. After
+    /// that, it waits with no limit. Tasks reach the Core again only after the rack
+    /// does, so the default waits no longer than a task pipeline.
     explicit Rack(
         const x::breaker::Config &breaker_config = {
             .name = "driver",

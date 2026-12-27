@@ -19,6 +19,8 @@ namespace driver::cmd::sub {
 std::string version();
 
 int start(x::args::Parser &args) {
+    // First, so it collects every line below for the Core.
+    rack::Rack r;
     LOG(INFO) << x::log::BLUE() << "starting Synnax Driver " << version()
               << x::log::RESET();
 
@@ -33,7 +35,6 @@ int start(x::args::Parser &args) {
         return 1;
     }
 
-    rack::Rack r;
     // Wakes the main thread when the rack stops by itself.
     r.start(args, x::shutdown::signal_shutdown);
     x::shutdown::listen(sig_stop_enabled, stdin_stop_enabled);
