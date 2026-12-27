@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -110,17 +109,6 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
-}
-
-// Children returns the ID of every record that references the project with key, as seen
-// by snap: the groups directly under it and every visualization and shared item it
-// holds.
-func (s *Service) Children(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
 }
 
 // PlanDelete returns what a delete of the projects with keys would do to the records

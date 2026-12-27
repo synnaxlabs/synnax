@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -67,15 +68,24 @@ var _ = Describe("Legacy project bundles", func() {
 		ctx SpecContext, db *gorp.DB, l *service.Layer, key project.Key,
 	) []resource.Resource {
 		GinkgoHelper()
-		ids := MustSucceed(l.Project.Children(ctx, db, key))
-		return MustSucceed(
-			l.Resource.Retrieve(
-				ctx,
-				db,
-				func(resource.ID) bool { return true },
-				ids...,
-			),
-		)
+		var children []resource.Resource
+		for _, t := range []resource.Type{
+			resource.TypeGroup,
+			resource.TypeLineplot,
+			resource.TypeLog,
+			resource.TypePanel,
+			resource.TypeSchematic,
+			resource.TypeTable,
+			resource.TypeTask,
+			resource.TypeArc,
+		} {
+			for _, p := range MustSucceed(l.Resource.Placed(ctx, db, t)) {
+				if slices.Contains(p.Places, project.ResourceID(key)) {
+					children = append(children, p.Resource)
+				}
+			}
+		}
+		return children
 	}
 
 	typesOf := func(children []resource.Resource) []resource.Type {

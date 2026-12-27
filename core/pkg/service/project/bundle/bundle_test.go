@@ -35,7 +35,6 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/zip"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -169,45 +168,26 @@ func leaf(tabs ...panel.Tab) panel.Node {
 // members of a project, or the groups and members of a group.
 func childrenOf(ctx SpecContext, id resource.ID) []resource.Resource {
 	GinkgoHelper()
-	var ids []resource.ID
-	if id.Type == resource.TypeProject {
-		key := MustSucceed(project.KeyFromResourceID(id))
-		deps := MustSucceed(projectSvc.Children(ctx, tx, key))
-		grouped := set.New[resource.ID]()
-		for _, d := range deps {
-			if d.Type == resource.TypeGroup {
-				inner := MustSucceed(group.KeyFromResourceID(d))
-				grouped.Add(descendants(ctx, inner)...)
+	var children []resource.Resource
+	for _, t := range []resource.Type{
+		resource.TypeGroup,
+		resource.TypeLineplot,
+		resource.TypeLog,
+		resource.TypePanel,
+		resource.TypeTask,
+		resource.TypeArc,
+	} {
+		for _, p := range MustSucceed(resourceSvc.Placed(ctx, tx, t)) {
+			grouped := slices.ContainsFunc(p.Places, func(at resource.ID) bool {
+				return at.Type == resource.TypeGroup
+			})
+			if slices.Contains(p.Places, id) &&
+				(id.Type == resource.TypeGroup || !grouped) {
+				children = append(children, p.Resource)
 			}
 		}
-		for _, d := range deps {
-			if !grouped.Contains(d) {
-				ids = append(ids, d)
-			}
-		}
-	} else {
-		key := MustSucceed(group.KeyFromResourceID(id))
-		ids = MustSucceed(groupSvc.Children(ctx, tx, key))
 	}
-	children := MustSucceed(
-		resourceSvc.Retrieve(ctx, tx, func(resource.ID) bool { return true }, ids...),
-	)
-	Expect(children).To(HaveLen(len(ids)))
 	return children
-}
-
-// descendants returns every group and member that sits under the group with key.
-func descendants(ctx SpecContext, key group.Key) []resource.ID {
-	GinkgoHelper()
-	children := MustSucceed(groupSvc.Children(ctx, tx, key))
-	out := slices.Clone(children)
-	for _, c := range children {
-		if c.Type == resource.TypeGroup {
-			inner := MustSucceed(group.KeyFromResourceID(c))
-			out = append(out, descendants(ctx, inner)...)
-		}
-	}
-	return out
 }
 
 func bundleManifest(name string) []byte {
