@@ -1201,7 +1201,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 			} {
 				ch := stored(ctx, name)
 				inputs[name] = ch
-				stamps := []telem.TimeStamp{telem.SecondTS}
+				stamps := make([]telem.TimeStamp, 1, 1+17*len(spans))
+				stamps[0] = telem.SecondTS
 				for _, span := range spans {
 					for range 17 {
 						stamps = append(stamps, stamps[len(stamps)-1].Add(span))
