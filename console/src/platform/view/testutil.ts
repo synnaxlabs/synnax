@@ -24,7 +24,7 @@ import { getBySelector, getIconButton, type TestStore } from "@/testutil";
 
 export interface TabWrapperParams extends Pick<
   PanelWrapperParams,
-  "skipPermissionLoad"
+  "skipPermissionLoad" | "bindings"
 > {
   /** Creates the panel on the Core. */
   client: Synnax;
@@ -55,6 +55,7 @@ export const createTabWrapper = async ({
   beside = [],
   store,
   skipPermissionLoad,
+  bindings,
 }: TabWrapperParams): Promise<TabWrapper> => {
   const tabKey = uuid.create();
   const project = await createPanelProject(client);
@@ -70,6 +71,7 @@ export const createTabWrapper = async ({
     panelKey,
     tabKey,
     skipPermissionLoad,
+    bindings,
   });
   await primePanel(wrapper, panelKey);
   // A tab suspends inside a boundary in the mosaic.

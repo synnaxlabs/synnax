@@ -10,6 +10,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { record } from "@synnaxlabs/x";
 import { plural } from "pluralize";
@@ -35,7 +36,16 @@ export const Items = <K extends record.Key>({
   top,
   ...rest
 }: ItemsProps<K>): ReactElement => {
-  const menuProps = Menu.useContextMenu();
+  const { getState } = Select.useContext<K>();
+  const { getData } = List.useUtilContext<K>();
+  // In the order of the list. A selected item that a search hides comes last.
+  const getSelected = (): string[] => {
+    const { value } = getState();
+    const selected = new Set(Array.isArray(value) ? value : []);
+    const listed = getData().filter((key) => selected.delete(key));
+    return [...listed, ...selected].map(String);
+  };
+  const menuProps = Menu.useContextMenu({ getSelected });
   const { answered } = useFormContext("View.Items");
   return (
     <Menu.ContextMenu menu={contextMenu} {...menuProps}>

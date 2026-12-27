@@ -10,7 +10,6 @@
 import "@/feature/channel/explorer/Explorer.css";
 
 import { channel, type resource, view } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -37,7 +36,12 @@ import {
   type Records,
   toLines,
 } from "@/feature/channel/explorer/groups";
-import { Heading, Pinned } from "@/feature/channel/explorer/Heading";
+import {
+  Heading,
+  HeadingMenu,
+  type HeadingMenuProps,
+  Pinned,
+} from "@/feature/channel/explorer/Heading";
 import { Line } from "@/feature/channel/explorer/Line";
 import { Provider } from "@/feature/channel/explorer/Values";
 import { Channel } from "@/platform/channel";
@@ -87,18 +91,26 @@ const NoChannels = (): ReactElement => {
 
 const NO_CHANNELS = <NoChannels />;
 
-const ListMenu = ({ keys, target }: Menu.ContextMenuMenuProps): ReactElement => {
-  // A selection can hold headings.
-  const line = keys.find((key) => !isHeadingKey(key));
+interface ListMenuProps
+  extends Menu.ContextMenuMenuProps, Pick<HeadingMenuProps, "onOpenAll"> {}
+
+const ListMenu = ({ keys, target, onOpenAll }: ListMenuProps): ReactElement => {
+  const [first] = keys;
+  if (first != null && isHeadingKey(first))
+    return <HeadingMenu itemKey={first} onOpenAll={onOpenAll} />;
   return (
     <ContextMenu
       keys={channelKeysOf(keys)}
-      onRename={({ key }) => Text.edit(List.itemNameID(line ?? key), target)}
+      onRename={({ key }) => Text.edit(List.itemNameID(first ?? key), target)}
+      extraMenuItems={
+        <>
+          <Menu.Divider />
+          <View.SelectAllItem />
+        </>
+      }
     />
   );
 };
-
-const listMenu = Component.renderProp(ListMenu);
 
 interface GroupingInfo {
   name: string;
@@ -248,12 +260,15 @@ const subscribe = () => destructor.NOOP;
 
 const NO_MORE = (): void => {};
 
+const isSelectable = (key: EntryKey): boolean => !isHeadingKey(key);
+
 interface LinesProps {
   grouping: view.ChannelGrouping;
   onOpenChange: (key: string, open: boolean) => void;
+  onOpenAll: HeadingMenuProps["onOpenAll"];
 }
 
-const Lines = ({ grouping, onOpenChange }: LinesProps): ReactElement => {
+const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement => {
   const { data } = List.useData<EntryKey>();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -270,7 +285,7 @@ const Lines = ({ grouping, onOpenChange }: LinesProps): ReactElement => {
     <Provider>
       <View.Items<EntryKey>
         ref={ref}
-        contextMenu={listMenu}
+        contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}
         emptyContent={NO_CHANNELS}
         className={CSS.BE(B, "list")}
         role="list"
@@ -333,6 +348,8 @@ const Internal = (): ReactElement => {
       else next.add(key);
       return next;
     });
+  const handleOpenAll = (open: boolean): void =>
+    setClosed(new Set(open ? [] : entries.map(({ key }) => key).filter(isHeadingKey)));
   return (
     <View.Form
       type="channel"
@@ -343,6 +360,7 @@ const Internal = (): ReactElement => {
       more={NO_MORE}
       search={NO_MORE}
       onWhereChange={setWhere}
+      isSelectable={isSelectable}
       itemHeight={ITEM_HEIGHT}
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
@@ -362,7 +380,11 @@ const Internal = (): ReactElement => {
           description={result.status.description}
         />
       ) : (
-        <Lines grouping={grouping} onOpenChange={handleOpenChange} />
+        <Lines
+          grouping={grouping}
+          onOpenChange={handleOpenChange}
+          onOpenAll={term === "" ? handleOpenAll : undefined}
+        />
       )}
     </View.Form>
   );

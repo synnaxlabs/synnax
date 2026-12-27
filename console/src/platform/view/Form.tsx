@@ -40,6 +40,8 @@ export interface FormProps<
   type: T;
   /** Called with the filter that the chips show each time it changes. */
   onWhereChange: (where: WhereOf<T> | undefined) => void;
+  /** Whether the user can select an item. Without it, every item can be selected. */
+  isSelectable?: (key: K) => boolean;
   /** The height of each item in pixels. The list renders only the items in view. */
   itemHeight: number;
 }
@@ -61,6 +63,7 @@ export const Form = <
   more,
   search,
   onWhereChange,
+  isSelectable,
   itemHeight,
 }: FormProps<K, E, T>): ReactElement | null => {
   const { staticViews, getInitialView, resourceType, selected } =
@@ -100,6 +103,8 @@ export const Form = <
     onWhereChange(next as WhereOf<T> | undefined);
   }, [where]);
   const [selectedItems, setSelectedItems] = useState<K[]>([]);
+  const handleSelect = (keys: K[]): void =>
+    setSelectedItems(isSelectable == null ? keys : keys.filter(isSelectable));
   const contextValue = { answered };
   return (
     <PForm.Form<typeof PView.formSchema> {...form}>
@@ -108,7 +113,7 @@ export const Form = <
         data={data}
         getItem={getItem}
         subscribe={subscribe}
-        onChange={setSelectedItems}
+        onChange={handleSelect}
         value={selectedItems}
         onFetchMore={more}
         virtual

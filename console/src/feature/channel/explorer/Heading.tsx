@@ -14,8 +14,11 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Header } from "@synnaxlabs/lyra/header";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Task } from "@synnaxlabs/pluto";
+import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
 import {
@@ -23,9 +26,11 @@ import {
   type Heading as HeadingEntry,
   isHeadingKey,
 } from "@/feature/channel/explorer/groups";
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
+import { View } from "@/platform/view";
 
 const B = "channel-heading";
 
@@ -87,12 +92,13 @@ export const Heading = ({
   const heading = List.useItem<string, HeadingEntry>(itemKey);
   const { itemHeight = 0 } = List.useData();
   if (heading == null) return null;
-  const { id, key, name, project, count, open } = heading;
+  const { id, key, name, project, lines, open } = heading;
+  const { length: count } = lines;
   const record = id == null ? undefined : { id, key, name };
   const height = itemHeight * (open ? count + 1 : 1);
   return (
     <div className={CSS.BE(B, "group")} style={{ top: translate, height }}>
-      <div className={CSS.B(B)}>
+      <div className={CSS.cls(CSS.B(B), Menu.CONTEXT_TARGET)} data-menu-key={key}>
         <Header.Group
           size="large"
           open={open}
@@ -112,6 +118,86 @@ export const Heading = ({
         </Header.Group>
       </div>
     </div>
+  );
+};
+
+interface OpenItemProps extends RecordProps {
+  kind: string;
+}
+
+const OpenItem = ({ record, kind }: OpenItemProps): ReactElement | null => {
+  const Item = Tree.useItems()[record.id.type] ?? Tree.DefaultItem;
+  if (!Item.selectable) return null;
+  return (
+    <Item.OnSelect>
+      {(open) => (
+        <Menu.Item itemKey="open" onClick={() => open(record)}>
+          <Icon.Details />
+          Open {kind}
+        </Menu.Item>
+      )}
+    </Item.OnSelect>
+  );
+};
+
+export interface HeadingMenuProps {
+  itemKey: string;
+  /** Opens or closes every group. Absent while a search shows them all open. */
+  onOpenAll?: (open: boolean) => void;
+}
+
+/** The menu of a group. It selects its channels, and their own menu acts on them. */
+export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElement => {
+  const heading = List.useItem<string, HeadingEntry>(itemKey);
+  const { setSelected } = Select.useContext<EntryKey>();
+  const selected = Select.useSelected<EntryKey>();
+  if (heading == null)
+    return (
+      <ContextMenu.Menu>
+        <ContextMenu.ReloadConsoleItem />
+      </ContextMenu.Menu>
+    );
+  const { id, key, name, lines } = heading;
+  const all = lines.every((line) => selected.includes(line));
+  return (
+    <ContextMenu.Menu>
+      {id != null && id.type !== "group" && (
+        <OpenItem
+          record={{ id, key, name }}
+          kind={id.type === "task" ? "task" : "device"}
+        />
+      )}
+      <Menu.Divider />
+      <Menu.Item
+        itemKey="select"
+        onClick={() =>
+          setSelected(
+            all
+              ? selected.filter((line) => !lines.includes(line))
+              : [...new Set([...selected, ...lines])],
+          )
+        }
+      >
+        <Icon.Channel />
+        {`${all ? "Deselect" : "Select"} ${pluralize("channel", lines.length, true)}`}
+      </Menu.Item>
+      <View.SelectAllItem />
+      <Menu.Divider />
+      {onOpenAll != null && (
+        <>
+          <Menu.Item itemKey="expandAll" onClick={() => onOpenAll(true)}>
+            <Icon.Caret.Down />
+            Expand all
+          </Menu.Item>
+          <Menu.Item itemKey="collapseAll" onClick={() => onOpenAll(false)}>
+            <Icon.Caret.Right />
+            Collapse all
+          </Menu.Item>
+        </>
+      )}
+      <Menu.Divider />
+      <ContextMenu.ReloadConsoleItem />
+    </ContextMenu.Menu>
   );
 };
 

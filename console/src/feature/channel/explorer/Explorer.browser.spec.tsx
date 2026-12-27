@@ -48,11 +48,13 @@ import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
+import { View } from "@/platform/view";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
+  openSubmenu,
   renderLazy,
   resolveFocusedTab,
   type TestStore,
@@ -66,6 +68,10 @@ const { Content: Explorer } = Channel.Explorer.TAB;
 const REGISTRY = createRegistry();
 
 const openTask = vi.fn();
+
+const BINDINGS = Object.fromEntries(
+  View.COMMANDS.map(({ key, keys = [] }) => [key, keys]),
+);
 
 const CONNECTED: connection.Status = {
   ...connection.DEFAULT_STATUS,
@@ -104,6 +110,7 @@ const renderExplorer = async (
       shown == null
         ? { variant: "view", type: Channel.Explorer.TAB_TYPE }
         : { variant: "resource", resource: view.resourceID(shown.key) },
+    bindings: BINDINGS,
   });
   await renderLazy(
     <Synnax.TestProvider client={viewer} status={CONNECTED}>
@@ -381,6 +388,46 @@ describe("channel explorer", () => {
     });
   });
 
+  describe("heading menu", () => {
+    it("should select the channels of a group, then deselect them", async () => {
+      const { inner, outer, zulu, alpha } = await createGrouped();
+      const other = await createVirtualChannel(client);
+      await renderExplorer(await createViewOf("folder", [zulu, alpha, other]));
+      const name = `${outer.name}.${inner.name}`;
+      fireEvent.contextMenu(await findHeading(name, 2));
+      fireEvent.click(await screen.findByText("Select 2 channels"));
+      await screen.findByText("2 selected");
+      expect((await checkboxOf(zulu)).checked).toBe(true);
+      expect((await checkboxOf(other)).checked).toBe(false);
+      fireEvent.contextMenu(await findHeading(name, 2));
+      fireEvent.click(await screen.findByText("Deselect 2 channels"));
+      await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+    });
+
+    it("should close and open every group", async () => {
+      const { inner, outer, zulu, alpha } = await createGrouped();
+      const other = await createVirtualChannel(client);
+      await renderExplorer(await createViewOf("folder", [zulu, alpha, other]));
+      const name = `${outer.name}.${inner.name}`;
+      fireEvent.contextMenu(await findHeading(name, 2));
+      fireEvent.click(await screen.findByText("Collapse all"));
+      await waitFor(() => expect(listed()).toEqual([]));
+      fireEvent.contextMenu(await findHeading(name, 2));
+      fireEvent.click(await screen.findByText("Expand all"));
+      await waitFor(() => expect(listed()).toHaveLength(3));
+    });
+
+    it("should offer nothing that changes the channels or the device", async () => {
+      const ch = await createVirtualChannel(client);
+      const { device } = await createRead([[ch, "AIN0"]]);
+      await renderExplorer(await createViewOf("device", [ch]));
+      fireEvent.contextMenu(await findHeading(device.name, 1));
+      await screen.findByText("Select 1 channel");
+      for (const item of ["Delete", "Rename", "Move to folder"])
+        expect(screen.queryByText(item)).toBeNull();
+    });
+  });
+
   describe("group by device", () => {
     it("should list the channels of a device in the order of their ports", async () => {
       const [a, b, loose] = [
@@ -565,6 +612,58 @@ describe("channel explorer", () => {
       expect(tab.variant === "resource" ? tab.resource : null).toEqual(
         view.resourceID(shown.key),
       );
+    });
+
+    it("should act on every selected channel, those that are not drawn included", async () => {
+      const tok = uniqueToken();
+      const channels = await client.channels.create(
+        Array.from({ length: 80 }, (_, i) => ({
+          name: `many_${tok}_${i}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        })),
+      );
+      const folder = await createChannelGroup(client);
+      await renderExplorer(await createViewOf("none", channels));
+      const [first] = channels;
+      fireEvent.click(await checkboxOf(first));
+      await screen.findByText("1 selected");
+      fireEvent.contextMenu(await findLine(first));
+      fireEvent.click(await screen.findByText("Select all"));
+      await screen.findByText("80 selected");
+      expect(listed().length).toBeLessThan(80);
+      fireEvent.contextMenu(await findLine(first));
+      await screen.findByText("Move to folder");
+      const folders = await openSubmenu("Move to folder");
+      fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
+        target: { value: folder.name },
+      });
+      fireEvent.click(await within(folders).findByText(folder.name));
+      await waitFor(() => expect(screen.queryByText("Reload Console")).toBeNull());
+      await waitFor(async () => {
+        const moved = await client.channels.retrieve(channels.map(({ key }) => key));
+        expect(moved.filter((ch) => ch.group === folder.key)).toHaveLength(80);
+      });
+    });
+
+    it("should select every channel with Mod+A, and none with Escape", async () => {
+      const { zulu, alpha } = await createGrouped();
+      await renderExplorer(await createViewOf("folder", [zulu, alpha]));
+      await findLine(alpha);
+      fireEvent.keyDown(document.body, { key: "a", code: "KeyA", ctrlKey: true });
+      fireEvent.keyUp(document.body, { key: "a", code: "KeyA" });
+      await screen.findByText("2 selected");
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+    });
+
+    it("should clear the selection from its count", async () => {
+      const ch = await createVirtualChannel(client);
+      await renderExplorer(await createViewOf("none", [ch]));
+      fireEvent.click(await checkboxOf(ch));
+      fireEvent.click(await screen.findByText("1 selected"));
+      await waitFor(async () => expect((await checkboxOf(ch)).checked).toBe(false));
+      expect(screen.queryByText("1 selected")).toBeNull();
     });
 
     it("should drag every selected channel with the line", async () => {

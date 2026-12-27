@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Flux, Project, Synnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Flux, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
@@ -143,7 +143,7 @@ const FOLDER_TRIGGER_PROPS = {
   className: CSS.BE("channel-overview", "folder-trigger"),
 } as const;
 
-const REPLACED_ITEMS: MenuItemKey[] = ["open"];
+const REPLACED_ITEMS: MenuItemKey[] = ["open", "plot"];
 
 const MoreMenu = ({ ch }: Pick<PartProps, "ch">): ReactElement => {
   const { close } = Dialog.useContext();
@@ -188,8 +188,7 @@ const useRootName = ({ project }: channel.Channel): string => {
 
 /** The folder of the channel, on the line where the page of a range has its parents. */
 const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
-  const client = Synnax.use();
-  const handleError = Status.useErrorHandler();
+  const move = Channel.useMoveToFolder();
   const folder = PChannel.useFolder(ch);
   const root = useRootName(ch);
   if (!canEdit)
@@ -208,11 +207,8 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
     <div className={CSS.BE("channel-overview", "folder-select")}>
       <Channel.FolderSelect
         value={ch.group ?? undefined}
-        onChange={(next) =>
-          handleError(async () => {
-            await client?.channels.setGroup([ch.key], next ?? null);
-          }, `Failed to change the folder of ${ch.name}`)
-        }
+        onChange={(next) => move([ch], next)}
+        project={ch.project}
         triggerProps={FOLDER_TRIGGER_PROPS}
         noneLabel={root}
       />

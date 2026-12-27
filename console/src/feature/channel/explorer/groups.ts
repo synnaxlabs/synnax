@@ -46,7 +46,8 @@ export interface Heading {
   project?: string;
   /** The folder, device, or task of the group. A group of the rest has none. */
   id?: resource.ID;
-  count: number;
+  /** The lines of the group, those of a closed group included. */
+  lines: Line["key"][];
   open: boolean;
 }
 
@@ -258,10 +259,10 @@ export const arrange = (
     .sort((a, b) => GROUP_ORDER(a.group, b.group))
     .flatMap(({ group: { key, name, id, project: holder }, lines }) => {
       const open = term !== "" || !closed.has(key);
-      const heading: Heading = { key, name, id, count: lines.length, open };
+      if (grouping === "device" && id != null) lines.sort(ADDRESS_ORDER);
+      const heading: Heading = { key, name, id, lines: lines.map((l) => l.key), open };
       if ((named.get(name) ?? 0) > 1) heading.project = holder;
       if (!open) return [heading];
-      if (grouping === "device" && id != null) lines.sort(ADDRESS_ORDER);
       return [heading, ...lines];
     });
 };
