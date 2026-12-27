@@ -91,7 +91,7 @@ var _ = Describe("Status", func() {
 	It("Should name the channel of a Cesium error", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
 		output := calculate(ctx, "return %s * 2", base)
-		svc := openGated(ctx, cesium.ChannelError{
+		svc := openGated(cesium.ChannelError{
 			Key: uint32(base.Key()),
 			Err: errors.New("storage failed"),
 		})
@@ -273,7 +273,7 @@ var _ = Describe("Status", func() {
 			fail(d)
 			d.request.Close()
 			Expect(storedStatus(ctx, d.calc)).To(stepFailed)
-			openRequest(ctx, openService(ctx), d.calc)
+			openRequest(ctx, openService(), d.calc)
 			Expect(storedStatus(ctx, d.calc)).Error().To(MatchError(query.ErrNotFound))
 			writeGood(d)
 			Expect(written(d)).To(HaveExactElements(stepFailed))
