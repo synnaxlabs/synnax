@@ -269,15 +269,11 @@ func validateDevice(d Device) error {
 		)
 	case T7Ports:
 		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
-	case T8Ports:
-		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
-	}
-	t7, ok := d.Ports.Variant.(T7Ports)
-	switch {
-	case ok && t7.Mux80Attached:
-		refuseMux80AddressLines(v, t7)
-	case ok:
-		for _, port := range slices.Sorted(maps.Keys(t7.AnalogInput)) {
+		if p.Mux80Attached {
+			refuseMux80AddressLines(v, p)
+			break
+		}
+		for _, port := range slices.Sorted(maps.Keys(p.AnalogInput)) {
 			n, err := strconv.Atoi(strings.TrimPrefix(string(port), "AIN"))
 			v.Ternaryf(
 				"ports.analog_input",
@@ -286,6 +282,8 @@ func validateDevice(d Device) error {
 				port,
 			)
 		}
+	case T8Ports:
+		refuseSharedPins(v, nil, keys(p.DigitalInput), keys(p.DigitalOutput))
 	}
 	return v.Error()
 }
@@ -316,20 +314,16 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	return nil
 }
 
-// update applies change to the device stored under key and stores the result. A rename
-// or rack move updates the status, or writes a pending one when it is missing.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(Device) (Device, error),
-) error {
+// update applies acts to the device stored under key and stores the result. A rename or
+// rack move updates the status, or writes a pending one when it is missing.
+func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 	var prev, next Device
 	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Device](key)).
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
 			prev = *d
-			updated, err := change(*d)
+			updated, err := Reduce(*d, acts...)
 			if err != nil {
 				return nil, err
 			}

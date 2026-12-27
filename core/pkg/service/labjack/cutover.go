@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -225,13 +226,6 @@ func dropPorts(
 	}
 }
 
-func optional(k channel.Key) *channel.Key {
-	if k == 0 {
-		return nil
-	}
-	return &k
-}
-
 // modelPort is the type of the ports of one kind that a model has.
 type modelPort interface {
 	~string
@@ -273,7 +267,7 @@ func outputs[P modelPort](
 		}
 		out[P(port)] = channel.CommandStatePair{
 			Command: p.Command,
-			State:   optional(p.State),
+			State:   lo.EmptyableToPtr(p.State),
 		}
 	}
 	return out
@@ -430,29 +424,33 @@ func dropMissing(
 	d *device.Device,
 	exists func(channel.Key) (bool, error),
 ) (bool, error) {
-	var results [2]bool
-	var err error
 	switch p := d.Ports.Variant.(type) {
 	case device.T4Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T7Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T8Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	}
+	return false, nil
+}
+
+// dropOutputs removes each analog and digital output whose command channel does not
+// exist. It reports whether it removed one.
+func dropOutputs[A, D comparable](
+	analog map[A]channel.CommandStatePair,
+	digital map[D]channel.CommandStatePair,
+	exists func(channel.Key) (bool, error),
+) (bool, error) {
+	droppedAnalog, err := dropCommands(analog, exists)
 	if err != nil {
 		return false, err
 	}
-	return results[0] || results[1], nil
+	droppedDigital, err := dropCommands(digital, exists)
+	if err != nil {
+		return false, err
+	}
+	return droppedAnalog || droppedDigital, nil
 }
 
 func dropCommands[P comparable](
