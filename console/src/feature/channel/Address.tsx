@@ -34,7 +34,7 @@ export interface AddressProps extends Pick<
 /** Where a channel sits on its device. A long address gives up its start first. */
 export const Address = ({ address, ...rest }: AddressProps): ReactElement => (
   <span className={CSS.cls(CSS.B(B), isLong(address) && CSS.BM(B, "long"))}>
-    <Text.Text el="bdi" level="small" overflow="nowrap" {...rest}>
+    <Text.Text el="bdi" level="small" variant="numeric" overflow="nowrap" {...rest}>
       {address}
     </Text.Text>
   </span>
