@@ -11,6 +11,7 @@ package link_test
 
 import (
 	"io"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -49,7 +50,9 @@ var _ = Describe("Receiver", func() {
 		messages chan message
 		echoes   chan struct{}
 		deadline chan time.Time
-		receiver *link.Receiver[message]
+		// clockReads counts the reads of the uptime.
+		clockReads *atomic.Int64
+		receiver   *link.Receiver[message]
 	)
 	BeforeEach(func() {
 		messages = make(chan message, 10*maxHeld)
@@ -57,6 +60,8 @@ var _ = Describe("Receiver", func() {
 		deadline = make(chan time.Time)
 		// An echo request can still run when the next spec replaces the channels.
 		messages, echoes, deadline := messages, echoes, deadline
+		reads := &atomic.Int64{}
+		clockReads = reads
 		var now time.Duration
 		receiver = MustSucceed(link.NewReceiver(link.Config[message]{
 			Receive: func() (message, error) {
@@ -68,7 +73,10 @@ var _ = Describe("Receiver", func() {
 				return m, nil
 			},
 			RequestEcho: func() { echoes <- struct{}{} },
-			Uptime:      func() time.Duration { return now },
+			Uptime: func() time.Duration {
+				reads.Add(1)
+				return now
+			},
 			After: func(d time.Duration) <-chan time.Time {
 				Expect(d).To(Equal(maxHold))
 				return deadline
@@ -258,6 +266,8 @@ var _ = Describe("Receiver", func() {
 		expectNext(received{1, 0}, received{2, 0})
 		expectEnd()
 		Expect(echoes).To(BeEmpty())
+		By("Not reading the clock, which takes 2 µs on Linux")
+		Expect(clockReads.Load()).To(BeZero())
 	})
 
 	It(

@@ -175,8 +175,12 @@ func (r *Receiver[M]) receive() arrival[M] {
 }
 
 func (r *Receiver[M]) read() arrival[M] {
-	msg, err := r.cfg.Receive()
-	return arrival[M]{msg: msg, err: err, at: r.cfg.Uptime()}
+	var a arrival[M]
+	// Uptime is slow on Linux, and only a message with a sent time needs it.
+	if a.msg, a.err = r.cfg.Receive(); a.err == nil && a.msg.GetSent() != 0 {
+		a.at = r.cfg.Uptime()
+	}
+	return a
 }
 
 // take records an echo, and reports whether a is one.
