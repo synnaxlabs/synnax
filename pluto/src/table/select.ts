@@ -10,7 +10,7 @@
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type box, xy } from "@synnaxlabs/x";
-import { type RefObject, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { useDrag } from "@/table/drag";
 import {
@@ -122,8 +122,8 @@ export const useSelect = ({
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
-  // Where the block was, for when an edit, an undo, or another person removes it.
-  const cornerRef = useRef<xy.XY | null>(null);
+  // The last block that was selected, with the rows that held it.
+  const lastRef = useRef<{ block: Ends; rows: RowLayout[] } | null>(null);
   const pressedRef = useRef("");
 
   // The caller owns the selection and can change it, so a block with an end that is no
@@ -142,7 +142,6 @@ export const useSelect = ({
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
-    cornerRef.current = block == null ? null : cornerOf(rowsRef.current, block);
     onChange?.(cells);
   };
 
@@ -235,16 +234,25 @@ export const useSelect = ({
       ?.querySelector(`td[id="${cell}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-  // The cell now at the place of a block that is gone, or the nearest one at the end of
-  // the table.
+  // The cell now at the place of a block that an edit, an undo, or another person
+  // removed, or the nearest one at the end of the table.
   const removedAt = (): string | undefined => {
     const rows = rowsRef.current;
-    const at = cornerRef.current;
-    if (at == null || blockRef.current == null) return undefined;
-    if (cornerOf(rows, blockRef.current) != null) return undefined;
+    const last = lastRef.current;
+    if (last == null || cornerOf(rows, last.block) != null) return undefined;
+    const at = cornerOf(last.rows, last.block);
+    if (at == null) return undefined;
     const row = rows.at(Math.min(at.y, rows.length - 1));
     return row?.cells.at(Math.min(at.x, row.cells.length - 1));
   };
+
+  // The block moves with each edit above it, so its place follows the rows.
+  useLayoutEffect(() => {
+    const block = currentBlock();
+    if (block != null) lastRef.current = { block, rows };
+    // A block that is still in the table was cleared, not removed.
+    else if (removedAt() == null) lastRef.current = null;
+  }, [rows, selected]);
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
     if (!editable || isComposing(e.nativeEvent)) return;

@@ -989,6 +989,20 @@ describe("Table editing", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith([readout, name]);
     });
 
+    it("should leave the keys at the end when Delete removes a dropped row", async () => {
+      const { items } = await createChannels("_a");
+      const { onSelectionChange } = await setup({ items, confirmLosses: allow() });
+      const numbers = () => document.querySelectorAll('[id^="resizer-y-"]').length;
+      const before = numbers();
+      startDrag();
+      fireDragEvent(blank(), "drop", dragOver(blank()));
+      await expect.poll(numbers).toBe(before + 1);
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(numbers).toBe(before);
+      await userEvent.keyboard("{ArrowDown}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
+    });
+
     it("should show a name in one line in the column that it widens", async () => {
       // The widest letters, so a width that counts letters is too small.
       const { items, channels } = await createChannels(`_${"W".repeat(8)}`);

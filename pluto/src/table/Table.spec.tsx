@@ -1502,6 +1502,39 @@ describe("Table", () => {
       c.expectSelected("b1");
     });
 
+    it("should go on from the place that a row moved to before Delete", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.moveRow({ key: "r2", to: 2 }));
+      });
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a4");
+    });
+
+    it("should go on from the place of cells that the caller selected", async () => {
+      const c = await renderSelectable(["a2", "b2", "c2"]);
+      fireEvent.contextMenu(c.getByText("cell a2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a3");
+    });
+
+    it("should select nothing on an arrow key once cleared cells are removed", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      fireEvent.click(c.getByText("clear"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
+      await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("b2");
+    });
+
     it("should select nothing on an arrow key once Escape clears the cells", async () => {
       const c = await renderSelectable();
       fireEvent.click(c.getByText("cell b2"));
