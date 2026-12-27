@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -87,6 +88,62 @@ var _ = Describe("Writer", func() {
 
 	Describe("Create", func() {
 		Context("Multiple channels", func() {
+			It(
+				"Should give free keys to only the free channels of a batch",
+				func(ctx SpecContext) {
+					channels := make([]channel.Channel, 4)
+					for i := range channels {
+						channels[i] = channel.Channel{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+						}
+						if i%2 == 0 {
+							channels[i].RawKey, channels[i].Virtual = channel.FreeKey, true
+						}
+					}
+					names := lo.Map(channels, func(ch channel.Channel, _ int) string {
+						return ch.Name
+					})
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).CreateMany(ctx, &channels)
+					})).To(Succeed())
+					for i, ch := range channels {
+						Expect(ch.Name).To(Equal(names[i]))
+						Expect(ch.Key().Free()).To(Equal(i%2 == 0))
+						var held channel.Channel
+						Expect(svc.NewRetrieve().
+							Where(channel.MatchKeys(ch.Key())).
+							Entry(&held).
+							Exec(ctx, db)).To(Succeed())
+						Expect(held.Name).To(Equal(names[i]))
+					}
+					Expect(channels[2].Key()).To(Equal(channels[0].Key() + 1))
+					Expect(channels[3].Key()).To(Equal(channels[1].Key() + 1))
+				},
+			)
+			It("Should give no channel of a batch a key when the free keys are used up",
+				func(ctx SpecContext) {
+					dist := testutil.NewNode(ctx)
+					svc := openService(ctx, dist)
+					last := MustSucceed(dist.Channel.Allocate(ctx, 1, true))[0]
+					left := 1<<20 - 1 - int(last.LocalKey())
+					Expect(dist.Channel.Allocate(ctx, left, true)).To(HaveLen(left))
+					channels := []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
+						},
+					}
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).CreateMany(ctx, &channels)
+					})).To(MatchError(ContainSubstring("maximum number of channels")))
+					Expect(channels[0].Key()).To(BeZero())
+					Expect(channels[1].Key()).To(Equal(channel.FreeKey))
+				},
+			)
 			It("Should create multiple channels without error", func(ctx SpecContext) {
 				chs := []channel.Channel{
 					{
