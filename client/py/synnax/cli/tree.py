@@ -431,8 +431,15 @@ def _diff(line: tree.Line) -> list[str]:
 
 
 def _show_holders(client: Synnax, prompt: Prompt, plan: tree.Plan) -> None:
-    """Prints the records that hold a record that plan deletes."""
+    """Prints the records that hold a record that plan deletes, and the number of those
+    that keep a link to it.
+    """
     entries = plan.holders.entries
+    if plan.holders.kept > 0:
+        prompt.info(
+            "  Records that keep a link to a deleted one, which then shows nothing: "
+            f"{plan.holders.kept}"
+        )
     if len(entries) == 0:
         return
     names = {
