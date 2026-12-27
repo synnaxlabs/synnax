@@ -132,6 +132,23 @@ func (c *proofCore) backupTo(name string) string {
 	return dir
 }
 
+// ownRack returns the rack on which the Core itself reads and writes devices.
+func (c *proofCore) ownRack(ctx context.Context) (key rack.Key) {
+	GinkgoHelper()
+	Eventually(func(g Gomega) {
+		var tasks []task.Task
+		g.Expect(c.svc.Task.NewRetrieve().Entries(&tasks).Exec(ctx, c.node.DB)).
+			To(Succeed())
+		for _, t := range tasks {
+			if t.Type == "mqtt_scan" && t.Rack != nil {
+				key = *t.Rack
+			}
+		}
+		g.Expect(key).ToNot(BeZero())
+	}).WithTimeout(10 * time.Second).Should(Succeed())
+	return key
+}
+
 func (c *proofCore) channel(ctx context.Context, name string) channel.Channel {
 	GinkgoHelper()
 	var ch channel.Channel
@@ -298,7 +315,7 @@ var _ = Describe(
 			t := task.Task{
 				Name: name,
 				Type: mqtt.ReadTaskType,
-				Rack: new(c.svc.Rack.EmbeddedKey),
+				Rack: new(c.ownRack(ctx)),
 			}
 			Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := c.svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -346,17 +363,9 @@ var _ = Describe(
 			"by itself", func(ctx SpecContext) {
 			broker := startProofBroker()
 			a := startProofCore(filepath.Join(GinkgoT().TempDir(), "a"))
-			// The Driver reports the integrations of its rack, and no Driver runs here.
-			var own rack.Rack
-			racks := gorp.NewRetrieve[rack.Key, *rack.Rack]().Where(
-				gorp.MatchKeys[rack.Key, *rack.Rack](a.svc.Rack.EmbeddedKey),
-			)
-			Expect(gorp.BindValue(racks, &own).Exec(ctx, a.node.DB)).To(Succeed())
-			own.Integrations = []rack.Integration{mqttbroker.Integration}
-			Expect(gorp.WrapWriter[rack.Key, *rack.Rack](a.node.DB).Set(ctx, &own)).
-				To(Succeed())
+			own := a.ownRack(ctx)
 			pressure := channel.Channel{Name: "pressure", DataType: telem.Float64T}
-			dev := mqttbroker.Broker{Rack: a.svc.Rack.EmbeddedKey, Name: "Plant broker"}
+			dev := mqttbroker.Broker{Rack: own, Name: "Plant broker"}
 			dev.SetDefaults()
 			dev.Address.Host, dev.Address.Port = "127.0.0.1", new(uint16(broker.port))
 			Expect(a.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
