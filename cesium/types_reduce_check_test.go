@@ -67,7 +67,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 		func(
 			ctx SpecContext,
 			move func(context.Context, *cesium.Iterator) bool,
-			limit uint32,
+			limit int,
 			before, after telem.Series,
 			want ...telem.Series,
 		) {
@@ -75,7 +75,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 			i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:    (10 * s).Range(18 * s),
 				Channels:  []cesium.ChannelKey{data},
-				Reduction: limitTo(limit, telem.AggregationAverage),
+				Reduction: limitTo(uint32(limit), telem.AggregationAverage),
 			}))
 			Expect(move(ctx, i)).To(BeTrue())
 			Expect(i.Error()).To(Succeed())

@@ -275,12 +275,12 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			)
 			Expect(errs.sent()).To(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
-				MatchError(fmt.Sprintf(
+				MatchError(HavePrefix(fmt.Sprintf(
 					"sealed segment %d of channel %d, whose tail fails its check: %s",
 					id,
 					*key,
 					cause,
-				)),
+				))),
 			)))
 			expectWritten(ctx, len(sizes))
 		},
@@ -314,7 +314,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			[]int{short, twoBlocks},
 			&text,
 			int64(segment.BlockSize),
-			"TODO",
+			"read of the trailer of segment block 0: ",
 		),
 	)
 
