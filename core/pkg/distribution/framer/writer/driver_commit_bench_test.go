@@ -73,8 +73,8 @@ func BenchmarkDriverFast(b *testing.B) {
 	}
 }
 
-// openDiskNode opens a node on the OS file system.
-func openDiskNode(b *testing.B) testutil.Node {
+// openFastNode opens a node on the OS file system.
+func openFastNode(b *testing.B) testutil.Node {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	layer := xtestutil.MustSucceed(storage.OpenLayer(b.Context(), storage.LayerConfig{
@@ -97,9 +97,9 @@ func openDiskNode(b *testing.B) testutil.Node {
 	return dist
 }
 
-// relayWriter is one writer of the bench. The first sample of the first channel of a
+// fastWriter is one writer of the bench. The first sample of the first channel of a
 // frame is the place of the frame in due, sent, and received.
-type relayWriter struct {
+type fastWriter struct {
 	*writer.Writer
 	keys                channel.Keys
 	period              time.Duration
@@ -109,7 +109,7 @@ type relayWriter struct {
 	calls, took         []time.Duration
 }
 
-func (w *relayWriter) write(i int, at time.Time) error {
+func (w *fastWriter) write(i int, at time.Time) error {
 	stamps := make([]telem.TimeStamp, w.samples)
 	step := telem.TimeSpan(w.period) / telem.TimeSpan(w.samples)
 	for j := range stamps {
@@ -131,7 +131,7 @@ func (w *relayWriter) write(i int, at time.Time) error {
 	return err
 }
 
-func (w *relayWriter) commit() error {
+func (w *fastWriter) commit() error {
 	start := time.Now()
 	if _, authorized, err := w.Commit(); err != nil || !authorized {
 		return errors.Newf("commit failed: authorized=%t, err=%v", authorized, err)
@@ -143,7 +143,7 @@ func (w *relayWriter) commit() error {
 // run writes a frame each period from begin on. It takes every frame that is due as one
 // batch, and commits as confirm_due of the Driver does: once the frames since the last
 // commit reach a bound, or once commitInterval passes and the batch is empty.
-func (w *relayWriter) run(begin time.Time) error {
+func (w *fastWriter) run(begin time.Time) error {
 	at := func(i int) time.Time { return begin.Add(time.Duration(i) * w.period) }
 	confirmed, unconfirmed := begin, 0
 	commit := func() error {
@@ -193,7 +193,7 @@ func (w *relayWriter) run(begin time.Time) error {
 
 func benchDriverFast(b *testing.B, c driverCase) {
 	b.Helper()
-	dist := openDiskNode(b)
+	dist := openFastNode(b)
 	writers := c.writers
 	period, samples := c.shape()
 	channels := make([]channel.Channel, writers*dataChannels)
@@ -216,11 +216,11 @@ func benchDriverFast(b *testing.B, c driverCase) {
 	<-out.Outlet()
 
 	n := int(time.Duration(b.N) * time.Second / period)
-	ws := make([]*relayWriter, writers)
-	byKey := make(map[channel.Key]*relayWriter, writers)
+	ws := make([]*fastWriter, writers)
+	byKey := make(map[channel.Key]*fastWriter, writers)
 	for i := range ws {
 		own := keys[i*dataChannels : (i+1)*dataChannels]
-		ws[i] = &relayWriter{
+		ws[i] = &fastWriter{
 			Writer: xtestutil.MustSucceed(dist.Framer.OpenWriter(
 				b.Context(),
 				writer.Config{
@@ -300,7 +300,7 @@ const lateAfter = 50 * time.Millisecond
 // reportDriverFast reports the delays and the commit times of ws. The tail metric holds
 // the due delays of the last quarter of the writes, so a writer that falls behind has a
 // tail far above its due.
-func reportDriverFast(b *testing.B, ws []*relayWriter) {
+func reportDriverFast(b *testing.B, ws []*fastWriter) {
 	b.Helper()
 	var due, tail, call, commits []time.Duration
 	missed, late, frames := 0, 0, 0
@@ -330,15 +330,15 @@ func reportDriverFast(b *testing.B, ws []*relayWriter) {
 	b.ReportMetric(float64(missed), "missed")
 	b.ReportMetric(float64(late), "late")
 	b.ReportMetric(float64(len(commits))/float64(b.N), "commits/s")
-	reportPercentiles(b, "due", due)
-	reportPercentiles(b, "tail", tail)
-	reportPercentiles(b, "call", call)
-	reportPercentiles(b, "commit", commits)
+	reportFastPercentiles(b, "due", due)
+	reportFastPercentiles(b, "tail", tail)
+	reportFastPercentiles(b, "call", call)
+	reportFastPercentiles(b, "commit", commits)
 }
 
-// reportPercentiles reports the p50, p99, and p100 of took, or nothing when took is
+// reportFastPercentiles reports the p50, p99, and p100 of took, or nothing when took is
 // empty.
-func reportPercentiles(b *testing.B, name string, took []time.Duration) {
+func reportFastPercentiles(b *testing.B, name string, took []time.Duration) {
 	b.Helper()
 	if len(took) == 0 {
 		return
