@@ -541,6 +541,7 @@ var _ = Describe("Projects", Ordered, func() {
 			ctx SpecContext,
 			move tree.Edit,
 		) (planned impact.Plan, err error) {
+			GinkgoHelper()
 			pass := MustSucceed(svc.Prepare(ctx, move))
 			if planned, err = svc.Plan(
 				ctx, db, move, pass, impact.PlanOptions{},
@@ -718,7 +719,7 @@ var _ = Describe("Projects", Ordered, func() {
 			g := folderAt(ctx, stand3, UniqueChannelName())
 			calc := calculationIn(ctx, g, input.Name)
 			_, err := apply(ctx, svc.MoveToTier(nil, []group.Key{g.Key}, nil))
-			MustBeOK(errors.AsType[gorp.OwnerError](err))
+			Expect(MustBeOK(errors.AsType[gorp.OwnerError](err)).Links).To(HaveLen(1))
 			Expect(stored(ctx, calc.Output).Project).To(Equal(stand3))
 		})
 
@@ -760,7 +761,8 @@ var _ = Describe("Projects", Ordered, func() {
 				)
 				return err
 			})
-			MustBeOK(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 		})
 
 		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {

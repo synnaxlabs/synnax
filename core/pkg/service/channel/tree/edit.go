@@ -268,15 +268,7 @@ func (s *Service) MoveToTier(
 			return append(channel.ResourceIDsFromKeys(keys), folders...), err
 		},
 		paths: func(ctx context.Context, snap gorp.Snapshot) (*changes, error) {
-			folders, _, err := s.channelFolders(ctx, snap, groups)
-			if err != nil {
-				return nil, err
-			}
-			places := make(map[group.Key]place, len(folders))
-			for _, f := range folders {
-				places[f.Key] = place{project: lo.FromPtr(to)}.in(f.Name)
-			}
-			c, err := s.folderPaths(ctx, snap, places, nil)
+			c, err := s.topPaths(ctx, snap, groups, to)
 			if err != nil {
 				return nil, err
 			}
@@ -297,24 +289,11 @@ func (s *Service) MoveToTier(
 			); err != nil || len(groups) == 0 {
 				return err
 			}
-			folders, _, err := s.channelFolders(ctx, snap, groups)
-			if err != nil {
-				return err
-			}
-			for i := range folders {
-				folders[i].Parent = parent
-			}
 			arrivals, err := s.cfg.Channel.Arrivals(ctx, snap, keys, next)
 			if err != nil {
 				return err
 			}
-			return group.SiblingError(s.cfg.Group.CheckArrivals(
-				ctx,
-				snap,
-				append(arrivals, group.ArrivalsOf(folders...)...),
-				nil,
-				allowed,
-			))
+			return s.checkTop(ctx, snap, groups, parent, arrivals, allowed)
 		},
 		write: func(ctx context.Context, tx gorp.Tx, w channel.Writer) error {
 			if err := w.MoveToTop(ctx, to, keys...); err != nil {
@@ -323,6 +302,47 @@ func (s *Service) MoveToTier(
 			return s.cfg.Group.NewWriter(tx).SetParent(ctx, parent, groups...)
 		},
 	}
+}
+
+// topPaths returns the paths that change when the channel folders groups move to the
+// top of the project to, or of Global for nil.
+func (s *Service) topPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups []group.Key,
+	to *project.Key,
+) (*changes, error) {
+	folders, _, err := s.channelFolders(ctx, snap, groups)
+	if err != nil {
+		return nil, err
+	}
+	places := make(map[group.Key]place, len(folders))
+	for _, f := range folders {
+		places[f.Key] = place{project: lo.FromPtr(to)}.in(f.Name)
+	}
+	return s.folderPaths(ctx, snap, places, nil)
+}
+
+// checkTop returns the error of a move of the channel folders groups to the top of the
+// project parent, or of Global for nil, in one write with the channels in arrivals.
+func (s *Service) checkTop(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups []group.Key,
+	parent *resource.ID,
+	arrivals []group.Arrival,
+	allowed func(resource.ID) (bool, error),
+) error {
+	folders, _, err := s.channelFolders(ctx, snap, groups)
+	if err != nil {
+		return err
+	}
+	for i := range folders {
+		folders[i].Parent = parent
+	}
+	return group.SiblingError(s.cfg.Group.CheckArrivals(
+		ctx, snap, append(arrivals, group.ArrivalsOf(folders...)...), nil, allowed,
+	))
 }
 
 // Plan returns the plan of e, as seen by snap, with the picks of opts, and the token

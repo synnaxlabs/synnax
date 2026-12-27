@@ -150,7 +150,11 @@ var _ = Describe("NewErrorCodec", func() {
 				Reference:   "source",
 			}}}, false)
 			Expect(pld).To(Equal(errors.Payload{Type: typ, Data: data}))
-			MustBeOK(errors.AsType[gorp.OwnerError](codec.Decode(pld)))
+			decoded := codec.Decode(pld)
+			Expect(decoded).To(MatchError(data))
+			Expect(
+				MustBeOK(errors.AsType[gorp.OwnerError](decoded)).Links,
+			).To(BeEmpty())
 		},
 		Entry("of a global record", gorp.Target{},
 			"sy.validation.crossed_link.global",
