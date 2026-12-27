@@ -26,7 +26,7 @@ describe("Kafka.Task create", () => {
         deviceKey: dev.key,
       },
     );
-    expect(tsk.name).toMatch(/^Kafka read task/);
+    expect(tsk.name).toMatch(/^Kafka read task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 
@@ -51,7 +51,7 @@ describe("Kafka.Task create", () => {
       Kafka.Task.WRITE_SCHEMAS,
       { deviceKey: dev.key },
     );
-    expect(tsk.name).toMatch(/^Kafka write task/);
+    expect(tsk.name).toMatch(/^Kafka write task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 

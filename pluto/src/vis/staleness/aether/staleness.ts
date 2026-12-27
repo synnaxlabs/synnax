@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Synnax } from "@synnaxlabs/client";
-import type { theme } from "@synnaxlabs/lyra/theme";
-import { color, type destructor, TimeSpan } from "@synnaxlabs/x";
+import { type destructor, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -252,15 +251,5 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
     leaf.setState((p) => ({ ...p, received: false }));
   return next;
 };
-
-/**
- * Resolves the color that stale content renders in.
- * @param c - The configured staleness color. An absent color resolves to the theme's
- * warning shade.
- */
-export const resolveColor = (
-  c: color.Crude | undefined,
-  theme: theme.Theme,
-): color.Color => (c == null ? theme.colors.warning.m1 : color.construct(c));
 
 export const REGISTRY: aether.ComponentRegistry = { [Provider.TYPE]: Provider };

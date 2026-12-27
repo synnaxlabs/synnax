@@ -56,8 +56,7 @@ const builtinKindOf = (ref: schematic.symbol.BuiltinRef): string => {
 const kindNameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === "symbol")
     return config.spec.type === "builtin" ? builtinKindOf(config.spec) : CUSTOM_NAME;
-  if (config.variant === Node.GroupBox.VARIANT && config.wall != null)
-    return CONTAINER_NAME;
+  if (Node.GroupBox.isContainer(config)) return CONTAINER_NAME;
   return Node.resolveSpec(config.variant).name;
 };
 
@@ -139,9 +138,8 @@ export const takesStyle = (
   fitted = false,
 ): boolean => {
   if (field === "scale" && config.variant === "symbol") return scalable(config, fitted);
-  if (field === "jacketCoverage")
-    return config.variant === "tank" && config.jacketCoverage != null;
-  if (config.variant === "tank" && config.jacketCoverage != null)
+  if (field === "jacketCoverage") return Node.Tank.isJacket(config);
+  if (Node.Tank.isJacket(config))
     return (
       field !== "shape" &&
       field !== "heads" &&

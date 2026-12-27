@@ -14,11 +14,13 @@ import type { ReactElement } from "react";
 
 import { useCanvasArrange } from "@/feature/schematic/arrange";
 import { Category } from "@/feature/schematic/category";
-import { ARRANGE_COMMANDS, PROPERTIES_COMMANDS } from "@/feature/schematic/commands";
+import {
+  ARRANGE_COMMANDS,
+  type ArrangeCommand,
+  PROPERTIES_COMMANDS,
+} from "@/feature/schematic/commands";
 import { useClipboard } from "@/feature/schematic/properties";
 import { Session } from "@/session";
-
-type ArrangeCommand = keyof typeof ARRANGE_COMMANDS;
 
 const ENTRIES = record.keys(ARRANGE_COMMANDS);
 

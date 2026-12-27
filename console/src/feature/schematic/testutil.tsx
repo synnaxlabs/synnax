@@ -130,11 +130,11 @@ export const SchematicBench = ({ children }: PropsWithChildren): ReactElement =>
       <PSchematic.Schematic
         editable
         visible
-        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
-        onViewportChange={() => {}}
         onEditableChange={() => {}}
         viewportMode="select"
         onViewportModeChange={() => {}}
+        snap={{ disabled: true, mode: "partner" }}
+        onSnapChange={() => {}}
       >
         {children}
       </PSchematic.Schematic>

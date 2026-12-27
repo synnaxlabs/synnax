@@ -14,7 +14,6 @@ import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { definitionOf, minimumScale, scalable } from "@/schematic/node/builtins";
@@ -37,6 +36,7 @@ import {
 } from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
 import { Options } from "@/vis/options";
 
@@ -404,7 +404,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     lost: taken || deleted || staleIndicated || unknown,
   });
   const names = useNames(readout, entries);
-  const fitted = useFittedCoils().has(nodeKey);
+  const fitted = Coil.useFitted().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = minimumScale(config);
   const inside = definitionOf(config.spec)?.labelInside === true;
