@@ -94,12 +94,14 @@ if not projects:
     raise ValueError("No project matches Engine test")
 client.projects.export(projects[0].key, "engine-test.zip")
 
-copy = client.projects.import_("engine-test.zip")
+copy = client.projects.import_("engine-test.zip", rename_if_taken=True)
 print(copy.name)
 ```
 
 `export` writes the project to the file. The path must end in `.zip`. `import_` creates
-a new project from the file and returns it.
+a new project from the file and returns it. When a project has the name, the import
+fails. With `rename_if_taken=True`, the import adds a number to the name, such as
+`Engine test (1)`.
 
   </Fragment>
 
@@ -115,11 +117,15 @@ const stream = await client.projects.export(project.key, { encoding: "JSON" });
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
 
 const bundle = new Uint8Array(await readFile(file));
-const copy = await client.projects.import(bundle, { filename: file });
+const copy = await client.projects.import(bundle, {
+  filename: file,
+  renameIfTaken: true,
+});
 ```
 
 `export` returns the project as a stream of bytes. `import` creates a new project from
-the bytes and returns it.
+the bytes and returns it. When a project has the name, the import fails. With
+`renameIfTaken: true`, the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
