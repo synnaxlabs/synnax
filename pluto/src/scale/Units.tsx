@@ -19,7 +19,7 @@ export interface UnitsProps {
 export const Units = ({
   scale: { inputUnit, outputUnit },
 }: UnitsProps): ReactElement => (
-  <Text.Text el="span" level="small" color={9}>
+  <Text.Text level="small" color={9}>
     {[inputUnit, outputUnit].filter((unit) => unit !== "").join(" → ")}
   </Text.Text>
 );

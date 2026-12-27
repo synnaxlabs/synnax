@@ -153,6 +153,9 @@ export const DateTime = ({
     (wholeDays
       ? stamp?.toString("ISODate", "local")
       : stamp?.toPreciseString("local")) ?? "";
+  // A whole day is a date on record, so it always says its year.
+  const nameDay = (day: TimeStamp, now: TimeStamp): string =>
+    wholeDays ? TelemText.formatDate(day) : TelemText.describeDay(day, now);
   const parentStart = parent?.start;
   const language = useLanguage();
   const today = useNow(TelemText.nextMidnight);
@@ -223,7 +226,7 @@ export const DateTime = ({
       <>
         {showDay && (
           <span className={CSS.BE("datetime", "day")}>
-            {TelemText.describeDay(stamp, today)}
+            {nameDay(stamp, today)}
           </span>
         )}
         {!wholeDays && <span>{TelemText.formatTime(stamp, resolution)}</span>}
@@ -273,7 +276,7 @@ export const DateTime = ({
           <>
             <span>
               <span className={CSS.BE("datetime", "day")}>
-                {TelemText.describeDay(candidate, now)}
+                {nameDay(candidate, now)}
               </span>{" "}
               {!wholeDays && TelemText.formatTime(candidate)}
             </span>

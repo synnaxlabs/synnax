@@ -25,6 +25,10 @@ describe("describeDay", () => {
       "Jul 19, 2025",
     );
   });
+
+  it("should show the year with no current time", () => {
+    expect(Telem.Text.formatDate(NOW)).toBe("Aug 23, 2026");
+  });
 });
 
 describe("formatDate", () => {

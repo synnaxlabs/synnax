@@ -9,6 +9,7 @@
 
 import type { scale } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
 const nextHour = (now: TimeStamp): TimeStamp => now.add(TimeSpan.HOUR);
@@ -23,13 +24,5 @@ export interface Due {
 export const useDue = (s?: Pick<scale.Scale, "due">): Due | null => {
   const now = useNow(nextHour);
   if (s?.due == null) return null;
-  return { overdue: s.due.before(now), date: day(s.due) };
+  return { overdue: s.due.before(now), date: Telem.Text.formatDate(s.due) };
 };
-
-/** @returns the local day of a time, as "Mar 3, 2027". */
-export const day = (time: TimeStamp): string =>
-  time.date().toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });

@@ -42,13 +42,13 @@ const localMidnight = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /**
- * The local date of `ts`: `Aug 21`, with the year appended only when it differs from
- * the year of `now`.
+ * The local date of `ts`: `Aug 21, 2026`, or `Aug 21` when `now` is given and in the
+ * same year.
  */
-export const formatDate = (ts: CrudeTimeStamp, now: CrudeTimeStamp): string => {
+export const formatDate = (ts: CrudeTimeStamp, now?: CrudeTimeStamp): string => {
   const stamp = toLocal(ts);
-  const format =
-    stamp.localYear === toLocal(now).localYear ? DATE_FORMAT : YEAR_DATE_FORMAT;
+  const sameYear = now != null && stamp.localYear === toLocal(now).localYear;
+  const format = sameYear ? DATE_FORMAT : YEAR_DATE_FORMAT;
   return format.format(stamp.date());
 };
 

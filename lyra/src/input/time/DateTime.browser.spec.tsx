@@ -612,6 +612,19 @@ describe("Input.DateTime", () => {
       expect(open(container).value).toBe("2026-08-23");
     });
 
+    it("should show the year of a day of this year", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 7, 23, 14, 5));
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+        );
+        expect(container.textContent).toContain("2026");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should commit the start of the local day of a typed instant", () => {
       const onChange = vi.fn();
       const { container } = render(
