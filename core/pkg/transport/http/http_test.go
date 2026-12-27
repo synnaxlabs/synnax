@@ -710,6 +710,7 @@ var _ = Describe("HTTP", func() {
 				srv := httptest.NewServer(app)
 				DeferCleanup(srv.Close)
 				headers := http.Header{}
+				headers.Set("Content-Type", "application/json")
 				if tk := token(); tk != "" {
 					headers.Set("Authorization", "Bearer "+tk)
 				}

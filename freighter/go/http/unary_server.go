@@ -360,7 +360,6 @@ func (s *unaryServer[RQ, RS]) stream(
 		return
 	}
 	if !bounded.started {
-		w.Header().Del(headerContentEncoding)
 		writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 		return
 	}
@@ -377,6 +376,7 @@ func writeHTTPError(
 ) {
 	w.Header().Set(headerContentType, json.Codec.ContentType())
 	w.Header().Del(headerContentLength)
+	w.Header().Del(headerContentEncoding)
 	w.WriteHeader(nethttp.StatusBadRequest)
 	if err := json.Codec.EncodeStream(w, fErr); err != nil {
 		ins.L.Debug("failed to write error response", zap.Error(err))

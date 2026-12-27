@@ -27,7 +27,7 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 	mux, kind := newMux(lis), connKindPlain
 	if !*s.Security.Insecure {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
-		kind = connKindTaken
+		kind = connKindNoHandshake
 	}
 	s.startBranches(sCtx, s.Listeners[0], mux, kind)
 	sCtx.Go(func(context.Context) error {

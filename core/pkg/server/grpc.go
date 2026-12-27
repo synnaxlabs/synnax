@@ -120,7 +120,7 @@ func (g *GRPCBranch) Serve(ctx BranchContext) error {
 	if *ctx.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
-	} else if ctx.Plain {
+	} else if ctx.NoHandshake {
 		lis = plainListener{Listener: lis}
 	}
 	served := make(chan error, 1)

@@ -47,7 +47,7 @@ func (s *Server) servePlainLoopback(sCtx signal.Context, l Listener, root cmux.C
 		fromLoopback(cmux.HTTP1Fast()),
 		fromLoopback(cmux.HTTP2()),
 	))
-	s.startBranches(sCtx, l, mux, connKindTaken)
+	s.startBranches(sCtx, l, mux, connKindNoHandshake)
 	sCtx.Go(func(context.Context) error {
 		return filterCloserError(mux.Serve())
 	},
@@ -69,7 +69,7 @@ func fromLoopback(m cmux.Matcher) cmux.MatchWriter {
 	}
 }
 
-// plainListener marks each connection that a Branch gets with Plain set, so that
+// plainListener marks each connection that a Branch gets with NoHandshake set, so that
 // plainCredentials can tell them from every other connection.
 type plainListener struct{ net.Listener }
 
@@ -84,9 +84,9 @@ func (l plainListener) Accept() (net.Conn, error) {
 
 type plainConn struct{ net.Conn }
 
-// plainCredentials are the credentials of a gRPC server that serves TLS. They
-// accept a connection without TLS only when plainListener marked it, and report
-// it as one with no security. MuxCredentials refuses every other one.
+// plainCredentials are the credentials of a gRPC server that serves TLS. They accept a
+// connection without TLS only when plainListener marked it, and report it as one with
+// no security. MuxCredentials refuses every other one.
 type plainCredentials struct{ *fgrpc.MuxCredentials }
 
 var _ credentials.TransportCredentials = plainCredentials{}

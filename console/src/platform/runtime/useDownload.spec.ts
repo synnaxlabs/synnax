@@ -39,18 +39,39 @@ import {
 const saveMock = vi.mocked(save);
 const writeFileMock = vi.mocked(writeFile);
 
-const createStream = (
-  hooks: { onCancel?: () => void } = {},
-): ReadableStream<Uint8Array> =>
-  new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new Uint8Array([1, 2, 3]));
-      controller.close();
+const BYTES = new Uint8Array([1, 2, 3]);
+
+const createStream = (): ReadableStream<Uint8Array> => Runtime.toStream(BYTES);
+
+/** A stream that fails when nobody reads it for timeout milliseconds, as the Core's. */
+const createImpatientStream = (timeout: number): ReadableStream<Uint8Array> => {
+  let deadline: ReturnType<typeof setTimeout>;
+  return new ReadableStream<Uint8Array>(
+    {
+      start: (controller) => {
+        deadline = setTimeout(() => controller.error(new Error("cut off")), timeout);
+      },
+      pull: (controller) => {
+        clearTimeout(deadline);
+        controller.enqueue(BYTES);
+        controller.close();
+      },
     },
-    cancel() {
-      hooks.onCancel?.();
+    { highWaterMark: 0 },
+  );
+};
+
+/** A stream that fails after its first bytes. */
+const createCutOffStream = (): ReadableStream<Uint8Array> => {
+  let sent = false;
+  return new ReadableStream<Uint8Array>({
+    pull: (controller) => {
+      if (sent) controller.error(new Error("cut off"));
+      else controller.enqueue(BYTES);
+      sent = true;
     },
   });
+};
 
 const renderDownload = async () =>
   await renderHookWithConsole(() => ({
@@ -82,7 +103,7 @@ describe("Runtime.useDownload", () => {
       const { result } = await renderDownload();
       await act(async () => {
         await result.current.download({
-          stream: createStream(),
+          open: async () => createStream(),
           name: "data",
           extension: "csv",
           onDownloadStart,
@@ -118,55 +139,89 @@ describe("Runtime.useDownload", () => {
       );
     });
 
-    it("should cancel the stream and stay silent when the user aborts", async () => {
-      let cancelled = false;
+    it("should request nothing and stay silent when the user aborts", async () => {
+      const open = vi.fn(async () => createStream());
       installSaveFilePicker(
         vi.fn().mockRejectedValue(new DOMException("aborted", "AbortError")),
       );
       const { result } = await renderDownload();
       await act(async () => {
-        await result.current.download({
-          stream: createStream({ onCancel: () => (cancelled = true) }),
-          name: "data",
-          extension: "csv",
-        });
+        await result.current.download({ open, name: "data", extension: "csv" });
       });
-      expect(cancelled).toBe(true);
+      expect(open).not.toHaveBeenCalled();
       expect(result.current.notifications.statuses).toHaveLength(0);
     });
 
-    it("should cancel the stream and rethrow non-abort picker errors", async () => {
+    it("should request nothing and rethrow non-abort picker errors", async () => {
       installSaveFilePicker(vi.fn().mockRejectedValue(new Error("disk on fire")));
-      let cancelled = false;
+      const open = vi.fn(async () => createStream());
       const { result } = await renderDownload();
       await act(async () => {
         await expect(
-          result.current.download({
-            stream: createStream({ onCancel: () => (cancelled = true) }),
-            name: "data",
-            extension: "csv",
-          }),
+          result.current.download({ open, name: "data", extension: "csv" }),
         ).rejects.toThrow("disk on fire");
       });
-      expect(cancelled).toBe(true);
+      expect(open).not.toHaveBeenCalled();
     });
 
-    it("should cancel the stream when opening the file for writing fails", async () => {
+    it("should save the whole file when the dialog outlasts the deadline of the Core", async () => {
+      const picked = Promise.withResolvers<FileSystemFileHandle>();
+      installSaveFilePicker(vi.fn(() => picked.promise));
+      const saved: Uint8Array[] = [];
+      const writable = new WritableStream<Uint8Array>({
+        write: (chunk) => void saved.push(chunk),
+      });
+      const { result } = await renderDownload();
+      await act(async () => {
+        const done = result.current.download({
+          open: async () => createImpatientStream(20),
+          name: "data",
+          extension: "csv",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        picked.resolve(fakeSaveFileHandle("chosen.csv", writable));
+        await done;
+      });
+      expect(saved).toEqual([BYTES]);
+    });
+
+    it.each([
+      [
+        "the Core refuses the request",
+        async () => await Promise.reject(new Error("access denied")),
+        "access denied",
+      ],
+      ["the Core cuts off the stream", async () => createCutOffStream(), "cut off"],
+    ])("should say that the file is empty when %s", async (_, open, cause) => {
+      const aborted = vi.fn();
+      const writable = new WritableStream<Uint8Array>({ abort: aborted });
+      installSaveFilePicker(
+        vi.fn().mockResolvedValue(fakeSaveFileHandle("chosen.csv", writable)),
+      );
+      const { result } = await renderDownload();
+      await act(async () => {
+        await expect(
+          result.current.download({ open, name: "data", extension: "csv" }),
+        ).rejects.toMatchObject({
+          message: "`chosen.csv` is empty, because the download failed",
+          cause: { message: cause },
+        });
+      });
+      expect(aborted).toHaveBeenCalledTimes(1);
+    });
+
+    it("should request nothing when the file does not open for writing", async () => {
       const handle = fakeSaveFileHandle("chosen.csv");
       vi.spyOn(handle, "createWritable").mockRejectedValue(new Error("denied"));
       installSaveFilePicker(vi.fn().mockResolvedValue(handle));
-      let cancelled = false;
+      const open = vi.fn(async () => createStream());
       const { result } = await renderDownload();
       await act(async () => {
         await expect(
-          result.current.download({
-            stream: createStream({ onCancel: () => (cancelled = true) }),
-            name: "data",
-            extension: "csv",
-          }),
-        ).rejects.toThrow("denied");
+          result.current.download({ open, name: "data", extension: "csv" }),
+        ).rejects.toMatchObject({ cause: { message: "denied" } });
       });
-      expect(cancelled).toBe(true);
+      expect(open).not.toHaveBeenCalled();
     });
   });
 
@@ -178,7 +233,7 @@ describe("Runtime.useDownload", () => {
       const stream = createStream();
       await act(async () => {
         await result.current.download({
-          stream,
+          open: async () => stream,
           name: "data",
           extension: "csv",
         });
@@ -221,7 +276,7 @@ describe("Runtime.useDownload", () => {
       saveMock.mockResolvedValue("/home/user/new_ group_.zip");
       await act(async () => {
         await result.current.download({
-          stream: createStream(),
+          open: async () => createStream(),
           name: "new: group?",
           extension: "zip",
         });
@@ -233,19 +288,57 @@ describe("Runtime.useDownload", () => {
       });
     });
 
-    it("should cancel the stream when the save dialog is dismissed", async () => {
+    it("should say that the file may be incomplete when the write fails", async () => {
+      const { result } = await renderDownload();
+      mocks.engine = "tauri";
+      saveMock.mockResolvedValue("/home/user/data.csv");
+      writeFileMock.mockRejectedValue("no space left on device");
+      const canceled = vi.fn();
+      const stream = new ReadableStream<Uint8Array>({ cancel: canceled });
+      await act(async () => {
+        await expect(
+          result.current.download({
+            open: async () => stream,
+            name: "data",
+            extension: "csv",
+          }),
+        ).rejects.toMatchObject({
+          message:
+            "`/home/user/data.csv` may be incomplete, because the download failed",
+          cause: { message: '"no space left on device"' },
+        });
+      });
+      expect(canceled).toHaveBeenCalledTimes(1);
+      const { statuses } = result.current.notifications;
+      expect(statuses.map(({ message }) => message)).toEqual(["Downloading file"]);
+    });
+
+    it("should not write the file when the Core refuses the request", async () => {
+      const { result } = await renderDownload();
+      mocks.engine = "tauri";
+      saveMock.mockResolvedValue("/home/user/data.csv");
+      await act(async () => {
+        await expect(
+          result.current.download({
+            open: async () => await Promise.reject(new Error("access denied")),
+            name: "data",
+            extension: "csv",
+          }),
+        ).rejects.toThrow("access denied");
+      });
+      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(result.current.notifications.statuses).toHaveLength(0);
+    });
+
+    it("should request nothing when the save dialog is dismissed", async () => {
       const { result } = await renderDownload();
       mocks.engine = "tauri";
       saveMock.mockResolvedValue(null);
-      let cancelled = false;
+      const open = vi.fn(async () => createStream());
       await act(async () => {
-        await result.current.download({
-          stream: createStream({ onCancel: () => (cancelled = true) }),
-          name: "data",
-          extension: "csv",
-        });
+        await result.current.download({ open, name: "data", extension: "csv" });
       });
-      expect(cancelled).toBe(true);
+      expect(open).not.toHaveBeenCalled();
       expect(writeFileMock).not.toHaveBeenCalled();
       expect(result.current.notifications.statuses).toHaveLength(0);
     });
@@ -256,7 +349,7 @@ describe("Runtime.useDownload", () => {
       const { result } = await renderDownload();
       await act(async () => {
         await result.current.download({
-          stream: createStream(),
+          open: async () => createStream(),
           name: "data",
           extension: "csv",
         });

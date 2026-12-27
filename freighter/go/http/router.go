@@ -116,9 +116,9 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	}, nil
 }
 
-// Router collects unary, stream, and raw servers and serves them as one
-// http.Handler. Run owns the WebSocket streams and the raw calls, which net/http
-// does not track once a handler hijacks their connection.
+// Router collects unary, stream, and raw servers and serves them as one http.Handler.
+// Run owns the WebSocket streams and the raw calls, which net/http does not track after
+// a handler hijacks their connection.
 type Router struct {
 	cfg   RouterConfig
 	guard lifetime.Guard
@@ -127,7 +127,7 @@ type Router struct {
 	// ended closes when Run returns, so that a stream that opens after it fails.
 	ended chan struct{}
 	// transports holds every server registered with the router, and patterns the
-	// method and path of each.
+	// pattern of each.
 	transports []freighter.Transport
 	patterns   []string
 	mux        *http.ServeMux
@@ -165,11 +165,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(w, req)
 }
 
-// Run runs each stream and each raw call of the router in its own goroutine
-// on a child of ctx, until ctx ends. A stream that opens before Run starts waits for
-// it. When ctx ends, Run ends every stream, waits for its handler to return, and
-// returns nil. A stream that opens after that fails. Run returns an error when it runs
-// a second time.
+// Run runs each stream and each raw call of the router in its own goroutine on a child
+// of ctx, until ctx ends. A stream that opens before Run starts waits for it. When ctx
+// ends, Run ends every stream, waits for its handler to return, and returns nil. A
+// stream that opens after that fails. Run returns an error when it runs a second time.
 func (r *Router) Run(ctx context.Context) error {
 	if err := r.guard.Begin(); err != nil {
 		return err
@@ -222,8 +221,8 @@ func (r *Router) serveStream(
 	return nil
 }
 
-// Report implements freighter.Transport. Its "routes" entry lists the method and path
-// of each route, in registration order.
+// Report implements freighter.Transport. Its "routes" entry lists the pattern of each
+// route in registration order. The pattern of a raw server can have no method.
 func (r *Router) Report() alamos.Report {
 	return alamos.Report{"routes": slices.Clone(r.patterns)}
 }

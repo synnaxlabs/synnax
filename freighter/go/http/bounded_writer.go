@@ -30,6 +30,8 @@ type boundedWriter struct {
 	deadline time.Duration
 	// started is true once the response can have reached the client in part.
 	started bool
+	// hijacked is true once the connection belongs to the handler.
+	hijacked bool
 }
 
 // Unwrap returns the writer under w, for http.ResponseController.
@@ -69,7 +71,9 @@ func (w *boundedWriter) FlushError() error {
 // Hijack implements http.Hijacker.
 func (w *boundedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := nethttp.NewResponseController(w.ResponseWriter).Hijack()
-	w.started = w.started || err == nil
+	if err == nil {
+		w.started, w.hijacked = true, true
+	}
 	return conn, rw, err
 }
 
@@ -87,8 +91,12 @@ func (w *boundedWriter) bound(write func() error) error {
 }
 
 // finish bounds the last write of net/http, which sends what it still buffers after the
-// handler returns. net/http clears the deadline before the next request.
+// handler returns. net/http clears the deadline before the next request. A hijacked
+// connection belongs to the handler, so finish leaves it alone.
 func (w *boundedWriter) finish() error {
+	if w.hijacked {
+		return nil
+	}
 	return w.setDeadline(time.Now().Add(w.deadline))
 }
 

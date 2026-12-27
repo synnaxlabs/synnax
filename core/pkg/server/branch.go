@@ -31,10 +31,10 @@ type BranchContext struct {
 	// TLS is the TLS configuration of the Listener the branch serves. It is nil in
 	// insecure mode.
 	TLS *tls.Config
-	// Plain is true when Lis accepts the connections that a Core that serves TLS takes
-	// without a handshake: see the PlainLoopback of Listener and the Connections of
-	// Config.
-	Plain bool
+	// NoHandshake is true when Lis accepts the connections that a Core that serves TLS
+	// takes without a handshake: see the PlainLoopback of Listener and the Connections
+	// of Config.
+	NoHandshake bool
 	// Debug is a flag to enable debugging endpoints and utilities.
 	Debug bool
 	// FaultGuard checks each panic that the branch recovers from a request handler.
@@ -73,9 +73,9 @@ const (
 	connKindTLS connKind = iota + 1
 	// connKindPlain is a connection without TLS.
 	connKindPlain
-	// connKindTaken is a connection that the server takes without a handshake although
-	// it uses TLS.
-	connKindTaken
+	// connKindNoHandshake is a connection that the server takes without a handshake
+	// although it uses TLS.
+	connKindNoHandshake
 )
 
 // serves returns true if a server that runs in insecure mode or not serves the Branch
@@ -88,7 +88,7 @@ func (r RoutingPolicy) serves(insecure bool, kind connKind) bool {
 	case !insecure && kind == connKindPlain:
 		return r == RoutingPolicyServeOnInsecureIfSecure ||
 			r == RoutingPolicyServeAlwaysPreferInsecure
-	case !insecure && kind == connKindTaken:
+	case !insecure && kind == connKindNoHandshake:
 		return r == RoutingPolicyServeAlwaysPreferSecure ||
 			r == RoutingPolicyServeAlwaysPreferInsecure
 	case insecure && kind == connKindPlain:
