@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -32,7 +33,7 @@ const ADDRESS = { host: "localhost", port: 502 };
 describe("Modbus server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "modbus-server-test" });
-  const create = async (name = "PLC"): Promise<modbus.server.Server> =>
+  const create = async (name = uniqueName("PLC")): Promise<modbus.server.Server> =>
     await client.modbus.servers.create({
       rack: rack.key,
       name,
@@ -55,37 +56,39 @@ describe("Modbus server", async () => {
     });
 
     it("should create several servers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const servers = await client.modbus.servers.create([
         {
           rack: rack.key,
-          name: "A",
+          name: a,
           connection: { transport: "tcp", address: ADDRESS },
         },
         {
           rack: rack.key,
-          name: "B",
+          name: b,
           connection: { transport: "rtu", serialPort: "/dev/ttyUSB0" },
         },
       ]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.modbus.servers.create(
         {
           key,
           rack: rack.key,
-          name: "PLC",
+          name: uniqueName("PLC"),
           connection: { transport: "tcp", address: ADDRESS },
         },
         { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
       );
-      const renamed = client.modbus.servers.dispatch(key, rename("Right after"));
+      const renamed = client.modbus.servers.dispatch(key, rename(name));
       await created;
       await renamed;
       const retrieved = await client.modbus.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a missing rack", async () => {
@@ -228,23 +231,25 @@ describe("Modbus server", async () => {
 
   describe("dispatch", () => {
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
-      await client.modbus.servers.dispatch(s.key, rename("Renamed"));
+      await client.modbus.servers.dispatch(s.key, rename(name));
       await client.modbus.servers.dispatch(
         s.key,
         modbus.server.set({ path: ["connection", "unit_id"], value: 7 }),
       );
       const retrieved = await client.modbus.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.connection).toMatchObject({ transport: "tcp", unitId: 7 });
     });
 
     it("should apply the actions to the cached server before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.modbus.servers.retrieve({ key: s.key });
-      const sent = client.modbus.servers.dispatch(s.key, rename("Pending"));
+      const sent = client.modbus.servers.dispatch(s.key, rename(name));
       expect(expectLive(client.modbus.servers.watch(s.key).getCached()).name).toBe(
-        "Pending",
+        name,
       );
       await sent;
     });
@@ -307,13 +312,14 @@ describe("Modbus server", async () => {
     });
 
     it("should receive a server another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.modbus.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
       const stop = other.modbus.servers.onSet((server) => seen.push(server.name));
-      await client.modbus.servers.dispatch(s.key, rename("Streamed"));
-      await expect.poll(() => seen).toContain("Streamed");
+      await client.modbus.servers.dispatch(s.key, rename(name));
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 

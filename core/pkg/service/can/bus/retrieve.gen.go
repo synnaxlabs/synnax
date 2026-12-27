@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
@@ -45,6 +46,7 @@ type indexes struct {
 	readsChannels *gorp.KeyReference[Key, *Bus, channel.Key]
 	writesChannel *gorp.KeyReference[Key, *Bus, channel.Key]
 	search        *gorp.SearchIndex[Key, *Bus]
+	sibling       *gorp.UniqueIndex[Key, *Bus, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -206,6 +208,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Bus records.
+func siblingOf(e *Bus) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Bus],
+) group.NamedTable[Key, *Bus] {
+	return group.NamedTable[Key, *Bus]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Bus, name string) { e.Name = name },
 	}
 }
 
@@ -215,6 +240,7 @@ func (i indexes) all() []gorp.Index[Key, *Bus] {
 	return []gorp.Index[Key, *Bus]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

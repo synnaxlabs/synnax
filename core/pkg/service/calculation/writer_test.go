@@ -75,10 +75,8 @@ var _ = Describe("Writer", func() {
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           node.DB,
-			Channel:      channels,
-			Framer:       node.Framer,
-			ErrorHandler: func(err error) { Fail(err.Error()) },
+			DB:      node.DB,
+			Channel: channels,
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 	})

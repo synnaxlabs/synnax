@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -30,7 +31,7 @@ const other = createTestClient();
 describe("Serial port", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "serial-port-test" });
-  const createNew = (name = "Scale"): serial.port.New => ({
+  const createNew = (name = uniqueName("Scale")): serial.port.New => ({
     rack: rack.key,
     name,
     path: "/dev/ttyUSB0",
@@ -83,11 +84,13 @@ describe("Serial port", async () => {
     });
 
     it("should create several ports", async () => {
-      const ports = await client.serial.ports.create([createNew("A"), createNew("B")]);
-      expect(ports.map((s) => s.name)).toEqual(["A", "B"]);
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
+      const ports = await client.serial.ports.create([createNew(a), createNew(b)]);
+      expect(ports.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.serial.ports.create(
         { ...createNew(), key },
@@ -95,12 +98,12 @@ describe("Serial port", async () => {
       );
       const renamed = client.serial.ports.dispatch(
         key,
-        serial.port.set({ path: ["name"], value: "Right after" }),
+        serial.port.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.serial.ports.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another port holds", async () => {
@@ -216,15 +219,14 @@ describe("Serial port", async () => {
 
   describe("dispatch", () => {
     it("should apply the actions to the cached port before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.serial.ports.retrieve({ key: s.key });
       const sent = client.serial.ports.dispatch(
         s.key,
-        serial.port.set({ path: ["name"], value: "Pending" }),
+        serial.port.set({ path: ["name"], value: name }),
       );
-      expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(
-        "Pending",
-      );
+      expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(name);
       await sent;
     });
 
@@ -255,13 +257,14 @@ describe("Serial port", async () => {
     });
 
     it("should apply the actions and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.serial.ports.dispatch(s.key, [
-        serial.port.set({ path: ["name"], value: "Renamed" }),
+        serial.port.set({ path: ["name"], value: name }),
         serial.port.set({ path: ["line", "baud_rate"], value: 115200 }),
       ]);
       const retrieved = await client.serial.ports.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.line.baudRate).toBe(115200);
       expect(retrieved.path).toBe("/dev/ttyUSB0");
       expect(retrieved.rack).toBe(rack.key);
@@ -298,6 +301,7 @@ describe("Serial port", async () => {
     });
 
     it("should receive a port another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.serial.ports.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -305,9 +309,9 @@ describe("Serial port", async () => {
       const stop = other.serial.ports.onSet((port) => seen.push(port.name));
       await client.serial.ports.dispatch(
         s.key,
-        serial.port.set({ path: ["name"], value: "Streamed" }),
+        serial.port.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Streamed");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 

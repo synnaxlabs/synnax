@@ -121,7 +121,6 @@ var _ = Describe("Calculator", Ordered, func() {
 				calculation.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
-					Framer:  node.Framer,
 				},
 			)),
 		}
