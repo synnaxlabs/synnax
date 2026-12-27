@@ -78,7 +78,7 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // names.Dropped, is cut short and removed. Any other directory, such as that of a
 // virtual channel or of a channel that the old layout ignores, loads as torn, with no
 // error.
-func loadChannels(e *engine, codec binary.Codec, snapshot *state.Snapshot) error {
+func loadChannels(e *engine, codec encoding.Codec, snapshot *state.Snapshot) error {
 	keys, err := names.ListDirs(e.fs)
 	if err != nil {
 		return err
@@ -133,7 +133,7 @@ func loadChannels(e *engine, codec binary.Codec, snapshot *state.Snapshot) error
 // whose index the conversion skipped. It is also one with old data files and no
 // meta.json, on which the old layout's Open fails. It reports false for a virtual
 // channel and for one that the old layout ignores.
-func oldDirSkips(e *engine, codec binary.Codec, key ChannelKey) (bool, error) {
+func oldDirSkips(e *engine, codec encoding.Codec, key ChannelKey) (bool, error) {
 	dir := names.Dir(key)
 	exists, err := e.fs.Exists(path.Join(dir, meta.File))
 	if err != nil {

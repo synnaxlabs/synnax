@@ -385,7 +385,8 @@ func namedClock(e *engine, cfg WriterConfig) (channel.Channel, error) {
 			"writer clock must be of type timestamp",
 		))
 	}
-	data, err := partFault(e, timedByOther(e, cfg.Clock))
+	data, err := timedByOther(e, cfg.Clock)
+	data, err = partFault(e, data, err)
 	if err != nil {
 		return channel.Channel{}, err
 	}
