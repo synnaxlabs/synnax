@@ -1,10 +1,3 @@
-DWMWA
-DWMWCP
-DWMWINDOWATTRIBUTE
-FTDI
-ICONSTOP
-IDOK
-PLUGINSDIR
 absl
 acontext
 actiongraph
@@ -264,6 +257,9 @@ drawout
 driftv
 dsymutil
 dtestutil
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -322,6 +318,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -412,9 +409,9 @@ httpv
 icds
 icdtestutil
 icdv
-iconstop
+ICONSTOP
 idents
-idok
+IDOK
 iepe
 imager
 imds
@@ -640,6 +637,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
