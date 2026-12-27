@@ -256,6 +256,18 @@ func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
 	return ch
 }
 
+// keysAt returns the keys of the channels that f matches in snap.
+func (x fixture) keysAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	f channel.Filter,
+) []channel.Key {
+	GinkgoHelper()
+	var chs []channel.Channel
+	Expect(x.svc.NewRetrieve().Where(f).Entries(&chs).Exec(ctx, snap)).To(Succeed())
+	return channel.KeysFromChannels(chs)
+}
+
 // virtualIn returns a virtual channel named name in the folder g.
 func virtualIn(name string, g *group.Key) channel.Channel {
 	return channel.Channel{
@@ -383,20 +395,22 @@ func storeName(
 		To(Succeed())
 }
 
-// createFolder creates a channel folder named name in tx and returns its key. The
-// folder sits under parent, or at the top when parent is nil.
-func createFolder(
-	ctx context.Context,
-	tx gorp.Tx,
-	groups *group.Service,
-	name string,
-	parent *group.Key,
-) group.Key {
+// corrupt overwrites the stored T with key, so that each decode of it fails.
+func corrupt[T any, E interface {
+	*T
+	gorp.Entry[channel.Key]
+}](ctx context.Context, db *gorp.DB, key channel.Key) {
 	GinkgoHelper()
-	g := group.Group{Name: name, Scope: resource.TypeChannel}
-	if parent != nil {
-		g.Parent = new(group.ResourceID(*parent))
+	iter := MustSucceed(gorp.WrapReader[channel.Key, E](db).
+		OpenIterator(gorp.IterOptions{}))
+	var raw []byte
+	for iter.First(); iter.Valid(); iter.Next() {
+		if v := iter.Value(); v != nil && v.GorpKey() == key {
+			raw = slices.Clone(iter.Key())
+			break
+		}
 	}
-	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-	return g.Key
+	Expect(iter.Close()).To(Succeed())
+	Expect(raw).ToNot(BeNil())
+	Expect(db.Set(ctx, raw, []byte("corrupt"))).To(Succeed())
 }

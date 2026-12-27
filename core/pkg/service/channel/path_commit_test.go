@@ -10,11 +10,15 @@
 package channel_test
 
 import (
+	"context"
+	"slices"
+	"sync/atomic"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	dtestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -24,49 +28,43 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
-	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Paths across a commit", func() {
-	// paused opens a channel service on a store whose next commit stops once its writes
-	// are visible, before Gorp applies its index changes.
+	// paused is a fixture on a store whose next commit stops once its writes are
+	// visible, before Gorp applies its index changes.
 	type paused struct {
-		db     *gorp.DB
-		kv     *pausingKV
-		groups *group.Service
-		svc    *channel.Service
+		fixture
+		kv *pausingKV
 	}
 	open := func(ctx SpecContext) paused {
 		GinkgoHelper()
 		owned := DeferClose(storagetestutil.OpenLayer(ctx))
 		kv := &pausingKV{DB: owned.KV}
-		gdb := gorp.Wrap(
+		db := gorp.Wrap(
 			kv,
 			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
 		)
-		DeferCleanup(GoRun(ctx, gdb.Run))
-		n := dtestutil.NewNode(ctx, distribution.LayerConfig{Storage: &storage.Layer{
+		DeferCleanup(GoRun(ctx, db.Run))
+		n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: &storage.Layer{
 			KV:   kv,
 			TS:   owned.TS,
-			Gorp: gdb,
+			Gorp: db,
 		}})
-		cfg, groups := serviceConfig(ctx, n, gdb)
-		return paused{
-			db:     gdb,
-			kv:     kv,
-			groups: groups,
-			svc:    MustOpen(channel.OpenService(ctx, cfg)),
-		}
+		cfg, groups := serviceConfig(ctx, n, db)
+		svc := MustOpen(channel.OpenService(ctx, cfg))
+		return paused{fixture: fixture{db: db, groups: groups, svc: svc}, kv: kv}
 	}
-	// during runs commit in its own transaction and returns the keys at path that a
-	// retrieve against the DB reads while the commit is in flight.
+	// during runs commit in its own transaction, and calls read while the commit is in
+	// flight.
 	during := func(
 		ctx SpecContext,
 		p paused,
-		path string,
+		read func(),
 		commit func(tx gorp.Tx) error,
-	) []channel.Key {
+	) {
 		GinkgoHelper()
 		applied, release := make(chan struct{}), make(chan struct{})
 		hook := func() {
@@ -77,48 +75,48 @@ var _ = Describe("Paths across a commit", func() {
 		done := make(chan error, 1)
 		go func() { done <- p.db.WithTx(ctx, commit) }()
 		Eventually(applied).Should(BeClosed())
-		var chs []channel.Channel
-		// The commit waits on release, so it closes even when the retrieve fails.
+		// The commit waits on release, so it closes even when read fails.
 		func() {
 			defer close(release)
-			Expect(p.svc.NewRetrieve().
-				Where(channel.MatchPaths(path)).
-				Entries(&chs).
-				Exec(ctx, p.db)).To(Succeed())
+			read()
 		}()
 		Eventually(done).Should(Receive(Succeed()))
-		return channel.KeysFromChannels(chs)
 	}
-	at := func(ctx SpecContext, p paused, path string) []channel.Key {
-		GinkgoHelper()
-		var chs []channel.Channel
-		Expect(p.svc.NewRetrieve().
-			Where(channel.MatchPaths(path)).
-			Entries(&chs).
-			Exec(ctx, p.db)).To(Succeed())
-		return channel.KeysFromChannels(chs)
-	}
+
+	It("Should never return a channel for a path its record does not hold, during a "+
+		"commit", func(ctx SpecContext) {
+		p := open(ctx)
+		old, next := UniqueChannelName(), UniqueChannelName()
+		ch := p.createIn(ctx, old, nil)
+		var read channel.Channel
+		var byName, byPath []channel.Key
+		during(ctx, p, func() {
+			read = p.stored(ctx, ch.Key())
+			byName = p.keysAt(ctx, p.db, channel.MatchNames(old))
+			byPath = p.keysAt(ctx, p.db, channel.MatchPaths(old))
+		}, func(tx gorp.Tx) error {
+			return p.svc.NewWriter(tx).Rename(ctx, ch.Key(), next, false)
+		})
+		Expect(read.Name).To(Equal(next))
+		Expect(byName).To(BeEmpty())
+		Expect(byPath).To(BeEmpty(), "path %q returned %v", old, byPath)
+	})
 
 	It("Should find a channel at a path that it holds before and after a commit, "+
 		"while the commit is in flight", func(ctx SpecContext) {
 		p := open(ctx)
 		dir, name := UniqueChannelName(), UniqueChannelName()
-		old := group.Group{Name: dir, Scope: resource.TypeChannel}
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		Expect(p.db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := p.groups.NewWriter(tx).Create(ctx, &old); err != nil {
-				return err
-			}
-			ch.Group = &old.Key
-			return p.svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		old := p.folder(ctx, dir, nil)
+		ch := p.createIn(ctx, name, old)
 		path := dir + "." + name
-		Expect(at(ctx, p, path)).To(ConsistOf(ch.Key()))
+		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(ConsistOf(ch.Key()))
 		// The commit gives the name of the folder to a new folder and moves the channel
 		// into it, so the channel sits at path before and after.
-		got := during(ctx, p, path, func(tx gorp.Tx) error {
+		var got []channel.Key
+		read := func() { got = p.keysAt(ctx, p.db, channel.MatchPaths(path)) }
+		during(ctx, p, read, func(tx gorp.Tx) error {
 			gw := p.groups.NewWriter(tx)
-			if err := gw.Rename(ctx, old.Key, dir+"_old"); err != nil {
+			if err := gw.Rename(ctx, *old, dir+"_old"); err != nil {
 				return err
 			}
 			next := group.Group{Name: dir, Scope: resource.TypeChannel}
@@ -127,7 +125,7 @@ var _ = Describe("Paths across a commit", func() {
 			}
 			return p.svc.NewWriter(tx).SetGroup(ctx, &next.Key, ch.Key())
 		})
-		Expect(at(ctx, p, path)).To(ConsistOf(ch.Key()))
+		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(ConsistOf(ch.Key()))
 		Expect(got).To(ConsistOf(ch.Key()), "path %q during the commit", path)
 	})
 
@@ -135,25 +133,55 @@ var _ = Describe("Paths across a commit", func() {
 		"after a commit, while the commit is in flight", func(ctx SpecContext) {
 		p := open(ctx)
 		dir, name := UniqueChannelName(), UniqueChannelName()
-		f := group.Group{Name: dir, Scope: resource.TypeChannel}
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		Expect(p.db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := p.groups.NewWriter(tx).Create(ctx, &f); err != nil {
-				return err
-			}
-			return p.svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		folder := p.folder(ctx, dir, nil)
+		ch := p.createIn(ctx, name, nil)
 		path := dir + "." + name
-		Expect(at(ctx, p, path)).To(BeEmpty())
+		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(BeEmpty())
 		// Before the commit the channel sits at name, and after it at dir_b.name.
-		got := during(ctx, p, path, func(tx gorp.Tx) error {
-			if err := p.groups.NewWriter(tx).Rename(ctx, f.Key, dir+"_b"); err != nil {
+		var got []channel.Key
+		read := func() { got = p.keysAt(ctx, p.db, channel.MatchPaths(path)) }
+		during(ctx, p, read, func(tx gorp.Tx) error {
+			if err := p.groups.NewWriter(tx).
+				Rename(ctx, *folder, dir+"_b"); err != nil {
 				return err
 			}
-			return p.svc.NewWriter(tx).SetGroup(ctx, &f.Key, ch.Key())
+			return p.svc.NewWriter(tx).SetGroup(ctx, folder, ch.Key())
 		})
-		Expect(at(ctx, p, path)).To(BeEmpty())
-		Expect(at(ctx, p, dir+"_b."+name)).To(ConsistOf(ch.Key()))
+		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(BeEmpty())
+		Expect(
+			p.keysAt(ctx, p.db, channel.MatchPaths(dir+"_b."+name)),
+		).To(ConsistOf(ch.Key()))
 		Expect(got).To(BeEmpty(), "path %q during the commit", path)
 	})
 })
+
+// pausingKV is a kv.DB whose next transaction commit runs hook once its writes are
+// visible, before gorp applies the index changes of the commit.
+type pausingKV struct {
+	kv.DB
+	hook atomic.Pointer[func()]
+}
+
+func (p *pausingKV) OpenTx() kv.Tx { return &pausingTx{Tx: p.DB.OpenTx(), kv: p} }
+
+type pausingTx struct {
+	kv.Tx
+	kv *pausingKV
+}
+
+func (t *pausingTx) Commit(ctx context.Context, opts ...any) error {
+	hook := t.kv.hook.Swap(nil)
+	if hook == nil {
+		return t.Tx.Commit(ctx, opts...)
+	}
+	wrapped := slices.Clone(opts)
+	for i, o := range wrapped {
+		if applied, ok := o.(kv.OnApplied); ok {
+			wrapped[i] = kv.OnApplied(func() {
+				(*hook)()
+				applied()
+			})
+		}
+	}
+	return t.Tx.Commit(ctx, wrapped...)
+}
