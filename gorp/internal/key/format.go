@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -47,7 +48,8 @@ func Format[K primitive](k K) string {
 	}
 }
 
-// Parse returns the key whose text form, as Format writes it, is s.
+// Parse returns the key that s names. s is the text that Format writes or, for a
+// 16-byte key, any form that uuid.Parse takes.
 func Parse[K primitive](s string) (K, error) {
 	var k K
 	v := reflect.ValueOf(&k).Elem()
@@ -80,6 +82,14 @@ func Parse[K primitive](s string) (K, error) {
 		}
 		v.SetBool(b)
 	case reflect.Array:
+		if v.Len() == len(uuid.UUID{}) {
+			u, err := uuid.Parse(s)
+			if err != nil {
+				return k, parseErr(s, err)
+			}
+			reflect.Copy(v, reflect.ValueOf(u))
+			return k, nil
+		}
 		b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
 		if err != nil {
 			return k, parseErr(s, err)

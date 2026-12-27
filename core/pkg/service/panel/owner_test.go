@@ -10,6 +10,7 @@
 package panel_test
 
 import (
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -84,6 +85,25 @@ var _ = Describe("Tabs of another project", func() {
 			Project: &proj.Key,
 		})).To(foreignTab(plot))
 	})
+
+	DescribeTable("Should refuse the tab in each form that its key can have",
+		func(ctx SpecContext, form func(key string) string) {
+			plot := createPlot(ctx, other.Key)
+			Expect(svc.NewWriter(tx).Create(ctx, &panel.Panel{
+				Name: "Overview",
+				Root: leafNode(panel.Tab{Variant: panel.ResourceTab{
+					Key: uuid.New(),
+					Resource: resource.ID{
+						Type: resource.TypeLineplot,
+						Key:  form(plot.Key.String()),
+					},
+				}}),
+				Project: &proj.Key,
+			})).To(foreignTab(plot))
+		},
+		Entry("upper case", strings.ToUpper),
+		Entry("braces", func(key string) string { return "{" + key + "}" }),
+	)
 
 	It("Should refuse an insert of a tab that shows a plot of another project", func(
 		ctx SpecContext,

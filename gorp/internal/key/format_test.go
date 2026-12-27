@@ -36,10 +36,22 @@ var _ = Describe("Format", func() {
 		Expect(MustSucceed(key.Parse[uuid.UUID](u.String()))).To(Equal(u))
 	})
 
+	DescribeTable("Should parse each form of a UUID",
+		func(s string) {
+			Expect(MustSucceed(key.Parse[uuid.UUID](s))).To(Equal(
+				uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+			))
+		},
+		Entry("in upper case", "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"),
+		Entry("in braces", "{6ba7b810-9dad-11d1-80b4-00c04fd430c8}"),
+		Entry("as a URN", "urn:uuid:6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+		Entry("without hyphens", "6ba7b8109dad11d180b400c04fd430c8"),
+	)
+
 	It("Should reject text that is not a key", func() {
 		Expect(key.Parse[uint8]("300")).Error().
 			To(MatchError(ContainSubstring(`invalid key "300"`)))
 		Expect(key.Parse[uuid.UUID]("abcd")).Error().
-			To(MatchError(ContainSubstring("expected 16 bytes")))
+			To(MatchError(ContainSubstring(`invalid key "abcd"`)))
 	})
 })

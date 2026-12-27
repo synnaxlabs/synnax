@@ -216,7 +216,10 @@ func (t *Table[K, E]) CheckOwners(
 	var links []CrossedLink
 	for _, target := range targets {
 		table, ok := t.db.registry.openTable(target.Table)
-		if !ok || !table.canonical(target.Key) {
+		if !ok {
+			continue
+		}
+		if target.Key, ok = table.normalize(target.Key); !ok {
 			continue
 		}
 		targetOwner, err := t.db.registry.ownerOf(ctx, tx, target)

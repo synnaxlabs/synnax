@@ -70,6 +70,9 @@ type registeredTable interface {
 // linkedTable is the part of a registeredTable that reads the owner and the links of
 // its entries.
 type linkedTable interface {
+	// normalize returns the key that k names in the text form that FormatKey returns,
+	// and false when k names no key of the table.
+	normalize(k string) (string, bool)
 	// owned reports whether the table has an Owner reference.
 	owned() bool
 	// linksAnyOwner reports TableConfig.LinksAnyOwner.

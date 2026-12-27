@@ -154,8 +154,17 @@ func (t *Table[K, E]) writer(tx Tx, checks writerChecks) Writer[K, E] {
 
 // canonical implements registeredTable.
 func (t *Table[K, E]) canonical(k string) bool {
+	normal, ok := t.normalize(k)
+	return ok && normal == k
+}
+
+// normalize implements registeredTable.
+func (t *Table[K, E]) normalize(k string) (string, bool) {
 	pk, err := key.Parse[K](k)
-	return err == nil && key.Format(pk) == k
+	if err != nil {
+		return "", false
+	}
+	return key.Format(pk), true
 }
 
 // exists implements registeredTable.
