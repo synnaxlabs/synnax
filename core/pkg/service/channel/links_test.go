@@ -416,9 +416,8 @@ var _ = Describe("Links", Ordered, func() {
 			func(ctx SpecContext) {
 				r := reader(ctx)
 				Expect(read(r, `{"channel": "`+hidden.Name+`"}`).Channel).To(BeZero())
-				Expect(
-					r.Err(),
-				).To(MatchError(ContainSubstring(`"` + hidden.Name + `"`)))
+				quoted := strconv.Quote(hidden.Name)
+				Expect(r.Err()).To(MatchError(ContainSubstring(quoted)))
 			},
 		)
 
@@ -505,7 +504,7 @@ var _ = Describe("Links", Ordered, func() {
 		})
 	})
 
-	Describe("Files", func() {
+	Describe("Paths of exported links", func() {
 		export := func(ctx SpecContext, snap gorp.Snapshot, v linkHolder) []byte {
 			GinkgoHelper()
 			return MustSucceed(json.Marshal(v, svc.LinkWriter(ctx, snap, nil)))

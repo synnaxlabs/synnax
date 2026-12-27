@@ -1088,7 +1088,7 @@ var _ = Describe("Users of a retired clock", func() {
 		GinkgoHelper()
 		return MustSucceed(channel.RetiredClocks(ctx, n.DB))
 	}
-	// write commits a sample of data on the clock index.
+	// write commits three samples of data on the clock index.
 	write := func(ctx SpecContext, index, data distchannel.LocalKey) {
 		GinkgoHelper()
 		writeTimed(ctx, n.Storage.TS, key(index), key(data), telem.SecondTS)

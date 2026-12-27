@@ -76,9 +76,7 @@ var _ = Describe("The end of a clock", func() {
 					default:
 					}
 				},
-				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
-					return []cesium.ChannelKey{uint32(clock)}, nil
-				},
+				ClockKeys: clockKeys(clock),
 			},
 		))
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
@@ -499,9 +497,7 @@ var _ = Describe("Recorded clocks", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, kept, false)
 			})).To(Succeed())
-			Eventually(func() []channel.PendingDrop {
-				return pendingDrops(ctx, node.DB)
-			}).Should(BeEmpty())
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
 			read := MustSucceed(
 				node.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(data)),
 			)
@@ -531,9 +527,8 @@ var _ = Describe("Recorded clocks", func() {
 		},
 	)
 
-	It("Should keep the clock when the delete of its last user ends it", func(
-		ctx SpecContext,
-	) {
+	It("Should keep a clock with a channel record when the delete of its last user "+
+		"ends it", func(ctx SpecContext) {
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		data := createTyped(ctx, node.DB, svc, telem.Float64T)

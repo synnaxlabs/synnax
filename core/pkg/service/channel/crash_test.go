@@ -718,8 +718,6 @@ func (e refusedDelete) Commit(
 	})
 }
 
-var errCommit = errors.New("commit failed")
-
 // createPair creates the channels d<id> and s<id>.
 func createPair(
 	ctx context.Context,
@@ -868,32 +866,19 @@ var _ = Describe("Crash adapter on the channel services", func() {
 						Delete(ctx, data.Key(), false); err != nil {
 						return err
 					}
-					gorp.BeforeCommit(
-						tx,
-						func(context.Context) error { return errCommit },
-					)
-					return nil
-				})).To(MatchError(errCommit))
+					return laterHookFails(tx)
+				})).To(MatchError(errRollback))
 				restart(ctx)
 				Expect(e.read(ctx, data)).To(Equal([]byte("taco")))
 				// The pending drop rolled back with the delete of the record.
 				Expect(pendingDrops(ctx, e.db)).To(BeEmpty())
 				clock := cesium.ChannelKey(e.clock.Key())
-				Expect(
-					commitFrame(
-						ctx,
-						e.cesium,
-						clock,
-						2*telem.SecondTS,
-						telem.MultiFrame(
-							[]cesium.ChannelKey{
-								clock,
-								cesium.ChannelKey(data.Key()),
-							},
-							[]telem.Series{stamps(2, 2), telem.NewSeries([]byte("ab"))},
-						),
-					),
-				).To(Succeed())
+				more := telem.MultiFrame(
+					[]cesium.ChannelKey{clock, cesium.ChannelKey(data.Key())},
+					[]telem.Series{stamps(2, 2), telem.NewSeries([]byte("ab"))},
+				)
+				Expect(commitFrame(ctx, e.cesium, clock, 2*telem.SecondTS, more)).
+					To(Succeed())
 				Expect(e.read(ctx, data)).To(Equal([]byte("tacoab")))
 			},
 		)
@@ -913,8 +898,9 @@ var _ = Describe("Crash adapter on the channel services", func() {
 
 		It("Should open a kept data channel whose index a delete removed",
 			func(ctx SpecContext) {
-				data, _ := write(ctx, []byte("taco"))
+				data, scratch := write(ctx, []byte("taco"))
 				loseRecord(ctx, data)
+				loseRecord(ctx, scratch)
 				Expect(remove(ctx, e.clock.Key())).To(Succeed())
 				restart(ctx)
 				Expect(stored(data.Key())).To(BeTrue())
@@ -930,8 +916,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				Expect(held).ToNot(BeZero())
 				Expect(e.Close(ctx)).To(Succeed())
 				// The metadata store comes back with only the identity of the Cesium
-				// root, as
-				// after an undo to before the first channel.
+				// root, as after an undo to before the first channel.
 				Expect(disk.Remove("kv")).To(Succeed())
 				e = MustSucceed(openEngineHeld(ctx, disk, false, held))
 				fresh := e.samples("d2")

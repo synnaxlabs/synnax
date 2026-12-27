@@ -18,7 +18,6 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
@@ -36,55 +35,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// writeIndex writes the samples of an index channel key to ts alone, as a v0.62 Core
-// did, which gives key storage.
-func writeIndex(ctx context.Context, ts *cesium.DB, key channel.Key) {
-	GinkgoHelper()
-	Expect(commitFrame(ctx, ts, uint32(key), telem.SecondTS, telem.UnaryFrame(
-		uint32(key),
-		telem.NewSeriesSecondsTSV(1, 2, 3),
-	))).To(Succeed())
-}
-
-// specClock is the clock that clockKeys gives in most specs. It names no channel.
-const specClock channel.Key = 7<<20 | 9
-
-// clockKeys returns a source of clock keys that gives clock alone.
-func clockKeys(
-	clock channel.Key,
-) func(context.Context, int) ([]cesium.ChannelKey, error) {
-	return func(context.Context, int) ([]cesium.ChannelKey, error) {
-		return []cesium.ChannelKey{uint32(clock)}, nil
-	}
-}
-
-// writeSamples writes the values 1 to 3 of the Float64 channel key to ts, from 1 s and
-// 1 s apart, on a clock that ts picks. It returns that clock.
-func writeSamples(ctx context.Context, ts *cesium.DB, key channel.Key) channel.Key {
-	GinkgoHelper()
-	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
-		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(key)}}},
-		Types:  map[cesium.ChannelKey]telem.DataType{uint32(key): telem.Float64T},
-		Start:  telem.SecondTS,
-	}))
-	clock := w.Clocks()[0]
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{clock, uint32(key)},
-		[]telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
-	return channel.Key(clock)
-}
-
-// liveKey matches a stored key of storage that is key and has no delete in progress.
-func liveKey(key channel.Key) types.GomegaMatcher {
-	return SatisfyAll(HaveField("Key", uint32(key)), HaveField("Deleted", BeFalse()))
-}
 
 var _ = Describe("Storage", func() {
 	var node testutil.Node
@@ -219,6 +169,24 @@ var _ = Describe("Storage", func() {
 				).To(Equal(key + 1))
 			})
 
+		It("Should give a new channel no key of a deleted index that kept data uses",
+			func(ctx SpecContext) {
+				// The index has the higher key, so the key of the data channel alone
+				// does
+				// not protect it.
+				data := distchannel.NewKey(node.Identity.HostKey, 60_000)
+				index := distchannel.NewKey(node.Identity.HostKey, 60_001)
+				writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
+				// The data channel names index, so Cesium keeps its files and lists it
+				// as deleted.
+				Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(index)})).
+					To(Succeed())
+				cfg, _ := serviceConfig(ctx, node, node.DB)
+				svc := MustOpen(channel.OpenService(ctx, cfg))
+				Expect(createTyped(ctx, node.DB, svc, telem.Int64T).Key()).
+					To(BeNumerically(">", index))
+			})
+
 		DescribeTable("Should start the clock keys of a store with no clock counter "+
 			"above each key that its records and storage hold",
 			func(ctx SpecContext, recorded, stored channel.Key) {
@@ -343,6 +311,7 @@ var _ = Describe("Storage", func() {
 		StartRun(store.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store}), tsFS
 	}
+
 	It("Should keep a pending drop whose storage delete fails at open, raise one "+
 		"status for it at each start, and leave its keys out of the warning", func(
 		ctx SpecContext,

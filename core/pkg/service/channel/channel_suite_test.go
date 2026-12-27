@@ -472,6 +472,55 @@ func commitFrame(
 	return errors.Join(err, w.Close(ctx))
 }
 
+// writeIndex writes the samples of an index channel key to ts alone, as a v0.62 Core
+// did, which gives key storage.
+func writeIndex(ctx context.Context, ts *cesium.DB, key channel.Key) {
+	GinkgoHelper()
+	Expect(commitFrame(ctx, ts, uint32(key), telem.SecondTS, telem.UnaryFrame(
+		uint32(key),
+		telem.NewSeriesSecondsTSV(1, 2, 3),
+	))).To(Succeed())
+}
+
+// specClock is the clock that clockKeys gives in most specs. It names no channel.
+const specClock channel.Key = 7<<20 | 9
+
+// clockKeys returns a source of clock keys that gives clock alone.
+func clockKeys(
+	clock channel.Key,
+) func(context.Context, int) ([]cesium.ChannelKey, error) {
+	return func(context.Context, int) ([]cesium.ChannelKey, error) {
+		return []cesium.ChannelKey{uint32(clock)}, nil
+	}
+}
+
+// writeSamples writes the values 1 to 3 of the Float64 channel key to ts, from 1 s and
+// 1 s apart, on a clock that ts picks. It returns that clock.
+func writeSamples(ctx context.Context, ts *cesium.DB, key channel.Key) channel.Key {
+	GinkgoHelper()
+	w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(key)}}},
+		Types:  map[cesium.ChannelKey]telem.DataType{uint32(key): telem.Float64T},
+		Start:  telem.SecondTS,
+	}))
+	clock := w.Clocks()[0]
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		[]cesium.ChannelKey{clock, uint32(key)},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		},
+	), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
+	return channel.Key(clock)
+}
+
+// liveKey matches a stored key of storage that is key and has no delete in progress.
+func liveKey(key channel.Key) types.GomegaMatcher {
+	return SatisfyAll(HaveField("Key", uint32(key)), HaveField("Deleted", BeFalse()))
+}
+
 // writeTimed writes the values 1 to 3 of the Float64 channel data to ts, from start and
 // 1 s apart, on the clock index.
 func writeTimed(

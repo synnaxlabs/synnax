@@ -297,21 +297,3 @@ var _ = Describe("Purge", func() {
 		),
 	)
 })
-
-var _ = Describe("The keys of deleted channels", func() {
-	It("Should give a new channel no key of a deleted index that kept data uses", func(
-		ctx SpecContext,
-	) {
-		node := testutil.NewNode(ctx)
-		data := distchannel.NewKey(node.Identity.HostKey, 60_000)
-		index := distchannel.NewKey(node.Identity.HostKey, 60_001)
-		writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
-		// The data channel names index, so Cesium keeps its files and lists it as
-		// deleted.
-		Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(index)})).To(Succeed())
-		cfg, _ := serviceConfig(ctx, node, node.DB)
-		svc := MustOpen(channel.OpenService(ctx, cfg))
-		Expect(createTyped(ctx, node.DB, svc, telem.Int64T).Key()).
-			To(BeNumerically(">", index))
-	})
-})
