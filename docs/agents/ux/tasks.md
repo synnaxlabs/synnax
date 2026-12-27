@@ -95,7 +95,8 @@
   the menu and the drag of the channel tree. A channel on several ports shows a count
   ("2 ports"), and a disabled port is dim. An address longer than a port, such as a node
   ID, sits after the name and shows only when 12 rem of it fits. A narrow line gives up
-  the address, then the value, then the end of the name.
+  the address, then the value, then the end of the name. A tooltip gives only what the
+  line leaves out: each port of a count, a long address, or that the port is disabled.
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.

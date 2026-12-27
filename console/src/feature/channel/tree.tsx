@@ -99,26 +99,31 @@ interface PortProps {
 }
 
 /**
- * Where a channel sits on the device above it. Several ports show as their count, and
- * the tooltip names each one.
+ * Where a channel sits on the device above it. Several ports show as their count. A
+ * tooltip gives what the line leaves out: each port, a long address, or that the port
+ * is disabled.
  */
 const Port = ({ place: { addresses, disabled } }: PortProps): ReactElement => {
   const address = addressOf(addresses);
   const names = addresses.join(", ");
+  const shown = (
+    <span
+      className={CSS.cls(
+        CSS.BE(B, "place"),
+        isLong(address) && CSS.BEM(B, "place", "long"),
+        disabled && CSS.BEM(B, "place", "disabled"),
+      )}
+    >
+      <Address address={address} color={9} />
+    </span>
+  );
+  if (names === address && !isLong(address) && !disabled) return shown;
   return (
     <Tooltip.Dialog location="right">
       <Text.Text level="small">
         {disabled ? `${names}, disabled in its task` : names}
       </Text.Text>
-      <span
-        className={CSS.cls(
-          CSS.BE(B, "place"),
-          isLong(address) && CSS.BEM(B, "place", "long"),
-          disabled && CSS.BEM(B, "place", "disabled"),
-        )}
-      >
-        <Address address={address} color={9} />
-      </span>
+      {shown}
     </Tooltip.Dialog>
   );
 };

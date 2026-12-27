@@ -63,7 +63,7 @@ const Target = ({ onDrop }: { onDrop: (items: Haul.Item[]) => void }): ReactElem
 
 /**
  * Renders records on their own, as the Devices toolbar shows them, beside a target that
- * accepts any drop.
+ * accepts any drop. Resize sets the width of the toolbar in pixels.
  */
 const renderRecords = async (...records: Tree.Resource[]) => {
   const onDrop = vi.fn<(items: Haul.Item[]) => void>();
@@ -80,7 +80,7 @@ const renderRecords = async (...records: Tree.Resource[]) => {
       <Haul.Provider>
         <App.Context>
           <Channel.Values visible>
-            <div style={{ width: 300, height: 600 }}>
+            <div data-testid="toolbar" style={{ width: 300, height: 600 }}>
               <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
             </div>
           </Channel.Values>
@@ -90,7 +90,10 @@ const renderRecords = async (...records: Tree.Resource[]) => {
     </Synnax.TestProvider>,
     { wrapper },
   );
-  return { onDrop };
+  const resize = (width: number): void => {
+    screen.getByTestId("toolbar").style.width = `${width}px`;
+  };
+  return { onDrop, resize };
 };
 
 const open = async (name: string): Promise<void> => {
@@ -212,7 +215,7 @@ const WITH_CHANNELS: [resource.Type, Create][] = [
 ];
 
 describe("channels of a device", () => {
-  it.each(WITH_CHANNELS)("should open a %s to its channels", async (type, create) => {
+  it.each(WITH_CHANNELS)("should show a closed caret on a %s", async (type, create) => {
     const record = await create();
     await renderRecords(Tree.toResource(type)(record));
     const line = await findTreeRow(record.name);
@@ -280,6 +283,27 @@ describe("channels of a device", () => {
     expect(second).toContainElement(editing);
   });
 
+  it("should end the menu of a line whose channel leaves the device", async () => {
+    const on = await createRack();
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const ch = await newStoredChannel(client);
+    const changes = {
+      AIN0: await createReadTask(on, left, [{ port: "AIN0", channel: ch }]),
+      AIN7: await createReadTask(on, right, [{ port: "AIN7", channel: ch }]),
+    };
+    await renderRecords(toResource(left), toResource(right));
+    await open(left.name);
+    await open(right.name);
+    await waitFor(() => expect(linesOf(ch)).toHaveLength(2));
+    const [, second] = linesOf(ch);
+    fireEvent.contextMenu(within(second).getByText(ch.name));
+    expect(await screen.findByText("Rename")).toBeVisible();
+    const port = second.textContent.startsWith("AIN0") ? "AIN0" : "AIN7";
+    await changes[port]([]);
+    await waitFor(() => expect(linesOf(ch)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText("Rename")).toBeNull());
+  });
+
   it("should drag a channel out of its device, and not into another device", async () => {
     const on = await createRack();
     const [device, other] = [await createLabJack(on), await createLabJack(on)];
@@ -310,6 +334,28 @@ describe("channels of a device", () => {
     fireEvent.pointerOver(ports, { pointerType: "mouse" });
     expect((await screen.findByRole("tooltip")).textContent).toBe("AIN3, AIN12");
     expect(linesOf(ch)).toHaveLength(1);
+  });
+
+  it("should give no tooltip to a port that the line shows in full", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [plain, off] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    await createReadTask(on, device, [
+      { port: "AIN4", channel: plain },
+      { port: "AIN5", channel: off, disabled: true },
+    ]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    fireEvent.pointerOver(await screen.findByText("AIN4"), { pointerType: "mouse" });
+    // The disabled port opens its tooltip later, so a plain one would show by then.
+    fireEvent.pointerOver(screen.getByText("AIN5"), { pointerType: "mouse" });
+    const tooltips = await screen.findAllByRole("tooltip");
+    expect(tooltips.map(({ textContent }) => textContent)).toEqual([
+      "AIN5, disabled in its task",
+    ]);
   });
 
   it("should say that a port is disabled in its task", async () => {
@@ -370,6 +416,39 @@ describe("channels of a device", () => {
     const { width } = text.getBoundingClientRect();
     expect(width).toBeGreaterThan(0);
     expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(width - 1);
+  });
+
+  it("should give up a long address, then the value, before the name", async () => {
+    const on = await createRack();
+    const server = await createOPCUAServer(on);
+    const ch = await newStoredChannel(client);
+    const time = TimeStamp.now().sub(TimeSpan.minutes(5));
+    await client.write(time, ch.key, 42.25, { time });
+    const nodeId = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "opc_read",
+      config: {
+        device: server.key,
+        channels: [{ key: "a", channel: ch.key, nodeId, dataType: "float32" }],
+      },
+    });
+    const { resize } = await renderRecords(Tree.toResource("opcua_server")(server));
+    await open(server.name);
+    const value = await screen.findByText("42.3");
+    const top = (el: HTMLElement) => el.getBoundingClientRect().top;
+    const name = screen.getByText(ch.name);
+    const address = screen.getByText(nodeId);
+    const showsAddress = () => Math.abs(top(address) - top(name)) < 5;
+    resize(400);
+    await waitFor(() => expect(showsAddress()).toBe(true));
+    expect(value).toBeVisible();
+    resize(250);
+    await waitFor(() => expect(showsAddress()).toBe(false));
+    expect(value).toBeVisible();
+    resize(200);
+    await waitFor(() => expect(value).not.toBeVisible());
+    expect(name).toBeVisible();
   });
 
   it("should read no values while its device is closed", async () => {
