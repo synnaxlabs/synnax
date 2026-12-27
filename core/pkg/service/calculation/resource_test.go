@@ -115,7 +115,7 @@ var _ = Describe("Resources", func() {
 			Expect(provider.Placed(ctx, node.DB)).To(BeEmpty())
 		})
 
-		It("Should place each calculation where its output sits", func(
+		It("Should place and keep each calculation as its output", func(
 			ctx SpecContext,
 		) {
 			stand := createProjects(ctx, node.DB, "stand_3")[0]
@@ -132,6 +132,7 @@ var _ = Describe("Resources", func() {
 			}
 			global := place(channel.Channel{Name: "global_rate"})
 			top := place(channel.Channel{Name: "top_rate", Project: &stand.Key})
+			kept := place(channel.Channel{Name: "kept_size"})
 			inFolder := place(channel.Channel{
 				Name: "folder_rate", Group: &folder.Key,
 			})
@@ -148,6 +149,10 @@ var _ = Describe("Resources", func() {
 					Places: []resource.ID{
 						group.ResourceID(folder.Key), stand.ResourceID(),
 					},
+				},
+				resource.Placed{
+					Resource: resource.Resource{ID: kept, Name: "kept_size"},
+					Internal: true,
 				},
 			))
 		})

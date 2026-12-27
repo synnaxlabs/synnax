@@ -10,6 +10,7 @@
 package calculation_test
 
 import (
+	"strings"
 	"testing"
 	"uuid"
 
@@ -56,8 +57,8 @@ func openService(
 	return node, channels, openCalculations(ctx, node, channels)
 }
 
-// openChannels opens a channel service on node that does not run. It closes when the
-// spec ends.
+// openChannels opens a channel service on node that does not run, and that keeps each
+// channel with a name that starts with "kept_". It closes when the spec ends.
 func openChannels(ctx SpecContext, node disttestutil.Node) *channel.Service {
 	GinkgoHelper()
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
@@ -69,6 +70,9 @@ func openChannels(ctx SpecContext, node disttestutil.Node) *channel.Service {
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
 		Group:   channeltestutil.OpenGroups(ctx, node.DB),
+		Internal: func(ch channel.Channel) bool {
+			return strings.HasPrefix(ch.Name, "kept_")
+		},
 	}))
 }
 

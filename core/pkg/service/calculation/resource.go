@@ -96,7 +96,7 @@ func (provider) List(
 }
 
 // Placed implements resource.Provider. It returns each calculation with the group and
-// the project of its output.
+// the project of its output. The Core keeps a calculation when it keeps the output.
 func (p provider) Placed(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -111,9 +111,10 @@ func (p provider) Placed(
 	}
 	return lo.Map(calcs, func(c Calculation, _ int) resource.Placed {
 		output := outputs[c.Output]
-		r := resource.Placed{Resource: resource.Resource{
-			ID: ResourceID(c.Key), Name: output.Name,
-		}}
+		r := resource.Placed{
+			Resource: resource.Resource{ID: ResourceID(c.Key), Name: output.Name},
+			Internal: p.svc.channels.IsInternal(output),
+		}
 		if output.Group != nil {
 			r.Places = append(r.Places, group.ResourceID(*output.Group))
 		}
