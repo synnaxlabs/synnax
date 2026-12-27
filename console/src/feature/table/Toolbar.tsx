@@ -36,12 +36,12 @@ import { useChanging } from "@/feature/table/useChanging";
 import { useView } from "@/feature/table/view";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Empty } from "@/platform/empty";
 import { Enumeration } from "@/platform/enumeration";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
 import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 const path = deep.path<{ variant: Table.Cell.Variant }>();
@@ -206,13 +206,7 @@ interface NotEditableContentProps {
 
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
   const { isAcquired, toggleEditing } = useView();
-  return (
-    <Empty.Action
-      message={`${name} is not editable`}
-      action={isAcquired ? "Release control and enable editing" : "Enable editing"}
-      onClick={toggleEditing}
-    />
-  );
+  return <Vis.NotEditable name={name} controlled={isAcquired} onEdit={toggleEditing} />;
 };
 
 // Every stored color field that Selection lists.

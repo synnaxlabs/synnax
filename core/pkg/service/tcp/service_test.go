@@ -13,6 +13,7 @@ import (
 	"context"
 	"uuid"
 
+	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
@@ -41,41 +42,48 @@ var _ = bustestutil.DescribeService(
 	},
 )
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
+		DB:      services.DB,
+		Channel: services.Channel,
+		ICD:     services.ICD,
+		Status:  services.Status,
+	}))
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			d := server.Server{
+				Key:     key,
+				Rack:    rack,
+				Name:    "PLC",
+				Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
+			}
+			return svc.Servers.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := server.NewSetAction(server.SetPayload(set))
+			return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
-			DB:      services.DB,
-			Channel: services.Channel,
-			ICD:     services.ICD,
-			Status:  services.Status,
-		}))
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				d := server.Server{
-					Key:     key,
-					Rack:    rack,
-					Name:    "PLC",
-					Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
-				}
-				return svc.Servers.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := server.NewSetAction(server.SetPayload(set))
-				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"address", "port"}, Value: 503},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, server.ResourceID)
