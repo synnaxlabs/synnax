@@ -17,6 +17,7 @@ import { notation } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+import { common } from "@/platform/multiedit/selection";
 
 interface SectionProps {
   /** Shown in the header after the title, such as how many elements it edits. */
@@ -38,70 +39,77 @@ export const ColorsSection = ({
   </Form.Section>
 );
 
-export interface StalenessSectionProps extends SectionProps {
-  /** The timeout in nanoseconds. */
-  timeout?: number;
-  /** Whether the timeouts differ across the elements, so the field shows Mixed. */
-  mixed?: boolean;
-  onTimeoutChange: (value: number) => void;
+/** Reads and writes one field of the selected elements that declare it. */
+interface Editable<F extends string, V> {
+  values: (field: F) => Array<V | undefined>;
+  set: (field: F, value: V) => void;
 }
 
-/** Edits the staleness timeout of several elements. */
-export const StalenessSection = ({
-  timeout,
-  mixed = false,
-  onTimeoutChange,
-  actions,
-}: StalenessSectionProps): ReactElement => (
-  <Form.Section title="Staleness" actions={actions}>
-    <Input.Item label="Timeout" align="start" padHelpText={false}>
-      <Input.TimeSpan
-        inline
-        value={mixed ? undefined : (timeout ?? Staleness.DEFAULT_TIMEOUT)}
-        placeholder={mixed ? "Mixed" : undefined}
-        onChange={onTimeoutChange}
-        check={Staleness.checkTimeout}
-      />
-    </Input.Item>
-  </Form.Section>
-);
-
-export interface NumberFormatSectionProps extends SectionProps {
-  notation?: notation.Notation;
-  precision?: number;
-  /** The fields whose values differ across the elements, which show as Mixed. */
-  mixed?: { notation?: boolean; precision?: boolean };
-  onNotationChange: (value: notation.Notation) => void;
-  onPrecisionChange: (value: number) => void;
+export interface TelemetrySectionsProps {
+  selection: Editable<"stalenessTimeout", number> &
+    Editable<"notation", notation.Notation> &
+    Editable<"precision", number>;
+  /** How many elements the selection holds. */
+  total: number;
 }
 
-/** Edits the notation and precision of several elements. */
-export const NumberFormatSection = ({
-  notation: selected = "standard",
-  precision = 2,
-  mixed,
-  onNotationChange,
-  onPrecisionChange,
-  actions,
-}: NumberFormatSectionProps): ReactElement => (
-  <Form.Section title="Number format" actions={actions}>
-    <Input.Item label="Notation" align="start" padHelpText={false}>
-      <Notation.Select
-        value={mixed?.notation === true ? undefined : selected}
-        onChange={onNotationChange}
-      />
-    </Input.Item>
-    <Input.Item label="Precision" align="start" padHelpText={false}>
-      <Input.Numeric
-        value={mixed?.precision === true ? undefined : precision}
-        placeholder="Mixed"
-        onChange={onPrecisionChange}
-        integer
-        bounds={notation.PRECISION_BOUNDS}
-      />
-    </Input.Item>
-  </Form.Section>
-);
+/**
+ * Edits the staleness timeout and the number format of several elements. A section
+ * shows only when an element declares its field. A field whose values differ shows
+ * Mixed.
+ */
+export const TelemetrySections = ({
+  selection,
+  total,
+}: TelemetrySectionsProps): ReactElement => {
+  const timeouts = selection
+    .values("stalenessTimeout")
+    .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
+  const notations = selection.values("notation").map((n) => n ?? "standard");
+  const precisions = selection.values("precision").map((p) => p ?? 2);
+  return (
+    <>
+      {timeouts.length > 0 && (
+        <Form.Section
+          title="Staleness"
+          actions={<Reach count={timeouts.length} total={total} />}
+        >
+          <Input.Item label="Timeout" align="start" padHelpText={false}>
+            <Input.TimeSpan
+              inline
+              value={common(timeouts)}
+              placeholder={common(timeouts) == null ? "Mixed" : undefined}
+              onChange={(v: number) => selection.set("stalenessTimeout", v)}
+              check={Staleness.checkTimeout}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
+      {precisions.length > 0 && (
+        <Form.Section
+          title="Number format"
+          actions={<Reach count={precisions.length} total={total} />}
+        >
+          <Input.Item label="Notation" align="start" padHelpText={false}>
+            <Notation.Select
+              value={common(notations)}
+              onChange={(v: notation.Notation) => selection.set("notation", v)}
+            />
+          </Input.Item>
+          <Input.Item label="Precision" align="start" padHelpText={false}>
+            <Input.Numeric
+              value={common(precisions)}
+              placeholder="Mixed"
+              onChange={(v: number) => selection.set("precision", v)}
+              integer
+              bounds={notation.PRECISION_BOUNDS}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
+    </>
+  );
+};
 
 export interface ReachProps {
   /** How many elements the section edits. */

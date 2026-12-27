@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type schematic, type Synnax as Client } from "@synnaxlabs/client";
+import type { schematic, Synnax as Client } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic, Synnax } from "@synnaxlabs/pluto";
 
@@ -43,16 +43,14 @@ type NodeClickHandler = (nodeId: string, dblClick: boolean) => void;
 export const useHandleNodeClick = (schematicKey: string): NodeClickHandler => {
   const client = Synnax.use();
   const getSchematic = Session.Schematic.useGet();
+  const read = Schematic.useRead({ key: schematicKey });
   const handleError = Status.useErrorHandler();
   const openTab = Panel.useOpenTab();
 
   return (nodeId: string, dblClick: boolean) => {
     const ui = getSchematic({ key: schematicKey });
     if (ui == null || ui.editable || client == null) return;
-    const cached = client.schematics.watch(schematicKey).getCached();
-    const node = query.isLive(cached)
-      ? cached.nodes.find((n) => n.key === nodeId)
-      : undefined;
+    const node = read()?.nodes.find((n) => n.key === nodeId);
     if (node?.config.variant !== "off_page_reference") return;
     const { page, doubleClickNavigationDisabled } = node.config;
     if (page.key.length === 0) return;

@@ -142,8 +142,6 @@
     "reopen_pending_test.go": 7.5,
     "reopen_plain_mark_test.go": 0.0,
     "reopen_repair_test.go": 0.8,
-    "repair_declined_check_test.go": 0.1,
-    "repair_log_above_head_check_test.go": 0.2,
     "repair_stamp_check_test.go": 0.2,
     "repair_test.go": 973.4,
     "repair_touch_check_test.go": 0.2,

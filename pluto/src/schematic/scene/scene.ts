@@ -13,10 +13,9 @@ import { box, dimensions, primitive, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 
 import { Edge } from "@/schematic/edge";
-import type { ElementConfig } from "@/schematic/element";
+import { type ElementConfig, inheritedColor } from "@/schematic/element";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
-import { inheritedColor } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
 /** Scene is the symbols and lines of a schematic as the layout of its lines reads
