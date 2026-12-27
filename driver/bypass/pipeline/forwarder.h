@@ -388,21 +388,24 @@ class Forwarder {
         ::driver::pipeline::Authorities,
         std::shared_ptr<Spill>>;
 
-    /// @brief the most bytes of sent frames that wait for the task thread to reuse.
-    static constexpr size_t MAX_SPENT_BYTES = size_t{1024} * 1024;
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
-    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit of frames
-    /// of up to 64 KB then fits in spent, so the task thread reuses each of them.
-    /// take() moves the confirmed frames into spent until spent holds MAX_SPENT_BYTES,
-    /// and frees the rest. A commit stops sends for a round trip, so large frames
-    /// commit once per MIN_UNCONFIRMED_FRAMES, or once the frames that all forwarders
-    /// of the budget hold this way reach a 1/UNCONFIRMED_SHARE part of it, as the
-    /// budget does not count them.
-    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
+    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit stops
+    /// sends until the Core answers, so a fast task commits as rarely as its memory
+    /// allows. The budget does not count these frames. Once the frames that all
+    /// forwarders of the budget hold this way reach a 1/UNCONFIRMED_SHARE part of it,
+    /// each forwarder commits after SHARED_UNCONFIRMED_BYTES.
+    static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
+    static constexpr size_t SHARED_UNCONFIRMED_BYTES = size_t{512} * 1024;
     static constexpr size_t MAX_UNCONFIRMED_FRAMES = 1024;
     static constexpr size_t MIN_UNCONFIRMED_FRAMES = 16;
     static constexpr size_t UNCONFIRMED_SHARE = 16;
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse. A
+    /// commit of frames of up to 128 KB fits, so the task thread reuses each of them.
+    /// take() moves the confirmed frames into spent until spent holds this many bytes,
+    /// and frees the rest.
+    static constexpr size_t MAX_SPENT_BYTES = MAX_UNCONFIRMED_BYTES +
+                                              SHARED_UNCONFIRMED_BYTES;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
@@ -1449,6 +1452,12 @@ class Forwarder {
         return until ? std::min(*until, due) : due;
     }
 
+    /// @returns true once the frames that all forwarders of the budget sent and did not
+    /// commit reach a 1/UNCONFIRMED_SHARE part of it.
+    [[nodiscard]] bool share_reached() const {
+        return this->budget->held_sent() >= this->budget->size() / UNCONFIRMED_SHARE;
+    }
+
     /// @brief commits writer once commit_interval passes since the last commit, or once
     /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
     /// confirms that it took the ops that the live writer sent.
@@ -1459,9 +1468,10 @@ class Forwarder {
         if (this->unconfirmed.empty()) return x::errors::NIL;
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-            (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
-             (frames < MIN_UNCONFIRMED_FRAMES &&
-              this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
+            (this->unconfirmed_bytes < SHARED_UNCONFIRMED_BYTES ||
+             (!this->share_reached() &&
+              (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
+               frames < MIN_UNCONFIRMED_FRAMES))) &&
             (more || std::chrono::steady_clock::now() - this->confirmed_at <
                          this->commit_interval))
             return x::errors::NIL;
@@ -2969,7 +2979,7 @@ class Forwarder {
     /// the Core refuses that writer as not valid, it sends each of them alone, so only
     /// the refused frame stops it. requeue() can force the frames since the last commit
     /// into the budget, so the live writer commits after MAX_UNCONFIRMED_FRAMES, or
-    /// after MAX_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
+    /// after SHARED_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
     /// hold this way reach a 1/UNCONFIRMED_SHARE part of it.
     /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
     /// frames since the last commit then stay in run. After any other Core error, they
@@ -3015,9 +3025,7 @@ class Forwarder {
                 run.unstored.pop_front();
                 if (sent.size() <
                         std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-                    (sent_bytes < MAX_UNCONFIRMED_BYTES ||
-                     this->budget->held_sent() <
-                         this->budget->size() / UNCONFIRMED_SHARE))
+                    (sent_bytes < SHARED_UNCONFIRMED_BYTES || !this->share_reached()))
                     continue;
                 if (const auto c_err = confirm()) return c_err;
                 continue;

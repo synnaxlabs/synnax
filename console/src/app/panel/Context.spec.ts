@@ -9,6 +9,7 @@
 
 import {
   arc,
+  DataType,
   icd,
   lineplot,
   log,
@@ -58,6 +59,17 @@ const OWNED: OwnedCase[] = [
     type: "task",
     create: async (r) =>
       await client.tasks.create({ ...r, type: "modbus_read", config: {} }),
+  },
+  {
+    type: "channel",
+    create: async (r) => {
+      const { key } = await client.channels.create({
+        ...r,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      return { key: String(key) };
+    },
   },
 ];
 
