@@ -34,7 +34,7 @@ type placer struct {
 	// times is then the key of the series of times in a frame: the clock of the source
 	// at start, which Writer.Clocks names.
 	source channel.Key
-	times  *logKey
+	times  *groupKey
 	// clock, next, and last are the clock of the last placed sample, the alignment
 	// after it, and its stamp. Before the first one, next is zero, and last lies before
 	// start.
@@ -393,7 +393,7 @@ type stampPlan struct {
 // place finds the stamp of each sample of the checked frame of w, a writer that does
 // not write its clock, and stores nothing. When one of them has none, it returns an
 // error, and w stays as it was. A source that a delete removes has no samples.
-func (w *logWriter) place() error {
+func (w *groupWriter) place() error {
 	if w.stamps == nil || w.in.n == 0 || w.in.held || w.in.taking {
 		return nil
 	}
@@ -415,7 +415,7 @@ func (w *logWriter) place() error {
 
 // dropPlan forgets the placement of a write that ended. Its pieces hold the times of
 // the caller.
-func (w *logWriter) dropPlan() {
+func (w *groupWriter) dropPlan() {
 	clear(w.plan.pieces)
 	clear(w.plan.durable)
 	w.plan.pieces, w.plan.durable = w.plan.pieces[:0], w.plan.durable[:0]
@@ -426,7 +426,7 @@ func (w *logWriter) dropPlan() {
 // which skip returns true. Each piece of a series streams as its own series with the
 // alignment of its first stamp. A streamed writer follows the series of each piece with
 // its stamps.
-func (w *logWriter) writeData(
+func (w *groupWriter) writeData(
 	ctx context.Context,
 	fr channel.Frame,
 ) (channel.Frame, bool, error) {
@@ -487,7 +487,7 @@ func (w *logWriter) writeData(
 // cut sets cuts to 0 for each series of fr that the writer writes, and to -1 for the
 // others and for the keys for which skip returns true, which it excludes and whose open
 // range it closes. It returns the series of fr.
-func (w *logWriter) cut(fr channel.Frame) []telem.Series {
+func (w *groupWriter) cut(fr channel.Frame) []telem.Series {
 	w.cuts, w.whole = w.cuts[:0], w.whole[:0]
 	for i, k := range fr.RawKeys() {
 		w.whole = append(w.whole, fr.RawSeriesAt(i))
@@ -509,7 +509,7 @@ func (w *logWriter) cut(fr channel.Frame) []telem.Series {
 // checkStamps checks for the keys of batch, of a writer that does not write its clock,
 // that the clock still stores the stamps that their samples took at their writes. A
 // failed sync of the clock takes them back. It sets end to the last of them.
-func (w *logWriter) checkStamps() error {
+func (w *groupWriter) checkStamps() error {
 	var checked []keyRange
 	for _, lk := range w.batch {
 		ready := lk.ready()

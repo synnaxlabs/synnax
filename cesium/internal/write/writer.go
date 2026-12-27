@@ -55,7 +55,7 @@ type Writer struct {
 	// skips holds the skip predicate of the running call, which groups share.
 	skips *skips
 	// groups holds a writer for each group.
-	groups []*logWriter
+	groups []*groupWriter
 	// due is the channel of SyncDue.
 	due chan struct{}
 	// writers is the owner of the writer, where a pause move picks a clock.
@@ -195,7 +195,7 @@ func (w *Writer) SyncClock(ctx context.Context, clock channel.Key) error {
 func (w *Writer) SyncDue() <-chan struct{} { return w.due }
 
 // eachGroup calls f for each group. An error breaks the writer at once.
-func (w *Writer) eachGroup(f func(*logWriter) error) error {
+func (w *Writer) eachGroup(f func(*groupWriter) error) error {
 	for _, g := range w.groups {
 		if err := f(g); err != nil {
 			return w.fail(err)
@@ -379,7 +379,7 @@ func (w *Writer) prepareGroups(
 func (w *Writer) commitGroups(ctx context.Context) (telem.TimeStamp, bool, error) {
 	var end telem.TimeStamp
 	var partial bool
-	err := w.eachGroup(func(g *logWriter) error {
+	err := w.eachGroup(func(g *groupWriter) error {
 		if g.writeSkipped {
 			g.writeSkipped = false
 			end = max(end, g.lastCommit)
@@ -454,7 +454,7 @@ func (w *Writer) EndDomain(
 	}
 	w.skips.begin(skip, false)
 	var partial bool
-	if err := w.eachGroup(func(g *logWriter) error {
+	if err := w.eachGroup(func(g *groupWriter) error {
 		if len(clocks) > 0 && !slices.Contains(clocks, g.named()) {
 			return nil
 		}

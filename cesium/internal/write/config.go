@@ -274,7 +274,7 @@ func (ws *Writers) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	groups, err := ws.openLogWriters(ctx, cfg)
+	groups, err := ws.openWriters(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

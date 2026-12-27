@@ -77,7 +77,7 @@ func newAdaptive(declared channel.Key, moves bool, holder any) *adaptive {
 
 // load starts the pause count of each of keys at the pauses in the open segment that
 // w holds for it.
-func (a *adaptive) load(w *logWriter, keys []*logKey) error {
+func (a *adaptive) load(w *groupWriter, keys []*groupKey) error {
 	for _, lk := range keys {
 		p := &pauses{}
 		a.pauses[lk.ch.Key] = p
@@ -101,7 +101,7 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 // recount starts the count of lk again when lk has no open segment, as the checked
 // frame then starts one, or when lk has another open segment than the one that p
 // counts, such as one that it took over. It then counts the pauses in that segment.
-func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
+func (a *adaptive) recount(w *groupWriter, lk *groupKey, p *pauses) error {
 	if lk.w == nil {
 		p.n, p.segment = 0, 0
 		return nil
@@ -142,7 +142,7 @@ func pausesIn(pointers state.Pointers) int {
 // series of w, of n samples each: a frame with a series of a key needs the stamps, and
 // one with only the stamps stores nothing.
 func (a *adaptive) present(
-	w *logWriter,
+	w *groupWriter,
 	clock telem.Series,
 	n int64,
 	count int,
@@ -163,10 +163,10 @@ func (a *adaptive) present(
 }
 
 // moved returns true for a group that a pause move made.
-func (w *logWriter) moved() bool { return w.adapt != nil && w.adapt.declared != 0 }
+func (w *groupWriter) moved() bool { return w.adapt != nil && w.adapt.declared != 0 }
 
 // lands returns true when the checked frame holds a series of lk that w writes.
-func (w *logWriter) lands(lk *logKey) bool {
+func (w *groupWriter) lands(lk *groupKey) bool {
 	return lk.frame == w.frames && !w.skips.holds(w, lk.ch.Key)
 }
 
@@ -213,7 +213,7 @@ func (w *Writer) adaptFrame(fr channel.Frame) (channel.Frame, bool) {
 // stamps of its declared group under its clock, when fr holds a series of a key of it.
 // It returns fr when it adds no stamps. The copy keeps the arrays of the caller's frame
 // as they were.
-func withStamps(fr channel.Frame, groups []*logWriter) channel.Frame {
+func withStamps(fr channel.Frame, groups []*groupWriter) channel.Frame {
 	n := 0
 	for _, g := range groups {
 		if _, ok := declaredStamps(fr, g); ok {
@@ -240,7 +240,7 @@ func withStamps(fr channel.Frame, groups []*logWriter) channel.Frame {
 
 // declaredStamps returns the stamps of the declared group of g, a group that a move
 // made, when fr holds a series of a key of g and none of its clock.
-func declaredStamps(fr channel.Frame, g *logWriter) (telem.Series, bool) {
+func declaredStamps(fr channel.Frame, g *groupWriter) (telem.Series, bool) {
 	if !g.moved() {
 		return telem.Series{}, false
 	}
@@ -286,7 +286,7 @@ func (w *Writer) movePauses(
 		}
 		opens, errs := w.openPauses(ctx, g, sets)
 		for j, keys := range sets {
-			var p *logWriter
+			var p *groupWriter
 			p, err = w.movePause(ctx, g, keys, opens[j].w, errs[j])
 			if p != nil {
 				// Close releases the open segments that g left before the claims of p.
@@ -318,13 +318,13 @@ func (w *Writer) movePauses(
 // of its samples. The ready keys whose last samples end at one alignment move together,
 // with each committed key of the frame that ends there and has at least 48 pauses. No
 // key moves when every key of w would.
-func (w *logWriter) countPauses(write int) ([][]*logKey, error) {
+func (w *groupWriter) countPauses(write int) ([][]*groupKey, error) {
 	a := w.adapt
 	if w.in.n == 0 || w.in.held {
 		return nil, nil
 	}
 	next := telem.NewAlignment(w.number, w.next)
-	var ready []*logKey
+	var ready []*groupKey
 	for _, lk := range w.keys {
 		if lk.ch.Key == w.clock || !w.lands(lk) {
 			continue
@@ -342,7 +342,7 @@ func (w *logWriter) countPauses(write int) ([][]*logKey, error) {
 		}
 	}
 	var (
-		sets   [][]*logKey
+		sets   [][]*groupKey
 		ends   []telem.Alignment
 		moving int
 	)
@@ -352,7 +352,7 @@ func (w *logWriter) countPauses(write int) ([][]*logKey, error) {
 			continue
 		}
 		ends = append(ends, end)
-		var set []*logKey
+		var set []*groupKey
 		for _, lk := range w.keys {
 			p, ok := a.pauses[lk.ch.Key]
 			if ok && p.end == end && p.count(write) >= pausesToFollow &&
@@ -375,11 +375,11 @@ func (w *logWriter) countPauses(write int) ([][]*logKey, error) {
 // returns nil, with an error only when ctx ended.
 func (w *Writer) movePause(
 	ctx context.Context,
-	src *logWriter,
-	keys []*logKey,
-	p *logWriter,
+	src *groupWriter,
+	keys []*groupKey,
+	p *groupWriter,
 	err error,
-) (*logWriter, error) {
+) (*groupWriter, error) {
 	if err == nil {
 		moving := make([]channel.Key, len(keys))
 		for i, lk := range keys {
@@ -414,16 +414,16 @@ func (w *Writer) movePause(
 // each. A group has a state writer when its open got that far.
 func (w *Writer) openPauses(
 	ctx context.Context,
-	src *logWriter,
-	sets [][]*logKey,
-) ([]logGroup, []error) {
-	opens := make([]logGroup, len(sets), len(sets)+len(w.groups))
+	src *groupWriter,
+	sets [][]*groupKey,
+) ([]opening, []error) {
+	opens := make([]opening, len(sets), len(sets)+len(w.groups))
 	for i, keys := range sets {
 		opens[i] = src.pauseGroup(keys)
 	}
 	// No move continues a clock of this writer.
 	for _, g := range w.groups {
-		opens = append(opens, logGroup{cfg: state.WriterConfig{Clock: g.clock}})
+		opens = append(opens, opening{cfg: state.WriterConfig{Clock: g.clock}})
 	}
 	errs := make([]error, len(sets))
 	if err := w.writers.pickClocks(ctx, opens); err != nil {
@@ -439,12 +439,12 @@ func (w *Writer) openPauses(
 }
 
 // pauseGroup returns the group that a move of keys of w makes, with no clock.
-func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
+func (w *groupWriter) pauseGroup(keys []*groupKey) opening {
 	first := w.in.first
-	p := &logWriter{
+	p := &groupWriter{
 		e:          w.e,
 		history:    w.history,
-		byKey:      make(map[channel.Key]*logKey, len(keys)+1),
+		byKey:      make(map[channel.Key]*groupKey, len(keys)+1),
 		lastCommit: first,
 		start:      first,
 		fresh:      true,
@@ -463,7 +463,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		Holder:     w.adapt.holder,
 	}
 	for _, lk := range keys {
-		moved := &logKey{ch: lk.ch, code: lk.code}
+		moved := &groupKey{ch: lk.ch, code: lk.code}
 		p.byKey[lk.ch.Key] = moved
 		p.keys = append(p.keys, moved)
 		cfg.Keys = append(cfg.Keys, state.WriterKey{
@@ -471,7 +471,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 			DataType: uint8(lk.code),
 		})
 	}
-	return logGroup{w: p, cfg: cfg}
+	return opening{w: p, cfg: cfg}
 }
 
 // openPause opens the state writer of opens[i], a group of a move of keys of src, as
@@ -479,8 +479,8 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 // group.
 func (w *Writer) openPause(
 	ctx context.Context,
-	src *logWriter,
-	opens []logGroup,
+	src *groupWriter,
+	opens []opening,
 	i int,
 ) error {
 	if err := w.writers.openGroup(ctx, opens, i); err != nil {
@@ -503,15 +503,15 @@ func (w *Writer) openPause(
 // leave takes keys, whose claims moved to p, out of the keys of w. w keeps each in
 // extra with the open segment that it left. p then takes over the open segment of each
 // key that the state gave it, and starts the pause count of each key.
-func (w *logWriter) leave(p *logWriter, keys []*logKey) error {
+func (w *groupWriter) leave(p *groupWriter, keys []*groupKey) error {
 	for _, lk := range keys {
 		k := lk.ch.Key
 		delete(w.byKey, k)
 		delete(w.adapt.pauses, k)
-		w.keys = slices.DeleteFunc(w.keys, func(o *logKey) bool { return o == lk })
+		w.keys = slices.DeleteFunc(w.keys, func(o *groupKey) bool { return o == lk })
 		w.extra = append(w.extra, lk)
 	}
-	var taken []*logKey
+	var taken []*groupKey
 	for _, lk := range p.keys {
 		if lk.ch.Key != p.clock && lk.w == nil {
 			taken = append(taken, lk)

@@ -35,7 +35,7 @@ func MoveKeys(
 	}
 	for {
 		var found bool
-		err := retryMove(ctx, from, to, func() (old, next *logWriter, err error) {
+		err := retryMove(ctx, from, to, func() (old, next *groupWriter, err error) {
 			if err = to.check(); err != nil {
 				return nil, nil, err
 			}
@@ -63,9 +63,9 @@ func MoveKeys(
 func retryMove(
 	ctx context.Context,
 	from, to *Writer,
-	move func() (old, next *logWriter, err error),
+	move func() (old, next *groupWriter, err error),
 ) error {
-	locked := func() (*logWriter, *logWriter, error) {
+	locked := func() (*groupWriter, *groupWriter, error) {
 		defer lockBoth(from, to)()
 		return move()
 	}
@@ -119,7 +119,7 @@ func lockBoth(a, b *Writer) func() {
 func crossing(
 	from, to *Writer,
 	keys []channel.Key,
-) (old, next *logWriter, err error) {
+) (old, next *groupWriter, err error) {
 	for _, old := range from.groups {
 		for _, next := range to.groups {
 			key, ok := sharedKey(old, next, keys)
@@ -146,7 +146,7 @@ func crossing(
 
 // sharedKey returns the first of keys that a and b both write, and whether there is
 // one.
-func sharedKey(a, b *logWriter, keys []channel.Key) (channel.Key, bool) {
+func sharedKey(a, b *groupWriter, keys []channel.Key) (channel.Key, bool) {
 	for _, k := range keys {
 		if k == a.clock || k == b.clock {
 			continue
@@ -169,11 +169,11 @@ func takeover(
 	ctx context.Context,
 	e *store.Engine,
 	from, to *Writer,
-	old, next *logWriter,
+	old, next *groupWriter,
 	keys []channel.Key,
 ) error {
 	moved := old.movable(next, keys)
-	for _, g := range []*logWriter{old, next} {
+	for _, g := range []*groupWriter{old, next} {
 		if g.flight != nil {
 			return flightError{done: g.flight.done}
 		}
@@ -202,7 +202,7 @@ func takeover(
 			old.clock,
 		), ErrTakeoverRefused)
 	}
-	taken := make([]*logKey, len(moved))
+	taken := make([]*groupKey, len(moved))
 	for i, lk := range moved {
 		taken[i] = next.byKey[lk.ch.Key]
 		if lk.h == nil || from.err != nil {
@@ -224,7 +224,7 @@ func takeover(
 // that a claim of free keys gave it, when w would place that sample at or before it.
 // The claims of moved start after that sample, so a place at or before it overlaps it
 // at the commit.
-func (w *logWriter) placeAfter(moved []*logKey) {
+func (w *groupWriter) placeAfter(moved []*groupKey) {
 	p := w.stamps
 	if p == nil || p.source != 0 {
 		return
@@ -244,7 +244,7 @@ func (w *logWriter) placeAfter(moved []*logKey) {
 // waitStamps waits until the stamps that the commits of g need are durable, with the
 // lock of w free. It returns nil when the clock took them back, which the next sync of
 // g reports.
-func (w *Writer) waitStamps(ctx context.Context, g *logWriter) error {
+func (w *Writer) waitStamps(ctx context.Context, g *groupWriter) error {
 	if !g.e.Appends.Enter() {
 		return store.ErrDBClosed
 	}

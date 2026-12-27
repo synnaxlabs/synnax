@@ -46,7 +46,7 @@ func (s *skips) call(k channel.Key) bool {
 
 // asked reports whether ask skips k, a key of w. For the clock of a group that a move
 // made, it asks for the clock of the declared group.
-func (s *skips) asked(w *logWriter, k channel.Key) bool {
+func (s *skips) asked(w *groupWriter, k channel.Key) bool {
 	if s == nil || s.ask == nil {
 		return false
 	}
@@ -66,7 +66,7 @@ func (s *skips) asked(w *logWriter, k channel.Key) bool {
 
 // holds reports whether w leaves out k, one of its keys: another writer claims k, or
 // ask skips it.
-func (s *skips) holds(w *logWriter, k channel.Key) bool {
+func (s *skips) holds(w *groupWriter, k channel.Key) bool {
 	if s == nil {
 		return false
 	}
