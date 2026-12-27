@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -76,10 +75,6 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Arc *arc.Service
-	// Rack holds the racks that the task of an imported Arc can go to.
-	//
-	// [REQUIRED]
-	Rack *rack.Service
 	// Status stores what an import could not match.
 	//
 	// [REQUIRED]
@@ -105,7 +100,6 @@ func (c Config) Override(other Config) Config {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Arc = override.Nil(c.Arc, other.Arc)
-	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -122,7 +116,6 @@ func (c Config) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("arc", c.Arc)
-	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
@@ -353,9 +346,10 @@ func (s *Service) decodeMembers(
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
 // gets a free one, but a taken Arc name is an error. A tree also makes the tasks, the
-// Arcs, and each global item that is not on this Core. The tasks of its Arcs go to the
-// only rack that runs Arc programs. Import stores a status that lists each link of a
-// tree that it left empty.
+// Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
+// can start before a person deploys it. Import stores a status that lists each link of
+// a
+// tree that it left empty, and one that lists each Arc to deploy.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

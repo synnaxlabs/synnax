@@ -14,13 +14,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -39,21 +38,16 @@ func (s *Service) readTree(files zip.Files) (Bundle, error) {
 	return Bundle{tree: &tree}, nil
 }
 
-// importTree makes a new project from the tree of b, and stores a status that lists
-// each link that it left empty, and one that lists each global item that this Core
-// has with other contents.
+// importTree makes a new project from the tree of b. It stores a status that lists each
+// Arc to deploy, one that lists each link that it left empty, and one that lists each
+// global item that this Core has with other contents.
 func (s *Service) importTree(
 	ctx context.Context,
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
-	in, err := s.arcRack(ctx, tx, b)
-	if err != nil {
-		return project.Project{}, err
-	}
 	made, err := s.copier.CreateProject(ctx, tx, *b.tree, session.CopyOptions{
 		RenameIfTaken: b.RenameIfTaken,
-		Rack:          in,
 		Retrievable:   b.readable,
 		Allows:        b.allows,
 	})
@@ -75,49 +69,40 @@ func (s *Service) importTree(
 	return made.Project, nil
 }
 
-// arcRack returns the one rack that runs Arc programs and that the importer of b can
-// retrieve. It returns the zero ID when there is none or more than one, or when the
-// importer cannot put a task on it.
-func (s *Service) arcRack(
-	ctx context.Context,
-	tx gorp.Tx,
-	b Bundle,
-) (resource.ID, error) {
-	var racks []rack.Rack
-	if err := s.cfg.Rack.NewRetrieve().
-		Where(rack.MatchIntegration(rack.IntegrationArc)).
-		Entries(&racks).
-		Exec(ctx, tx); err != nil {
-		return resource.ID{}, err
-	}
-	var only resource.ID
-	for _, r := range racks {
-		if b.readable != nil && !b.readable(r.ResourceID()) {
-			continue
-		}
-		if !only.IsZero() {
-			return resource.ID{}, nil
-		}
-		only = r.ResourceID()
-	}
-	// A task on a rack needs update on the rack, and a refusal ends the whole import.
-	if only.IsZero() || b.allows == nil || !b.allows(access.ActionUpdate, only) {
-		return resource.ID{}, nil
-	}
-	return only, nil
-}
-
 // copyStatuses returns the statuses that tell what differs in made from its files.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
-	if len(made.Unmatched) > 0 {
-		lines := make([]string, 0, len(made.Unmatched)+1)
+	arcs, empty := lo.FilterReject(
+		made.Unmatched,
+		func(u session.Unmatched, _ int) bool {
+			return u.Type == resource.TypeRack
+		},
+	)
+	if len(arcs) > 0 {
+		lines := make([]string, 0, len(arcs)+1)
+		lines = append(
+			lines,
+			"The Arcs below are deployed on the Core that they come from. Deploy each "+
+				"one that this Core must run.",
+		)
+		for _, a := range arcs {
+			lines = append(lines, "- `"+a.File+"`")
+		}
+		out = append(out, status.Status[any]{
+			Name:        made.Project.Name,
+			Variant:     status.VariantWarning,
+			Message:     "Imported Arcs that are not deployed",
+			Description: strings.Join(lines, "\n"),
+		})
+	}
+	if len(empty) > 0 {
+		lines := make([]string, 0, len(empty)+1)
 		lines = append(
 			lines,
 			"This Core has no match for the records below, so the links to them are "+
 				"empty. Set each one before you use it.",
 		)
-		for _, u := range made.Unmatched {
+		for _, u := range empty {
 			lines = append(lines, unmatchedLine(u))
 		}
 		out = append(out, status.Status[any]{
@@ -152,14 +137,6 @@ func keptLine(k session.Kept) string {
 }
 
 func unmatchedLine(u session.Unmatched) string {
-	if u.Type == resource.TypeRack {
-		return fmt.Sprintf(
-			"- the rack of the Arc in `%s`: this Core has no rack that runs Arc "+
-				"programs, or several, or one that the importer cannot change. "+
-				"Deploy the Arc to one.",
-			u.File,
-		)
-	}
 	return fmt.Sprintf(
 		"- %s `%s`, in `%s` at `%s`", u.Type, u.Name, u.File, strings.Join(u.Path, "."),
 	)

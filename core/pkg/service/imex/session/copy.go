@@ -17,6 +17,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -131,7 +132,8 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 // Export returns the files of a copy of the project with key as snap holds it, sorted
 // by path, and the records and folders that they show. The files are those of a tree
 // with that project and each global color, enumeration, custom symbol, ICD, task, and
-// Arc that they name. No link of a file names a record that readable refuses, but
+// Arc that they name. An Arc also names each module that its text imports. No link of a
+// file names a record that readable refuses, but
 // Export also writes the records of the project that readable refuses, so the caller
 // checks each record that Export returns. It returns query.ErrNotFound when the project
 // does not exist.
@@ -162,6 +164,9 @@ func (c *Copier) Export(
 		return nil, nil, err
 	}
 	files = append(files, inProject...)
+	if err = c.nameModules(ctx, snap, readable, proj.named, inProject); err != nil {
+		return nil, nil, err
+	}
 	// A file of a type adds the records that it names to global.only, so the types that
 	// name others come first.
 	for _, typ := range slices.Backward(carriedTypes) {
@@ -188,6 +193,42 @@ func (c *Copier) Export(
 	return files, slices.SortedFunc(maps.Keys(shown), func(a, b resource.ID) int {
 		return cmp.Compare(a.String(), b.String())
 	}), nil
+}
+
+// nameModules adds to named each module that an Arc of files or of named imports and
+// that readable accepts.
+func (c *Copier) nameModules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	readable func(resource.ID) bool,
+	named set.Set[resource.ID],
+	files []TreeFile,
+) error {
+	importers := named.Copy()
+	for _, f := range files {
+		importers.Add(f.Records...)
+	}
+	var arcs []arc.Key
+	for id := range importers {
+		if id.Type != resource.TypeArc {
+			continue
+		}
+		key, err := uuid.Parse(id.Key)
+		if err != nil {
+			return err
+		}
+		arcs = append(arcs, key)
+	}
+	modules, err := c.cfg.Arc.Imported(ctx, snap, arcs...)
+	if err != nil {
+		return err
+	}
+	for _, key := range modules {
+		if id := arc.ResourceID(key); readable == nil || readable(id) {
+			named.Add(id)
+		}
+	}
+	return nil
 }
 
 // ProjectFiles are the files of a copy of one project, which ReadProject read.
@@ -253,9 +294,6 @@ type CopyOptions struct {
 	// RenameIfTaken gives the project a free name, such as "Stand 4 (1)", when another
 	// project holds its name.
 	RenameIfTaken bool
-	// Rack is the rack of the task of each new Arc. When it is zero, no Arc of the copy
-	// has a task.
-	Rack resource.ID
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those of the copy. Nil means every record.
 	Retrievable func(resource.ID) bool
@@ -306,7 +344,8 @@ type Unmatched struct {
 // validation error that lists every channel path that matches no channel. A link to a
 // record that no copy brings, such as a device or a secret, stays empty when this Core
 // has no such record, and the Copy lists it. A tab of a panel with such a link is left
-// out.
+// out. No new Arc has a task, so none can start before a person deploys it, and the
+// Copy lists each Arc whose file has one as a link to a rack.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -544,7 +583,7 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 	}); err != nil {
 		return resource.ID{}, err
 	}
-	if rec.typ == resource.TypeArc && w.opts.Rack.IsZero() {
+	if rec.typ == resource.TypeArc {
 		if env, err = w.withoutTask(rec, env); err != nil {
 			return resource.ID{}, err
 		}
@@ -552,7 +591,6 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 	opts := imex.ImportOptions{
 		Parent:        w.out.Project.ResourceID(),
 		Tree:          true,
-		Rack:          w.opts.Rack,
 		RenameIfTaken: true,
 		Retrievable:   w.readable,
 		Allows:        w.opts.Allows,
