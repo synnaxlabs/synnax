@@ -186,7 +186,7 @@ class Environment(BaseModel):
         status: Is the current connection status of the environment.
         group: Is the group the environment sits in, if any.
         project: Is the project that holds the environment. Absent when the environment
-            is Core-wide.
+            is global.
     """
 
     key: Key = Field(default_factory=uuid4)

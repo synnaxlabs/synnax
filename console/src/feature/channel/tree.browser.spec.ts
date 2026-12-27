@@ -236,7 +236,7 @@ describe("channel/tree", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource.type).toBe("lineplot");
-      const plot = await client.lineplots.retrieve(tab.resource.key);
+      const plot = await client.linePlots.retrieve(tab.resource.key);
       expect(plot.name).toBe("Line plot");
       expect(plot.channels.y1).toContain(ch.key);
     });
@@ -246,7 +246,7 @@ describe("channel/tree", () => {
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: proj.key,
         name: uniqueName("plot"),
       });
@@ -278,7 +278,7 @@ describe("channel/tree", () => {
       );
       fireEvent.doubleClick(await findTreeRow(ch.name));
       await waitFor(async () => {
-        const { channels } = await client.lineplots.retrieve(plot.key);
+        const { channels } = await client.linePlots.retrieve(plot.key);
         expect(channels.y1).toContain(ch.key);
       });
     });

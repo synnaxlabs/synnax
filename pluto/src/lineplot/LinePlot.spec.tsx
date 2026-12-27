@@ -170,7 +170,7 @@ describe("LinePlot", () => {
 
   const createPlot = async (lines: lineplotClient.Line[] = []): Promise<string> => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
-    const { key } = await client.lineplots.create({
+    const { key } = await client.linePlots.create({
       project: project.key,
       name: "plot",
     });
@@ -315,7 +315,7 @@ describe("LinePlot", () => {
     };
 
     const stored = (key: string): lineplotClient.LinePlot | undefined => {
-      const plot = client.lineplots.watch(key).getCached();
+      const plot = client.linePlots.watch(key).getCached();
       return query.isLive(plot) ? plot : undefined;
     };
 
@@ -1616,7 +1616,7 @@ describe("LinePlot", () => {
 
     const renderPlot = async (items: Haul.Item[], editable = true) => {
       const onSuccessfulDrop = vi.fn();
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: projectKey,
         name: id.create(),
       });

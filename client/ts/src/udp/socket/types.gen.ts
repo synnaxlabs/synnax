@@ -164,9 +164,7 @@ const socketZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the socket sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the socket. Absent when the socket is Core-wide.
-   */
+  /** project is the project that holds the socket. Absent when the socket is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type SocketZSchema = typeof socketZSchema;

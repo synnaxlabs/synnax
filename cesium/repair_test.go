@@ -2111,7 +2111,7 @@ var _ = Describe("Repair", func() {
 		// samples of the records of its parts from its head.
 		diskSize := func(ctx context.Context) (size telem.Size) {
 			GinkgoHelper()
-			within(ctx, func(db *cesium.DB) { size = db.Metrics().DiskSize })
+			within(ctx, func(db *cesium.DB) { size = sampleSize(db) })
 			return size
 		}
 

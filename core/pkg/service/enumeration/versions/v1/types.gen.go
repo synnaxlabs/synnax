@@ -38,7 +38,7 @@ type Enumeration struct {
 	// Uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Project is the project that holds the enumeration. Absent when Core-wide.
+	// Project is the project that holds the enumeration. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
