@@ -172,8 +172,7 @@ func checkCookieOrigin(ctx freighter.Context, host string) error {
 // sameOrigin reports whether origin is the Core's own host and port. The origin's
 // scheme gives the default port for a side that omits one. The Core's own scheme is not
 // compared, so a proxy that ends TLS keeps working. A proxy must forward the Host
-// header
-// the browser sent.
+// header the browser sent.
 func sameOrigin(origin, host string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
