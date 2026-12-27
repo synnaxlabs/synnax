@@ -153,8 +153,8 @@ class Client:
         self._client.send("/git/remote/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
-        """Disconnects the Core from the repository. The Core keeps what it fetched, and
-        the secrets and certificates of the remote stay.
+        """Disconnects the Core from the repository. The secrets and certificates of the
+        remote stay.
 
         :param keys: The key of the remote to delete, or a list of keys.
         :raises AccessDenied: If the caller may not delete the remote.

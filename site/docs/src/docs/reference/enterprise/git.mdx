@@ -21,8 +21,8 @@ The Core works with these hosts:
 - **GitLab**, on GitLab.com or on your own computers
 - **Bitbucket Cloud**
 
-The Core refuses other hosts. Azure DevOps, for example, needs a part of the Git
-protocol that the Core does not support.
+Synnax does not support other hosts. Azure DevOps and AWS CodeCommit, for example, need
+a part of the Git protocol that the Core does not speak.
 
 Only the **Owner** and **Engineer** roles can connect a repository. You connect it with
 a client library.
@@ -202,9 +202,12 @@ const auth = {
   </Fragment>
 </Client.Tabs>
 
-If your Git host has a certificate from your own certificate authority, store the
-certificate of the authority in Synnax, and give its key in the `server_trust` of the
-credential.
+The Core trusts the system roots of its computer. If your Git host has a certificate
+from your own certificate authority, store the certificate of the authority in Synnax as
+`ca`. In Python, pass
+`server_trust=sy.tls.CertificateAuthorityServerTrust(certificate=ca.key)` to the
+credential. In TypeScript, add
+`serverTrust: { type: "certificate_authority", certificate: ca.key }` to it.
 
 <Divider.Divider x />
 
