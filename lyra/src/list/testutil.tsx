@@ -11,12 +11,12 @@ import type { ReactElement } from "react";
 
 import { List } from "@/list";
 
-/** Renders an item of a list of string keys as its key, with the key as its id. */
+/** Renders an item of a list of string keys as its key. */
 export const renderKeyItem = ({
   key,
   ...rest
 }: List.ItemProps<string>): ReactElement => (
-  <List.Item key={key} {...rest} id={rest.itemKey}>
+  <List.Item key={key} {...rest}>
     {key}
   </List.Item>
 );
