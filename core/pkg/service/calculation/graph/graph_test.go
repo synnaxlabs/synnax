@@ -584,42 +584,56 @@ var _ = Describe("Graph", func() {
 				},
 			)
 
-			It(
-				"Should settle the DataTypes of a stored cycle that holds three of them",
-				func(ctx SpecContext) {
-					types := []telem.DataType{
-						telem.Int64T,
-						telem.Float32T,
-						telem.Uint16T,
-					}
+			// A v0.62 Core could store calculations that read each other.
+			DescribeTable(
+				"Should open with a stored cycle whose DataTypes need not settle",
+				func(ctx SpecContext, format string, types ...telem.DataType) {
+					s := openServices(ctx)
 					outputs := make([]channel.Channel, len(types))
 					for i, t := range types {
 						outputs[i] = channel.Channel{
-							Name: fmt.Sprintf(
-								"hy_cycle_%d",
-								i,
-							),
+							Name:     fmt.Sprintf("hy_cycle_%d", i),
 							DataType: t,
 							Virtual:  true,
 						}
 					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).CreateMany(ctx, &outputs)
+					calcs := make([]*calculation.Calculation, len(types))
+					Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+						if err := s.channel.NewWriter(tx).
+							CreateMany(ctx, &outputs); err != nil {
+							return err
+						}
+						for i, out := range outputs {
+							next := outputs[(i+1)%len(outputs)].Name
+							calcs[i] = &calculation.Calculation{
+								Key:        uuid.New(),
+								Output:     out.Key(),
+								Expression: fmt.Sprintf(format, next),
+							}
+						}
+						return gorp.NewCreate[calculation.Key, *calculation.Calculation]().
+							Entries(&calcs).
+							Exec(ctx, tx)
 					})).To(Succeed())
-					for i, out := range outputs {
-						createStoredCalc(ctx, out, fmt.Sprintf(
-							"return hy_cycle_%d + 1", (i+1)%len(outputs),
-						))
-					}
-					openGraph(ctx)
-					settled := retrieveChannelDataType(ctx, outputs[0].Key())
-					Expect(types).To(ContainElement(settled))
-					for _, out := range outputs {
-						Expect(
-							retrieveChannelDataType(ctx, out.Key()),
-						).To(Equal(settled))
-					}
+					s.openGraph(ctx)
+					var statuses []calculation.Status
+					Expect(s.status.NewRetrieve[struct{}]().
+						Entries(&statuses).
+						Exec(ctx, s.db)).To(Succeed())
+					Expect(statuses).To(BeEmpty())
 				},
+				Entry(
+					"three calculations that pass on three types",
+					SpecTimeout(20*time.Second),
+					"return %s + 1",
+					telem.Int64T, telem.Float32T, telem.Uint16T,
+				),
+				Entry(
+					"a calculation that turns an integer into a time and back",
+					SpecTimeout(20*time.Second),
+					"return 1ns * %s",
+					telem.Int64T,
+				),
 			)
 
 			It(

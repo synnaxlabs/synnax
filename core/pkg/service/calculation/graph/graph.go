@@ -524,8 +524,7 @@ func (g *Graph) observeCalculations(_ context.Context, commit gorp.Commit) {
 }
 
 // hydrate inspects each stored calculation. It clears the status of each valid one,
-// since
-// no runtime report outlives its Core.
+// since no runtime report outlives its Core.
 func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	var calcs []calculation.Calculation
 	if err := g.cfg.Calculation.NewRetrieve().
@@ -757,7 +756,7 @@ func (p *pass) apply(
 		if found {
 			p.batch = append(p.batch, updateOf(ch))
 		} else {
-			chg.Kind = gorp.ChangeDelete
+			ch, chg.Kind = chg.Value, gorp.ChangeDelete
 			p.batch = append(p.batch, chg)
 		}
 		if !found || ch.Group == nil {
@@ -785,9 +784,18 @@ func (p *pass) apply(
 }
 
 // inspectQueued inspects each queued calculation, and those that they queue, until none
-// is left. It adds an update to the batch for each valid one.
+// is left. It adds an update to the batch for each valid one. Calculations that read
+// each other, which a v0.62 Core could store, can queue each other without end, so it
+// stops after more rounds than any graph with no cycle needs.
 func (p *pass) inspectQueued(ctx context.Context) {
-	for len(p.queued) > 0 {
+	for round := 0; len(p.queued) > 0; round++ {
+		if round > len(p.mu.nodes) {
+			p.cfg.L.Warn(
+				"the data types of calculations that read each other did not settle",
+				zap.Stringers("channels", p.queued.Slice()),
+			)
+			return
+		}
 		keys := p.queued.Slice()
 		p.queued = make(set.Set[channel.Key])
 		p.cfg.L.Debug("reconciling dependent channels", zap.Int("count", len(keys)))
