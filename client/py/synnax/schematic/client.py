@@ -40,8 +40,8 @@ class _CreateResponse(BaseModel):
 class Client:
     """Client for creating, retrieving, editing, copying, and deleting schematics.
 
-    A schematic is a diagram of symbols and the connections between them. Every
-    schematic belongs to a project.
+    A schematic is a diagram of symbols and the connections between them. One with no
+    project is global.
     """
 
     symbols: symbol.Client
@@ -86,8 +86,8 @@ class Client:
     ) -> Schematic | list[Schematic]:
         """Create one or more schematics.
 
-        :param schematics: A single schematic or a list of them. Each one belongs to a
-            project. When omitted, a schematic is created from the ``name`` and
+        :param schematics: A single schematic or a list of them. One with no project is
+            global. When omitted, a schematic is created from the ``name`` and
             ``project`` keyword arguments.
         :param name: The name of the schematic to create when ``schematics`` is omitted.
         :param project: The key of the project that holds the schematic when
@@ -97,7 +97,7 @@ class Client:
             ValidationError.
         :returns: The created schematic, or a list of created schematics when
             ``schematics`` is a list.
-        :raises ValidationError: If a schematic does not belong to a project.
+        :raises ValidationError: If the name of a schematic is taken.
         """
         is_single = not isinstance(schematics, list)
         if schematics is None:

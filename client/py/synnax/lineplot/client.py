@@ -45,7 +45,7 @@ class _CreateResponse(BaseModel):
 
 class Client:
     """Client for creating, retrieving, editing, and deleting line plots on a Synnax
-    Core. A line plot belongs to a project.
+    Core. A line plot with no project is global.
     """
 
     _client: UnaryClient
@@ -90,8 +90,8 @@ class Client:
     ) -> LinePlot | list[LinePlot]:
         """Create one or more line plots.
 
-        :param line_plots: A single line plot or a list of them. Each one belongs to a
-            project. When omitted, a line plot is created from the ``name`` and
+        :param line_plots: A single line plot or a list of them. One with no project is
+            global. When omitted, a line plot is created from the ``name`` and
             ``project`` keyword arguments.
         :param name: The name of the line plot to create when ``line_plots`` is omitted.
         :param project: The key of the project that holds the line plot when
@@ -101,7 +101,7 @@ class Client:
             ValidationError.
         :returns: The created line plot, or a list of created line plots when
             ``line_plots`` is a list.
-        :raises ValidationError: If a line plot does not belong to a project.
+        :raises ValidationError: If the name of a line plot is taken.
         """
         is_single = not isinstance(line_plots, list)
         if line_plots is None:

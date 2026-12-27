@@ -22,7 +22,6 @@ import (
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -51,9 +50,9 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
-// Decode decodes env into a Schematic that its Write creates under opts.Parent, which
-// must be a project. A group must be in the parent project. The key on the wire is
-// discarded: a new record gets a new key, and opts.Record keeps its own. Each select
+// Decode decodes env into a Schematic that its Write creates in the project of its
+// import (project.ViewOwner). A group must be in the same project. The key on the wire
+// is discarded: a new record gets a new key, and opts.Record keeps its own. Each select
 // and state indicator of a file older than v14 gets an enumeration for its options, as
 // at upgrade, shared with equal lists of the same file. Each light of such a file with
 // an on color gets an enumeration with On in that color. Each custom node of such a
@@ -81,9 +80,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		proj, err := project.KeyFromResourceID(opts.Parent)
+		proj, err := project.ViewOwner(opts.Parent, opts.Tree)
 		if err != nil {
-			return resource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, err
 		}
 		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeSchematic,
@@ -108,7 +107,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
-		sch.Group, sch.Project = opts.Group, &proj
+		sch.Group, sch.Project = opts.Group, proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &sch)

@@ -127,7 +127,7 @@ func (s *Service) writeTree(
 		}
 	}
 	var err error
-	if b.Project, err = project.SharedOwner(opts); err != nil {
+	if b.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)

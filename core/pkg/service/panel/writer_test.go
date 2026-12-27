@@ -122,18 +122,25 @@ var _ = Describe("Writer", func() {
 			}, "node has no variant"),
 		)
 
-		It(
-			"Should reject a panel with no project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				p := panel.Panel{Name: "draft"}
-				Expect(
-					svc.NewWriter(tx).Create(ctx, &p),
-				).To(MatchError(ContainSubstring(
-					"project: must belong to a project",
-				)))
-			},
-		)
+		It("Should create a global panel", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "global"}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			var res panel.Panel
+			Expect(svc.NewRetrieve().
+				Where(panel.MatchKeys(p.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
+
+		It("Should reject a draft with no project", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "draft", Owner: new(uuid.New())}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(MatchError(
+				ContainSubstring("project: must belong to a project"),
+			))
+		})
 
 		It("Should reject a panel whose project does not exist", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())

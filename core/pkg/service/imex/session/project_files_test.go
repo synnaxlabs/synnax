@@ -641,6 +641,21 @@ var _ = Describe("Project files", func() {
 			Expect(stored(ctx, p.Key)).To(Equal(without))
 		})
 
+		It("Should give a global panel the same file on another Core", func(
+			ctx SpecContext,
+		) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Panel.NewWriter(tx).
+					Create(ctx, &panel.Panel{Name: "Site overview"})
+			})
+			files := c.files(ctx, resource.ID{}, nil, resource.TypePanel)
+			Expect(paths(files)).To(HaveExactElements("panels/site_overview.json"))
+			next := openCore(ctx)
+			next.apply(ctx, files, resource.ID{}, resource.TypePanel)
+			Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypePanel))).
+				To(Equal(texts(files)))
+		})
+
 		It("Should have no file for a draft", func(ctx SpecContext) {
 			u := MustSucceed(rbactestutil.CreateUser(
 				ctx, c.db, c.RBAC, c.User, user.User{Name: "operator"},
@@ -664,6 +679,7 @@ var _ = Describe("Project files", func() {
 		create func(
 			ctx SpecContext,
 			tx gorp.Tx,
+			owner *project.Key,
 			in *group.Key,
 			ch channel.Key,
 			ref *color.Ref,
@@ -676,10 +692,9 @@ var _ = Describe("Project files", func() {
 		})
 		ch := createChannel(ctx, c, "pressure", &proj.Key)
 		red := c.createColor(ctx, "Alarm red", nil, nil)
+		ref := &color.Ref{Variant: color.NamedRef{Key: red.Key}}
 		c.write(ctx, func(tx gorp.Tx) error {
-			return create(ctx, tx, &feed.Key, ch, &color.Ref{
-				Variant: color.NamedRef{Key: red.Key},
-			})
+			return create(ctx, tx, &proj.Key, &feed.Key, ch, ref)
 		})
 		files := c.files(ctx, proj.ResourceID(), nil, typ)
 		Expect(paths(files)).To(ConsistOf(
@@ -705,13 +720,29 @@ var _ = Describe("Project files", func() {
 			Expect(texts(next.files(ctx, nextProj.ResourceID(), nil, typ))).
 				To(Equal(texts(files)))
 		}
+
+		ambient := createChannel(ctx, c, "ambient", nil)
+		c.write(ctx, func(tx gorp.Tx) error {
+			return create(ctx, tx, nil, nil, ambient, ref)
+		})
+		global := c.files(ctx, resource.ID{}, nil, typ)
+		Expect(paths(global)).To(HaveExactElements(folder + "/overview.json"))
+		createChannel(ctx, next, "ambient", nil)
+		next.apply(ctx, global, resource.ID{}, typ)
+		Expect(texts(next.files(ctx, resource.ID{}, nil, typ))).
+			To(Equal(texts(global)))
 	},
 		Entry("line plot", resource.TypeLineplot, "lineplots", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			return c.LinePlot.NewWriter(tx).Create(ctx, new(
 				defaults.Fill(lineplot.LinePlot{
-					Name: "Overview", Group: in, Project: &proj.Key,
+					Name: "Overview", Group: in, Project: owner,
 					Channels: lineplot.Channels{Y1: []channel.Key{ch}},
 					Lines: []lineplot.Line{defaults.Fill(lineplot.Line{
 						Key:      "pressure",
@@ -723,23 +754,33 @@ var _ = Describe("Project files", func() {
 			))
 		}),
 		Entry("log", resource.TypeLog, "logs", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
-				Name: "Overview", Group: in, Project: &proj.Key,
+				Name: "Overview", Group: in, Project: owner,
 				Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
 					Channel: ch, Color: ref, Alias: "Tank",
 				})},
 			})))
 		}),
 		Entry("schematic", resource.TypeSchematic, "schematics", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			readout := defaults.Fill(schematic.ReadoutNodeConfig{})
 			readout.Channel, readout.FillColor = ch, ref
 			return c.Schematic.NewWriter(tx).Create(ctx, new(
 				defaults.Fill(schematic.Schematic{
-					Name: "Overview", Group: in, Project: &proj.Key,
+					Name: "Overview", Group: in, Project: owner,
 					Nodes: []schematic.Node{{
 						Key: "readout", Config: schematic.NodeConfig{Variant: readout},
 					}},
@@ -747,12 +788,17 @@ var _ = Describe("Project files", func() {
 			))
 		}),
 		Entry("table", resource.TypeTable, "tables", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, ref *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			ref *color.Ref,
 		) error {
 			readout := defaults.Fill(table.ReadoutCellConfig{})
 			readout.Channel = ch
 			return c.Table.NewWriter(tx).Create(ctx, new(defaults.Fill(table.Table{
-				Name: "Overview", Group: in, Project: &proj.Key,
+				Name: "Overview", Group: in, Project: owner,
 				Columns: []table.Column{{Key: "a", Size: 80}},
 				Rows: []table.Row{{Key: "1", Size: 30, Cells: []table.Cell{{
 					Key:       "a1",
@@ -763,10 +809,15 @@ var _ = Describe("Project files", func() {
 		}),
 		// A video has no color.
 		Entry("video", resource.TypeVideo, "videos", func(
-			ctx SpecContext, tx gorp.Tx, in *group.Key, ch channel.Key, _ *color.Ref,
+			ctx SpecContext,
+			tx gorp.Tx,
+			owner *project.Key,
+			in *group.Key,
+			ch channel.Key,
+			_ *color.Ref,
 		) error {
 			return c.Video.NewWriter(tx).Create(ctx, new(defaults.Fill(video.Video{
-				Name: "Overview", Group: in, Project: &proj.Key, Channel: &ch,
+				Name: "Overview", Group: in, Project: owner, Channel: &ch,
 			})))
 		}),
 	)

@@ -54,9 +54,9 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given schematic, assigning a new key when s.Key is zero. The
-// schematic must belong to a project. A schematic in a group belongs to the project
-// that holds the group. Create returns an error wrapping validate.ErrValidation when a
+// Create creates the given schematic, assigning a new key when s.Key is zero. A
+// schematic with no project is global, and one in a group belongs to the project that
+// holds the group. Create returns an error wrapping validate.ErrValidation when a
 // schematic with s.Key exists, another one has its name in its group or project, or an
 // off-page reference links to a page of another project.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
@@ -118,10 +118,7 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		}
 		s.Project = proj
 	}
-	if err := validateDocument(*s); err != nil {
-		return err
-	}
-	return project.CheckMember(s.Project)
+	return validateDocument(*s)
 }
 
 // setProject moves the schematics with keys that are not in the project p into p, and
@@ -217,7 +214,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := w.checkPages(ctx, prev, &next); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

@@ -43,10 +43,11 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). The panel
-// must belong to a project. Create returns an error wrapping validate.ErrValidation
-// when a panel with p.Key exists, another one in its project has its name, or a tab
-// shows a record of another project. A draft can share its name.
+// Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). A draft
+// must belong to a project, and a shared panel with no project is global. Create
+// returns an error wrapping validate.ErrValidation when a panel with p.Key exists,
+// another one in its project has its name, or a tab shows a record of another project.
+// A draft can share its name.
 func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
@@ -85,7 +86,7 @@ func (w Writer) write(
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if err := project.CheckMember(p.Project); err != nil {
+	if err := checkProject(p); err != nil {
 		return err
 	}
 	if err := w.checkTabs(ctx, nil, p); err != nil {
@@ -141,7 +142,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			if err := project.CheckMember(next.Project); err != nil {
+			if err := checkProject(&next); err != nil {
 				return nil, err
 			}
 			return &next, w.checkTabs(ctx, prev, &next)
@@ -150,6 +151,15 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
+}
+
+// checkProject returns a validation error when p is a draft with no project. A shared
+// panel with no project is global.
+func checkProject(p *Panel) error {
+	if p.Owner == nil {
+		return nil
+	}
+	return project.CheckMember(p.Project)
 }
 
 // checkTabs returns a gorp.OwnerError when a tab of next that prev does not hold shows

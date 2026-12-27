@@ -83,8 +83,9 @@ class Client:
     ) -> Panel | list[Panel]:
         """Create one or more panels.
 
-        :param panels: A single panel or a list of them. When omitted, a panel is
-            created from the ``name`` and ``project`` keyword arguments.
+        :param panels: A single panel or a list of them. A shared panel with no project
+            is global. When omitted, a panel is created from the ``name`` and
+            ``project`` keyword arguments.
         :param name: The name of the panel to create when ``panels`` is omitted.
         :param project: The key of the project that holds the panel when ``panels`` is
             omitted.
@@ -93,7 +94,8 @@ class Client:
             ValidationError.
         :returns: The created panel, or a list of created panels when ``panels`` is a
             list.
-        :raises ValidationError: If a panel does not belong to a project.
+        :raises ValidationError: If a draft does not belong to a project, or the name of
+            a panel is taken.
         """
         is_single = not isinstance(panels, list)
         if panels is None:

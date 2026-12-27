@@ -15,7 +15,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -23,8 +22,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CheckMember returns a validation error on the project field when proj is nil, as
-// every visualization belongs to a project.
+// CheckMember returns a validation error on the project field when proj is nil. Use it
+// for a record that cannot be global, such as a draft panel.
 func CheckMember(proj *Key) error {
 	if proj != nil {
 		return nil
@@ -119,39 +118,55 @@ func GroupProject(
 }
 
 // ValidateGroup returns a validation error on the group field when g is not in project
-// p. A nil g is valid.
+// p, or is in a project when p is nil, for a global record. A nil g is valid.
 func ValidateGroup(
 	ctx context.Context,
 	tx gorp.Tx,
-	p Key,
+	p *Key,
 	g *group.Key,
 	t resource.Type,
 ) error {
 	proj, err := GroupProject(ctx, tx, g, t)
-	if err != nil || g == nil || lo.FromPtr(proj) == p {
+	if err != nil || g == nil || lo.FromPtr(proj) == lo.FromPtr(p) {
 		return err
+	}
+	if p == nil {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation, "group %s is in a project", *g,
+		), "group")
 	}
 	return validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
 		"group %s is not in project %s",
 		*g,
-		p,
+		*p,
 	), "group")
 }
 
-// SharedOwner returns the project of a shared item, such as a named color, that an
-// import with opts writes. It is opts.Parent for a file of a tree, and nil, for a
-// global item, when there is no parent or the file is not of a tree. A parent that is
-// not a project is a validation error on the parent field.
-func SharedOwner(opts imex.ImportOptions) (*Key, error) {
-	if !opts.Tree || opts.Parent.IsZero() {
+// ViewOwner returns the project of a view or a panel that an import under parent
+// writes. It is parent, or nil, for a global record, when parent is zero and the file
+// is of a tree. It returns a validation error on the parent field for a parent that is
+// not a project, and for a file of no tree with no parent.
+func ViewOwner(parent resource.ID, tree bool) (*Key, error) {
+	if tree && parent.IsZero() {
 		return nil, nil
 	}
-	p, err := KeyFromResourceID(opts.Parent)
+	p, err := KeyFromResourceID(parent)
 	if err != nil {
 		return nil, validate.PathedError(err, "parent")
 	}
 	return &p, nil
+}
+
+// SharedOwner returns the project of a shared item, such as a named color, that an
+// import under parent writes. It is parent for a file of a tree, and nil, for a global
+// item, when parent is zero or the file is not of a tree. A parent that is not a
+// project is a validation error on the parent field.
+func SharedOwner(parent resource.ID, tree bool) (*Key, error) {
+	if !tree {
+		return nil, nil
+	}
+	return ViewOwner(parent, true)
 }
 
 // Placement is the group and project of a record.
