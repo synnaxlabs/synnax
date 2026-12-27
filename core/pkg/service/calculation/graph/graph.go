@@ -691,6 +691,10 @@ func (g *Graph) reconcile(ctx context.Context, apply func(*pass) error) {
 		return
 	}
 	g.obs.Notify(ctx, entryChanges(p.batch))
+	if len(p.queued) > 0 {
+		// The data types did not settle, and each write would start the next pass.
+		return
+	}
 	// Each data type has its own transaction, so one that fails leaves the others.
 	for key, dataType := range p.retyped {
 		if err = g.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -786,7 +790,7 @@ func (p *pass) apply(
 // inspectQueued inspects each queued calculation, and those that they queue, until none
 // is left. It adds an update to the batch for each valid one. Calculations that read
 // each other, which a v0.62 Core could store, can queue each other without end, so it
-// stops after more rounds than any graph with no cycle needs.
+// stops after more rounds than any graph with no cycle needs, and leaves them queued.
 func (p *pass) inspectQueued(ctx context.Context) {
 	for round := 0; len(p.queued) > 0; round++ {
 		if round > len(p.mu.nodes) {
