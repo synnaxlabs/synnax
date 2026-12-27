@@ -841,15 +841,18 @@ var _ = Describe("Copies of old data files", func() {
 			}
 			Expect(oldlayout.Write(disk, key)).To(Succeed())
 			part := cesium.WithPartSize(1)
-			fake := timetestutil.NewClock(time.Unix(0, 0))
-			watch, taken := watchHeads()
-			_, closeDB := open(ctx, nil, part, watch, cesium.WithClock(fake))
-			Eventually(func() (map[cesium.ChannelKey]int, error) {
-				return checkFiles(disk, oldIndex)
-			}).Should(HaveEach(files))
-			// The switch leaves no entry whose replay loads the records of the channel.
-			awaitSwitchArmed(fake)
-			switchHead(fake, taken.logs)
+			watch, logs := watchHeads()
+			_, closeDB := open(ctx, nil, watch)
+			Eventually(func() int {
+				return logs.logs.FilterMessage(roundDone).Len()
+			}).Should(BeNumerically(">", 0))
+			closeDB()
+			Expect(checkFiles(disk, oldIndex)).To(HaveEach(files))
+			// An open with a smaller part size switches the log, which leaves no entry
+			// whose replay loads the records of the channel.
+			watch, logs = watchHeads()
+			_, closeDB = open(ctx, nil, part, watch)
+			Eventually(logs.count).Should(BeNumerically(">", 0))
 			closeDB()
 			unread := &unreadFS{FS: disk}
 			asked := 0
