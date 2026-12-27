@@ -96,6 +96,9 @@ message WriterRequest {
   // ages holds, by channel key, the nanoseconds from the event that caused the samples
   // to sent. A channel with no entry has an age of zero. A negative age is unknown.
   map<uint32, int64> ages = 6;
+  // echo is true for a request that only answers echo_requested. It holds sent, and no
+  // command.
+  bool echo = 7;
 }
 
 message WriterResponse {
@@ -121,6 +124,10 @@ message WriterResponse {
   // unsaved is true in the reply to a commit when a write since the last commit streamed
   // and was not saved, since the disk was full. Each such write is reported once.
   bool unsaved = 10;
+  // echo_requested is true for a response that asks the client to send a request with
+  // echo at once. It answers no command. The Core sends it only to a client that sets
+  // sent.
+  bool echo_requested = 11;
 }
 
 // LateSamples describes samples of one clock that a write did not stream for their time.

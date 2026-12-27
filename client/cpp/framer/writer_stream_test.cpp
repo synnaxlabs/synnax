@@ -289,6 +289,33 @@ TEST(WriterStream, SendsTheTimeOfATimeOfWriterUnderItsClock) {
     ASSERT_NIL(writer.close());
 }
 
+/// @brief it should answer each echo request with its uptime, both while it waits for a
+/// reply and in wait(), and take none as the reply to a command.
+TEST(WriterStream, AnswersEchoRequests) {
+    grpc::framer::WriterResponse ask;
+    ask.set_echo_requested(true);
+    const auto script = std::make_shared<Script>(
+        Script{.responses = {ask, grpc::framer::WriterResponse(), ask}}
+    );
+    const auto client = time_of_client(script);
+    const auto before = x::telem::uptime();
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1}}));
+    ASSERT_EQ(script->requests.size(), 2);
+    writer.wait();
+    ASSERT_EQ(script->requests.size(), 3);
+    const auto after = x::telem::uptime();
+    // A later uptime can be slightly lower.
+    const auto slack = x::telem::SECOND;
+    for (size_t i = 1; i < 3; i++) {
+        const auto &echo = script->requests[i];
+        EXPECT_TRUE(echo.echo());
+        EXPECT_FALSE(echo.has_config());
+        EXPECT_GE(echo.sent(), (before - slack).nanoseconds());
+        EXPECT_LE(echo.sent(), (after + slack).nanoseconds());
+    }
+    ASSERT_NIL(writer.close());
+}
+
 /// @brief it should send the time of each write, and the ages once a series waited.
 TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
     const auto script = std::make_shared<Script>(

@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
@@ -265,7 +266,10 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
 x::errors::Error Writer::close(const x::errors::Error &err) {
     if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
     this->close_err = err;
-    stream->close_send();
+    {
+        std::lock_guard lock(*this->send_mu);
+        stream->close_send();
+    }
     if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
     std::lock_guard lock(*this->recv_mu);
     while (!this->end_err) {
@@ -281,10 +285,22 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
     return this->close_err.skip(WRITER_CLOSED);
 }
 
+bool Writer::echo(const grpc::framer::WriterResponse &res) const {
+    if (!res.echo_requested()) return false;
+    grpc::framer::WriterRequest req;
+    req.set_echo(true);
+    std::lock_guard lock(*this->send_mu);
+    req.set_sent(x::telem::uptime().nanoseconds());
+    // A send fails only once the stream has ended, and the next read gives the cause.
+    std::ignore = this->stream->send(req);
+    return true;
+}
+
 void Writer::wait() {
     std::lock_guard lock(*this->recv_mu);
     grpc::framer::WriterResponse res;
     while (!this->end_err && this->stream->read(res)) {
+        if (this->echo(res)) continue;
         this->report_late(res);
         this->end_err = x::errors::Error(res.error());
         if (this->end_err) {
@@ -318,14 +334,18 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         std::lock_guard ack_lock(this->pending->mu);
         this->pending->command.reset();
     });
-    if (const auto err = this->stream->send(req); err) {
+    const auto send_err = [this, &req] {
+        std::lock_guard lock(*this->send_mu);
+        return this->stream->send(req);
+    }();
+    if (send_err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
         // send error, so the caller still sees the write fail.
         if (const auto close_err = this->close(x::errors::NIL))
             return {grpc::framer::WriterResponse(), close_err};
-        this->close_err = err;
-        return {grpc::framer::WriterResponse(), err};
+        this->close_err = send_err;
+        return {grpc::framer::WriterResponse(), send_err};
     }
     if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
     std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
@@ -352,6 +372,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
             read_lock.unlock();
             return {res, this->close(res_err)};
         }
+        if (this->echo(res)) continue;
         this->report_late(res);
         if (auto err = x::errors::Error(res.error())) {
             read_lock.unlock();

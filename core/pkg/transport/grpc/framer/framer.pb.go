@@ -417,7 +417,10 @@ type WriterRequest struct {
 	Sent int64 `protobuf:"varint,5,opt,name=sent,proto3" json:"sent,omitempty"`
 	// ages holds, by channel key, the nanoseconds from the event that caused the samples
 	// to sent. A channel with no entry has an age of zero. A negative age is unknown.
-	Ages          map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Ages map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// echo is true for a request that only answers echo_requested. It holds sent, and no
+	// command.
+	Echo          bool `protobuf:"varint,7,opt,name=echo,proto3" json:"echo,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -494,6 +497,13 @@ func (x *WriterRequest) GetAges() map[uint32]int64 {
 	return nil
 }
 
+func (x *WriterRequest) GetEcho() bool {
+	if x != nil {
+		return x.Echo
+	}
+	return false
+}
+
 type WriterResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Command int32                  `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
@@ -517,7 +527,11 @@ type WriterResponse struct {
 	SubjectKey string `protobuf:"bytes,9,opt,name=subject_key,json=subjectKey,proto3" json:"subject_key,omitempty"`
 	// unsaved is true in the reply to a commit when a write since the last commit streamed
 	// and was not saved, since the disk was full. Each such write is reported once.
-	Unsaved       bool `protobuf:"varint,10,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
+	Unsaved bool `protobuf:"varint,10,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
+	// echo_requested is true for a response that asks the client to send a request with
+	// echo at once. It answers no command. The Core sends it only to a client that sets
+	// sent.
+	EchoRequested bool `protobuf:"varint,11,opt,name=echo_requested,json=echoRequested,proto3" json:"echo_requested,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -611,6 +625,13 @@ func (x *WriterResponse) GetSubjectKey() string {
 func (x *WriterResponse) GetUnsaved() bool {
 	if x != nil {
 		return x.Unsaved
+	}
+	return false
+}
+
+func (x *WriterResponse) GetEchoRequested() bool {
+	if x != nil {
+		return x.EchoRequested
 	}
 	return false
 }
@@ -932,17 +953,18 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\t\x10\n" +
 	"\"\x1f\n" +
 	"\tTimeGroup\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\rR\x04keys\"\xa4\x02\n" +
+	"\x04keys\x18\x01 \x03(\rR\x04keys\"\xb8\x02\n" +
 	"\rWriterRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x19.grpc.framer.WriterConfigR\x06config\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
 	"\x06buffer\x18\x04 \x01(\fR\x06buffer\x12\x12\n" +
 	"\x04sent\x18\x05 \x01(\x03R\x04sent\x128\n" +
-	"\x04ages\x18\x06 \x03(\v2$.grpc.framer.WriterRequest.AgesEntryR\x04ages\x1a7\n" +
+	"\x04ages\x18\x06 \x03(\v2$.grpc.framer.WriterRequest.AgesEntryR\x04ages\x12\x12\n" +
+	"\x04echo\x18\a \x01(\bR\x04echo\x1a7\n" +
 	"\tAgesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xa4\x02\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xcb\x02\n" +
 	"\x0eWriterResponse\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x18\n" +
 	"\acounter\x18\x03 \x01(\x05R\acounter\x12'\n" +
@@ -954,7 +976,8 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\vsubject_key\x18\t \x01(\tR\n" +
 	"subjectKey\x12\x18\n" +
 	"\aunsaved\x18\n" +
-	" \x01(\bR\aunsaved\"\x95\x01\n" +
+	" \x01(\bR\aunsaved\x12%\n" +
+	"\x0eecho_requested\x18\v \x01(\bR\rechoRequested\"\x95\x01\n" +
 	"\vLateSamples\x12\x14\n" +
 	"\x05clock\x18\x01 \x01(\rR\x05clock\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\rR\x04keys\x12\x18\n" +

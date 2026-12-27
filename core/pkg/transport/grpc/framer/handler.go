@@ -13,6 +13,8 @@ package framer
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer/link"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -83,6 +86,8 @@ var (
 	)
 )
 
+// Backward implements fgrpc.BackwardTranslator. It takes a message of a writerStream,
+// so msg.Sent is on the clock of this host.
 func (t frameWriterRequestTranslator) Backward(
 	_ context.Context,
 	msg *WriterRequest,
@@ -91,19 +96,19 @@ func (t frameWriterRequestTranslator) Backward(
 	if err != nil || msg.Sent == 0 {
 		return r, err
 	}
-	setEventTimes(r.Frame, telem.TimeSpan(xtime.Uptime()), msg.Ages)
+	setEventTimes(r.Frame, telem.TimeSpan(msg.Sent), msg.Ages)
 	return r, nil
 }
 
 // setEventTimes sets the event time of each series of fr to its age in ages before
-// arrived. A series with a negative age keeps an unknown event time.
-func setEventTimes(fr framer.Frame, arrived telem.TimeSpan, ages map[uint32]int64) {
+// sent. A series with a negative age keeps an unknown event time.
+func setEventTimes(fr framer.Frame, sent telem.TimeSpan, ages map[uint32]int64) {
 	for i, s := range fr.RawSeries() {
 		age := ages[uint32(fr.RawKeyAt(i))]
 		if age < 0 {
 			continue
 		}
-		s.EventTime = arrived - telem.TimeSpan(age)
+		s.EventTime = sent - telem.TimeSpan(age)
 		fr.SetRawSeriesAt(i, s)
 	}
 }
@@ -361,7 +366,43 @@ func agesOf(fr framer.Frame) (sent int64, ages map[uint32]int64) {
 type writerServer struct{ *framerWriterServerCore }
 
 func (f *writerServer) Exec(server FrameWriterService_ExecServer) error {
-	return f.Handler(server.Context(), server)
+	return f.Handler(server.Context(), newWriterStream(server))
+}
+
+// writerStream is the stream of a writer. It moves the sent of each request to the
+// clock of this host, and handles the echoes.
+type writerStream struct {
+	FrameWriterService_ExecServer
+	receiver *link.Receiver[*WriterRequest]
+	// mu guards Send, since an echo request goes out beside the responses.
+	mu sync.Mutex
+}
+
+func newWriterStream(server FrameWriterService_ExecServer) *writerStream {
+	s := &writerStream{FrameWriterService_ExecServer: server}
+	s.receiver = link.NewReceiver(link.Config[*WriterRequest]{
+		Receive:     server.Recv,
+		RequestEcho: func() { _ = s.Send(&WriterResponse{EchoRequested: true}) },
+		Uptime:      xtime.Uptime,
+		After:       time.After,
+	})
+	return s
+}
+
+// Recv returns the next request that is not an echo.
+func (s *writerStream) Recv() (*WriterRequest, error) {
+	req, sent, err := s.receiver.Receive()
+	if err != nil {
+		return nil, err
+	}
+	req.Sent = int64(sent)
+	return req, nil
+}
+
+func (s *writerStream) Send(res *WriterResponse) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.FrameWriterService_ExecServer.Send(res)
 }
 
 func (f *writerServer) BindTo(reg grpc.ServiceRegistrar) {

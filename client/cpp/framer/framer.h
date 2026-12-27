@@ -773,6 +773,13 @@ private:
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;
 
+    /// @brief guards the sends on stream, since wait() sends the echoes.
+    std::unique_ptr<std::mutex> send_mu = std::make_unique<std::mutex>();
+
+    /// @brief sends an echo if res asks for one.
+    /// @returns whether res asks for one, and so answers no command.
+    [[nodiscard]] bool echo(const grpc::framer::WriterResponse &res) const;
+
     /// @brief cached request for reuse during writes
     std::unique_ptr<grpc::framer::WriterRequest> cached_write_req;
 

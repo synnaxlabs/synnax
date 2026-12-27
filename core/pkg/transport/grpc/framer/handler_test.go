@@ -520,6 +520,62 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(open.Config.SkipsLate).To(BeTrue())
 		})
 
+		Describe("Late requests", func() {
+			var (
+				write  func(sent time.Duration) *grpcframer.WriterRequest
+				stream grpcframer.FrameWriterService_ExecClient
+			)
+			BeforeEach(func(ctx SpecContext) {
+				keys := createVirtualChannel(ctx, telem.Int32T)
+				fr := frame.NewUnary(keys[0], telem.NewSeriesV[int32](1))
+				write = func(sent time.Duration) *grpcframer.WriterRequest {
+					GinkgoHelper()
+					return &grpcframer.WriterRequest{
+						Command: int32(framer.WriterCommandWrite),
+						Frame:   MustSucceed(telempb.FrameToPB(fr.Frame)),
+						Sent:    int64(sent),
+					}
+				}
+				stream = MustSucceed(client.Exec(ctx))
+			})
+			eventTime := func(requests <-chan framer.WriterRequest) telem.TimeSpan {
+				GinkgoHelper()
+				var req framer.WriterRequest
+				Eventually(requests).Should(Receive(&req))
+				return SeriesAt(req.Frame, 0).EventTime
+			}
+
+			It("Should ask once for an echo and count the delay", func() {
+				requests, _ := serve(transport.FrameWriter, 4)
+				Expect(stream.Send(write(100 * time.Second))).To(Succeed())
+				first := eventTime(requests)
+				for range 3 {
+					Expect(stream.Send(write(90 * time.Second))).To(Succeed())
+				}
+				Expect(MustSucceed(stream.Recv()).EchoRequested).To(BeTrue())
+				Expect(stream.Send(&grpcframer.WriterRequest{
+					Echo: true,
+					Sent: int64(100 * time.Second),
+				})).To(Succeed())
+				for range 3 {
+					// The delay is 10 s, less the time that the echo took.
+					Expect(eventTime(requests)).
+						To(BeNumerically("~", first-10*telem.Second, 5*telem.Second))
+				}
+				Expect(stream.Recv()).Error().To(MatchError(io.EOF))
+			})
+
+			It("Should send nothing to a client that does not tell when it sent",
+				func() {
+					requests, _ := serve(transport.FrameWriter, 3)
+					for range 3 {
+						Expect(stream.Send(write(0))).To(Succeed())
+						Expect(eventTime(requests)).To(BeZero())
+					}
+					Expect(stream.Recv()).Error().To(MatchError(io.EOF))
+				})
+		})
+
 		It("Should give each series the time of its event", func(ctx SpecContext) {
 			keys := append(
 				createVirtualChannel(ctx, telem.Int32T),
@@ -548,8 +604,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				MustSucceed(client.Exec(ctx)),
 				0,
 				write(100*time.Second, nil),
-				// It left 5 s earlier by the clock of the client, which does not count.
-				write(95*time.Second, map[uint32]int64{
+				write(100*time.Second, map[uint32]int64{
 					uint32(keys[1]): int64(3 * time.Second),
 				}),
 				write(100*time.Second, map[uint32]int64{uint32(keys[0]): -1}),
