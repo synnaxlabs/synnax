@@ -42,7 +42,7 @@
     min-width: 7.5rem;
 }
 
-/* Holds "port0/line31". */
+/* Holds "port0/line31". A device uses it once one of its ports needs it. */
 .console-channel-tree-item__place--wide {
     min-width: 12rem;
 }

@@ -10,6 +10,7 @@
 import { type channel, resource } from "@synnaxlabs/client";
 import { compare, unique } from "@synnaxlabs/x";
 
+import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 
 // Every task counts, since several can use one channel. What the device remembers does
@@ -23,7 +24,24 @@ const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place 
   return {
     addresses: unique.unique(addresses).toSorted(compare.natural),
     disabled: points.length > 0 && points.every(({ disabled }) => disabled),
+    wide: false,
   };
+};
+
+const LONGEST_ANALOG_PORT = "AIN127".length;
+
+// The count that stands for several ports fits the narrow column.
+const isWide = ({ place }: Tree.Resource): boolean =>
+  place?.addresses.length === 1 &&
+  place.addresses[0].length > LONGEST_ANALOG_PORT &&
+  !Channel.isLongAddress(place.addresses[0]);
+
+// One wide port widens the column of the whole device, so that the names line up.
+const lineUp = (resources: Tree.Resource[]): Tree.Resource[] => {
+  if (!resources.some(isWide)) return resources;
+  return resources.map((res) =>
+    res.place == null ? res : { ...res, place: { ...res.place, wide: true } },
+  );
 };
 
 /** Lists the channels that tasks use on a device, each at its place there. */
@@ -37,6 +55,6 @@ export const listChannels: Tree.Children = ({ client, id }) => [
         Tree.toResource("channel")(ch.payload),
         placeOn(id, ch.uses ?? []),
       ),
-    { paged: false },
+    { paged: false, arrange: lineUp },
   ),
 ];

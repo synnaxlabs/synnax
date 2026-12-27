@@ -23,6 +23,8 @@ export interface Place {
   addresses: string[];
   /** Whether every address is out of use for now. */
   disabled: boolean;
+  /** Whether the addresses in the parent share a wide column, not a narrow one. */
+  wide: boolean;
 }
 
 /** A record that a tree shows: its resource ID and name. */

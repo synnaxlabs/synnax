@@ -34,7 +34,7 @@ import {
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Address, isLong } from "@/feature/channel/Address";
+import { Address } from "@/feature/channel/Address";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
@@ -94,10 +94,6 @@ const B = "channel-tree-item";
 const addressOf = (addresses: string[]): string =>
   addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
 
-// Longer than an analog port, such as "AIN127". The count of several ports is not.
-const isWide = (addresses: readonly string[]): boolean =>
-  addresses.length === 1 && addresses[0].length > 6;
-
 interface PortProps {
   place: Tree.Place;
 }
@@ -107,22 +103,22 @@ interface PortProps {
  * tooltip gives what the line leaves out: each port, a long address, or that the port
  * is disabled.
  */
-const Port = ({ place: { addresses, disabled } }: PortProps): ReactElement => {
+const Port = ({ place: { addresses, disabled, wide } }: PortProps): ReactElement => {
   const address = addressOf(addresses);
   const names = addresses.join(", ");
   const shown = (
     <span
       className={CSS.cls(
         CSS.BE(B, "place"),
-        isWide(addresses) && CSS.BEM(B, "place", "wide"),
-        isLong(address) && CSS.BEM(B, "place", "long"),
+        wide && CSS.BEM(B, "place", "wide"),
+        Channel.isLongAddress(address) && CSS.BEM(B, "place", "long"),
         disabled && CSS.BEM(B, "place", "disabled"),
       )}
     >
       <Address address={address} color={9} />
     </span>
   );
-  if (names === address && !isLong(address) && !disabled) return shown;
+  if (names === address && !Channel.isLongAddress(address) && !disabled) return shown;
   return (
     <Tooltip.Dialog location="right">
       <Text.Text level="small">
@@ -157,7 +153,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
   // Ports line up in front of the names. A longer address would push the names away.
-  const leads = address !== "" && !isLong(address);
+  const leads = address !== "" && !Channel.isLongAddress(address);
   return (
     <PTree.Item
       {...rest}
@@ -179,7 +175,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         highlight={highlight}
       />
       <Tree.MatchGroup id={resource.id} />
-      {place != null && isLong(address) && <Port place={place} />}
+      {place != null && Channel.isLongAddress(address) && <Port place={place} />}
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
           <Status.Summary
