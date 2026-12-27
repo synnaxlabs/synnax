@@ -57,6 +57,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
@@ -340,6 +341,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Cleanup is for working with the rules that say how long to keep telemetry.
+	Cleanup *cleanup.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -606,8 +609,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
-	cleanup, ok := service.NewOpener(ctx, &l.closer)
-	defer func() { err = cleanup(err) }()
+	unwind, ok := service.NewOpener(ctx, &l.closer)
+	defer func() { err = unwind(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
 	// ontologyDropMigration deletes it once they have run.
 	if err = ontology.Migrate(
@@ -646,14 +649,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel service opens after the group service, so the hook reads it when
-		// it runs.
+		// The channel and cleanup services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
+				if err := l.Cleanup.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
@@ -1257,6 +1264,31 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Commit) {
 		return nil, err
 	}
+	if l.Cleanup, err = cleanup.OpenService(ctx, cleanup.ServiceConfig{
+		Instrumentation: cfg.Child("cleanup"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Cleanup) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[cleanup.Key, *cleanup.Rule]{
+			Changes:  l.Cleanup.Changes,
+			Resource: cleanup.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[cleanup.Key, cleanup.Action]{
+			Name:     "sy_cleanup_rule_action_set",
+			Actions:  l.Cleanup.Actions(),
+			Resource: cleanup.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1708,6 +1740,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
+			resource.TypeCleanupRule:     l.Cleanup.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
@@ -1988,6 +2021,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:  l.Channel,
 		Group:    l.Group,
+		Cleanup:  l.Cleanup,
 		RecordOf: l.TaskHolders.RecordOf,
 		DB:       cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
@@ -2147,6 +2181,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "cleanup_rule", Name: "target"}:                          keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,

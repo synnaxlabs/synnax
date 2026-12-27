@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -36,6 +37,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		db       *gorp.DB
 		groups   *group.Service
 		channels *channel.Service
+		rules    *cleanup.Service
 		svc      *tree.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
@@ -45,9 +47,11 @@ var _ = Describe("Folder edits", Ordered, func() {
 		StartRun(db.Run)
 		groups = OpenGroups(ctx, db)
 		channels = openChannels(ctx, node, db, groups)
+		rules = MustOpen(cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: db}))
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
+			Cleanup:     rules,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},

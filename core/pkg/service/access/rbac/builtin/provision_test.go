@@ -159,6 +159,30 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Owner cleanup rules",
+			"Owner",
+			resource.TypeCleanupRule,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer cleanup rules",
+			"Engineer Edit Access",
+			resource.TypeCleanupRule,
+			access.AllActions,
+		),
+		Entry(
+			"Operator cleanup rules",
+			"Operator View Access",
+			resource.TypeCleanupRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer cleanup rules",
+			"Viewer",
+			resource.TypeCleanupRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",
 			resource.TypeICD,

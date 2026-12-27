@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -85,6 +86,7 @@ var _ = Describe("Move", func() {
 		db       *gorp.DB
 		channels *channel.Service
 		groups   *group.Service
+		rules    *cleanup.Service
 		svc      *tree.Service
 		panels   *gorp.Table[string, *panel]
 		bindings *gorp.Table[string, *binding]
@@ -121,9 +123,11 @@ var _ = Describe("Move", func() {
 			},
 		}))
 		Expect(channels.Heal(ctx)).To(Succeed())
+		rules = MustOpen(cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: db}))
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
+			Cleanup:     rules,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},

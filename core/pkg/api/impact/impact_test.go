@@ -201,6 +201,7 @@ var _ = Describe("Routes", Ordered, func() {
 		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:  layer.Channel,
 			Group:    layer.Group,
+			Cleanup:  layer.Cleanup,
 			RecordOf: layer.TaskHolders.RecordOf,
 			DB:       db,
 			TextHolders: map[resource.Type]tree.TextHolder{

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -54,6 +55,7 @@ var _ = Describe("Service", Ordered, func() {
 		db       *gorp.DB
 		channels *channel.Service
 		groups   *group.Service
+		rules    *cleanup.Service
 		svc      *tree.Service
 		displays *gorp.Table[string, *display]
 	)
@@ -66,13 +68,18 @@ var _ = Describe("Service", Ordered, func() {
 		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
 			NameRules: NameRules(),
-			// channels opens after groups, so the hook reads it when it runs.
+			// channels and rules open after groups, so the hook reads them when it
+			// runs.
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,
 					tx gorp.Tx,
 					folders []group.Key,
 				) error {
+					if err := rules.NewWriter(tx).
+						DeleteGroups(ctx, folders...); err != nil {
+						return err
+					}
 					return channels.NewWriter(tx).DeleteTombstones(ctx, folders...)
 				},
 			},
@@ -95,9 +102,11 @@ var _ = Describe("Service", Ordered, func() {
 				),
 			},
 		}))
+		rules = MustOpen(cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: db}))
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
+			Cleanup:     rules,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},
@@ -169,6 +178,7 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
+				MatchError(ContainSubstring("cleanup")),
 				MatchError(ContainSubstring("record_of")),
 			))
 		})
@@ -209,6 +219,7 @@ var _ = Describe("Service", Ordered, func() {
 			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 				Channel:     channels,
 				Group:       groups,
+				Cleanup:     rules,
 				RecordOf:    recordOf,
 				DB:          db,
 				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
@@ -220,6 +231,25 @@ var _ = Describe("Service", Ordered, func() {
 				Error().To(MatchError(errRead))
 		})
 	})
+
+	createRule := func(ctx SpecContext, g group.Group) impact.Entry {
+		GinkgoHelper()
+		r := cleanup.Rule{Target: new(g.ResourceID()), Keep: new(telem.Hour)}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rules.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		return impact.Entry{
+			Record: cleanup.ResourceID(r.Key),
+			Effect: impact.EffectDelete,
+		}
+	}
+
+	ruleExists := func(ctx SpecContext, g group.Group) bool {
+		GinkgoHelper()
+		return MustSucceed(rules.NewRetrieve().
+			Where(cleanup.MatchTargets(g.ResourceID())).
+			Exists(ctx, db))
+	}
 
 	Describe("PlanDelete", func() {
 		It("Should list each tombstone of the folders with its path", func(
@@ -233,6 +263,18 @@ var _ = Describe("Service", Ordered, func() {
 				entryOf(dead, g.Name+"."+dead.Name),
 			}))
 			Expect(p.Token).ToNot(BeEmpty())
+		})
+
+		It("Should list the cleanup rule of each folder", func(ctx SpecContext) {
+			g, other := createFolder(ctx, nil), createFolder(ctx, nil)
+			dead := deleteShown(ctx, g)
+			rule := createRule(ctx, g)
+			createRule(ctx, other)
+			p := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
+			Expect(p.Entries).To(Equal([]impact.Entry{
+				entryOf(dead, g.Name+"."+dead.Name),
+				rule,
+			}))
 		})
 
 		It("Should end the path of a tombstone in a stored folder cycle", func(
@@ -275,9 +317,12 @@ var _ = Describe("Service", Ordered, func() {
 	})
 
 	Describe("ApplyDelete", func() {
-		It("Should delete the folders and their tombstones", func(ctx SpecContext) {
+		It("Should delete the folders, their tombstones, and their rules", func(
+			ctx SpecContext,
+		) {
 			g := createFolder(ctx, nil)
 			deleteShown(ctx, g)
+			createRule(ctx, g)
 			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -292,6 +337,7 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(applied).To(Equal(planned))
 			Expect(folderExists(ctx, g)).To(BeFalse())
 			Expect(MustSucceed(channels.Tombstones(ctx, db, g.Key))).To(BeEmpty())
+			Expect(ruleExists(ctx, g)).To(BeFalse())
 		})
 
 		It("Should fail with the new plan when the token names another one", func(
@@ -732,6 +778,22 @@ var _ = Describe("Service", Ordered, func() {
 					done <- err
 				}()
 				Eventually(done).WithTimeout(time.Second).Should(Receive(Succeed()))
+			})
+		})
+
+		Describe("The cleanup rule of a folder", func() {
+			It("Should be in the plan and go with the folder", func(ctx SpecContext) {
+				p := createFolder(ctx, nil)
+				g := createFolder(ctx, &p)
+				createRule(ctx, p)
+				rule := createRule(ctx, g)
+				planned := MustSucceed(
+					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
+				)
+				Expect(planned.Entries).To(Equal([]impact.Entry{rule}))
+				Expect(ungroup(ctx, planned.Token, g.Key)).To(Equal(planned))
+				Expect(ruleExists(ctx, g)).To(BeFalse())
+				Expect(ruleExists(ctx, p)).To(BeTrue())
 			})
 		})
 
