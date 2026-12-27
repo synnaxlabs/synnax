@@ -13,7 +13,9 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -56,6 +58,7 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -286,6 +289,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					VendorID:    2,
 					ProductCode: 0x0C1E3052,
 					Master:      ecat.Key,
+					SwitchedAt:  new(telem.Now()),
+					Settings:    new(slave.Settings{}),
 				})
 			},
 			writer: func(tx gorp.Tx) slave.Writer {
@@ -489,6 +494,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
+					Hardware:     new(ni.Hardware{}),
 				})
 			},
 			writer: func(tx gorp.Tx) ni.Writer {
@@ -813,6 +819,46 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			resource.TypeNIChassis,
 			resource.TypeNIDevice,
 		)
+		// settings are the fields in the file of each type, beside its version, type,
+		// and name. The rest of a device stays in the Core.
+		settings := map[resource.Type][]string{
+			resource.TypeCANBus:         {"adapter", "bitrate", "listen_only"},
+			resource.TypeEtherCATMaster: {},
+			resource.TypeEtherCATSlave: {
+				"identifier", "disabled", "startup_parameters",
+				"read_bindings", "write_bindings",
+			},
+			resource.TypeHTTPServer: {
+				"transport", "address", "base_path", "timeout",
+				"max_concurrent_requests", "auth", "health_check", "reads", "writes",
+			},
+			resource.TypeKafkaCluster:    {"brokers", "transport", "auth"},
+			resource.TypeLabjackDevice:   {"identifier", "ports"},
+			resource.TypeLogixController: {"address", "path", "reads", "writes"},
+			resource.TypeModbusServer: {
+				"connection", "request_policy", "reads", "writes",
+			},
+			resource.TypeMqttBroker: {
+				"address", "transport", "auth", "keep_alive", "sparkplug",
+			},
+			resource.TypeNIChassis: {},
+			resource.TypeNIDevice: {
+				"analog_input", "analog_output", "counter_input",
+				"digital_input", "digital_output",
+			},
+			resource.TypeOPCUAServer: {
+				"connection", "reads", "writes", "unresolved",
+			},
+			resource.TypeRTSPCamera:      {"address", "transport", "auth", "reads"},
+			resource.TypeSerialPort:      {"path", "line"},
+			resource.TypeSiftEnvironment: {"address", "transport"},
+			resource.TypeTCPServer:       {"address"},
+			resource.TypeUDPSocket:       {"local"},
+			resource.TypeWebsocketServer: {
+				"transport", "address", "path", "query", "auth", "headers",
+				"max_message_size",
+			},
+		}
 		// file returns the path and the text of the one file of the type t in p.
 		file := func(
 			ctx SpecContext, t resource.Type, p project.Key,
@@ -855,6 +901,19 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
 				Expect(apply(ctx, text, stand3)).To(Succeed())
 				Expect(d.stored(ctx, db, stand3)).To(Equal(before))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should write only the settings of a device",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				var fields map[string]jsontext.Value
+				Expect(json.Unmarshal([]byte(text), &fields)).To(Succeed())
+				Expect(slices.Collect(maps.Keys(fields))).To(ConsistOf(
+					append([]string{"version", "type", "name"}, settings[id.Type]...),
+				))
 			},
 			everyType,
 		)
