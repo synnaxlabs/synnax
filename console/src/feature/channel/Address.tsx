@@ -24,10 +24,11 @@ const SHORT = 14;
  */
 export const isLong = (address: string): boolean => address.length > SHORT;
 
-export interface AddressProps extends Pick<Text.TextProps, "color" | "weight"> {
+export interface AddressProps extends Pick<
+  Text.TextProps,
+  "color" | "weight" | "highlight"
+> {
   address: string;
-  /** The search term, whose words the text marks. */
-  highlight?: string;
 }
 
 /** Where a channel sits on its device. A long address gives up its start first. */

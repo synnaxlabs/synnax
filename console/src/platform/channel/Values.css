@@ -9,8 +9,9 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A fixed width, so a live value that gains a digit never moves what sits beside it. */
-.console-channel-value {
+/* A fixed width, so a live value that gains a digit never moves what sits beside it. A
+   surface that has no room hides the value with a class of its own. */
+:where(.console-channel-value) {
     display: block;
     flex-shrink: 0;
     width: 10rem;

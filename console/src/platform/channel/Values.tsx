@@ -16,7 +16,13 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { destructor, errors, notation, type TelemValue, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  errors,
+  notation,
+  type TelemValue,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -71,7 +77,7 @@ class Lines {
 
 const [LinesContext, useLines] = context.create<Pick<Lines, "add">>({
   displayName: "Channel.LinesContext",
-  defaultValue: { add: () => destructor.NOOP },
+  providerName: "Channel.Values",
 });
 
 // One sample of these can be large, and none reads as text on a line.
@@ -200,7 +206,7 @@ export interface ValueProps {
  */
 export const Value = ({ channel: ch, className }: ValueProps): ReactElement => {
   const { key, calculated } = ch;
-  const { add } = useLines();
+  const { add } = useLines("Channel.Value");
   const granted = Access.useRetrieveGranted(framer.resourceID(String(key)));
   const readable = granted && hasValue(ch);
   useEffect(
