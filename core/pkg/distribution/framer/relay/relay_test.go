@@ -247,7 +247,7 @@ var _ = Describe("Relay", func() {
 				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)()
-			// A streamer can see the start of Run or its end first, so one is not enough.
+			// A streamer can see the start or the end of Run first, so try many.
 			for range 20 {
 				sCtx, _ := relayFlow(ctx, r)
 				Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
