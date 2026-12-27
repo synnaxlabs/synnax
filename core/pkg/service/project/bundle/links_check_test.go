@@ -155,6 +155,7 @@ var _ = Describe("Import link checks", func() {
 				ImEx:     registry,
 				Channel:  channelSvc,
 				Arc:      arcSvc,
+				Task:     taskSvc,
 				Status:   statusSvc,
 				DB:       db,
 			}))

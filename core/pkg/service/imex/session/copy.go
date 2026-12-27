@@ -28,6 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -89,6 +91,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Arc *arc.Service
+	// Task finds the tasks of this Core that start with the Driver.
+	//
+	// [REQUIRED]
+	Task *task.Service
 }
 
 var _ config.Config[CopierConfig] = CopierConfig{}
@@ -101,6 +107,7 @@ func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Arc = override.Nil(c.Arc, other.Arc)
+	c.Task = override.Nil(c.Task, other.Task)
 	return c
 }
 
@@ -113,6 +120,7 @@ func (c CopierConfig) Validate() error {
 	v.NotNil("project", c.Project)
 	v.NotNil("group", c.Group)
 	v.NotNil("arc", c.Arc)
+	v.NotNil("task", c.Task)
 	return v.Error()
 }
 
@@ -311,6 +319,20 @@ type Copy struct {
 	Kept []Kept
 	// Unmatched are the links that the copy left empty.
 	Unmatched []Unmatched
+	// Starting are the new tasks whose files have auto start on.
+	Starting []Starting
+}
+
+// Starting is a new task whose file has auto start on.
+type Starting struct {
+	// File is the path of the file.
+	File string
+	// Off is true when CreateProject turned auto start off, because a task that this
+	// Core had before starts on Device.
+	Off bool
+	// Device is the device that the two tasks share. It is the zero Resource when Off
+	// is false.
+	Device resource.Resource
 }
 
 // Kept is a global record that a file and this Core have with different contents.
@@ -344,7 +366,8 @@ type Unmatched struct {
 // record that no copy brings, such as a device or a secret, stays empty when this Core
 // has no such record, and the Copy lists it. A tab of a panel with such a link is left
 // out. No new Arc has a task, so none can start before a person deploys it, and the
-// Copy lists each Arc whose file has one as a link to a rack.
+// Copy lists each Arc whose file has one as a link to a rack. A new task keeps auto
+// start, unless a task that this Core had before starts on one of its devices.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -396,7 +419,10 @@ type copyWriter struct {
 	made set.Set[resource.ID]
 	// folders holds each new folder by its scope and path.
 	folders map[string]resource.ID
-	out     Copy
+	// starting holds the devices of the tasks that start with the Driver and that this
+	// Core had before the copy. It is nil until startingDevices reads them.
+	starting set.Set[resource.ID]
+	out      Copy
 }
 
 // readable reports whether a file can name the record id.
@@ -582,10 +608,15 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 	}); err != nil {
 		return resource.ID{}, err
 	}
-	if rec.typ == resource.TypeArc {
-		if env, err = w.withoutTask(rec, env); err != nil {
-			return resource.ID{}, err
-		}
+	switch rec.typ {
+	case resource.TypeArc:
+		env, err = w.withoutTask(rec, env)
+	case resource.TypeTask:
+		env, err = w.startOnce(rec, env, format)
+	default:
+	}
+	if err != nil {
+		return resource.ID{}, err
 	}
 	opts := imex.ImportOptions{
 		Parent:        w.out.Project.ResourceID(),
@@ -623,6 +654,84 @@ func (w *copyWriter) withoutTask(
 		File: rec.file, Path: []string{"task"}, Type: resource.TypeRack,
 	})
 	return env.WithoutFields("task")
+}
+
+// autoStartField is the field of a task file that starts the task with the Driver.
+const autoStartField = "auto_start"
+
+// startOnce returns env, the file of the task of rec with its links resolved, without
+// auto start when a task that this Core had before starts on one of its devices.
+func (w *copyWriter) startOnce(
+	rec fileRecord,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, error) {
+	var body map[string]jsontext.Value
+	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
+		return imex.Envelope{}, err
+	}
+	if string(body[autoStartField]) != "true" {
+		return env, nil
+	}
+	taken, err := w.startingDevices()
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	starting := Starting{File: rec.file}
+	if _, err = env.MapLinks(format.Links, func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		id := resource.ID{Type: l.Type, Key: name.Text}
+		if starting.Off || !taken.Contains(id) {
+			return name, true, nil
+		}
+		dev, _, err := w.recs.get(id)
+		starting.Off, starting.Device = true, dev.Resource
+		return name, true, err
+	}); err != nil {
+		return imex.Envelope{}, err
+	}
+	w.out.Starting = append(w.out.Starting, starting)
+	if !starting.Off {
+		return env, nil
+	}
+	return env.WithoutFields(autoStartField)
+}
+
+// startingDevices returns the devices of the tasks that start with the Driver and that
+// this Core had before the copy. Call it before the copy writes a task with auto start.
+func (w *copyWriter) startingDevices() (set.Set[resource.ID], error) {
+	if w.starting != nil {
+		return w.starting, nil
+	}
+	var tasks []task.Task
+	if err := w.cfg.Task.NewRetrieve().
+		Where(task.MatchInternal(false)).
+		Entries(&tasks).
+		Exec(w.ctx, w.tx); err != nil {
+		return nil, err
+	}
+	w.starting = make(set.Set[resource.ID])
+	for _, t := range tasks {
+		if on, ok := t.Config[autoStartField].(bool); !ok || !on {
+			continue
+		}
+		links, err := gorp.LinksOf(w.ctx, w.tx, gorp.Target{
+			Table: taskconfig.TableName(t.Type), Key: gorp.FormatKey(t.Key),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range links {
+			id := resource.ID{Type: resource.Type(l.Target.Table), Key: l.Target.Key}
+			if resource.IsDevice(id.Type) {
+				w.starting.Add(id)
+			}
+		}
+	}
+	return w.starting, nil
 }
 
 // place sets the folder of rec in opts. It makes each folder that is not there yet.

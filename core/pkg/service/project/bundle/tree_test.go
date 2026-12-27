@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	xjson "github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -221,6 +223,86 @@ var _ = Describe("Tree", func() {
 				"- log `Feed.Pressure`, in `"+view+"` at `root.",
 			)),
 		)))
+	})
+
+	Describe("Tasks with auto start", func() {
+		const starting = "Imported tasks that start with the Driver"
+		// create makes a task on the device dev that starts with the Driver.
+		create := func(ctx SpecContext, name string, dev device.Key) {
+			GinkgoHelper()
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &task.Task{
+					Name:    name,
+					Type:    "labjack_read",
+					Project: &stand,
+					Config: msgpack.EncodedJSON{
+						"device":      dev.String(),
+						"sample_rate": 100,
+						"stream_rate": 25,
+						"auto_start":  true,
+					},
+				})
+			})).To(Succeed())
+		}
+		createDevice := func(ctx SpecContext, name string, serial uint32) device.Key {
+			GinkgoHelper()
+			dev := device.Device{
+				Rack:       coreRack.Key,
+				Name:       name,
+				Serial:     serial,
+				Connection: device.ConnectionUSB,
+				Model:      device.ModelT7,
+				Ports:      device.Ports{Variant: device.T7Ports{}},
+			}
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			return dev.Key
+		}
+		export := func(ctx SpecContext) {
+			GinkgoHelper()
+			files, _ = MustSucceed2(
+				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
+			)
+		}
+
+		It("Should list each one that starts", func(ctx SpecContext) {
+			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
+			export(ctx)
+			var tasks []task.Task
+			Expect(l.Task.NewRetrieve().
+				Where(task.MatchNames("Read")).
+				Entries(&tasks).
+				Exec(ctx, core)).To(Succeed())
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Delete(ctx, tasks[0].Key, false)
+			})).To(Succeed())
+			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", starting),
+				HaveField("Description", SatisfyAll(
+					HaveSuffix("\n- `projects/stand 3/tasks/read.json`"),
+					Not(ContainSubstring("Auto start is off")),
+				)),
+			)))
+		})
+
+		It("Should list each one that shares its device, with auto start off", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
+			export(ctx)
+			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Turned off auto start on imported tasks"),
+				HaveField("Description", SatisfyAll(
+					HavePrefix("Auto start is off on the tasks below"),
+					HaveSuffix(
+						"\n- `projects/stand 3/tasks/read.json`, on labjack device `T7`",
+					),
+				)),
+			)))
+		})
 	})
 
 	It("Should refuse a tree of a newer format", func(ctx SpecContext) {

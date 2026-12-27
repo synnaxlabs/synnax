@@ -57,6 +57,7 @@ var _ = Describe("Copier", func() {
 			Project:  of.Project,
 			Group:    of.Group,
 			Arc:      of.Arc,
+			Task:     of.Task,
 		}))
 	}
 	export := func(ctx SpecContext, of core, key project.Key) map[string]string {
@@ -87,6 +88,21 @@ var _ = Describe("Copier", func() {
 			return to.Channel.NewWriter(tx).Create(ctx, &ch)
 		})
 		return ch.Key()
+	}
+	createDevice := func(ctx SpecContext, on core) device.Device {
+		GinkgoHelper()
+		dev := device.Device{
+			Rack:       coreRack,
+			Name:       "T7",
+			Serial:     470010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		on.write(ctx, func(tx gorp.Tx) error {
+			return on.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+		})
+		return dev
 	}
 	createPlot := func(
 		ctx SpecContext,
@@ -233,6 +249,7 @@ var _ = Describe("Copier", func() {
 				MatchError(ContainSubstring("project")),
 				MatchError(ContainSubstring("group")),
 				MatchError(ContainSubstring("arc")),
+				MatchError(ContainSubstring("task")),
 			))
 		})
 	})
@@ -626,28 +643,13 @@ var _ = Describe("Copier", func() {
 		It("Should link a task to a device by name, or list the link", func(
 			ctx SpecContext,
 		) {
-			createDevice := func(on core) device.Device {
-				GinkgoHelper()
-				dev := device.Device{
-					Rack:       coreRack,
-					Name:       "T7",
-					Serial:     470010001,
-					Connection: device.ConnectionUSB,
-					Model:      device.ModelT7,
-					Ports:      device.Ports{Variant: device.T7Ports{}},
-				}
-				on.write(ctx, func(tx gorp.Tx) error {
-					return on.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
-				})
-				return dev
-			}
 			p := c.createProject(ctx, "Stand 3")
 			t := task.Task{
 				Name:    "Read",
 				Type:    "labjack_read",
 				Project: &p.Key,
 				Config: msgpack.EncodedJSON{
-					"device":      createDevice(c).Key.String(),
+					"device":      createDevice(ctx, c).Key.String(),
 					"sample_rate": 100,
 					"stream_rate": 25,
 				},
@@ -676,10 +678,118 @@ var _ = Describe("Copier", func() {
 			Expect(linked).To(BeNil())
 
 			next := openCore(ctx)
-			dev := createDevice(next)
+			dev := createDevice(ctx, next)
 			made, linked = copyTo(next)
 			Expect(made.Unmatched).To(BeEmpty())
 			Expect(linked).To(Equal(dev.Key.String()))
+		})
+
+		Describe("auto start", func() {
+			// createRead makes a task that reads dev, in the project p or in Global
+			// when
+			// p is nil.
+			createRead := func(
+				ctx SpecContext,
+				on core,
+				p *project.Key,
+				name string,
+				dev device.Key,
+				autoStart bool,
+			) {
+				GinkgoHelper()
+				on.write(ctx, func(tx gorp.Tx) error {
+					return on.Task.NewWriter(tx).Create(ctx, &task.Task{
+						Name:    name,
+						Type:    "labjack_read",
+						Project: p,
+						Config: msgpack.EncodedJSON{
+							"device":      dev.String(),
+							"sample_rate": 100,
+							"stream_rate": 25,
+							"auto_start":  autoStart,
+						},
+					})
+				})
+			}
+			// startOf returns whether each task of the project p has auto start on, by
+			// its name.
+			startOf := func(ctx SpecContext, on core, p project.Key) map[string]any {
+				GinkgoHelper()
+				var tasks []task.Task
+				Expect(on.Task.NewRetrieve().
+					Where(task.MatchProjects(p)).
+					Entries(&tasks).
+					Exec(ctx, on.db)).To(Succeed())
+				out := make(map[string]any, len(tasks))
+				for _, t := range tasks {
+					out[t.Name] = t.Config["auto_start"]
+				}
+				return out
+			}
+			// stand is a project whose tasks "Read" and "Watch" have auto start on, and
+			// whose task "Check" does not, all on one device.
+			var stand project.Project
+			BeforeEach(func(ctx SpecContext) {
+				stand = c.createProject(ctx, "Stand 3")
+				dev := createDevice(ctx, c)
+				createRead(ctx, c, &stand.Key, "Read", dev.Key, true)
+				createRead(ctx, c, &stand.Key, "Watch", dev.Key, true)
+				createRead(ctx, c, &stand.Key, "Check", dev.Key, false)
+			})
+			read, watch := session.Starting{File: "projects/stand 3/tasks/read.json"},
+				session.Starting{File: "projects/stand 3/tasks/watch.json"}
+
+			It("Should stay on for the tasks of a Core whose device has no other", func(
+				ctx SpecContext,
+			) {
+				next := openCore(ctx)
+				createRead(ctx, next, nil, "Idle", createDevice(ctx, next).Key, false)
+				made := MustSucceed(create(
+					ctx, next, export(ctx, c, stand.Key), session.CopyOptions{},
+				))
+				Expect(made.Starting).To(ConsistOf(read, watch))
+				Expect(startOf(ctx, next, made.Project.Key)).To(Equal(map[string]any{
+					"Read": true, "Watch": true, "Check": false,
+				}))
+			})
+
+			It("Should stay on for a task with no device on this Core", func(
+				ctx SpecContext,
+			) {
+				next := openCore(ctx)
+				made := MustSucceed(create(
+					ctx, next, export(ctx, c, stand.Key), session.CopyOptions{},
+				))
+				Expect(made.Starting).To(ConsistOf(read, watch))
+			})
+
+			It("Should turn off when a task of this Core starts on the device", func(
+				ctx SpecContext,
+			) {
+				made := MustSucceed(create(
+					ctx,
+					c,
+					export(ctx, c, stand.Key),
+					session.CopyOptions{RenameIfTaken: true},
+				))
+				Expect(made.Starting).To(ConsistOf(
+					SatisfyAll(
+						HaveField("File", read.File),
+						HaveField("Off", BeTrue()),
+						HaveField("Device.Name", "T7"),
+						HaveField("Device.ID.Type", resource.TypeLabjackDevice),
+					),
+					SatisfyAll(
+						HaveField("File", watch.File),
+						HaveField("Off", BeTrue()),
+						HaveField("Device.Name", "T7"),
+					),
+				))
+				Expect(startOf(ctx, c, made.Project.Key)).To(Equal(map[string]any{
+					"Read": false, "Watch": false, "Check": false,
+				}))
+				Expect(startOf(ctx, c, stand.Key)).To(HaveKeyWithValue("Read", true))
+			})
 		})
 
 		It("Should list every channel path that names no channel", func(

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -75,6 +76,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Arc *arc.Service
+	// Task finds the tasks of this Core that start with the Driver.
+	//
+	// [REQUIRED]
+	Task *task.Service
 	// Status stores what an import could not match.
 	//
 	// [REQUIRED]
@@ -100,6 +105,7 @@ func (c Config) Override(other Config) Config {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Arc = override.Nil(c.Arc, other.Arc)
+	c.Task = override.Nil(c.Task, other.Task)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -116,6 +122,7 @@ func (c Config) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("arc", c.Arc)
+	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
@@ -140,6 +147,7 @@ func NewService(cfgs ...Config) (*Service, error) {
 		Project:  cfg.Project,
 		Group:    cfg.Group,
 		Arc:      cfg.Arc,
+		Task:     cfg.Task,
 	})
 	if err != nil {
 		return nil, err

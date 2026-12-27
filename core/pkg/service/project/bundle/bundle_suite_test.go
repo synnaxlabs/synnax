@@ -191,6 +191,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:     imexSvc,
 		Channel:  channelSvc,
 		Arc:      arcSvc,
+		Task:     taskSvc,
 		Status:   statusSvc,
 		DB:       db,
 	}))
