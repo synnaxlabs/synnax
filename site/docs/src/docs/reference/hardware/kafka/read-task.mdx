@@ -235,9 +235,9 @@ where a group with no committed offset starts:
 
 While the disk of the Core is full, the task goes on with live values and commits its
 offsets, but the Core does not save the samples. Once the disk has room, the task reads
-those records again and saves them, with no effect on the live values. The commit holds
-which records the task still has to save, such as `synnax1:120-450` in its metadata, so
-they are also saved after a restart.
+those records again and saves them. The live values do not wait for this. The commit
+holds which records the task still has to save, such as `synnax1:120-450` in its
+metadata, so they are also saved after a restart.
 
 - Kafka must still have the records. If it deleted some first, the task shows how many.
 - The records of a message are saved after its next live record, or when the task starts
