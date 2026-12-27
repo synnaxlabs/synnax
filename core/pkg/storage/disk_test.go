@@ -10,6 +10,7 @@
 package storage_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"path/filepath"
@@ -197,13 +198,25 @@ var _ = Describe("Free space of the disk", func() {
 		))
 	})
 
-	It("Should refuse a backup while the disk is full", func(ctx SpecContext) {
-		disk.free = 0
+	It("Should refuse a backup that could bring the disk to the reserve", func(
+		ctx SpecContext,
+	) {
+		disk.free = gb + 1
 		l := open(ctx)
-		Expect(l.WriteBackup(ctx, io.Discard)).To(MatchError(storage.ErrDiskFull))
-		disk.set(500*gb, nil)
-		read(0)
-		Expect(l.WriteBackup(ctx, io.Discard)).To(Succeed())
+		Expect(l.DiskFull()).To(BeFalse())
+		var archive bytes.Buffer
+		Expect(l.WriteBackup(ctx, &archive)).To(MatchError(storage.ErrDiskFull))
+		Expect(archive.Len()).To(BeZero())
+		disk.set(2*gb, nil)
+		Expect(l.WriteBackup(ctx, &archive)).To(Succeed())
+	})
+
+	It("Should refuse a backup when it cannot read the free space", func(
+		ctx SpecContext,
+	) {
+		l := open(ctx)
+		disk.set(500*gb, syscall.EIO)
+		Expect(l.WriteBackup(ctx, io.Discard)).To(MatchError(syscall.EIO))
 	})
 
 	It("Should keep its state over a reading that fails", func(ctx SpecContext) {

@@ -37,31 +37,50 @@ const checkpointsDir = "synnax-kv.checkpoints"
 // it.
 //
 // Writes go on during the call. While w is slow, the disk keeps the files of the store
-// that the backup still needs. WriteBackup returns ErrDiskFull while the disk has no
-// room for telemetry. When it fails, the archive in w is not complete.
+// that the backup still needs. WriteBackup writes nothing and returns ErrDiskFull when
+// the disk has no room for a second copy of the store. When it fails later, the archive
+// in w is not complete.
 func (s *Layer) WriteBackup(ctx context.Context, w io.Writer) error {
-	if s.DiskFull() {
-		return ErrDiskFull
-	}
 	return s.checkpoints.write(ctx, w)
 }
 
 // checkpoints makes the backups of a data directory in use.
 type checkpoints struct {
-	dirname string
-	db      *pebble.DB
-	kvFS    vfs.FS
-	fs      xfs.FS
+	cfg  LayerConfig
+	db   *pebble.DB
+	kvFS vfs.FS
+	fs   xfs.FS
 }
 
 // clear removes the checkpoints that a crash left.
 func (c checkpoints) clear() error { return c.kvFS.RemoveAll(c.path()) }
 
 func (c checkpoints) path() string {
-	return c.kvFS.PathJoin(c.dirname, kvDir, checkpointsDir)
+	return c.kvFS.PathJoin(c.cfg.Dirname, kvDir, checkpointsDir)
+}
+
+// checkRoom returns ErrDiskFull when a second copy of the store would bring its disk to
+// the reserve. The Core stops when a write of the store finds a full disk, so a backup
+// must never fill it. Most file systems share the tables and need less.
+func (c checkpoints) checkRoom() error {
+	usage, err := c.kvFS.GetDiskUsage(c.kvFS.PathJoin(c.cfg.Dirname, kvDir))
+	if errors.Is(err, vfs.ErrUnsupported) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	size := c.db.Metrics().DiskSpaceUsage()
+	if usage.AvailBytes < diskReserve(c.cfg, usage)+size {
+		return ErrDiskFull
+	}
+	return nil
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {
+	if err = c.checkRoom(); err != nil {
+		return err
+	}
 	dir := c.kvFS.PathJoin(c.path(), uuid.New().String())
 	if err = c.db.Checkpoint(dir); err != nil {
 		return err
@@ -104,7 +123,7 @@ func (c checkpoints) writeKVFile(tw *tar.Writer, dir, name string) (err error) {
 
 // writeVersion writes the version file, when a Core recorded a version.
 func (c checkpoints) writeVersion(tw *tar.Writer) error {
-	version, err := xfs.ReadFile(c.fs, path.Join(c.dirname, versionFile))
+	version, err := xfs.ReadFile(c.fs, path.Join(c.cfg.Dirname, versionFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
