@@ -9,7 +9,7 @@
 
 import { bus, type channel, icd, udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { array, uuid } from "@synnaxlabs/x";
+import { array, id, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
@@ -172,7 +172,7 @@ describe("ICD.configureEntries", () => {
         local: { port: 5032 },
       });
       await client.tasks.create({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "udp_read",
         rack,
         config: udp.readConfigZ.parse({ device, entries: [entry] }),

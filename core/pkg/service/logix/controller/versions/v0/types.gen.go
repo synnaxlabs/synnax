@@ -113,7 +113,7 @@ type Controller struct {
 	// Group is the group the controller sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the controller. Absent when the controller is
-	// Core-wide.
+	// global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

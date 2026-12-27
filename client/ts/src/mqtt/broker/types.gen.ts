@@ -401,9 +401,7 @@ const brokerZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the broker sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the broker. Absent when the broker is Core-wide.
-   */
+  /** project is the project that holds the broker. Absent when the broker is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type BrokerZSchema = typeof brokerZSchema;

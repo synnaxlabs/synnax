@@ -591,8 +591,8 @@ class Slave(BaseModel):
         read_bindings: Are the channels of the input entries.
         write_bindings: Are the channels of the output entries.
         status: Is the current operational status of the slave.
-        project: Is the project that holds the slave. Absent when the slave is
-            Core-wide. A slave of a master in a project is always in that project.
+        project: Is the project that holds the slave. Absent when the slave is global. A
+            slave of a master in a project is always in that project.
     """
 
     key: Key = Field(default_factory=uuid4)

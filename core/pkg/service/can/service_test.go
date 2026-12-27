@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -140,7 +141,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		ic := icd.ICD{Name: name, Messages: msgs}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 		})).To(Succeed())
 		return ic
 	}
@@ -788,44 +789,51 @@ var _ = Describe("Service", func() {
 	})
 })
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+		DB:      services.DB,
+		Channel: services.Channel,
+		ICD:     services.ICD,
+		Status:  services.Status,
+	}))
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			d := canbus.Bus{
+				Key:  key,
+				Rack: rack,
+				Name: "Bus",
+				Adapter: canbus.Adapter{
+					Variant: canbus.SocketcanAdapter{Interface: "can0"},
+				},
+				Bitrate: 500000,
+			}
+			return svc.Buses.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := canbus.NewSetAction(canbus.SetPayload(set))
+			return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
-			DB:      services.DB,
-			Channel: services.Channel,
-			ICD:     services.ICD,
-			Status:  services.Status,
-		}))
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				d := canbus.Bus{
-					Key:  key,
-					Rack: rack,
-					Name: "Bus",
-					Adapter: canbus.Adapter{
-						Variant: canbus.SocketcanAdapter{Interface: "can0"},
-					},
-					Bitrate: 500000,
-				}
-				return svc.Buses.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := canbus.NewSetAction(canbus.SetPayload(set))
-				return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"bitrate"}, Value: 1000000},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, canbus.ResourceID)

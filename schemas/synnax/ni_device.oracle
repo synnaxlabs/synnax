@@ -135,7 +135,7 @@ Device struct {
     project        project.Key?                       {
         @cpp omit
         @doc value     """
-            is the project that holds the device. Absent when the device is Core-wide. A
+            is the project that holds the device. Absent when the device is global. A
             device in a chassis of a project is always in that project.
         """
         @patch

@@ -719,6 +719,118 @@ var _ = Describe("Service", func() {
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
+
+	Describe("Points", func() {
+		var (
+			channels svcchannel.Keys
+			srv      server.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			srv = createServer(ctx, db, svc.Servers, uuid.UUID{}, racks.EmbeddedKey)
+		})
+
+		DescribeTable("Should return the address that a task reads or writes a "+
+			"channel at",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				address string,
+			) {
+				ch["address"] = 5
+				enabled := maps.Clone(ch)
+				enabled["key"], enabled["channel"] = "a", channels[0]
+				disabled := maps.Clone(ch)
+				disabled["key"], disabled["channel"] = "b", channels[1]
+				disabled["disabled"] = true
+				ch["key"] = "c"
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device":   srv,
+					"channels": []any{enabled, disabled, ch},
+				}))
+				id := server.ResourceID(srv)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: address},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  address,
+						Disabled: true,
+					},
+					{Device: id, Address: address},
+				}))
+			},
+			Entry(
+				"coil read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"discrete input read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "discrete_input"},
+				"Discrete input 5",
+			),
+			Entry(
+				"holding register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"input register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register"},
+				"Input register 5",
+			),
+			Entry(
+				"holding register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_string", "length": 4},
+				"Holding register 5",
+			),
+			Entry(
+				"input register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_string", "length": 4},
+				"Input register 5",
+			),
+			Entry(
+				"holding register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+			Entry(
+				"input register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_bit", "bit": 3},
+				"Input register 5, bit 3",
+			),
+			Entry(
+				"coil write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"holding register write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"holding register bit write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+		)
+	})
 })
 
 var _ = bustestutil.DescribeDeviceEdits(

@@ -35,7 +35,7 @@ Chassis struct extends v0.Chassis {
     }
     project project.Key? {
         @doc value """
-            is the project that holds the chassis. Absent when the chassis is Core-wide.
+            is the project that holds the chassis. Absent when the chassis is global.
         """
     }
 }

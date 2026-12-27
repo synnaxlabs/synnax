@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -82,7 +83,7 @@ func describeRestrict(
 			Key:  restrict.Holder.Key,
 		}
 	}
-	names, hidden, rErr := visibleNames(ctx, db, res, rbacSvc, target, holder)
+	names, denied, rErr := visibleNames(ctx, db, res, rbacSvc, target, holder)
 	if rErr != nil {
 		return rErr
 	}
@@ -99,7 +100,7 @@ func describeRestrict(
 		uses += " as its " + restrict.Reference
 	}
 	msg := "cannot delete " + string(target.Type) + " " + name(target) + " because "
-	if hidden {
+	if denied.Contains(holder) {
 		msg += "the " + string(holder.Type) + " that " + uses + " is not visible to " +
 			"you; ask someone who can see it to remove the use"
 	} else {
@@ -108,18 +109,18 @@ func describeRestrict(
 	return errors.Wrap(validate.ErrValidation, msg)
 }
 
-// visibleNames returns the names of target and holder that the subject of ctx can read,
-// and whether the subject cannot read holder (resource.Service.Retrieve).
+// visibleNames returns the names of the records of ids that the subject of ctx can
+// read, and the IDs of those that it cannot (resource.Service.Retrieve).
 func visibleNames(
 	ctx context.Context,
 	db *gorp.DB,
 	res *resource.Service,
 	rbacSvc *rbac.Service,
-	target, holder resource.ID,
-) (map[resource.ID]string, bool, error) {
+	ids ...resource.ID,
+) (map[resource.ID]string, set.Set[resource.ID], error) {
 	var (
 		found  []resource.Resource
-		hidden bool
+		denied = make(set.Set[resource.ID])
 	)
 	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		allowed, err := rbacSvc.NewEnforcer(snap).Allowed(
@@ -130,10 +131,10 @@ func visibleNames(
 		if err != nil {
 			return err
 		}
-		for _, id := range []resource.ID{target, holder} {
+		for _, id := range ids {
 			named, err := res.Retrieve(ctx, snap, allowed, id)
-			if _, denied := errors.AsType[resource.DeniedError](err); denied {
-				hidden = hidden || id == holder
+			if _, ok := errors.AsType[resource.DeniedError](err); ok {
+				denied.Add(id)
 				continue
 			}
 			if err != nil {
@@ -143,11 +144,11 @@ func visibleNames(
 		}
 		return nil
 	}); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	names := make(map[resource.ID]string, len(found))
 	for _, r := range found {
 		names[r.ID] = r.Name
 	}
-	return names, hidden, nil
+	return names, denied, nil
 }

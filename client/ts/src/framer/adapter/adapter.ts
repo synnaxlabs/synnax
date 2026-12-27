@@ -26,7 +26,7 @@ import type { project } from "@/project";
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
  * no channels. With a project, each path is read from the top of the project and of the
- * Core-wide part. Without one, it is read in every project.
+ * Global tier. Without one, it is read in every project.
  * @throws {NotFoundError} if a lookup finds no channel.
  * @throws {MultipleFoundError} if several projects hold a channel at a path.
  * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel

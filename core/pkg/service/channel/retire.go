@@ -222,7 +222,7 @@ func (w Writer) FreeName(
 	if err != nil {
 		return "", err
 	}
-	return w.svc.freeName(ctx, w.tx, siblingOf(ch.Group, ch.Name), promised)
+	return w.svc.freeName(ctx, w.tx, placeOf(ch), promised)
 }
 
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
@@ -236,7 +236,8 @@ func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
 }
 
 func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
-	place := siblingOf(index.Group, index.Name+"_extra")
+	index.Name += "_extra"
+	place := placeOf(index)
 	if held, err := w.svc.placeHeld(ctx, w.tx, place); err != nil || !held {
 		return place.Name, err
 	}
@@ -260,6 +261,7 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 	created := []Channel{{
 		Name:        name,
 		Group:       index.Group,
+		Project:     index.Project,
 		Description: index.Description,
 		DataType:    telem.TimestampT,
 		Virtual:     index.Virtual,
@@ -297,7 +299,7 @@ func (w Writer) newNames(
 			names[to] = name
 		} else if checkPath(c.Group, c.Name) != nil {
 			if names[to], err = w.svc.freeName(
-				ctx, w.tx, siblingOf(c.Group, c.Name), nil,
+				ctx, w.tx, placeOf(c), nil,
 			); err != nil {
 				return nil, err
 			}

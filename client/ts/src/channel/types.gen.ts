@@ -52,17 +52,25 @@ export interface CommandStatePairZ extends CommandStatePairZSchema {}
 /** CommandStatePair is the pair of channels that writes to one port. */
 export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
 export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-const useZSchema = z.object({
-  /** id is the record that uses the channel. */
-  id: resource.idZ,
-  /** direction is how the record uses the channel. */
-  direction: directionZ,
+const pointZSchema = z.object({
+  /**
+   * device is the device. Absent when the task names none, or when the caller cannot
+   * retrieve it.
+   */
+  device: resource.idZ.optional(),
+  /**
+   * address names the place on the device, such as a port, a register, or a topic.
+   * Empty when the task names only the device.
+   */
+  address: z.string().default(""),
+  /** disabled is whether the task skips the point. */
+  disabled: z.boolean().default(false),
 });
-type UseZSchema = typeof useZSchema;
-export interface UseZ extends UseZSchema {}
-/** Use is a record that reads or writes a channel. */
-export const useZ: UseZ = useZSchema;
-export interface Use extends z.infer<typeof useZ> {}
+type PointZSchema = typeof pointZSchema;
+export interface PointZ extends PointZSchema {}
+/** Point is a place where a task reads or writes a channel. */
+export const pointZ: PointZ = pointZSchema;
+export interface Point extends z.infer<typeof pointZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -93,6 +101,7 @@ export type Where = {
   grouped?: boolean;
   calculated?: boolean;
   used?: filter.Bool;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -135,6 +144,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * channels with no such link when false. Records the caller cannot retrieve count.
      */
     used: filter.boolZ.optional(),
+    /** projects matches the channels in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -158,6 +169,53 @@ export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of channels. */
 export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
+const useZSchema = z.object({
+  /** id is the record that uses the channel. */
+  id: resource.idZ,
+  /** direction is how the record uses the channel. */
+  direction: directionZ,
+  /**
+   * points are the places where the record, a task, uses the channel, in the order of
+   * its config. Empty for a record that names no place, such as a line plot.
+   */
+  points: pointZ.array().default(() => []),
+});
+type UseZSchema = typeof useZSchema;
+export interface UseZ extends UseZSchema {}
+/** Use is a record that reads or writes a channel. */
+export const useZ: UseZ = useZSchema;
+export interface Use extends z.infer<typeof useZ> {}
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+  /** searchTerm keeps the channels that match the term, closest match first. */
+  searchTerm: z.string().optional(),
+  /** order sorts the channels. An absent order returns them in no set order. */
+  order: orderZ.optional(),
+  /** after starts the channels strictly past this position in their order. */
+  after: cursorZ.optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
+  /** includePath includes the path of each record. */
+  includePath: z.boolean().optional(),
+  /**
+   * project is the project to read each path of the where in, and each name of a strict
+   * where: from the top of the project and of the Global tier. An absent project reads
+   * them in every project. A project that does not exist fails as not found.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * strict looks up each key, name, and path of the where as the Core does: a name is
+   * the channel of that name at the top level, and a missing one fails as not found. A
+   * strict where holds only key, name, and path matches, at the top level or as the
+   * branches of one or. A strict retrieve takes no search term, order, cursor, or
+   * limit. A name or path at which several projects hold a channel fails.
+   */
+  strict: z.boolean().optional(),
+});
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve channels. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
+export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
@@ -216,6 +274,8 @@ const payloadZSchema = z.object({
    * when the caller can retrieve the calculation.
    */
   calculation: z.uuid().optional(),
+  /** project is the project that holds the channel. Absent when global. */
+  project: project.keyZ.optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}
@@ -226,37 +286,6 @@ export interface PayloadZ extends PayloadZSchema {}
  */
 export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
-  /** searchTerm keeps the channels that match the term, closest match first. */
-  searchTerm: z.string().optional(),
-  /** order sorts the channels. An absent order returns them in no set order. */
-  order: orderZ.optional(),
-  /** after starts the channels strictly past this position in their order. */
-  after: cursorZ.optional(),
-  /** includeUses includes the uses of each record. */
-  includeUses: z.boolean().optional(),
-  /** includePath includes the path of each record. */
-  includePath: z.boolean().optional(),
-  /**
-   * project is the project to read each path of the where in, and each name of a strict
-   * where: from the top of the project and of the Core-wide part. An absent project
-   * reads them in every project. A project that does not exist fails as not found.
-   */
-  project: project.keyZ.optional(),
-  /**
-   * strict looks up each key, name, and path of the where as the Core does: a name is
-   * the channel of that name at the top level, and a missing one fails as not found. A
-   * strict where holds only key, name, and path matches, at the top level or as the
-   * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit. A name or path at which several projects hold a channel fails.
-   */
-  strict: z.boolean().optional(),
-});
-type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
-export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
-/** RetrieveRequest is a request to retrieve channels. */
-export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
-export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
