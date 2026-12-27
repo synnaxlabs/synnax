@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -487,10 +488,21 @@ var _ = Describe("ImEx", func() {
 				)
 				var env imex.Envelope
 				Expect(json.Unmarshal(src, &env)).To(Succeed())
-				Expect(env.Decode[wirePayload]()).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
+				Expect(env.Decode[wirePayload]()).Error().To(
 					MatchError(ContainSubstring("decode envelope body")),
-				))
+				)
+			})
+
+			It("Should keep the cause of an error of a decode option", func() {
+				var env imex.Envelope
+				Expect(json.Unmarshal(
+					[]byte(`{"version":1,"type":"log","name":"n"}`), &env,
+				)).To(Succeed())
+				cause := errors.New("the Core is closed")
+				env = env.WithDecodeOptions(json.WithUnmarshalers(json.UnmarshalFunc(
+					func([]byte, *string) error { return cause },
+				)))
+				Expect(env.Decode[wirePayload]()).Error().To(MatchError(cause))
 			})
 		})
 
@@ -1123,7 +1135,8 @@ var _ = Describe("ImEx", func() {
 			Expect(imex.NewErrTooOld("icd", 0, 1)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"version: icd version 0 is too old for a tree (oldest: 1)",
+					"version: icd version 0 is too old for a tree (oldest: 1): "+
+						"import the file by itself, then export it again",
 				)),
 			))
 		})

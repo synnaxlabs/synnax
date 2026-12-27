@@ -170,6 +170,11 @@ class TestTreeOutput:
                 "first\n",
             ),
             (
+                {"type": "channel", "change": "delete", "choice": None},
+                "  pick    logs/events.json  it holds recorded data, which a delete "
+                "drops. To delete it: --take PATH. To leave it: --keep PATH\n",
+            ),
+            (
                 {"change": "create", "fits": ["logs/a.json", "logs/b.json"]},
                 "  create  logs/events.json  new, or a new name of logs/a.json or "
                 "logs/b.json. To pair them: --rename OLD NEW\n",
@@ -274,6 +279,13 @@ class TestTreeOutput:
         assert code == 1
         assert err.endswith("  logs/new.json, or a new name of logs/old.json\n")
         assert "/impact/unit/apply" not in [path for path, _ in core.sent]
+
+    def test_recorded_from_script(self, core: Core, command: Command) -> None:
+        """Should apply nothing while a delete of recorded data needs a pick."""
+        core.reply_plan(line(type="channel", change="delete", choice=None))
+        code, _, err = command("apply", "--yes")
+        assert code == 1
+        assert err == "Pick for each line that needs it, then apply again.\n"
 
     def test_sure_from_script(self, core: Core, command: Command) -> None:
         """Should apply a new file that --take names, with --yes."""

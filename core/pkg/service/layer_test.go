@@ -112,6 +112,7 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
@@ -2350,6 +2351,10 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
+		vid := defaults.Fill(video.Video{Name: "Video", Group: &g.Key})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Video.NewWriter(tx).Create(ctx, &vid)
+		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2364,7 +2369,12 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
+			Expect(l.Video.NewRetrieve().
+				Where(video.MatchKeys(vid.Key)).Entry(&vid).Exec(ctx, db)).
+				To(Succeed())
+			return []*project.Key{
+				sch.Project, lp.Project, lg.Project, tb.Project, vid.Project,
+			}
 		}
 	})
 
@@ -2385,14 +2395,12 @@ var _ = Describe("Group moves", Ordered, func() {
 	)
 
 	It(
-		"Should reject a move of a group that holds visualizations to the top level",
+		"Should make the visualizations of a group global when it leaves its project",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
-			})).To(MatchError(
-				"parent: a project group sits only under a project: validation error",
-			))
-			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
+			})).To(Succeed())
+			Expect(owners(ctx)).To(HaveEach(BeNil()))
 		},
 	)
 })

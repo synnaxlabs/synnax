@@ -102,15 +102,11 @@ func (s *Service) Export(
 }
 
 // Lift implements imex.Importer. The returned envelope carries no enumerations, as a
-// file of a tree carries none. The states of a v0 file need stored enumerations, so
-// Lift cannot lift one.
+// file of a tree carries none.
 func (s *Service) Lift(
 	ctx context.Context,
 	env imex.Envelope,
 ) (imex.Envelope, error) {
-	if env.Version == v0.Version {
-		return imex.Envelope{}, imex.NewErrTooOld(env.Type, env.Version, v1.Version)
-	}
 	ic, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
 		return imex.Envelope{}, err

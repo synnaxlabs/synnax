@@ -10,7 +10,7 @@
 package imex
 
 import (
-	"encoding/json/jsontext"
+	"bytes"
 	"encoding/json/v2"
 	"slices"
 	"strconv"
@@ -75,9 +75,10 @@ func Folder(name string) (Envelope, error) {
 }
 
 // Pack returns the one file that holds envs, the files of the records of one type in a
-// folder: the version and the type once, then the list named list (Format.List). An
-// entry of the list is the file of a record without its version and type. The entries
-// keep the order of envs. Freeze must have returned each of envs.
+// folder: the fields before the name once, such as the version and the type, then the
+// list named list (Format.List). An entry of the list is the file of a record without
+// those fields. The entries keep the order of envs. It fails when two of envs hold
+// another value in one of those fields. Freeze must have returned each of envs.
 func Pack(list string, envs []Envelope) (Envelope, error) {
 	if len(envs) == 0 {
 		return Envelope{}, errors.New("a list file needs at least one record")
@@ -90,7 +91,9 @@ func Pack(list string, envs []Envelope) (Envelope, error) {
 			return Envelope{}, err
 		}
 		i := slices.IndexFunc(fields, func(c child) bool { return c.name == "name" })
-		headers = fields[:i]
+		if headers, err = addHeaders(headers, fields[:i]); err != nil {
+			return Envelope{}, err
+		}
 		entry, err := joined('{', fields[i:])
 		if err != nil {
 			return Envelope{}, err
@@ -110,45 +113,69 @@ func Pack(list string, envs []Envelope) (Envelope, error) {
 	}, nil
 }
 
-// Unpack returns the text of the file of each record in the list named list, in order.
-// It undoes Pack. It returns a path-scoped validation error when the file has no such
-// list, an entry is not an object or holds its own version or type, or two entries have
-// one name. e must have been unmarshaled.
-func (e *Envelope) Unpack(list string) ([]string, error) {
+// addHeaders returns headers with each of fields that it does not hold. It fails when
+// it holds one with another value.
+func addHeaders(headers, fields []child) ([]child, error) {
+	for _, c := range fields {
+		i := slices.IndexFunc(headers, func(h child) bool { return h.name == c.name })
+		if i < 0 {
+			headers = append(headers, c)
+		} else if !bytes.Equal(headers[i].value, c.value) {
+			return nil, errors.Newf(
+				"a list file holds one %s, but its records have %s and %s",
+				c.name, headers[i].value, c.value,
+			)
+		}
+	}
+	return headers, nil
+}
+
+// Unpack returns the text of the file of each record in the list that format names, in
+// order. The file of the part of a record follows the file of the record. It undoes
+// Pack. It returns a path-scoped validation error when the file has no such list, an
+// entry is not an object or holds its own version or type, a part is not one that
+// Part.Join writes, or two entries have one name. e must have been unmarshaled.
+func (e *Envelope) Unpack(format Format) ([]string, error) {
 	fields, err := childrenOf(e.raw)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(fields, func(c child) bool { return c.name == list })
+	i := slices.IndexFunc(fields, func(c child) bool { return c.name == format.List })
 	if i < 0 || fields[i].value.Kind() != '[' {
-		return nil, newFieldError(list, "must be a list")
+		return nil, newFieldError(format.List, "must be a list")
 	}
 	entries, err := childrenOf(fields[i].value)
 	if err != nil {
 		return nil, err
 	}
 	headers := slices.DeleteFunc(fields, func(c child) bool {
-		return c.name != "version" && c.name != "type"
+		return !format.isListHeader(c.name)
 	})
-	texts := make([]string, len(entries))
+	texts := make([]string, 0, len(entries))
 	names := make(set.Set[string], len(entries))
 	for i, entry := range entries {
-		text, name, err := unpackEntry(headers, entry)
+		files, name, err := format.unpackEntry(headers, entry)
 		if err == nil && name != "" && names.Contains(name) {
 			err = newFieldError("name", "another entry has the name %q", name)
 		}
 		if err != nil {
-			return nil, validate.PathedError(err, list, strconv.Itoa(i))
+			return nil, validate.PathedError(err, format.List, strconv.Itoa(i))
 		}
 		names.Add(name)
-		texts[i] = string(text)
+		texts = append(texts, files...)
 	}
 	return texts, nil
 }
 
-// unpackEntry returns the file of the record that entry holds, and its name, or "" when
-// it has none.
-func unpackEntry(headers []child, entry child) (jsontext.Value, string, error) {
+// isListHeader reports whether the field name stands once, beside the list of f.
+func (f Format) isListHeader(name string) bool {
+	return name == "version" || name == "type" ||
+		f.Part != nil && name == f.Part.versionField()
+}
+
+// unpackEntry returns the files of the records that entry holds, and the name of the
+// first one, or "" when it has none.
+func (f Format) unpackEntry(headers []child, entry child) ([]string, string, error) {
 	if entry.value.Kind() != '{' {
 		return nil, "", errors.Wrap(validate.ErrValidation, "must be an object")
 	}
@@ -158,20 +185,28 @@ func unpackEntry(headers []child, entry child) (jsontext.Value, string, error) {
 	}
 	var name string
 	for _, c := range fields {
-		switch c.name {
-		case "version", "type":
+		switch {
+		case f.isListHeader(c.name):
 			return nil, "", newFieldError(
 				c.name, "the %s stands once, at the top of the file", c.name,
 			)
-		case "name":
-			if c.value.Kind() != '"' {
-				continue
-			}
+		case c.name == "name" && c.value.Kind() == '"':
 			if name, err = c.text(); err != nil {
 				return nil, "", err
 			}
 		}
 	}
-	text, err := joined('{', slices.Concat(headers, fields))
-	return text, name, err
+	fields = slices.Concat(headers, fields)
+	if f.Part != nil {
+		files, err := f.Part.split(fields)
+		if err != nil {
+			return nil, "", err
+		}
+		return files, name, nil
+	}
+	text, err := joined('{', fields)
+	if err != nil {
+		return nil, "", err
+	}
+	return []string{string(text)}, name, nil
 }

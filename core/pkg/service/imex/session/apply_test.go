@@ -11,31 +11,42 @@ package session_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -52,17 +63,19 @@ const (
 func (c core) applier() *session.Applier {
 	GinkgoHelper()
 	return MustSucceed(session.NewApplier(session.ApplierConfig{
-		ImEx:     c.ImEx,
-		Channel:  c.Channel,
-		Resource: c.Resource,
-		Project:  c.Project,
-		Group:    c.Group,
-		Arc:      c.Arc,
-		Task:     c.Task,
-		Impact:   c.Impact,
-		Commit:   c.Commit,
-		Rack:     c.Rack,
-		Stopper:  c.TaskStopper,
+		ImEx:        c.ImEx,
+		Channel:     c.Channel,
+		Calculation: c.Calculation,
+		Resource:    c.Resource,
+		Project:     c.Project,
+		Group:       c.Group,
+		Arc:         c.Arc,
+		Task:        c.Task,
+		ChannelTree: c.Tree,
+		Impact:      c.Impact,
+		Commit:      c.Commit,
+		Rack:        c.Rack,
+		Stopper:     c.TaskStopper,
 	}))
 }
 
@@ -81,23 +94,26 @@ var _ = Describe("Applier", func() {
 		GinkgoHelper()
 		var (
 			owner resource.ID
-			types = sharedTypes
+			kinds = append([]resource.Type{resource.TypeChannel}, sharedTypes...)
 		)
 		if p != nil {
 			owner = p.ResourceID()
-			types = []resource.Type{
+			kinds = []resource.Type{
 				resource.TypeArc,
+				resource.TypeChannel,
 				resource.TypeColor,
 				resource.TypeLineplot,
+				resource.TypeLog,
 				resource.TypePanel,
 				resource.TypeSchematic,
+				resource.TypeTable,
 			}
 		}
 		tree := session.NewTree(
 			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, owner,
 		)
 		return contents(append(
-			MustSucceed(tree.Files(types...)), MustSucceed(tree.Header()),
+			MustSucceed(tree.Files(kinds...)), MustSucceed(tree.Header()),
 		))
 	}
 	plan := func(
@@ -105,18 +121,26 @@ var _ = Describe("Applier", func() {
 		unit session.Unit,
 		opts session.UnitOptions,
 	) (session.UnitResult, error) {
+		read, err := applier.Read(ctx, unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
 		tx := c.db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		return applier.Plan(ctx, tx, unit, opts)
+		return applier.Plan(ctx, tx, read, opts)
 	}
 	apply := func(
 		ctx SpecContext,
 		unit session.Unit,
 		opts session.UnitOptions,
 	) (session.UnitResult, error) {
+		read, err := applier.Read(ctx, unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
 		var res session.UnitResult
-		err := c.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			res, err = applier.Apply(ctx, tx, unit, opts)
+		err = c.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			res, err = applier.Apply(ctx, tx, read, opts)
 			return err
 		})
 		return res, err
@@ -204,6 +228,7 @@ var _ = Describe("Applier", func() {
 		It("Should name each missing service", func() {
 			Expect(session.NewApplier()).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("imex")),
+				MatchError(ContainSubstring("channel_tree")),
 				MatchError(ContainSubstring("impact")),
 				MatchError(ContainSubstring("commit")),
 				MatchError(ContainSubstring("rack")),
@@ -445,6 +470,13 @@ var _ = Describe("Applier", func() {
 			l := line(res, "arc/interlock.json")
 			Expect(l.Choice).To(BeNil())
 			Expect(l.Racks).To(ConsistOf(own.Key, embeddedRack))
+			Expect(plan(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
+				Path: "arc/interlock.json", Rack: new(rack.Key(9)),
+			}}})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("arc/interlock.json")),
+				MatchError(ContainSubstring("cannot use rack 9")),
+			))
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("arc/interlock.json")),
@@ -555,6 +587,66 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, standFolder+"/schematics/zoom.json", "Detail", "Zoom")
 			edit(unit.Files, standFolder+"/schematics/overview.json", "Detail", "Zoom")
 			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should write each page before a schematic that opens it", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			var (
+				plot = defaults.Fill(
+					lineplot.LinePlot{Name: "Pressure", Project: &p.Key},
+				)
+				list = defaults.Fill(log.Log{Name: "Events", Project: &p.Key})
+				grid = defaults.Fill(table.Table{Name: "Limits", Project: &p.Key})
+				view = schematic.Schematic{Name: "Overview", Project: &p.Key}
+			)
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.LinePlot.NewWriter(tx).Create(ctx, &plot); err != nil {
+					return err
+				}
+				if err := c.Log.NewWriter(tx).Create(ctx, &list); err != nil {
+					return err
+				}
+				if err := c.Table.NewWriter(tx).Create(ctx, &grid); err != nil {
+					return err
+				}
+				for _, page := range []schematic.Page{
+					{Type: schematic.PageTypeLineplot, Key: plot.Key.String()},
+					{Type: schematic.PageTypeLog, Key: list.Key.String()},
+					{Type: schematic.PageTypeTable, Key: grid.Key.String()},
+				} {
+					ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+					ref.Page = page
+					view.Nodes = append(view.Nodes, schematic.Node{
+						Key:    string(page.Type),
+						Config: schematic.NodeConfig{Variant: ref},
+					})
+				}
+				return c.Schematic.NewWriter(tx).Create(ctx, &view)
+			})
+			unit.Files = filesOf(ctx, &p)
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Schematic.NewWriter(tx).Delete(ctx, view.Key); err != nil {
+					return err
+				}
+				if err := c.LinePlot.NewWriter(tx).Delete(ctx, plot.Key); err != nil {
+					return err
+				}
+				if err := c.Log.NewWriter(tx).Delete(ctx, list.Key); err != nil {
+					return err
+				}
+				return c.Table.NewWriter(tx).Delete(ctx, grid.Key)
+			})
+			Expect(linePaths(MustSucceed(apply(ctx, unit, session.UnitOptions{})))).
+				To(ConsistOf(
+					"lineplots/pressure.json",
+					"logs/events.json",
+					"schematics/overview.json",
+					"tables/limits.json",
+				))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
@@ -837,6 +929,132 @@ var _ = Describe("Applier", func() {
 			))
 		})
 
+		It("Should refuse a file that names a record by the name it had", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			red := c.createColor(ctx, "Alarm", nil, &p.Key)
+			l := defaults.Fill(lineplot.LinePlot{
+				Name:    "Pressure",
+				Project: &p.Key,
+				Rules: []lineplot.Rule{{
+					Key:   "limit",
+					Label: "Limit",
+					Axis:  lineplot.AxisKeyY1,
+					Color: &color.Ref{Variant: color.NamedRef{Key: red.Key}},
+				}},
+			})
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.LinePlot.NewWriter(tx).Create(ctx, &l)
+			})
+			unit := applied(ctx, p)
+			edit(unit.Files, standFolder+"/colors/colors.json", `"Alarm"`, `"Warning"`)
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("lineplots/pressure.json")),
+				MatchError(ContainSubstring("Alarm")),
+			))
+			edit(unit.Files, standFolder+"/lineplots/pressure.json", "Alarm", "Warning")
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should refuse to delete a built-in color", func(ctx SpecContext) {
+			unit := appliedGlobal(ctx)
+			const colors = "colors/series/colors.json"
+			var file struct {
+				Type    string           `json:"type"`
+				Version int              `json:"version"`
+				Colors  []map[string]any `json:"colors"`
+			}
+			Expect(json.Unmarshal([]byte(unit.Files[colors]), &file)).To(Succeed())
+			gone, i, ok := lo.FindIndexOf(file.Colors, func(n map[string]any) bool {
+				return n["builtin"] != nil
+			})
+			Expect(ok).To(BeTrue())
+			file.Colors = slices.Delete(file.Colors, i, i+1)
+			unit.Files[colors] = string(MustSucceed(json.Marshal(file)))
+			at := fmt.Sprintf("%s#%s", colors, gone["name"])
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(colors)),
+				MatchError(ContainSubstring("no one can delete it")),
+			))
+			Expect(line(MustSucceed(apply(ctx, unit, session.UnitOptions{
+				Picks: []impact.UnitPick{{
+					Path: at, Choice: new(impact.UnitChoiceKeep),
+				}},
+			})), at).Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+		})
+
+		It("Should delete a record that another project's schematic draws only with a "+
+			"pick for the schematic", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			valve := defaults.Fill(symbol.Symbol{Name: "Ball valve", Data: symbol.Spec{
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
+					Markup: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+				}},
+			}})
+			var view schematic.Schematic
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Schematic.Symbol.NewWriter(tx).Create(
+					ctx, &valve,
+				); err != nil {
+					return err
+				}
+				view = schematic.Schematic{
+					Name: "Overview", Project: &p.Key, Nodes: []schematic.Node{{
+						Key: "valve",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.SymbolNodeConfig{Spec: symbol.Ref{
+								Variant: symbol.CustomRef{Key: valve.Key},
+							}},
+						}),
+					}},
+				}
+				return c.Schematic.NewWriter(tx).Create(ctx, &view)
+			})
+			unit := appliedGlobal(ctx)
+			delete(unit.Files, "symbols/ball valve.json")
+			held := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(held.Holders.Entries).To(ConsistOf(SatisfyAll(
+				HaveField("Record", view.ResourceID()),
+				HaveField("Effect", impact.EffectRestrict),
+				HaveField("Choices", ContainElement(impact.EffectDelete)),
+			)))
+			Expect(apply(ctx, unit, session.UnitOptions{})).
+				Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
+			MustSucceed(apply(ctx, unit, session.UnitOptions{
+				HolderPicks: map[resource.ID]impact.Effect{
+					view.ResourceID(): impact.EffectDelete,
+				},
+			}))
+			Expect(c.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(view.Key)).
+				Exists(ctx, c.db)).To(BeFalse())
+			Expect(filesOf(ctx, nil)).ToNot(HaveKey("symbols/ball valve.json"))
+		})
+
+		It("Should refuse a pick for a record that holds no deleted one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			plot := createPlot(ctx, "Pressure", p, nil)
+			createPlot(ctx, "Flow", p, nil)
+			unit := applied(ctx, p)
+			picks := session.UnitOptions{HolderPicks: map[resource.ID]impact.Effect{
+				plot.ResourceID(): impact.EffectDelete,
+			}}
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(plot.ResourceID().String())),
+				MatchError(ContainSubstring("holds no record")),
+			)
+			Expect(plan(ctx, unit, picks)).Error().To(refused)
+			delete(unit.Files, standFolder+"/lineplots/flow.json")
+			Expect(plan(ctx, unit, picks)).Error().To(refused)
+		})
+
 		It("Should take an Arc automation off its rack when its file has no task", func(
 			ctx SpecContext,
 		) {
@@ -881,6 +1099,14 @@ var _ = Describe("Applier", func() {
 					MatchError(ContainSubstring("deletes this one too")),
 				))
 				delete(unit.Files, "secrets/plant private key.json")
+				Expect(apply(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
+					Path:   "secrets/plant private key.json",
+					Choice: new(impact.UnitChoiceKeep),
+				}}})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("secrets/plant private key.json")),
+					MatchError(ContainSubstring("deletes this one too")),
+				))
 				Expect(linePaths(MustSucceed(apply(ctx, unit, session.UnitOptions{})))).
 					To(Equal([]string{
 						"certificates/plant.json", "secrets/plant private key.json",
@@ -933,6 +1159,59 @@ var _ = Describe("Applier", func() {
 			Expect(plots(ctx)).To(HaveKey("Flow"))
 		})
 
+		It("Should refuse the token of a plan from before another apply", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			unit.Base, unit.BaseFiles = nil, nil
+			seen := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			other := unit
+			other.Commit = "3333333333333333333333333333333333333333"
+			MustSucceed(apply(ctx, other, session.UnitOptions{}))
+			Expect(apply(ctx, unit, session.UnitOptions{Token: seen.Token})).
+				Error().To(BeAssignableToTypeOf(impact.PlanChangedError{}))
+		})
+
+		DescribeTable("Should refuse", func(
+			ctx SpecContext,
+			picks []impact.UnitPick,
+			message string,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			views := c.createGroup(ctx, group.Group{
+				Name: "Feed", Parent: new(p.ResourceID()),
+			})
+			createPlot(ctx, "Pressure", p, &views.Key)
+			unit := applied(ctx, p)
+			maps.DeleteFunc(unit.Files, func(at, _ string) bool {
+				return strings.Contains(at, "/feed/")
+			})
+			Expect(plan(ctx, unit, session.UnitOptions{Picks: picks})).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+			))
+		},
+			Entry("a pick for a path with no file", []impact.UnitPick{{
+				Path:   "lineplots/presure.json",
+				Choice: new(impact.UnitChoiceKeep),
+			}}, `no file is at "lineplots/presure.json"`),
+			Entry("two picks for one path", []impact.UnitPick{
+				{
+					Path:   "lineplots/feed/pressure.json",
+					Choice: new(impact.UnitChoiceKeep),
+				},
+				{
+					Path:   "lineplots/feed/pressure.json",
+					Choice: new(impact.UnitChoiceApply),
+				},
+			}, `"lineplots/feed/pressure.json" has more than one pick`),
+			Entry("a pick to keep a folder", []impact.UnitPick{{
+				Path: "lineplots/feed", Choice: new(impact.UnitChoiceKeep),
+			}}, `no choice for the folder "lineplots/feed"`),
+		)
+
 		DescribeTable("Should refuse files that are no unit", func(
 			ctx SpecContext,
 			change func(*session.Unit),
@@ -958,6 +1237,13 @@ var _ = Describe("Applier", func() {
 				u.Files["colors/colors.json"] = `{"type":"color","version":1,"colors":[` +
 					`{"name":"Alarm","light":"#ff0000"}]}`
 			}, "is outside the folder"),
+			Entry("a file of a project for the global records", func(u *session.Unit) {
+				u.Path, u.Project = "", nil
+			}, "is in a project, and the unit is the global records"),
+			Entry("a broken file in the base", func(u *session.Unit) {
+				u.Base = new(firstCommit)
+				u.BaseFiles = map[string]string{standFolder + "/project.json": "{"}
+			}, "the files that the unit applied last"),
 			Entry("a project for the global records", func(u *session.Unit) {
 				u.Path, u.Files = "", nil
 			}, "the global records are in no project"),
@@ -965,6 +1251,393 @@ var _ = Describe("Applier", func() {
 				u.Project, u.Base = nil, new(firstCommit)
 			}, "a new project has no commit"),
 		)
+	})
+
+	Describe("Channels", func() {
+		const (
+			folder = standFolder + "/channels/feed"
+			file   = folder + "/channels.json"
+			entry  = "channels/feed/channels.json#"
+		)
+		var (
+			p          project.Project
+			feed       group.Group
+			pt, double channel.Channel
+		)
+		BeforeEach(func(ctx SpecContext) {
+			p = c.createProject(ctx, "Stand 3")
+			feed = c.createGroup(ctx, group.Group{
+				Name:   "feed",
+				Scope:  resource.TypeChannel,
+				Parent: new(p.ResourceID()),
+			})
+			pt = c.createChannel(ctx, "pt_1", telem.Float32T, feed, &p.Key, nil)
+			double = c.createChannel(ctx, "pt_1_double", telem.Float32T, feed, &p.Key,
+				&calculation.Calculation{Expression: "return feed.pt_1 * 2"})
+		})
+		calculations := func(ctx SpecContext) map[channel.Key]string {
+			GinkgoHelper()
+			var all []calculation.Calculation
+			Expect(c.Calculation.NewRetrieve().Entries(&all).Exec(ctx, c.db)).
+				To(Succeed())
+			return lo.SliceToMap(all, func(
+				c calculation.Calculation,
+			) (channel.Key, string) {
+				return c.Output, c.Expression
+			})
+		}
+		named := func(ctx SpecContext, name string) []channel.Channel {
+			GinkgoHelper()
+			var all []channel.Channel
+			Expect(c.Channel.NewRetrieve().Entries(&all).Exec(ctx, c.db)).To(Succeed())
+			return lo.Filter(all, func(ch channel.Channel, _ int) bool {
+				return ch.Name == name
+			})
+		}
+		// remove takes the entry with name out of the file of the channels.
+		remove := func(files map[string]string, name string) {
+			GinkgoHelper()
+			var list struct {
+				Version            int              `json:"version"`
+				CalculationVersion *int             `json:"calculation_version,omitempty"`
+				Type               string           `json:"type"`
+				Channels           []map[string]any `json:"channels"`
+			}
+			Expect(json.Unmarshal([]byte(files[file]), &list)).To(Succeed())
+			list.Channels = slices.DeleteFunc(
+				list.Channels,
+				func(e map[string]any) bool {
+					return e["name"] == name
+				},
+			)
+			files[file] = string(MustSucceed(json.Marshal(list)))
+		}
+		record := func(ctx SpecContext, ch channel.Channel) {
+			GinkgoHelper()
+			w := DeferClose(MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: control.Subject{Name: "stand"},
+			})))
+			Expect(w.Write(frame.NewUnary(
+				ch.Key(), telem.NewSeriesV[float32](1, 2),
+			))).To(BeTrue())
+			MustSucceed(w.Commit())
+		}
+
+		It("Should have no line for channels that the Core holds", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			unit.Base, unit.BaseFiles = nil, nil
+			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+				To(BeEmpty())
+		})
+
+		It("Should make each channel and its calculation from one entry", func(
+			ctx SpecContext,
+		) {
+			next := strings.NewReplacer(
+				standFolder, "projects/stand 4", "Stand 3", "Stand 4",
+			)
+			files := make(map[string]string)
+			for at, content := range filesOf(ctx, &p) {
+				files[next.Replace(at)] = next.Replace(content)
+			}
+			res := MustSucceed(apply(ctx, session.Unit{
+				Path: "projects/stand 4", Files: files, Commit: firstCommit,
+			}, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{
+				entry + "pt_1", entry + "pt_1_double", "project.json",
+			}))
+			made := line(res, entry+"pt_1_double")
+			Expect(made.Type).To(Equal(resource.TypeChannel))
+			Expect(made.Change).To(Equal(impact.UnitChangeCreate))
+			Expect(made.After).To(HaveValue(ContainSubstring("return feed.pt_1 * 2")))
+			fresh := MustBeOK(lo.Find(
+				named(ctx, "pt_1_double"),
+				func(ch channel.Channel) bool { return ch.Key() != double.Key() },
+			))
+			Expect(fresh.Project).To(HaveValue(Equal(*res.Project)))
+			Expect(calculations(ctx)).To(HaveKeyWithValue(
+				fresh.Key(), "return feed.pt_1 * 2",
+			))
+		})
+
+		It("Should show a new expression as a change of its channel", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			edit(unit.Files, file, "feed.pt_1 * 2", "feed.pt_1 * 3")
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "pt_1_double"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeUpdate))
+			Expect(res.Lines[0].Record).To(HaveValue(Equal(double.ResourceID())))
+			Expect(res.Lines[0].Before).To(HaveValue(ContainSubstring("* 2")))
+			Expect(res.Lines[0].After).To(HaveValue(ContainSubstring("* 3")))
+			Expect(calculations(ctx)).To(HaveKeyWithValue(
+				double.Key(), "return feed.pt_1 * 3",
+			))
+		})
+
+		It("Should write a calculation after the ones that it reads", func(
+			ctx SpecContext,
+		) {
+			c.createChannel(ctx, "zero", telem.Float32T, feed, &p.Key,
+				&calculation.Calculation{Expression: "return feed.pt_1 - feed.pt_1"})
+			unit := applied(ctx, p)
+			edit(unit.Files, file, "feed.pt_1 * 2", "feed.zero * 2")
+			edit(unit.Files, file, "feed.pt_1 - feed.pt_1", "feed.pt_1 * 0")
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should delete the calculation that an entry has no more", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			unit.Files[file] = regexp.MustCompile(
+				`(?s),\s*"calculation":\s*\{.*?\}`,
+			).ReplaceAllString(unit.Files[file], "")
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "pt_1_double"}))
+			Expect(calculations(ctx)).To(BeEmpty())
+			Expect(named(ctx, "pt_1_double")).
+				To(HaveExactElements(HaveField("RawKey", double.Key())))
+		})
+
+		It("Should keep a renamed channel and what the files link to it", func(
+			ctx SpecContext,
+		) {
+			l := log.Log{
+				Name:     "Events",
+				Project:  &p.Key,
+				Channels: []log.ChannelEntry{{Channel: pt.Key()}},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Log.NewWriter(tx).Create(ctx, &l)
+			})
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
+
+			By("Refusing each file that still names the old path")
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					file+": channels.1.calculation.expression",
+				)),
+			))
+			edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"logs/events.json: channels.0.channel: "+
+						`no channel is at "feed.pt_1"`,
+				)),
+			))
+			edit(unit.Files, standFolder+"/logs/events.json", "feed.pt_1", "feed.pt_01")
+
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			renamed := line(res, entry+"pt_01")
+			Expect(renamed.Change).To(Equal(impact.UnitChangeRename))
+			Expect(renamed.From).To(HaveValue(Equal(entry + "pt_1")))
+			Expect(renamed.Record).To(HaveValue(Equal(pt.ResourceID())))
+			Expect(named(ctx, "pt_01")).
+				To(HaveExactElements(HaveField("RawKey", pt.Key())))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should move the channels of a renamed folder", func(ctx SpecContext) {
+			unit := applied(ctx, p)
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
+				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			)
+			delete(unit.Files, file)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{
+				"channels/supply", "channels/supply/channels.json#pt_1_double",
+			}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
+			Expect(named(ctx, "pt_1")).To(HaveExactElements(SatisfyAll(
+				HaveField("RawKey", pt.Key()),
+				HaveField("Group", HaveValue(Equal(feed.Key))),
+			)))
+			Expect(calculations(ctx)).To(HaveKeyWithValue(
+				double.Key(), "return supply.pt_1 * 2",
+			))
+		})
+
+		Context("with text that names a global channel", func() {
+			var program arc.Arc
+			textOf := func(ctx SpecContext) string {
+				GinkgoHelper()
+				var a arc.Arc
+				Expect(c.Arc.NewRetrieve().
+					Where(arc.MatchKeys(program.Base().Key)).
+					Entry(&a).
+					Exec(ctx, c.db)).To(Succeed())
+				source := MustBeOK(a.Base().Source.Variant.(arc.TextSource))
+				return source.Text.Materialize().Raw
+			}
+			createProgram := func(ctx SpecContext, owner *project.Key) {
+				GinkgoHelper()
+				program = arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name:    "Watch",
+					Project: owner,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Raw: "site.meter -> site.total\n"},
+					}},
+				}}}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Arc.NewWriter(tx).Create(ctx, &program)
+				})
+			}
+			BeforeEach(func(ctx SpecContext) {
+				site := c.createGroup(ctx, group.Group{
+					Name: "site", Scope: resource.TypeChannel,
+				})
+				c.createChannel(ctx, "meter", telem.Float32T, site, nil, nil)
+				c.createChannel(ctx, "total", telem.Float32T, site, nil, nil)
+			})
+
+			It("Should let the text of a project follow a rename", func(
+				ctx SpecContext,
+			) {
+				createProgram(ctx, &p.Key)
+				unit := appliedGlobal(ctx)
+				edit(
+					unit.Files, "channels/site/channels.json", `"meter"`, `"meter_kw"`,
+				)
+				MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+				Expect(textOf(ctx)).To(Equal("site.meter_kw -> site.total\n"))
+			})
+
+			It("Should let the text of a project follow a renamed folder", func(
+				ctx SpecContext,
+			) {
+				createProgram(ctx, &p.Key)
+				unit := appliedGlobal(ctx)
+				unit.Files["channels/plant/channels.json"] = unit.Files["channels/site/channels.json"]
+				delete(unit.Files, "channels/site/channels.json")
+				res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+				Expect(linePaths(res)).To(Equal([]string{"channels/plant"}))
+				Expect(textOf(ctx)).To(Equal("plant.meter -> plant.total\n"))
+			})
+		})
+
+		It(
+			"Should refuse the file of an Arc that names a channel by its old path",
+			func(
+				ctx SpecContext,
+			) {
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Arc.NewWriter(tx).Create(ctx, &arc.Arc{
+						Variant: arc.AutomationArc{Base: arc.Base{
+							Name:    "Watch",
+							Project: &p.Key,
+							Source: arc.Source{Variant: arc.TextSource{
+								Text: text.Text{Raw: "feed.pt_1 -> feed.out\n"},
+							}},
+						}},
+					})
+				})
+				unit := applied(ctx, p)
+				edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
+				edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+				Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"arc/watch.json: the text names a channel by the path that it had",
+					)),
+				))
+				edit(
+					unit.Files,
+					standFolder+"/arc/watch.arc",
+					"feed.pt_1",
+					"feed.pt_01",
+				)
+				MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+			},
+		)
+
+		It("Should refuse a new type that an unchanged calculation does not hold", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"float32"`, `"float64"`)
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					file+": channels.1.data_type: "+
+						"the expression gives float64, but the file says float32",
+				)),
+			))
+		})
+
+		It("Should refuse a file that names a channel whose entry is gone", func(
+			ctx SpecContext,
+		) {
+			c.createChannel(ctx, "spare", telem.Float32T, feed, &p.Key, nil)
+			spare := named(ctx, "spare")[0]
+			l := log.Log{
+				Name:     "Events",
+				Project:  &p.Key,
+				Channels: []log.ChannelEntry{{Channel: spare.Key()}},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Log.NewWriter(tx).Create(ctx, &l)
+			})
+			unit := applied(ctx, p)
+			remove(unit.Files, "spare")
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"logs/events.json: channels.0.channel: "+
+						`no channel is at "feed.spare"`,
+				)),
+			))
+		})
+
+		It("Should delete a channel with no recorded data, and its calculation", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			remove(unit.Files, "pt_1_double")
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "pt_1_double"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeDelete))
+			Expect(named(ctx, "pt_1_double")).To(BeEmpty())
+			Expect(calculations(ctx)).To(BeEmpty())
+		})
+
+		It("Should delete recorded data only when a person picks it", func(
+			ctx SpecContext,
+		) {
+			spare := c.createChannel(
+				ctx, "spare", telem.Float32T, feed, &p.Key, nil,
+			)
+			record(ctx, spare)
+			unit := applied(ctx, p)
+			remove(unit.Files, "spare")
+			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "spare"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeDelete))
+			Expect(res.Lines[0].Choice).To(BeNil())
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					file+": channels.1: holds recorded data, "+
+						"so a person must pick its delete",
+				)),
+			))
+			MustSucceed(apply(ctx, unit, session.UnitOptions{
+				Picks: []impact.UnitPick{{
+					Path: entry + "spare", Choice: new(impact.UnitChoiceApply),
+				}},
+			}))
+			Expect(named(ctx, "spare")).To(BeEmpty())
+		})
 	})
 
 	Describe("Find", func() {
@@ -1035,6 +1708,57 @@ var _ = Describe("Applier", func() {
 			Expect(applier.Find(ctx, c.db, q, func(project.Key) bool { return false })).
 				Error().To(MatchError(query.ErrNotFound))
 		})
+
+		It("Should pass over a project with the name whose files are in another folder",
+			func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				applied(ctx, p)
+				found := MustSucceed(applier.Find(
+					ctx, c.db, session.UnitQuery{
+						Path: "projects/a",
+						Projects: map[string]string{
+							"projects/a": "Stand 3", standFolder: "Stand 4",
+						},
+					}, all,
+				))
+				Expect(found).To(Equal(session.FoundUnit{}))
+			},
+		)
+
+		DescribeTable(
+			"Should find among the projects that applied from one folder",
+			func(ctx SpecContext, name string, want func(a, b project.Key) types.GomegaMatcher) {
+				first := c.createProject(ctx, "Stand 3")
+				applied(ctx, first)
+				second := c.createProject(ctx, "Stand 4")
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+						Project: &second.Key, Hash: secondCommit, Path: standFolder,
+					})
+				})
+				found := MustSucceed(applier.Find(
+					ctx, c.db, unitQuery(standFolder, name), all,
+				))
+				Expect(found).To(want(first.Key, second.Key))
+			},
+			Entry("the one with the name in the file", "Stand 4",
+				func(_, b project.Key) types.GomegaMatcher {
+					return SatisfyAll(
+						HaveField("Project", HaveValue(Equal(b))),
+						HaveField("Commit.Hash", secondCommit),
+						HaveField("Candidates", BeEmpty()),
+					)
+				},
+			),
+			Entry("no project when none has the name", "Stand 5",
+				func(a, b project.Key) types.GomegaMatcher {
+					return SatisfyAll(
+						HaveField("Project", BeNil()),
+						HaveField("Candidates", ConsistOf(a, b)),
+					)
+				},
+			),
+		)
 
 		It("Should pass over a project that the subject cannot read", func(
 			ctx SpecContext,

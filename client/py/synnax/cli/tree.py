@@ -380,6 +380,11 @@ def _notes(client: Synnax, line: tree.Line) -> str:
             for rack in racks
         ]
         notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
+    if line.choice is None and line.change == "delete":
+        notes.append(
+            "it holds recorded data, which a delete drops. To delete it: --take PATH. "
+            "To leave it: --keep PATH"
+        )
     if line.running and line.change == "delete":
         notes.append("it runs now, and the apply stops it first")
     elif line.running:

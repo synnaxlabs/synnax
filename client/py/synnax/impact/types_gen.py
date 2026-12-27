@@ -141,8 +141,9 @@ class UnitLine(BaseModel):
             when more than one fits.
         choice: Is what the apply does: the pick, or else the default. Absent when a
             person must pick, and then the apply fails.
-        running: Reports whether the record is a task that runs now. The apply does not
-            deploy it, so it goes on with its old config.
+        running: Reports whether the record is a task that runs now, or an Arc whose
+            task does. The apply does not deploy a changed task, so it goes on with its
+            old config. The apply stops a task before it deletes it.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -169,7 +170,8 @@ class UnitPick(BaseModel):
     """Is what a person picks for the lines of a unit plan at one path.
 
     Attributes:
-        path: Is the path of the lines that the pick is for.
+        path: Is the path of the lines that the pick is for. A plan refuses a path that
+            no file and no record has, and a second pick for one path.
         choice: Is what the apply does with the lines. Absent takes the default.
         from_: Is the path of the record with no file that the file is a rename of:
             where the Core has it, or where the last apply had it. Absent leaves the
