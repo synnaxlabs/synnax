@@ -127,7 +127,7 @@ const textOf = ({ channel: { name }, folder, places }: Line): string =>
 // Ports differ by one character, so a line with a typo shows only when no line matches
 // the term as typed.
 const filter = (lines: readonly Line[], term: string): readonly Line[] => {
-  if (term === "") return lines;
+  if (search.isBlank(term)) return lines;
   const typed = lines.filter((line) =>
     search.matches(textOf(line), term, { typos: false }),
   );
@@ -248,6 +248,7 @@ export const arrange = (
   { grouping, term, closed }: ArrangeParams,
 ): Entry[] => {
   const shown = filter(lines, term);
+  const searching = !search.isBlank(term);
   if (grouping === "none") return [...shown];
   const membersOf = MEMBERS[grouping];
   const groups = new Map<string, { group: Group; lines: Line[] }>();
@@ -261,11 +262,34 @@ export const arrange = (
   return [...groups.values()]
     .sort((a, b) => GROUP_ORDER(a.group, b.group))
     .flatMap(({ group: { key, name, id, project: holder }, lines }) => {
-      const open = term !== "" || !closed.has(key);
+      const open = searching || !closed.has(key);
       if (grouping === "device" && id != null) lines.sort(ADDRESS_ORDER);
       const heading: Heading = { key, name, id, lines: lines.map((l) => l.key), open };
       if ((named.get(name) ?? 0) > 1) heading.project = holder;
       if (!open) return [heading];
       return [heading, ...lines];
     });
+};
+
+const NONE_CLOSED: ReadonlySet<string> = new Set();
+
+/**
+ * @returns the selected keys that lines still hold in the grouping. The key of a line
+ * that left its group becomes that of the first line of its channel, which has the same
+ * key in every grouping. The keys of a channel that left the lines go.
+ */
+export const settle = (
+  selected: readonly EntryKey[],
+  lines: readonly Line[],
+  grouping: view.ChannelGrouping,
+): EntryKey[] => {
+  const entries = arrange(lines, { grouping, term: "", closed: NONE_CLOSED });
+  const held = new Set(entries.map(({ key }) => key));
+  return unique.unique(
+    selected.flatMap((key) => {
+      if (held.has(key)) return key;
+      const first = channelKeyOf(key);
+      return first != null && held.has(first) ? first : [];
+    }),
+  );
 };

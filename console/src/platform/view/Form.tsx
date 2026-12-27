@@ -105,7 +105,12 @@ export const Form = <
   const [selectedItems, setSelectedItems] = useState<K[]>([]);
   const handleSelect = (keys: K[]): void =>
     setSelectedItems(isSelectable == null ? keys : keys.filter(isSelectable));
-  const contextValue = { answered };
+  // Several deletes can arrive before a render, so each reads the newest selection.
+  const deselect = (key: record.Key): void =>
+    setSelectedItems((prev) =>
+      prev.some((k) => k === key) ? prev.filter((k) => k !== key) : prev,
+    );
+  const contextValue = { answered, deselect };
   return (
     <PForm.Form<typeof PView.formSchema> {...form}>
       <Select.Frame

@@ -20,8 +20,8 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel as PChannel, Resource } from "@synnaxlabs/pluto";
-import { deep, destructor, location } from "@synnaxlabs/x";
-import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
+import { deep, destructor, location, search } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { TAB_TYPE } from "@/feature/channel/explorer/external";
@@ -32,8 +32,10 @@ import {
   type Entry,
   type EntryKey,
   isHeadingKey,
+  type Line as ChannelLine,
   recordIDs,
   type Records,
+  settle,
   toLines,
 } from "@/feature/channel/explorer/groups";
 import {
@@ -136,52 +138,43 @@ const GroupingSelect = ({
   value,
   onChange,
   preview,
-}: GroupingSelectProps): ReactElement => {
-  const { setSelected } = Select.useContext<EntryKey>();
-  const selected = Select.useSelected<EntryKey>();
-  const handleChange = (next: view.ChannelGrouping): void => {
-    // Only the first line of a channel keeps its key in every grouping.
-    setSelected(channelKeysOf(selected));
-    onChange(next);
-  };
-  return (
-    <Select.Simple<view.ChannelGrouping>
-      resourceName="grouping"
-      searchHidden
-      value={value}
-      onChange={handleChange}
-      preview={preview}
-      className={CSS.BE(B, "grouping")}
-      triggerProps={{
-        variant: "text",
-        size: "medium",
-        hideCaret: true,
-        textColor: 9,
-        className: CSS.BE(B, "grouping-trigger"),
-        "aria-label": "Group by",
-        tooltip: `Group by: ${GROUPINGS[value].name}`,
-        tooltipLocation: "bottom",
-      }}
-    >
-      {view.CHANNEL_GROUPINGS.map((grouping) => (
-        <Select.Item<view.ChannelGrouping>
-          key={grouping}
-          itemKey={grouping}
-          // A narrow toolbar hides the name in the trigger, and the menu keeps it.
-          label={
-            <>
-              {GROUPINGS[grouping].icon}
-              <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
-            </>
-          }
-        >
-          {GROUPINGS[grouping].icon}
-          {GROUPINGS[grouping].name}
-        </Select.Item>
-      ))}
-    </Select.Simple>
-  );
-};
+}: GroupingSelectProps): ReactElement => (
+  <Select.Simple<view.ChannelGrouping>
+    resourceName="grouping"
+    searchHidden
+    value={value}
+    onChange={onChange}
+    preview={preview}
+    className={CSS.BE(B, "grouping")}
+    triggerProps={{
+      variant: "text",
+      size: "medium",
+      hideCaret: true,
+      textColor: 9,
+      className: CSS.BE(B, "grouping-trigger"),
+      "aria-label": "Group by",
+      tooltip: `Group by: ${GROUPINGS[value].name}`,
+      tooltipLocation: "bottom",
+    }}
+  >
+    {view.CHANNEL_GROUPINGS.map((grouping) => (
+      <Select.Item<view.ChannelGrouping>
+        key={grouping}
+        itemKey={grouping}
+        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
+        label={
+          <>
+            {GROUPINGS[grouping].icon}
+            <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
+          </>
+        }
+      >
+        {GROUPINGS[grouping].icon}
+        {GROUPINGS[grouping].name}
+      </Select.Item>
+    ))}
+  </Select.Simple>
+);
 
 interface CreateMenuProps {
   onCreate: () => void;
@@ -325,6 +318,24 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
   );
 };
 
+interface SettleSelectionProps {
+  lines: readonly ChannelLine[];
+  grouping: view.ChannelGrouping;
+}
+
+/** Keeps the selection on lines that exist when the channels or the grouping change. */
+const SettleSelection = ({ lines, grouping }: SettleSelectionProps): null => {
+  const { setSelected } = Select.useContext<EntryKey>();
+  const selected = Select.useSelected<EntryKey>();
+  useEffect(() => {
+    if (selected.length === 0) return;
+    const next = settle(selected, lines, grouping);
+    if (next.length !== selected.length || next.some((key, i) => key !== selected[i]))
+      setSelected(next);
+  }, [lines, grouping]);
+  return null;
+};
+
 const Internal = (): ReactElement => {
   const { editable } = View.useContext();
   const { term } = View.useSearch();
@@ -393,9 +404,10 @@ const Internal = (): ReactElement => {
         <Lines
           grouping={grouping}
           onOpenChange={handleOpenChange}
-          onOpenAll={term === "" ? handleOpenAll : undefined}
+          onOpenAll={search.isBlank(term) ? handleOpenAll : undefined}
         />
       )}
+      {records != null && <SettleSelection lines={lines} grouping={grouping} />}
     </View.Form>
   );
 };

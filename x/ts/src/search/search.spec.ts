@@ -141,6 +141,16 @@ describe("search", () => {
     });
   });
 
+  describe("isBlank", () => {
+    it.each(["", " ", ".", " - _ "])("should be true for %j", (term) => {
+      expect(search.isBlank(term)).toBe(true);
+    });
+
+    it.each(["a", " 1.", "ox_pt"])("should be false for %j", (term) => {
+      expect(search.isBlank(term)).toBe(false);
+    });
+  });
+
   describe("matches", () => {
     it("should match any text when the term has no words", () => {
       expect(search.matches("Anything", " ")).toBe(true);

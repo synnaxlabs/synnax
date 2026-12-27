@@ -340,6 +340,35 @@ describe("Channel.ContextMenu", () => {
       expect(await screen.findAllByText("Add to plot")).toHaveLength(1);
     });
 
+    it("should disable a plot in the panel that the channels would overfill", async () => {
+      const shown = await client.channels.create(
+        Array.from({ length: 100 }, () => ({
+          name: uniqueName("shown"),
+          dataType: DataType.FLOAT64,
+        })),
+      );
+      const added = await newStoredChannel(client);
+      const Menus = () => {
+        const [keys, setKeys] = useState(shown.map(({ key }) => key));
+        return (
+          <>
+            <button onClick={() => setKeys([shown[0].key, added.key])}>Change</button>
+            <Channel.ContextMenu keys={keys} />
+          </>
+        );
+      };
+      const { store } = await renderResourceMenu(<Menus />, { client });
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Plot"));
+      const plot = await resolvePlot(store);
+      expect(plot.channels.y1).toHaveLength(100);
+      fireEvent.click(screen.getByText("Change"));
+      await screen.findByText("Add to plot");
+      const plots = await openSubmenu("Add to plot");
+      const item = await within(plots).findByRole("menuitem", { name: plot.name });
+      await waitFor(() => expect(isPlutoDisabled(item)).toBe(true));
+    });
+
     it("should disable Plot for more channels than one plot can show", async () => {
       const channels = await client.channels.create(
         Array.from({ length: 101 }, () => ({
@@ -404,6 +433,24 @@ describe("Channel.ContextMenu", () => {
           `const ch = await client.channels.retrieve("${ch.name}", { project: "${holder}" });`,
         ),
       );
+    });
+
+    it("should leave the path and the code out when the user cannot retrieve the folder", async () => {
+      const folder = await createChannelGroup(client);
+      const ch = await createVirtualChannel(client);
+      await client.channels.setGroup([ch.key], folder.key);
+      const subject = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      await screen.findByText("Copy");
+      const copy = await openSubmenu("Copy");
+      expect(await within(copy).findByText("Name")).toBeTruthy();
+      expect(within(copy).queryByText("Path")).toBeNull();
+      expect(within(copy).queryByText("Python code")).toBeNull();
+      expect(within(copy).queryByText("TypeScript code")).toBeNull();
     });
 
     it("should leave the code out for channels of several projects", async () => {

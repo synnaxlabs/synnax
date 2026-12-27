@@ -27,7 +27,8 @@ export interface CopyProps {
 
 /**
  * Copies the link, names, paths, code, or JSON of the channels. One call in the code
- * reads from one project, so channels of several projects have no code to copy.
+ * reads from one project, so channels of several projects have no code to copy, and a
+ * channel in a folder that the user cannot retrieve has no path to copy.
  */
 export const Copy = ({ channels }: CopyProps): ReactElement => {
   const client = Synnax.use();
@@ -39,11 +40,13 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
   const project = Project.useResult(
     shared && first.project != null ? { key: first.project } : null,
   ).data?.name;
-  // Code with no project reads global channels, so it waits for the name.
-  const hasCode = shared && (first.project == null || project != null);
   const single = channels.length === 1 ? first : null;
   const name = single?.name ?? "";
-  const paths = channels.map((ch) => ch.path ?? ch.name);
+  // A channel has no path when the user cannot retrieve every folder on it.
+  const paths = channels.flatMap((ch) => ch.path ?? []);
+  const hasPaths = paths.length === channels.length;
+  // Code with no project reads global channels, so it waits for the name.
+  const hasCode = hasPaths && shared && (first.project == null || project != null);
   return (
     <Menu.Sub itemKey="copy" textValue="Copy">
       <Menu.SubTrigger>
@@ -71,20 +74,22 @@ export const Copy = ({ channels }: CopyProps): ReactElement => {
             <Icon.Rename />
             {single != null ? "Name" : "Names"}
           </Menu.Item>
-          <Menu.CopyItem
-            itemKey="path"
-            text={paths.join("\n")}
-            successMessage={{
-              message:
-                single != null
-                  ? "Copied path to clipboard"
-                  : `Copied ${paths.length} paths to clipboard`,
-              name,
-            }}
-          >
-            <Icon.Group />
-            {single != null ? "Path" : "Paths"}
-          </Menu.CopyItem>
+          {hasPaths && (
+            <Menu.CopyItem
+              itemKey="path"
+              text={paths.join("\n")}
+              successMessage={{
+                message:
+                  single != null
+                    ? "Copied path to clipboard"
+                    : `Copied ${paths.length} paths to clipboard`,
+                name,
+              }}
+            >
+              <Icon.Group />
+              {single != null ? "Path" : "Paths"}
+            </Menu.CopyItem>
+          )}
           {hasCode && (
             <>
               <Menu.CopyItem

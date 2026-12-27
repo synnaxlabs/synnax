@@ -140,6 +140,9 @@ export class Index<K> {
   }
 }
 
+/** Returns true if term has no words, such as a space or a dot. It matches any text. */
+export const isBlank = (term: string): boolean => queryWords(term).length === 0;
+
 export interface MatchOptions {
   /** Whether a word also matches within one edit. Defaults to true. */
   typos?: boolean;

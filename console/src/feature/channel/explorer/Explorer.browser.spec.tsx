@@ -314,6 +314,18 @@ describe("channel explorer", () => {
       await waitFor(() => expect(listed()).toEqual([alpha.name, zulu.name]));
     });
 
+    it("should keep a group closed for a search with no words", async () => {
+      const { outer, inner } = await createGrouped();
+      await renderExplorer(await createView("folder", { within: [inner.key] }));
+      const name = `${outer.name}.${inner.name}`;
+      fireEvent.click(await findHeading(name, 2));
+      await waitFor(() => expect(listed()).toEqual([]));
+      search(" . ");
+      fireEvent.contextMenu(await findHeading(name, 2));
+      expect(await screen.findByText("Expand all")).toBeTruthy();
+      expect(listed()).toEqual([]);
+    });
+
     it("should keep the heading of a group in view while its lines scroll past", async () => {
       const tok = uniqueToken();
       const above = await client.groups.create({
@@ -546,6 +558,21 @@ describe("channel explorer", () => {
       expect((await checkboxOf(ch)).checked).toBe(true);
     });
 
+    it("should keep a channel selected when the group of its line goes", async () => {
+      const ch = await createVirtualChannel(client);
+      const { tsk: kept } = await createRead([[ch, "AIN0"]]);
+      const { tsk: gone } = await createRead([[ch, "AIN0"]]);
+      await renderExplorer(await createViewOf("task", [ch]));
+      const lines = await screen.findAllByRole("listitem", { name: ch.name });
+      expect(lines).toHaveLength(2);
+      for (const line of lines) fireEvent.click(within(line).getByRole("checkbox"));
+      await screen.findByText("2 selected");
+      await client.tasks.delete(gone.key);
+      await screen.findByText("1 selected");
+      await findHeading(kept.name, 1);
+      expect((await checkboxOf(ch)).checked).toBe(true);
+    });
+
     it("should move a channel out of the group of a task that is deleted", async () => {
       const ch = await createVirtualChannel(client);
       const { tsk } = await createRead([[ch, "AIN0"]]);
@@ -686,6 +713,40 @@ describe("channel explorer", () => {
       await screen.findByText("2 selected");
       fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+    });
+
+    it("should clear the search on the first Escape and the selection on the next", async () => {
+      const ch = await createVirtualChannel(client);
+      await renderExplorer(await createViewOf("none", [ch]));
+      fireEvent.click(await checkboxOf(ch));
+      await screen.findByText("1 selected");
+      search(ch.name);
+      const input = screen.getByPlaceholderText<HTMLInputElement>("Search channels...");
+      const escape = { key: "Escape", code: "Escape" };
+      fireEvent.keyDown(input, escape);
+      fireEvent.keyUp(input, escape);
+      await waitFor(() => expect(input.value).toBe(""));
+      expect(screen.getByText("1 selected")).toBeTruthy();
+      fireEvent.keyDown(document.body, escape);
+      await waitFor(() => expect(screen.queryByText("1 selected")).toBeNull());
+    });
+
+    it("should take a deleted channel out of the selection", async () => {
+      const [kept, gone] = await Promise.all([
+        createVirtualChannel(client),
+        createVirtualChannel(client),
+      ]);
+      await renderExplorer(await createViewOf("none", [kept, gone]));
+      fireEvent.click(await checkboxOf(kept));
+      fireEvent.click(await checkboxOf(gone));
+      await screen.findByText("2 selected");
+      // A search hides the channel that stays selected.
+      search(gone.name);
+      await waitFor(() => expect(listed()).toEqual([gone.name]));
+      await client.channels.delete(gone.key);
+      await screen.findByText("1 selected");
+      search("");
+      expect((await checkboxOf(kept)).checked).toBe(true);
     });
 
     it("should clear the selection from its count", async () => {

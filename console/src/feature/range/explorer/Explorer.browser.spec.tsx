@@ -717,6 +717,22 @@ describe("range/explorer/Explorer", () => {
       );
     });
 
+    it("should take a deleted range out of the selection", async () => {
+      const token = uniqueToken();
+      const kept = await createRange(`${token} kept`);
+      const gone = await createRange(`${token} gone`);
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(kept.name, token);
+      await findSearchedItem(gone.name, token);
+      fireEvent.click(checkboxOf(kept.name));
+      fireEvent.click(checkboxOf(gone.name));
+      await screen.findByText("2 selected");
+      await client.ranges.delete(gone.key);
+      await screen.findByText("1 selected");
+      expect(checkboxOf(kept.name).checked).toBe(true);
+    });
+
     it("should act on a selected range that is scrolled out of the list", async () => {
       const writeText = stubClipboardWriteText();
       const token = uniqueToken();

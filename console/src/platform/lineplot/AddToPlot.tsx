@@ -22,6 +22,8 @@ import { Panel } from "@/platform/panel";
 export interface AddToPlotProps {
   /** Whether the plot already shows everything the item would add. */
   isAdded: (plot: lineplot.LinePlot) => boolean;
+  /** Why the plot cannot take what the item would add, if it cannot. */
+  refuse?: (plot: lineplot.LinePlot) => string | undefined;
   onAdd: (plot: lineplot.Key) => void;
 }
 
@@ -38,7 +40,12 @@ interface PlotsProps extends AddToPlotProps {
   panelKey: panel.Key;
 }
 
-const Plots = ({ isAdded, onAdd, panelKey }: PlotsProps): ReactElement | null => {
+const Plots = ({
+  isAdded,
+  refuse,
+  onAdd,
+  panelKey,
+}: PlotsProps): ReactElement | null => {
   const root = PPanel.useRoot({ key: panelKey });
   const keys = panel
     .tabs(root)
@@ -59,12 +66,15 @@ const Plots = ({ isAdded, onAdd, panelKey }: PlotsProps): ReactElement | null =>
         <Menu.Menu gap="small">
           {plots.map((plot) => {
             const added = isAdded(plot);
+            const refusal = added ? undefined : refuse?.(plot);
             return (
               <Menu.Item
                 key={plot.key}
                 itemKey={plot.key}
                 textValue={plot.name}
-                disabled={added}
+                disabled={added || refusal != null}
+                tooltip={refusal}
+                tooltipLocation="right"
                 onClick={() => onAdd(plot.key)}
               >
                 <Icon.LinePlot />

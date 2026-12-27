@@ -24,6 +24,7 @@ import { Session } from "@/session";
 
 /** One plot with more lines than this is slow to read and to draw. */
 const MAX_LINES = 100;
+const TOO_MANY = `One plot shows up to ${MAX_LINES} channels`;
 
 export interface PlotItemsProps {
   channels: channel.Channel[];
@@ -60,8 +61,7 @@ export const PlotItems = ({
   const plotted = keysIn("plot");
   if (plotted.length > 0) {
     const tooMany = plotted.length > MAX_LINES;
-    const reason =
-      refusal ?? (tooMany ? `One plot shows up to ${MAX_LINES} channels` : undefined);
+    const reason = refusal ?? (tooMany ? TOO_MANY : undefined);
     return (
       <>
         {!newHidden && (
@@ -79,6 +79,12 @@ export const PlotItems = ({
         {!tooMany && canAdd && (
           <LinePlot.AddToPlot
             isAdded={({ channels: { y1 } }) => plotted.every((key) => y1.includes(key))}
+            refuse={({ channels: { y1, y2, y3, y4 } }) =>
+              new Set([...y1, ...plotted]).size + y2.length + y3.length + y4.length >
+              MAX_LINES
+                ? TOO_MANY
+                : undefined
+            }
             onAdd={(plot) =>
               handleError(async () => {
                 if (client == null) throw new DisconnectedError();
