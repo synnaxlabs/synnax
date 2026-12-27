@@ -11,6 +11,7 @@ package schematic
 
 import (
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -46,9 +47,18 @@ func (*Service) Format(string) imex.Format {
 	return imex.Format{
 		Type:    resource.TypeSchematic,
 		Version: versions.Latest,
-		Links:   versions.Links,
+		Links:   links,
 	}
 }
+
+// links are the fields of a schematic file that name other records. The page of an
+// off-page reference can be a view of several types, so no generated link covers it.
+var links = append(slices.Clip(versions.Links), imex.Link{
+	Path:     "nodes.*.config.page",
+	ID:       true,
+	Union:    "nodes.*.config.variant",
+	Variants: []string{string(OffPageReferenceNodeConfigType)},
+})
 
 // Decode decodes env into a Schematic that its Write creates in the project of its
 // import (project.ViewOwner). A group must be in the same project. The key on the wire

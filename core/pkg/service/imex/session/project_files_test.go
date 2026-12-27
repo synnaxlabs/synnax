@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // contents returns the content of each of files by its path.
@@ -668,6 +669,125 @@ var _ = Describe("Project files", func() {
 			))))
 			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
 			Expect(stored(ctx, shared.Key)).To(Equal(shared))
+		})
+	})
+
+	Describe("Off-page references", func() {
+		schematicIn := func(
+			ctx SpecContext,
+			to core,
+			name string,
+			owner *project.Key,
+			pages ...schematic.Page,
+		) schematic.Schematic {
+			GinkgoHelper()
+			s := defaults.Fill(schematic.Schematic{Name: name, Project: owner})
+			for i, page := range pages {
+				ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+				ref.Page = page
+				s.Nodes = append(s.Nodes, schematic.Node{
+					Key:    fmt.Sprintf("page-%d", i),
+					Config: schematic.NodeConfig{Variant: ref},
+				})
+			}
+			to.write(ctx, func(tx gorp.Tx) error {
+				return to.Schematic.NewWriter(tx).Create(ctx, &s)
+			})
+			return s
+		}
+		pageOf := func(s schematic.Schematic) schematic.Page {
+			return schematic.Page{
+				Type: schematic.PageTypeSchematic, Key: s.Key.String(),
+			}
+		}
+		pages := func(ctx SpecContext, on core, name string) []schematic.Page {
+			GinkgoHelper()
+			var all []schematic.Schematic
+			Expect(on.Schematic.NewRetrieve().Entries(&all).Exec(ctx, on.db)).
+				To(Succeed())
+			s := MustBeOK(lo.Find(all, func(s schematic.Schematic) bool {
+				return s.Name == name
+			}))
+			return lo.FilterMap(s.Nodes, func(
+				n schematic.Node, _ int,
+			) (schematic.Page, bool) {
+				ref, ok := n.Config.Variant.(schematic.OffPageReferenceNodeConfig)
+				return ref.Page, ok
+			})
+		}
+
+		It("Should name each page by its path", func(ctx SpecContext) {
+			detail := schematicIn(ctx, c, "Detail", &proj.Key)
+			none := schematic.Page{Type: schematic.PageTypeSchematic}
+			schematicIn(ctx, c, "Overview", &proj.Key, pageOf(detail), none)
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			const at = "projects/stand 3/schematics/overview.json"
+			Expect(texts(files)[at]).To(SatisfyAll(
+				ContainSubstring(`"page":{"type":"schematic","key":"Detail"}`),
+				ContainSubstring(`"page":{"type":"schematic","key":""}`),
+				Not(ContainSubstring(detail.Key.String())),
+			))
+
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			nextDetail := schematicIn(ctx, next, "Detail", &nextProj.Key)
+			next.apply(ctx, files, nextProj.ResourceID(), resource.TypeSchematic)
+			Expect(pages(ctx, next, "Overview")).
+				To(Equal([]schematic.Page{pageOf(nextDetail), none}))
+			Expect(texts(next.files(
+				ctx, nextProj.ResourceID(), nil, resource.TypeSchematic,
+			))).To(Equal(texts(files)))
+		})
+
+		It("Should leave out and keep a page of another project", func(
+			ctx SpecContext,
+		) {
+			lab := c.createProject(ctx, "Lab")
+			// A move of the overview keeps the link to its page in the other project.
+			bench := schematicIn(ctx, c, "Bench", &lab.Key)
+			moved := schematicIn(ctx, c, "Overview", &lab.Key, pageOf(bench))
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Schematic.NewWriter(tx).Apply(
+					ctx, moved.Key, schematic.NewSetAction(schematic.SetPayload{
+						Path: []string{"project"}, Value: proj.Key,
+					}),
+				)
+			})
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			Expect(files).To(HaveLen(1))
+			Expect(files[0].Unnamed).To(Equal([]session.Unnamed{{
+				Record: moved.ResourceID(),
+				Path:   []string{"nodes", "0", "config", "page"},
+				Target: bench.ResourceID(),
+			}}))
+			c.apply(ctx, files, proj.ResourceID(), resource.TypeSchematic)
+			Expect(pages(ctx, c, "Overview")).
+				To(Equal([]schematic.Page{pageOf(bench)}))
+		})
+
+		It("Should refuse a page that no record is at", func(ctx SpecContext) {
+			detail := schematicIn(ctx, c, "Detail", &proj.Key)
+			schematicIn(ctx, c, "Overview", &proj.Key, pageOf(detail))
+			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
+			text := texts(files)["projects/stand 3/schematics/overview.json"]
+			next := openCore(ctx)
+			nextProj := next.createProject(ctx, "Stand 3")
+			Expect(session.PlanImport(
+				ctx, next.ImEx, next.Channel, next.Resource, next.db,
+				session.File{
+					Text: text,
+					Tree: true,
+					Options: imex.ImportOptions{
+						Filename: "overview.json", Parent: nextProj.ResourceID(),
+					},
+				},
+				impact.PlanOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`nodes.0.config.page: no schematic is at "Detail"`,
+				)),
+			))
 		})
 	})
 
