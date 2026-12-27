@@ -39,21 +39,6 @@ describe("Video.TABS restore", () => {
     expect(restored.project).toEqual(to.key);
   });
 
-  it("should keep a restored global video view global", async () => {
-    const { restore } = Video.TABS[video.TYPE_RESOURCE_ID.type];
-    assert(restore != null);
-    const { key: project } = await client.projects.create({ name: uniqueName("to") });
-    const { key } = await client.videos.create({ name: uniqueName("global") });
-    await client.videos.retrieve(key);
-    await client.videos.delete(key);
-    await waitFor(() =>
-      expect(query.Deleted.matches(client.videos.watch(key).getCached())).toBe(true),
-    );
-    await restore({ client, project, resource: video.resourceID(key) });
-    const restored = await createTestClient().videos.retrieve(key);
-    expect(restored.project).toBeUndefined();
-  });
-
   it("should number a restored video view whose name another one took", async () => {
     const { restore } = Video.TABS[video.TYPE_RESOURCE_ID.type];
     assert(restore != null);

@@ -164,26 +164,13 @@ func (w Writer) CreateOutput(
 	}
 	output.DataType = result.ChanDataType
 	if err = w.channelWriter().Create(ctx, &output); err != nil {
-		return nil, withoutPosition(err)
+		return nil, channel.WithoutPosition(err)
 	}
 	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
 	return []channel.Channel{output}, nil
-}
-
-// withoutPosition returns err, an error of a channel create of one output, without the
-// position 0 that starts its path.
-func withoutPosition(err error) error {
-	pe, ok := errors.AsType[validate.PathError](err)
-	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
-		return err
-	}
-	if len(pe.Path) == 1 {
-		return pe.Err
-	}
-	return validate.PathedError(pe.Err, pe.Path[1:]...)
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,

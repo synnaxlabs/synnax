@@ -114,7 +114,7 @@ func (w *unitApply) plan(m *matcher) error {
 		}
 		err := w.pickRack(l)
 		if err == nil {
-			err = checkDelete(l)
+			err = w.checkDelete(l)
 		}
 		if err != nil {
 			if !errors.Is(err, validate.ErrValidation) {
@@ -124,9 +124,7 @@ func (w *unitApply) plan(m *matcher) error {
 			continue
 		}
 		if w.strict && l.Choice == nil {
-			wrong = append(wrong, c.target.at(errors.Wrap(
-				validate.ErrValidation, "needs a rack, and more than one fits",
-			)))
+			wrong = append(wrong, noChoiceError(c))
 		}
 		if l.Path == projectFilename && l.Change == impact.UnitChangeCreate &&
 			!l.applies() {
@@ -187,21 +185,41 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 	return l, true
 }
 
-// checkDelete returns a validation error when l deletes a built-in record.
-func checkDelete(l *unitLine) error {
+// noChoiceError returns the validation error for the line of c, which needs a pick.
+func noChoiceError(c *match) error {
+	if c.target == nil {
+		return c.base.at(errors.Wrap(
+			validate.ErrValidation,
+			"holds recorded data, so a person must pick its delete",
+		))
+	}
+	return c.target.at(errors.Wrap(
+		validate.ErrValidation, "needs a rack, and more than one fits",
+	))
+}
+
+// checkDelete returns a validation error when l deletes a built-in record. It takes the
+// default choice from l when l deletes recorded data.
+func (w *unitApply) checkDelete(l *unitLine) error {
 	if l.target != nil || !l.applies() {
 		return nil
 	}
-	name, ok := l.core.env.Field(imex.BuiltinField)
-	if !ok {
+	if name, ok := l.core.env.Field(imex.BuiltinField); ok {
+		return l.base.at(errors.Wrapf(
+			validate.ErrValidation,
+			"the files need the built-in %s %q, since no one can delete it",
+			l.Type,
+			name,
+		))
+	}
+	if l.Type != resource.TypeChannel || w.picks[l.Path].Choice != nil {
 		return nil
 	}
-	return l.base.at(errors.Wrapf(
-		validate.ErrValidation,
-		"the files need the built-in %s %q, since no one can delete it",
-		l.Type,
-		name,
-	))
+	recorded, err := w.recorded(l.core.id)
+	if recorded {
+		l.Choice = nil
+	}
+	return err
 }
 
 // pickRack sets the rack of l when its apply needs one: the pick, or the only one that
@@ -251,6 +269,11 @@ func (w *unitApply) pickRack(l *unitLine) error {
 // needsRack reports whether the apply of the file of c makes a record that stays on a
 // rack and that the file does not name: the task of an Arc, or a file on a rack.
 func needsRack(c *match) (bool, error) {
+	switch c.target.typ {
+	case resource.TypeArc, resource.TypeSecret, resource.TypeCertificate:
+	default:
+		return false, nil
+	}
 	type body struct {
 		Task   *struct{} `json:"task"`
 		Source any       `json:"source"`
@@ -265,14 +288,11 @@ func needsRack(c *match) (bool, error) {
 	if err != nil {
 		return false, c.target.at(err)
 	}
-	switch c.target.typ {
-	case resource.TypeArc:
-		now, err := read(c.core)
-		return next.Task != nil && now.Task == nil, err
-	case resource.TypeSecret, resource.TypeCertificate:
+	if c.target.typ != resource.TypeArc {
 		return next.Source == "file" && c.core == nil, nil
 	}
-	return false, nil
+	now, err := read(c.core)
+	return next.Task != nil && now.Task == nil, err
 }
 
 // folderLine returns the line of the folder id at the path dir.
@@ -311,7 +331,7 @@ func (w *unitApply) show(m *matcher) error {
 			continue
 		}
 		var err error
-		if l.After, l.AfterText, err = w.after(now, l); err != nil {
+		if l.After, l.AfterText, err = after(now, l.Type, l.id); err != nil {
 			return l.target.at(err)
 		}
 	}
@@ -331,9 +351,15 @@ func (w *unitApply) show(m *matcher) error {
 	return errors.Join(wrong...)
 }
 
-// after returns the file of the record of l in now, and the text beside it.
-func (w *unitApply) after(now *Tree, l *unitLine) (file, beside *string, err error) {
-	if l.target.typ == resource.TypeProject {
+// after returns the file of the record id of type t in now, with the part of the
+// record,
+// and the text beside the file.
+func after(
+	now *Tree,
+	t resource.Type,
+	id resource.ID,
+) (file, beside *string, err error) {
+	if t == resource.TypeProject {
 		header, err := now.Header()
 		if err != nil {
 			return nil, nil, err
@@ -341,9 +367,15 @@ func (w *unitApply) after(now *Tree, l *unitLine) (file, beside *string, err err
 		text, err := encode(header.Envelope)
 		return &text, nil, err
 	}
-	env, format, _, err := now.file(l.id)
+	env, format, _, err := now.file(id)
 	if err != nil {
 		return nil, nil, err
+	}
+	if format.Part != nil {
+		env, err = now.joinPart(new(TreeFile), id, env, *format.Part)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	if format.Text != (imex.TextFile{}) {
 		rest, text, ok, err := env.TakeText(format.Text)

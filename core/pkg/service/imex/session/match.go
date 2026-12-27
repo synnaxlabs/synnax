@@ -30,8 +30,9 @@ import (
 // unit applied last, the files to apply, or the records of the Core.
 type unitRecord struct {
 	fileRecord
-	// id is the stored record, for a record of the Core.
-	id resource.ID
+	// id is the stored record, for a record of the Core, and partID the stored part of
+	// one that has a part.
+	id, partID resource.ID
 	// path is the path of the record from the folder of its unit. That of a record in
 	// a list is the path of the file, "#", and the name of the record.
 	path string
@@ -39,15 +40,22 @@ type unitRecord struct {
 	content string
 }
 
-// newUnitRecord returns rec, a record of unit.
+// newUnitRecord returns rec, a record of unit. The text of a record with a part holds
+// the part too.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	r := &unitRecord{fileRecord: rec}
+	if rec.part != nil {
+		var err error
+		if r.text, err = rec.part.in.JoinText(rec.text, rec.part.text); err != nil {
+			return nil, rec.at(err)
+		}
+	}
 	r.path = strings.TrimPrefix(strings.TrimPrefix(rec.file, unit.folder), "/")
 	if rec.entry != nil {
 		r.path += "#" + rec.env.Name
 	}
 	var err error
-	if r.content, err = contentOf(rec.text, rec.beside); err != nil {
+	if r.content, err = contentOf(r.text, r.beside); err != nil {
 		return nil, rec.at(err)
 	}
 	return r, nil
@@ -337,34 +345,34 @@ func newMatcher(base, target, core []*unitRecord) *matcher {
 	return m
 }
 
-// isRename reports whether to can be from under a new name: the same file, or the same
-// contents in one file with a list.
-func isRename(from, to *unitRecord) bool {
-	return from.typ == to.typ && from.filePath() == to.filePath() &&
-		(from.entry == nil || from.content == to.content)
+// renameKey is equal for two records when one can be the other under a new name: the
+// same file, or the same contents in one file with a list.
+type renameKey struct {
+	typ           resource.Type
+	file, content string
+}
+
+func renameKeyOf(r *unitRecord) renameKey {
+	key := renameKey{typ: r.typ, file: r.filePath()}
+	if r.entry != nil {
+		key.content = r.content
+	}
+	return key
 }
 
 // pairRenames pairs each record whose file is gone with the one new record that it
 // became. The Core can have no record at the new place.
 func (m *matcher) pairRenames() {
-	fresh := make(map[string][]*match)
+	fresh := make(map[renameKey][]*match)
 	for _, c := range m.matches {
 		if c.base == nil && c.core == nil {
-			fresh[c.target.filePath()] = append(fresh[c.target.filePath()], c)
+			key := renameKeyOf(c.target)
+			fresh[key] = append(fresh[key], c)
 		}
 	}
-	gone := lo.GroupBy(lo.Values(m.lone), (*unitRecord).filePath)
-	for at, from := range gone {
-		for _, b := range from {
-			to := lo.Filter(fresh[at], func(c *match, _ int) bool {
-				return isRename(b, c.target)
-			})
-			if len(to) != 1 || lo.CountBy(from, func(other *unitRecord) bool {
-				return isRename(other, to[0].target)
-			}) != 1 {
-				continue
-			}
-			m.pairBase(to[0], b)
+	for key, from := range lo.GroupBy(lo.Values(m.lone), renameKeyOf) {
+		if to := fresh[key]; len(from) == 1 && len(to) == 1 {
+			m.pairBase(to[0], from[0])
 		}
 	}
 }
@@ -416,6 +424,10 @@ func (m *matcher) pick(path, from string) error {
 	)
 }
 
+// maxFits is the number of records that a trait can name as fits. A trait that more
+// records share says nothing about any of them.
+const maxFits = 10
+
 // findFits sets the fits of each match with no record of the Core: the records with
 // its name in another folder, or with the contents that it has or had.
 func (m *matcher) findFits() {
@@ -436,6 +448,9 @@ func (m *matcher) findFits() {
 	add(lo.OmitBy(m.unfiled, func(at string, _ *unitRecord) bool {
 		return m.lone[at] != nil
 	}))
+	common := func(_ trait, recs []*unitRecord) bool { return len(recs) > maxFits }
+	maps.DeleteFunc(named, common)
+	maps.DeleteFunc(holding, common)
 	for _, c := range m.matches {
 		if c.core != nil {
 			continue

@@ -222,6 +222,26 @@ var _ = Describe("Files of a tree", func() {
 				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
 		})
 
+		It("Should refuse a file from before trees and keep the Arc", func(
+			ctx SpecContext,
+		) {
+			opts := inProject()
+			opts.Rack = testRack.ResourceID()
+			id := MustSucceed(write(
+				ctx, file("arc-automation", "x := 1\n", `,"task":{}`), opts,
+			))
+			before := exported(ctx, id)
+			Expect(write(ctx, strings.Replace(
+				file("arc-automation", "x := 2\n", ""), `"version":5`, `"version":4`, 1,
+			), update(id))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"arc-automation version 4 is too old for a tree (oldest: 5)",
+				)),
+			))
+			Expect(exported(ctx, id)).To(Equal(before))
+		})
+
 		It("Should refuse another mode", func(ctx SpecContext) {
 			id := MustSucceed(write(
 				ctx, file("arc-automation", "a := 1\n", ""), inProject(),

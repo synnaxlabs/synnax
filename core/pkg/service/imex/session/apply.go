@@ -17,9 +17,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,6 +33,11 @@ import (
 // ApplierConfig is the configuration for creating an Applier.
 type ApplierConfig struct {
 	CopierConfig
+	// ChannelTree renames and moves the channels and their folders, with the text that
+	// names them.
+	//
+	// [REQUIRED]
+	ChannelTree *tree.Service
 	// Impact plans and applies the deletes.
 	//
 	// [REQUIRED]
@@ -57,6 +61,7 @@ var _ config.Config[ApplierConfig] = ApplierConfig{}
 // Override implements config.Config.
 func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.CopierConfig = c.CopierConfig.Override(other.CopierConfig)
+	c.ChannelTree = override.Nil(c.ChannelTree, other.ChannelTree)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
 	c.Rack = override.Nil(c.Rack, other.Rack)
@@ -68,6 +73,7 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 func (c ApplierConfig) Validate() error {
 	v := validate.New()
 	v.Exec(c.CopierConfig.Validate)
+	v.NotNil("channel_tree", c.ChannelTree)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
 	v.NotNil("rack", c.Rack)
@@ -200,16 +206,6 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 			return errors.Wrap(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
 		}
 	}
-	var writes []fileRecord
-	for _, l := range w.lines {
-		if l.match != nil && l.target != nil && l.applies() &&
-			l.Type != resource.TypeProject {
-			writes = append(writes, l.target.fileRecord)
-		}
-	}
-	if err := w.checkChannels(writes); err != nil {
-		return err
-	}
 	deletes := w.deletes()
 	w.recs.gone = set.New(deletes...)
 	byType := lo.GroupBy(w.lines, func(l *unitLine) resource.Type { return l.Type })
@@ -233,6 +229,15 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		if err := w.complete(t); err != nil {
 			return err
 		}
+		if t != resource.TypeChannel {
+			continue
+		}
+		if err := w.checkWrites(); err != nil {
+			return err
+		}
+		if err := w.writeCalculations(m); err != nil {
+			return err
+		}
 	}
 	if len(deletes) > 0 || len(moves) > 0 || lo.SomeBy(
 		w.lines,
@@ -253,23 +258,6 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 	return w.delete(deletes)
 }
 
-// renameFolder moves the folder of m and adds a line for each path of the folder.
-func (w *unitApply) renameFolder(m folderMove) error {
-	id, err := w.moveFolder(m)
-	if err != nil {
-		return err
-	}
-	for _, dir := range slices.Sorted(maps.Keys(m.dirs)) {
-		if err = w.checkFolderPick(dir); err != nil {
-			return err
-		}
-		l := folderLine(dir, id, impact.UnitChangeRename)
-		l.From = new(m.dirs[dir])
-		w.lines = append(w.lines, l)
-	}
-	return nil
-}
-
 // writeLine writes the record of l.
 func (w *unitApply) writeLine(l *unitLine) error {
 	if l.target.typ == resource.TypeProject {
@@ -279,26 +267,70 @@ func (w *unitApply) writeLine(l *unitLine) error {
 		return w.cfg.Project.NewWriter(w.tx).
 			Rename(w.ctx, *w.unit.Project, l.target.env.Name)
 	}
+	if l.target.typ == resource.TypeChannel && l.Record != nil {
+		if err := w.placeChannel(l); err != nil {
+			return err
+		}
+	}
 	w.opts.rack = l.rack
 	var err error
 	l.id, err = w.write(l.target.fileRecord, l.Record)
 	return err
 }
 
+// checkWrites returns a validation error that names each link to a channel in the files
+// that the apply writes whose path matches no channel.
+func (w *unitApply) checkWrites() error {
+	var writes []fileRecord
+	for _, l := range w.lines {
+		if l.match != nil && l.target != nil && l.applies() &&
+			l.Type != resource.TypeProject {
+			writes = append(writes, l.target.fileRecord)
+		}
+	}
+	return w.checkChannels(writes)
+}
+
 // checkUnchanged returns a validation error for each file that names a record that the
 // apply deletes, or that has another name or folder now, and whose own record the apply
 // does not write.
 func (w *unitApply) checkUnchanged(m *matcher) error {
-	var wrong []error
+	var (
+		now       = w.tree()
+		unchanged []fileRecord
+		wrong     []error
+	)
 	for _, c := range m.matches {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		if _, err := w.open(c.target.fileRecord); err != nil {
+		unchanged = append(unchanged, c.target.fileRecord)
+		_, err := w.open(c.target.fileRecord)
+		if err == nil && c.target.typ == resource.TypeArc {
+			err = checkText(now, c)
+		}
+		if err != nil {
 			wrong = append(wrong, c.target.at(err))
 		}
 	}
-	return errors.Join(wrong...)
+	return errors.Join(append(wrong, w.checkChannels(unchanged))...)
+}
+
+// checkText returns a validation error when the text of the Arc of c, whose file did
+// not
+// change, followed the new path of a channel.
+func checkText(now *Tree, c *match) error {
+	file, beside, err := after(now, c.core.typ, c.core.id)
+	if err != nil {
+		return err
+	}
+	content, err := contentOf(*file, beside)
+	if err != nil || sameContent(content, c.target.content) {
+		return err
+	}
+	return errors.Wrap(
+		validate.ErrValidation, "the text names a channel by the path that it had",
+	)
 }
 
 // deletes returns the records that the lines of w delete, sorted.
@@ -406,89 +438,4 @@ func (w *unitApply) tasksOf(ids []resource.ID) ([]task.Key, error) {
 	}
 	ofArcs, err := w.cfg.Arc.TaskKeys(w.ctx, w.tx, arcs...)
 	return append(tasks, ofArcs...), err
-}
-
-// removeFolders deletes each folder that base has, that target does not have, and that
-// holds nothing now, since a tree has no empty folder.
-func (w *unitApply) removeFolders(base, target []*unitRecord) error {
-	gone := without(foldersOf(base), foldersOf(target))
-	if len(gone) == 0 {
-		return nil
-	}
-	// A folder goes after the folders in it.
-	slices.SortStableFunc(gone, func(a, b *unitFolder) int {
-		return len(b.names) - len(a.names)
-	})
-	w.recs.forgetAll()
-	clear(w.folders)
-	clear(w.listed)
-	for _, f := range gone {
-		if err := w.list(f.scope); err != nil {
-			return err
-		}
-		at := folderKey(f.scope, f.names)
-		id, ok := w.folders[at]
-		if !ok {
-			continue
-		}
-		if holds, err := w.holds(f.scope, id); err != nil || holds {
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		if err := w.removeFolder(id); err != nil {
-			return err
-		}
-		delete(w.folders, at)
-		w.recs.forget(id.Type)
-		for _, dir := range slices.Sorted(maps.Keys(f.dirs)) {
-			if err := w.checkFolderPick(dir); err != nil {
-				return err
-			}
-			w.lines = append(w.lines, folderLine(dir, id, impact.UnitChangeDelete))
-		}
-	}
-	return nil
-}
-
-// holds reports whether the stored folder id of scope holds a record or a folder.
-func (w *unitApply) holds(scope resource.Type, id resource.ID) (bool, error) {
-	for _, t := range w.types {
-		if folderScope(t) != scope {
-			continue
-		}
-		all, err := w.recs.of(t)
-		if err != nil {
-			return false, err
-		}
-		if slices.ContainsFunc(all, func(r record) bool { return r.folder() == id }) {
-			return true, nil
-		}
-	}
-	for _, other := range w.folders {
-		placed, err := w.recs.folder(other)
-		if err != nil {
-			return false, err
-		}
-		if slices.Contains(placed.Places, id) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (w *unitApply) removeFolder(id resource.ID) error {
-	if id.Type == resource.TypeArcDirectory {
-		key, err := directory.KeyFromResourceID(id)
-		if err != nil {
-			return err
-		}
-		return w.cfg.Arc.NewWriter(w.tx).DeleteDirectory(w.ctx, key)
-	}
-	key, err := group.KeyFromResourceID(id)
-	if err != nil {
-		return err
-	}
-	return w.cfg.Group.NewWriter(w.tx).Delete(w.ctx, key)
 }

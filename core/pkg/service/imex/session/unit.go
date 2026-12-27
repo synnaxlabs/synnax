@@ -315,9 +315,15 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 		return nil, err
 	}
 	next := make(map[string]int, len(holding))
+	take := func(file string) resource.ID {
+		next[file]++
+		return holding[file][next[file]-1]
+	}
 	for _, r := range recs {
-		r.id = holding[r.file][next[r.file]]
-		next[r.file]++
+		r.id = take(r.file)
+		if r.part != nil {
+			r.partID = take(r.file)
+		}
 	}
 	if w.unit.Path != "" && w.unit.Project == nil {
 		// The apply made the project, so the plan shows it as a new one.

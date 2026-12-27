@@ -2083,8 +2083,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx:    cfg.Service.ImEx,
-		Channel: cfg.Service.Channel,
+		ImEx:     cfg.Service.ImEx,
+		Channel:  cfg.Service.Channel,
+		Resource: cfg.Service.Resource,
 	}); err != nil {
 		return nil, err
 	}

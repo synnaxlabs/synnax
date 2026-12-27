@@ -15,16 +15,17 @@ import (
 	"encoding/json/v2"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,7 +37,7 @@ type writerOptions struct {
 	// task.
 	rack resource.ID
 	// freeNames gives a new record or folder a free name when another one holds its
-	// name.
+	// name. A folder of channels keeps its name, since text names the channels in it.
 	freeNames bool
 	// retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those that the writer made. Nil means every record.
@@ -105,7 +106,9 @@ func newWriter(
 		w.made.Add(w.owner)
 	}
 	w.recs = newRecords(ctx, tx, cfg.Resource, w.readable, w.owner)
-	w.imp = NewImport(ctx, cfg.ImEx, cfg.Channel, tx, key, w.readable)
+	w.imp = NewImport(ctx, cfg.ImEx, cfg.Channel, tx, key, func(id resource.ID) bool {
+		return !w.recs.gone.Contains(id) && w.readable(id)
+	})
 	return w
 }
 
@@ -203,6 +206,23 @@ func (w *writer) put(
 			return resource.ID{}, err
 		}
 	}
+	opts, err := w.options(rec, stored)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	write, err := w.imp.Decode(env, rec.file)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	return write(w.ctx, w.tx, opts)
+}
+
+// options returns the options of the write of rec to the stored record, or to a new one
+// when stored is nil. It makes each folder of rec that is not there yet.
+func (w *writer) options(
+	rec fileRecord,
+	stored *resource.ID,
+) (imex.ImportOptions, error) {
 	opts := imex.ImportOptions{
 		Parent:        w.owner,
 		Tree:          true,
@@ -213,19 +233,23 @@ func (w *writer) put(
 		Allows:        w.opts.allows,
 	}
 	if err := w.place(rec, &opts); err != nil {
-		return resource.ID{}, err
+		return imex.ImportOptions{}, err
 	}
-	write, err := w.imp.Decode(env, rec.file)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return write(w.ctx, w.tx, opts)
+	return opts, nil
 }
 
-// checkChannels returns a validation error that lists each channel path of recs that
-// matches no channel.
+// partsOf returns the part of each of recs that has one.
+func partsOf(recs []fileRecord) []fileRecord {
+	return lo.FilterMap(recs, func(r fileRecord, _ int) (fileRecord, bool) {
+		return lo.FromPtr(r.part), r.part != nil
+	})
+}
+
+// checkChannels returns a validation error that names each channel link of recs, and of
+// their parts, whose path matches no channel.
 func (w *writer) checkChannels(recs []fileRecord) error {
-	for _, rec := range recs {
+	var wrong []error
+	for _, rec := range slices.Concat(recs, partsOf(recs)) {
 		format, err := w.cfg.ImEx.Format(rec.env)
 		if err != nil {
 			return rec.at(err)
@@ -235,7 +259,7 @@ func (w *writer) checkChannels(recs []fileRecord) error {
 		})
 		if _, err = rec.env.MapLinks(links, func(
 			_ imex.Link,
-			_ []string,
+			at []string,
 			name imex.Name,
 		) (imex.Name, bool, error) {
 			text, err := json.Marshal(name.Text)
@@ -243,12 +267,34 @@ func (w *writer) checkChannels(recs []fileRecord) error {
 				return name, true, err
 			}
 			var key channel.Key
-			return name, true, json.Unmarshal(text, &key, w.imp.options)
+			err = json.Unmarshal(text, &key, w.imp.options)
+			if err == nil && key == 0 {
+				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
+					validate.ErrValidation, "no channel is at %q", name.Text,
+				), at...)))
+			}
+			return name, true, err
 		}); err != nil {
 			return rec.at(err)
 		}
 	}
-	return w.imp.Err()
+	return errors.Join(wrong...)
+}
+
+// calculationOrder returns the indexes of the calculations calcs in the order to write
+// them: each one after those that it reads.
+func (w *writer) calculationOrder(calcs []fileRecord) ([]int, error) {
+	files := make([]calculation.ImportFile, len(calcs))
+	for i, rec := range calcs {
+		opts, err := w.options(rec, nil)
+		if err != nil {
+			return nil, err
+		}
+		files[i] = calculation.ImportFile{
+			Envelope: rec.env.WithDecodeOptions(w.imp.options), Options: opts,
+		}
+	}
+	return w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
 }
 
 // open returns the envelope of rec with the key of a record in each of its links.
@@ -348,7 +394,7 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 			g.Parent = &parent
 		}
 		err = w.cfg.Group.NewWriter(w.tx).
-			WithRenameIfTaken(w.opts.freeNames).
+			WithRenameIfTaken(w.opts.freeNames && scope != resource.TypeChannel).
 			Create(w.ctx, &g)
 		return g.ResourceID(), err
 	})
@@ -462,80 +508,4 @@ func idsOf[T any](all []T, id func(T) resource.ID) []resource.ID {
 		out[i] = id(v)
 	}
 	return out
-}
-
-// moveFolder gives the stored folder of m its new name and its new place, and returns
-// the folder. It returns query.ErrNotFound when the unit has no such folder, and a
-// validation error when the new place is not free.
-func (w *writer) moveFolder(m folderMove) (resource.ID, error) {
-	if err := w.list(m.scope); err != nil {
-		return resource.ID{}, err
-	}
-	id, ok := w.folders[folderKey(m.scope, m.from)]
-	if !ok {
-		return resource.ID{}, errors.Wrapf(query.ErrNotFound, "folder %s", m.from)
-	}
-	name := m.to[len(m.to)-1]
-	move := w.moveGroup
-	if m.scope == resource.TypeArc {
-		move = w.moveDirectory
-	}
-	if err := move(id, m, name); err != nil {
-		return resource.ID{}, err
-	}
-	// Each folder and record below it has a new path too.
-	clear(w.folders)
-	clear(w.listed)
-	w.recs.forgetAll()
-	return id, nil
-}
-
-func (w *writer) moveGroup(id resource.ID, m folderMove, name string) error {
-	key, err := group.KeyFromResourceID(id)
-	if err != nil {
-		return err
-	}
-	acts := []group.Action{group.NewSetAction(group.SetPayload{
-		Path: []string{"name"}, Value: name,
-	})}
-	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
-		parent, err := w.group(m.scope, above)
-		if err != nil {
-			return err
-		}
-		var in *resource.ID
-		if !parent.IsZero() {
-			in = &parent
-		}
-		acts = append(
-			acts,
-			group.NewSetParentAction(group.SetParentPayload{Parent: in}),
-		)
-	}
-	return w.cfg.Group.NewWriter(w.tx).Apply(w.ctx, key, acts...)
-}
-
-func (w *writer) moveDirectory(id resource.ID, m folderMove, name string) error {
-	key, err := directory.KeyFromResourceID(id)
-	if err != nil {
-		return err
-	}
-	set := func(field string, value any) directory.Action {
-		return directory.NewSetAction(directory.SetPayload{
-			Path: []string{field}, Value: value,
-		})
-	}
-	acts := []directory.Action{set("name", name)}
-	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
-		in, err := w.directory(above)
-		if err != nil {
-			return err
-		}
-		parent, err := directory.KeyFromResourceID(in)
-		if err != nil {
-			return err
-		}
-		acts = append(acts, set("parent", parent))
-	}
-	return w.cfg.Arc.NewWriter(w.tx).ApplyDirectory(w.ctx, key, acts...)
 }

@@ -255,17 +255,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * Imports a zip archive that `export` or an older Console wrote. The Core creates a
    * new project and imports every file in a single transaction, so a failure leaves
-   * nothing behind. The project uses each global item that the Core already has, and gets
-   * its own copy of the others. A status lists each link that the Core has no match for,
-   * such as a device.
+   * nothing behind. The project uses each global item that the Core already has, and
+   * gets its own copy of the others. A status lists each link that the Core has no
+   * match for, such as a device.
    *
    * @param data - the archive as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.
    * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
    * because of its size.
-   * @throws {ValidationError} if the archive is no export of a project, if a file cannot
-   * be imported, or if a file names a channel that the Core does not have.
+   * @throws {ValidationError} if the archive is no export of a project, if a file
+   * cannot be imported, or if a file names a channel that the Core does not have.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
     const res = await sizeChecked(
