@@ -779,9 +779,11 @@ export class Store {
     const clock = this.channels.get(ch)?.clock;
     const state = clock == null ? undefined : this.clocks.get(clock);
     if (state?.provisionalTiles.has(tile) !== true) return;
-    // The reader trusts history only up to the commit point.
+    // The reader trusts a calculation's history only up to its own commit point, and ch
+    // can be an input on the same clock, whose commit point is later.
+    const committed = this.now().sub(reader.CALCULATION_COMMIT_MARGIN);
     const { end } = grid.tileRange({ level: this.rawLevel, tile });
-    if (end.after(this.commitPoint(ch))) return;
+    if (end.after(committed)) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of state.channels) {
       if (key !== clock && this.channels.get(key)?.calculated !== true) continue;

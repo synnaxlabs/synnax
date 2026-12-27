@@ -796,6 +796,26 @@ describe("Plot", () => {
       }
     });
 
+    it("should keep a calculation drawn across a block edge beside a plot of its input", async () => {
+      const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
+      const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+      const core = createCore({ now: end.sub(TimeSpan.seconds(1)), derived: true });
+      const { key } = core.calculated!;
+      const input = core.data[0].key;
+      await using h = createPlot(core);
+      const points = h.subscribe(key, LIVE, RAW);
+      h.subscribe(input, LIVE, RAW);
+      await Promise.all([h.joined(key), h.joined(input)]);
+      // The input's commit point passes the edge before the calculation's does.
+      const reach = end.sub(TimeSpan.seconds(20));
+      while (core.now().before(end.add(TimeSpan.seconds(7)))) {
+        core.advance(TimeSpan.milliseconds(250));
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(drawnRanges(points)[0].start.before(reach)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+      }
+    });
+
     describe("a catch-up read past the commit point", () => {
       const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
       const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
