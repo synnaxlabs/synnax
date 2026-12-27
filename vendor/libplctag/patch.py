@@ -48,7 +48,24 @@ CHECK_READ_TYPE = (
 """,
 )
 
-PATCHES = {"eip_cip.c": [INCLUDE_STRING, CHECK_READ_TYPE]}
+# The session notes that the controller closed an idle connection, and reads the note on
+# its next pass. When a request starts in between, that request fails first and the note
+# stays, so the session drops the next connection after its first reply and waits up to
+# connection_retry_max_delay_ms again. The patch forgets the note with the socket.
+FORGET_PEER_CLOSED = (
+    """    session_close_socket(session);
+
+    /* a refusal waits""",
+    """    session_close_socket(session);
+    sm->peer_closed = false;
+
+    /* a refusal waits""",
+)
+
+PATCHES = {
+    "eip_cip.c": [INCLUDE_STRING, CHECK_READ_TYPE],
+    "session.c": [FORGET_PEER_CLOSED],
+}
 
 source, output = sys.argv[1:]
 with open(source) as f:

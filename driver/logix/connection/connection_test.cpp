@@ -220,6 +220,39 @@ TEST_F(ClientTest, ControllerSilent) {
     ASSERT_NIL(handle->error());
 }
 
+/// @brief it should connect once after a drop, also when a request starts while the
+/// connection closes. Many connections make that overlap likely.
+TEST_F(ClientTest, ReconnectsOnce) {
+    constexpr std::size_t COUNT = 32;
+    constexpr std::size_t DROPS = 5;
+    std::vector<std::unique_ptr<Client>> clients;
+    std::vector<std::unique_ptr<Handle>> handles;
+    for (std::size_t i = 0; i < COUNT; i++) {
+        clients.push_back(
+            std::make_unique<Client>(
+                config_of(this->controller),
+                this->batch,
+                take_groups(1)
+            )
+        );
+        handles.push_back(clients.back()->open("Count"));
+    }
+    ASSERT_NIL(this->client->wait());
+    ASSERT_EQ(this->controller.accepted(), COUNT);
+    for (std::size_t drops = 1; drops <= DROPS; drops++) {
+        this->controller.drop_connections();
+        // The second read needs the new connection to outlast the first one.
+        for (int i = 0; i < 2; i++) {
+            for (const auto &handle: handles)
+                handle->read();
+            this->recover();
+            for (const auto &handle: handles)
+                ASSERT_NIL(handle->error());
+        }
+        ASSERT_EQ(this->controller.accepted(), (drops + 1) * COUNT);
+    }
+}
+
 /// @brief it should not send a write after its handle is gone.
 TEST_F(ClientTest, DropsWrite) {
     auto handle = this->client->open("Count");

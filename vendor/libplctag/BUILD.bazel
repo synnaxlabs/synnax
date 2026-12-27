@@ -49,6 +49,18 @@ generate(
     tool = ":patch",
 )
 
+generate(
+    name = "session",
+    srcs = ["libplctag/src/libplctag/protocols/ab/session.c"],
+    outs = ["src_patched/session.c"],
+    arguments = [
+        "$(execpath libplctag/src/libplctag/protocols/ab/session.c)",
+        "{out}",
+    ],
+    stem = "session.c",
+    tool = ":patch",
+)
+
 cc_library(
     name = "libplctag",
     srcs = glob(
@@ -62,9 +74,11 @@ cc_library(
         exclude = [
             "libplctag/src/libplctag/lib/libplctag.h",
             "libplctag/src/libplctag/protocols/ab/eip_cip.c",
+            "libplctag/src/libplctag/protocols/ab/session.c",
         ],
     ) + [
         "src_patched/eip_cip.c",
+        "src_patched/session.c",
         ":generate_version_h",
     ] + select({
         "@platforms//os:windows": glob(["libplctag/src/platform/windows/*"]),
