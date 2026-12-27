@@ -85,7 +85,7 @@ func (f *filler) run(ctx context.Context) error {
 	wait := fillRetryMin
 	// retry is nil after a pass with no error.
 	var retry <-chan time.Time
-	for {
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -93,10 +93,9 @@ func (f *filler) run(ctx context.Context) error {
 		case <-retry:
 		}
 		err := f.pass(ctx)
-		if ctx.Err() != nil {
-			return nil
+		if ctx.Err() == nil {
+			f.warn(ctx, wait, err)
 		}
-		f.warn(ctx, wait, err)
 		if err == nil {
 			wait, retry = fillRetryMin, nil
 			continue
@@ -104,6 +103,7 @@ func (f *filler) run(ctx context.Context) error {
 		retry = time.After(wait)
 		wait = min(2*wait, fillRetryMax)
 	}
+	return nil
 }
 
 // warn shows what keeps the task from saving the records of its gaps, or the count of
