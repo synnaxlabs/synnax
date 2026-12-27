@@ -10,7 +10,7 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 
 import type { Config } from "@/schematic/node/registry";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { useResolved } from "@/schematic/node/symbol/resolve";
 import { SYMBOL_VARIANT } from "@/schematic/node/symbol/spec";
 
@@ -28,7 +28,7 @@ export const useCommandChannels = (config: Config): channel.Key[] => {
   if (config.variant === SYMBOL_VARIANT)
     return spec == null
       ? []
-      : bind.commandChannels(spec, config.states, config.commands);
+      : Bind.commandChannels(spec, config.states, config.commands);
   return "commandChannel" in config && config.commandChannel !== 0
     ? [config.commandChannel]
     : [];
