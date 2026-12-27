@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiconnectivity "github.com/synnaxlabs/synnax/pkg/api/connectivity"
@@ -86,6 +87,14 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Identity).To(Equal(cfg.Identity))
 			Expect(merged.License).To(BeIdenticalTo(cfg.License))
 			Expect(merged.Replayable).ToNot(BeNil())
+		})
+
+		It("Should take the other config's instrumentation when set", func() {
+			ins := alamos.New("connectivity")
+			cfg := full()
+			cfg.Instrumentation = ins
+			Expect(full().Override(cfg).Instrumentation).To(Equal(ins))
+			Expect(cfg.Override(full()).Instrumentation).To(Equal(ins))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {

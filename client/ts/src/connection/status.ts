@@ -44,7 +44,7 @@ export const statusDetailsZ = z.object({
   nodeKey: z.number().optional(),
   // The name that an administrator gave the Core. Absent until the first check, and
   // when nobody has named the Core.
-  name: z.string().optional(),
+  coreName: z.string().optional(),
   clientServerCompatible: z.boolean(),
   clockSkew: TimeSpan.z,
   clockSkewExceeded: z.boolean(),
@@ -179,7 +179,7 @@ export interface Info {
   /** The key of the node that answered the check. */
   nodeKey: number;
   /** The name that an administrator gave the Core. Absent when nobody has named it. */
-  name?: string;
+  coreName?: string;
   /** Skew measured across the check's round trip. */
   clockSkew: TimeSpan;
   /** The check's round trip. The skew is off by at most half of it. */
