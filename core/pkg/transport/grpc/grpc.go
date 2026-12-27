@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -444,6 +445,21 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
+	]{}
+
+	// CLEANUP RULE
+	t.CleanupRuleCreate = noop.UnaryServer[
+		cleanup.CreateRequest,
+		cleanup.CreateResponse,
+	]{}
+	t.CleanupRuleRetrieve = noop.UnaryServer[
+		cleanup.RetrieveRequest,
+		cleanup.RetrieveResponse,
+	]{}
+	t.CleanupRuleDelete = noop.UnaryServer[cleanup.DeleteRequest, struct{}]{}
+	t.CleanupRuleDispatch = noop.UnaryServer[
+		cleanup.DispatchRequest,
+		cleanup.DispatchResponse,
 	]{}
 
 	// CALCULATION
