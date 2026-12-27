@@ -126,9 +126,9 @@ var _ = Describe("Applier", func() {
 		GinkgoHelper()
 		c.write(ctx, func(tx gorp.Tx) error {
 			_, err := c.LinePlot.NewWriter(tx).Apply(
-				ctx, l.Key, lineplot.NewSetAction(lineplot.SetPayload{
-					Path: []string{"title", "visible"}, Value: true,
-				}),
+				ctx, l.Key, lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
 			)
 			return err
 		})
@@ -253,7 +253,7 @@ var _ = Describe("Applier", func() {
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{"lineplots/pressure.json"}))
 			l := res.Lines[0]
-			Expect(l.Action).To(Equal(impact.UnitActionRename))
+			Expect(l.Change).To(Equal(impact.UnitChangeRename))
 			Expect(l.Side).To(Equal(impact.UnitSideFiles))
 			Expect(l.Record).To(HaveValue(Equal(plot.ResourceID())))
 			Expect(l.Before).To(HaveValue(ContainSubstring(`"Pressure"`)))
@@ -272,7 +272,7 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, standFolder+"/colors/colors.json", `"Alarm"`, `"Warning"`)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{"colors/colors.json#Warning"}))
-			Expect(res.Lines[0].Action).To(Equal(impact.UnitActionRename))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
 			Expect(res.Lines[0].From).To(HaveValue(Equal("colors/colors.json#Alarm")))
 			Expect(res.Lines[0].Record).To(HaveValue(Equal(red.ResourceID())))
 		})
@@ -293,7 +293,7 @@ var _ = Describe("Applier", func() {
 			}
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{"lineplots/oxidizer"}))
-			Expect(res.Lines[0].Action).To(Equal(impact.UnitActionRename))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
 			Expect(res.Lines[0].From).To(HaveValue(Equal("lineplots/feed")))
 			Expect(res.Lines[0].Record).To(HaveValue(Equal(views.ResourceID())))
 			Expect(plots(ctx)["Pressure"]).To(SatisfyAll(
@@ -311,11 +311,24 @@ var _ = Describe("Applier", func() {
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.Arc.NewWriter(tx).Delete(ctx, a)
 			})
+			var own rack.Rack
+			Expect(c.Rack.NewRetrieve().
+				Where(rack.MatchIntegration(rack.IntegrationArc)).
+				Entry(&own).
+				Exec(ctx, c.db)).To(Succeed())
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Rack.NewWriter(tx).Apply(ctx, embeddedRack,
+					rack.NewSetAction(rack.SetPayload{
+						Path:  []string{"integrations"},
+						Value: []rack.Integration{rack.IntegrationArc},
+					}),
+				)
+			})
 			unit.Base, unit.BaseFiles = nil, nil
 			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
 			l := line(res, "arc/interlock.json")
 			Expect(l.Choice).To(BeNil())
-			Expect(len(l.Racks)).To(BeNumerically(">", 1))
+			Expect(l.Racks).To(ConsistOf(own.Key, embeddedRack))
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("arc/interlock.json")),
@@ -323,7 +336,7 @@ var _ = Describe("Applier", func() {
 			))
 			res = MustSucceed(apply(ctx, unit, session.UnitOptions{
 				Picks: []impact.UnitPick{{
-					Path: "arc/interlock.json", Rack: new(rack.Key(coreRack)),
+					Path: "arc/interlock.json", Rack: new(embeddedRack),
 				}},
 			}))
 			Expect(line(res, "arc/interlock.json").Choice).
@@ -368,7 +381,7 @@ var _ = Describe("Applier", func() {
 				"lineplots/pressure.json", "project.json",
 			}))
 			for _, l := range res.Lines {
-				Expect(l.Action).To(Equal(impact.UnitActionCreate))
+				Expect(l.Change).To(Equal(impact.UnitChangeCreate))
 				Expect(l.Record).To(BeNil())
 			}
 			var made project.Project
@@ -466,7 +479,7 @@ var _ = Describe("Applier", func() {
 				"lineplots/feed", "lineplots/feed/pressure.json",
 			}))
 			for _, l := range res.Lines {
-				Expect(l.Action).To(Equal(impact.UnitActionDelete))
+				Expect(l.Change).To(Equal(impact.UnitChangeDelete))
 			}
 			Expect(plots(ctx)).To(SatisfyAll(
 				HaveLen(2), HaveKey("Unfiled"), HaveKey("Drawn since"),
@@ -490,7 +503,7 @@ var _ = Describe("Applier", func() {
 				"lineplots/pressure.json",
 			)
 			Expect(l.Side).To(Equal(impact.UnitSideBoth))
-			Expect(l.Action).To(Equal(impact.UnitActionDelete))
+			Expect(l.Change).To(Equal(impact.UnitChangeDelete))
 		})
 
 		It("Should leave out a record that the Core deleted", func(ctx SpecContext) {
@@ -507,7 +520,7 @@ var _ = Describe("Applier", func() {
 			Expect(l.Side).To(Equal(impact.UnitSideCore))
 			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
 			Expect(plots(ctx)).To(BeEmpty())
-			unit.Commit, unit.Base = firstCommit, &unit.Commit
+			unit.Commit, unit.Base = firstCommit, new(secondCommit)
 			MustSucceed(apply(ctx, unit, session.UnitOptions{
 				Picks: []impact.UnitPick{
 					{
@@ -533,7 +546,7 @@ var _ = Describe("Applier", func() {
 			Expect(linePaths(res)).To(Equal([]string{
 				"lineplots/feed/pressure.json", "lineplots/pressure.json",
 			}))
-			Expect(res.Lines[0].Action).To(Equal(impact.UnitActionCreate))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeCreate))
 			Expect(res.Lines[0].Pairs).To(ConsistOf(
 				impact.UnitPair{Path: new("lineplots/pressure.json")},
 			))
@@ -543,7 +556,7 @@ var _ = Describe("Applier", func() {
 				}},
 			}))
 			Expect(linePaths(res)).To(Equal([]string{"lineplots/feed/pressure.json"}))
-			Expect(res.Lines[0].Action).To(Equal(impact.UnitActionRename))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
 			Expect(plots(ctx)["Pressure"]).To(SatisfyAll(
 				HaveField("Key", plot.Key), HaveField("Group", Not(BeNil())),
 			))
@@ -583,8 +596,9 @@ var _ = Describe("Applier", func() {
 			ctx SpecContext,
 		) {
 			p := c.createProject(ctx, "Stand 3")
-			red := c.createColor(ctx, "Alarm", nil, &p.Key)
 			c.createColor(ctx, "Unused", nil, &p.Key)
+			before := filesOf(ctx, &p)
+			red := c.createColor(ctx, "Alarm", nil, &p.Key)
 			l := defaults.Fill(lineplot.LinePlot{
 				Name:    "Pressure",
 				Project: &p.Key,
@@ -599,11 +613,8 @@ var _ = Describe("Applier", func() {
 				return c.LinePlot.NewWriter(tx).Create(ctx, &l)
 			})
 			unit := applied(ctx, p)
-			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Color.NewWriter(tx).Delete(ctx, red.Key)
-			})
-			unit.Files = filesOf(ctx, &p)
-			unit.Files[standFolder+"/lineplots/pressure.json"] = unit.BaseFiles[standFolder+"/lineplots/pressure.json"]
+			const colors = standFolder + "/colors/colors.json"
+			unit.Files[colors] = before[colors]
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("lineplots/pressure.json")),
@@ -623,7 +634,7 @@ var _ = Describe("Applier", func() {
 				Files: files, Commit: firstCommit,
 			}, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{"colors/colors.json#Warning"}))
-			Expect(res.Lines[0].Action).To(Equal(impact.UnitActionCreate))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeCreate))
 			var all []color.Named
 			Expect(c.Color.NewRetrieve().Entries(&all).Exec(ctx, c.db)).To(Succeed())
 			Expect(lo.Map(all, func(n color.Named, _ int) string { return n.Name })).
@@ -807,7 +818,11 @@ func createAutomation(
 		if err := w.Create(ctx, &a); err != nil {
 			return err
 		}
-		_, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(coreRack)})
+		_, err := w.UpdateTask(
+			ctx,
+			a.Base().Key,
+			arc.TaskUpdate{Rack: new(embeddedRack)},
+		)
 		return err
 	})
 	return a.Base().Key

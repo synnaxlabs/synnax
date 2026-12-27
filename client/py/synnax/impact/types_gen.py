@@ -13,9 +13,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, group as group_, resource
+from synnax import (
+    channel as channel_,
+    group as group_,
+    project as project_,
+    rack as rack_,
+    resource,
+)
 from x import telem
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
@@ -61,6 +67,33 @@ NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
 
 Note = Literal["bare_rebind", "format_split", "unparsed"]
 
+UNIT_CHANGE_CREATE: Literal["create"] = "create"
+
+UNIT_CHANGE_UPDATE: Literal["update"] = "update"
+
+UNIT_CHANGE_RENAME: Literal["rename"] = "rename"
+
+UNIT_CHANGE_DELETE: Literal["delete"] = "delete"
+
+
+UnitChange = Literal["create", "update", "rename", "delete"]
+
+UNIT_SIDE_FILES: Literal["files"] = "files"
+
+UNIT_SIDE_CORE: Literal["core"] = "core"
+
+UNIT_SIDE_BOTH: Literal["both"] = "both"
+
+
+UnitSide = Literal["files", "core", "both"]
+
+UNIT_CHOICE_APPLY: Literal["apply"] = "apply"
+
+UNIT_CHOICE_KEEP: Literal["keep"] = "keep"
+
+
+UnitChoice = Literal["apply", "keep"]
+
 
 class Entry(BaseModel):
     """Is one record that a change touches.
@@ -85,6 +118,20 @@ class Entry(BaseModel):
     notes: list[Note] = Field(default_factory=list)
 
 
+class UnitPair(BaseModel):
+    """Is what a new file can be a rename of.
+
+    Attributes:
+        path: Is the path of a record of the last apply whose file is gone. Absent for a
+            pair with a record of the Core.
+        record: Is a record of the Core that no file holds. Absent when the Core no
+            longer has the record of path.
+    """
+
+    path: str | None = None
+    record: resource.ID | None = None
+
+
 class ImportPlanParams(BaseModel):
     """Are the params of the plan of an import, whose body is the file, as the import
     route takes it.
@@ -105,6 +152,38 @@ class ImportPlanParams(BaseModel):
     group: group_.Key | None = None
     rename_if_taken: bool = False
     picks: dict[str, Effect] = Field(default_factory=dict)
+
+
+class UnitFindRequest(BaseModel):
+    """Asks which project the files of a unit belong to.
+
+    Attributes:
+        path: Is the folder of the unit in the tree, or empty for the Global tier.
+        projects: Maps the folder of each project in the tree to the name in its
+            project.json.
+    """
+
+    path: str
+    projects: dict[str, str] = Field(default_factory=dict)
+
+
+class UnitFindResponse(BaseModel):
+    """Names the project of a unit and the commit that it last applied.
+
+    Attributes:
+        project: Is the project that the files belong to. Absent for the Global tier,
+            and when a person must pick one or make a new one.
+        candidates: Are the projects that the files most likely belong to, when a person
+            must pick one.
+        commit: Is the hash of the commit that the unit last applied. Absent when it
+            applied none.
+        commit_path: Is the folder of the unit in the tree at that commit.
+    """
+
+    project: project_.Key | None = None
+    candidates: list[project_.Key] = Field(default_factory=list)
+    commit: str | None = None
+    commit_path: str | None = None
 
 
 class DeleteChange(BaseModel):
@@ -200,6 +279,69 @@ class Plan(BaseModel):
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+
+
+class UnitLine(BaseModel):
+    """Is one difference between the files of a unit and the Core.
+
+    Attributes:
+        path: Is the path of the record from the folder of the unit. That of a record in
+            a file with a list ends with "#" and the name of the record. That of a
+            folder of records is the path of the folder.
+        type: Is the type of the record, or of the folder.
+        change: Is what the files ask for.
+        side: Is where the record changed.
+        record: Is the record that changes. Absent for a new one.
+        from_: Is the path that the record has now, for a rename.
+        before: Is the file of the record now. Absent for a new one.
+        before_text: Is the text beside the file of the record now, such as the source
+            of an Arc.
+        after: Is the file of the record after the apply. Absent for a delete.
+        after_text: Is the text beside the file of the record after the apply.
+        pairs: Are the records that the file is most likely a rename of, when the plan
+            cannot tell. A pick can name one of them.
+        racks: Are the racks that a person can pick for a new record that needs one,
+            when more than one fits.
+        choice: Is what the apply does: the pick, or else the default. Absent when a
+            person must pick, and then the apply fails.
+        running: Reports whether the record is a task that runs now. The apply does not
+            deploy it, so it goes on with its old config.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    type: resource.Type
+    change: UnitChange
+    side: UnitSide
+    record: resource.ID | None = None
+    from_: str | None = Field(default=None, alias="from")
+    before: str | None = None
+    before_text: str | None = None
+    after: str | None = None
+    after_text: str | None = None
+    pairs: list[UnitPair] = Field(default_factory=list)
+    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    choice: UnitChoice | None = None
+    running: bool
+
+
+class UnitPick(BaseModel):
+    """Is what a person picks for the lines of a unit plan at one path.
+
+    Attributes:
+        path: Is the path of the lines that the pick is for.
+        choice: Is what the apply does with the lines. Absent takes the default.
+        pair: Is what the file is a rename of. Absent leaves it a new record.
+        rack: Is the rack of a new record that needs one.
+    """
+
+    path: str
+    choice: UnitChoice | None = None
+    pair: UnitPair | None = None
+    rack: rack_.Key | None = Field(default=None, ge=0, le=4294967295)
 
 
 class ImportApplyParams(ImportPlanParams):
@@ -307,3 +449,60 @@ Response = Annotated[
     | ImportResponse,
     Field(discriminator="type"),
 ]
+
+
+class UnitPlan(BaseModel):
+    """Is what the apply of the files of one unit does. A unit is one project, or the
+    Global tier.
+
+    Attributes:
+        project: Is the project that the unit is. Absent for the Global tier, and for a
+            project that the apply makes.
+        lines: Are the differences between the files and the Core, sorted by path. A
+            file that the Core holds with the same contents has no line, and neither
+            does a record with no file.
+        holders: Is the plan of the deletes, with the records that hold them.
+        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
+            refuses a token that no longer matches.
+    """
+
+    project: project_.Key | None = None
+    lines: list[UnitLine] = Field(default_factory=list)
+    holders: Plan
+    token: str
+
+
+class UnitPlanParams(BaseModel):
+    """Are the params of the plan of a unit. The body is a zip with these params in
+    params.json, the files of the unit in the folder files, and those of the last apply
+    in the folder base, each at its path from the root of the tree.
+
+    Attributes:
+        path: Is the folder of the unit in the tree, or empty for the Global tier.
+        project: Is the project that the files belong to. Absent for the Global tier,
+            and to make a new project.
+        commit: Is the hash of the commit that holds the files.
+        base_commit: Is the commit that the unit last applied, whose files the body
+            holds in the folder base. Absent applies with no base: the plan deletes
+            nothing, and each difference is a conflict.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    path: str
+    project: project_.Key | None = None
+    commit: str
+    base_commit: str | None = None
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
+class UnitApplyParams(UnitPlanParams):
+    """Are the params of the apply of a unit, whose body is that of its plan.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""

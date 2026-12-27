@@ -203,7 +203,8 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 	}
 	var writes []fileRecord
 	for _, l := range w.lines {
-		if l.change != nil && l.target != nil && l.applies() {
+		if l.match != nil && l.target != nil && l.applies() &&
+			l.Type != resource.TypeProject {
 			writes = append(writes, l.target.fileRecord)
 		}
 	}
@@ -256,7 +257,7 @@ func (w *unitApply) renameFolder(m folderMove) error {
 				validate.ErrValidation, "the plan offers no choice for a folder",
 			)
 		}
-		l := folderLine(dir, id, impact.UnitActionRename)
+		l := folderLine(dir, id, impact.UnitChangeRename)
 		l.From = new(m.dirs[dir])
 		w.lines = append(w.lines, l)
 	}
@@ -282,7 +283,7 @@ func (w *unitApply) writeLine(l *unitLine) error {
 // apply deletes and whose own record the apply does not write.
 func (w *unitApply) checkUnchanged(m *matcher) error {
 	var wrong []error
-	for _, c := range m.changes {
+	for _, c := range m.matches {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
@@ -297,7 +298,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 func (w *unitApply) deletes() []resource.ID {
 	var out []resource.ID
 	for _, l := range w.lines {
-		if l.change != nil && l.target == nil && l.applies() {
+		if l.match != nil && l.target == nil && l.applies() {
 			out = append(out, *l.Record)
 		}
 	}
@@ -412,7 +413,7 @@ func (w *unitApply) removeFolders(base, target []*unitRecord) error {
 		delete(w.folders, at)
 		w.recs.forget(id.Type)
 		for _, dir := range slices.Sorted(maps.Keys(f.dirs)) {
-			w.lines = append(w.lines, folderLine(dir, id, impact.UnitActionDelete))
+			w.lines = append(w.lines, folderLine(dir, id, impact.UnitChangeDelete))
 		}
 	}
 	return nil

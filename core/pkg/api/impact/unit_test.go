@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,10 +28,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -81,8 +84,9 @@ var _ = Describe("Units", func() {
 			"files/" + folder + "/project.json": []byte(
 				`{"type":"project","version":4,"name":"Stand"}`,
 			),
-			"files/" + folder + "/logs/pressures.json": []byte(
-				`{"type":"log","version":2,"name":"Pressures","channels":[]}`,
+			"files/" + folder + "/logs/pressures.json": fmt.Appendf(nil,
+				`{"type":"log","version":%d,"name":"Pressures","channels":[]}`,
+				logversions.Latest,
 			),
 		}
 	}
@@ -124,7 +128,7 @@ var _ = Describe("Units", func() {
 		p := MustSucceed(plan(AuthedCtx(ctx, u), files(), params()))
 		Expect(p.Lines).To(HaveLen(1))
 		Expect(p.Lines[0].Path).To(Equal("logs/pressures.json"))
-		Expect(p.Lines[0].Action).To(Equal(impact.UnitActionCreate))
+		Expect(p.Lines[0].Change).To(Equal(impact.UnitChangeCreate))
 		Expect(apply(AuthedCtx(ctx, u), files(), apiimpact.UnitApplyParams{
 			UnitPlanParams: params(), Token: p.Token,
 		})).Error().To(MatchError(access.ErrDenied))
@@ -166,7 +170,7 @@ var _ = Describe("Units", func() {
 	})
 
 	It("Should name no record that the subject cannot read", func(ctx SpecContext) {
-		hidden := log.Log{Name: "Hidden", Project: &proj.Key}
+		hidden := defaults.Fill(log.Log{Name: "Hidden", Project: &proj.Key})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Log.NewWriter(tx).Create(ctx, &hidden)
 		})).To(Succeed())

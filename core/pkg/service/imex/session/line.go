@@ -28,8 +28,8 @@ import (
 // unitLine is a line of the plan with what its apply writes.
 type unitLine struct {
 	impact.UnitLine
-	// change is nil for the line of a folder.
-	*change
+	// match is nil for the line of a folder.
+	*match
 	// id is the record that the apply wrote.
 	id resource.ID
 	// rack is the rack of a new record that needs one, or the zero ID.
@@ -55,7 +55,7 @@ func (w *unitApply) pair(m *matcher) error {
 // plan makes a line for each change of m that is one.
 func (w *unitApply) plan(m *matcher) error {
 	var wrong []error
-	for _, c := range slices.Concat(m.changes, m.deleted()) {
+	for _, c := range slices.Concat(m.matches, m.deleted()) {
 		l, ok := lineOf(c)
 		if !ok {
 			continue
@@ -71,7 +71,7 @@ func (w *unitApply) plan(m *matcher) error {
 				validate.ErrValidation, "needs a rack, and more than one fits",
 			)))
 		}
-		if l.Path == projectFilename && l.Action == impact.UnitActionCreate &&
+		if l.Path == projectFilename && l.Change == impact.UnitChangeCreate &&
 			!l.applies() {
 			wrong = append(wrong, c.target.at(errors.Wrap(
 				validate.ErrValidation, "the files need their project",
@@ -90,22 +90,22 @@ func (w *unitApply) plan(m *matcher) error {
 
 // lineOf returns the line of c with its default choice. ok is false when the files and
 // the Core hold the same, or neither holds the record.
-func lineOf(c *change) (l *unitLine, ok bool) {
+func lineOf(c *match) (l *unitLine, ok bool) {
 	t, b, s := c.target, c.base, c.core
-	l = &unitLine{change: c}
+	l = &unitLine{match: c}
 	l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
 	if s != nil {
 		l.Record = &s.id
 	}
 	switch {
 	case t == nil:
-		l.Path, l.Type, l.Action = b.path, b.typ, impact.UnitActionDelete
+		l.Path, l.Type, l.Change = b.path, b.typ, impact.UnitChangeDelete
 		if !b.same(s) {
 			l.Side = impact.UnitSideBoth
 		}
 		return l, true
 	case s == nil:
-		l.Action = impact.UnitActionCreate
+		l.Change = impact.UnitChangeCreate
 		if b != nil {
 			// Someone deleted the record, or left it out of an earlier apply.
 			l.Side, l.Choice = impact.UnitSideBoth, new(impact.UnitChoiceKeep)
@@ -113,9 +113,9 @@ func lineOf(c *change) (l *unitLine, ok bool) {
 	case t.same(s):
 		return nil, false
 	default:
-		l.Action = impact.UnitActionUpdate
+		l.Change = impact.UnitChangeUpdate
 		if t.env.Name != s.env.Name || !slices.Equal(t.folders, s.folders) {
-			l.Action, l.From = impact.UnitActionRename, &s.path
+			l.Change, l.From = impact.UnitChangeRename, &s.path
 		}
 		if !s.same(b) {
 			l.Side = impact.UnitSideBoth
@@ -143,12 +143,12 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	if l.target == nil || !l.applies() {
 		return nil
 	}
-	needs, err := needsRack(l.change)
+	needs, err := needsRack(l.match)
 	if err != nil || !needs {
 		return err
 	}
 	if pick := w.picks[l.Path].Rack; pick != nil {
-		l.rack = rack.ResourceID(*pick)
+		l.rack = pick.ResourceID()
 		return nil
 	}
 	q := w.cfg.Rack.NewRetrieve()
@@ -177,7 +177,7 @@ func (w *unitApply) pickRack(l *unitLine) error {
 
 // needsRack reports whether the apply of the file of c makes a record that stays on a
 // rack and that the file does not name: the task of an Arc, or a file on a rack.
-func needsRack(c *change) (bool, error) {
+func needsRack(c *match) (bool, error) {
 	type body struct {
 		Task   *struct{} `json:"task"`
 		Source any       `json:"source"`
@@ -203,11 +203,11 @@ func needsRack(c *change) (bool, error) {
 }
 
 // folderLine returns the line of the folder id at the path dir.
-func folderLine(dir string, id resource.ID, action impact.UnitAction) *unitLine {
+func folderLine(dir string, id resource.ID, change impact.UnitChange) *unitLine {
 	return &unitLine{UnitLine: impact.UnitLine{
 		Path:   dir,
 		Type:   id.Type,
-		Action: action,
+		Change: change,
 		Side:   impact.UnitSideFiles,
 		Record: &id,
 		Choice: new(impact.UnitChoiceApply),
@@ -219,7 +219,7 @@ func folderLine(dir string, id resource.ID, action impact.UnitAction) *unitLine 
 func (w *unitApply) show(m *matcher) error {
 	now := w.tree()
 	for _, l := range w.lines {
-		if l.change == nil || l.target == nil {
+		if l.match == nil || l.target == nil {
 			continue
 		}
 		if !l.applies() {
@@ -233,7 +233,7 @@ func (w *unitApply) show(m *matcher) error {
 		}
 	}
 	var wrong []error
-	for _, c := range m.changes {
+	for _, c := range m.matches {
 		if c.core == nil || c.core.typ == resource.TypeProject {
 			continue
 		}
@@ -284,7 +284,7 @@ func (w *unitApply) after(now *Tree, l *unitLine) (file, beside *string, err err
 // markRunning marks each line that changes a running task.
 func (w *unitApply) markRunning() error {
 	for _, l := range w.lines {
-		if l.change == nil || l.target == nil || l.Record == nil || !l.applies() {
+		if l.match == nil || l.target == nil || l.Record == nil || !l.applies() {
 			continue
 		}
 		tasks, err := w.tasksOf([]resource.ID{*l.Record})

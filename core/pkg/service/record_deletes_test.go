@@ -55,6 +55,9 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		n := testutil.NewNode(ctx)
 		db = n.DB
+		// The first open marks the upgrades as done, so the next one reads the records
+		// as they are.
+		Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
 		stand := project.Project{Key: uuid.New(), Name: "Stand 3"}
 		operator := role.Role{Key: uuid.New(), Name: "Operator"}
 		held = policy.Policy{

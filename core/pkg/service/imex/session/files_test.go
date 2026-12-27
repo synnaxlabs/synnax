@@ -263,7 +263,7 @@ func (c core) apply(
 			Filename: path.Base(f.Path),
 			Parent:   owner,
 			Group:    d.key(ctx, path.Dir(f.Path)),
-			Rack:     coreRack.ResourceID(),
+			Rack:     embeddedRack.ResourceID(),
 		}
 		for _, text := range c.texts(f) {
 			c.write(ctx, func(tx gorp.Tx) error {
@@ -294,8 +294,8 @@ func (c core) texts(f session.TreeFile) []string {
 	return []string{string(text)}
 }
 
-// coreRack is the rack of the Core of each layer.
-const coreRack rack.Key = 65537
+// embeddedRack is the rack of the embedded Driver of each layer.
+const embeddedRack rack.Key = 65537
 
 var _ = Describe("Tree", func() {
 	var c core
@@ -396,7 +396,7 @@ var _ = Describe("Tree", func() {
 				&secret.Secret{Variant: secret.FileSecret{
 					Base:     secret.Base{Name: "Client key"},
 					Filename: "key.pem",
-					Rack:     coreRack,
+					Rack:     embeddedRack,
 				}},
 				nil,
 			); err != nil {
@@ -579,7 +579,7 @@ var _ = Describe("Tree", func() {
 		pol := policy.Policy{
 			Name: "Use the rack",
 			Objects: []resource.ID{
-				coreRack.ResourceID(),
+				embeddedRack.ResourceID(),
 				{Type: resource.TypeLabel},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -596,7 +596,7 @@ var _ = Describe("Tree", func() {
 		Expect(files[0].Unnamed).To(Equal([]session.Unnamed{{
 			Record: policy.ResourceID(pol.Key),
 			Path:   []string{"objects", "0"},
-			Target: coreRack.ResourceID(),
+			Target: embeddedRack.ResourceID(),
 		}}))
 		Expect(texts(files)["policies/use the rack.json"]).
 			To(ContainSubstring(`"objects":[{"type":"label","key":""}]`))

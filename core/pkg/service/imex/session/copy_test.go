@@ -145,7 +145,7 @@ var _ = Describe("Copier", func() {
 				return err
 			}
 			if _, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
-				Rack: new(coreRack), AutoStart: new(true),
+				Rack: new(embeddedRack), AutoStart: new(true),
 			}); err != nil {
 				return err
 			}
@@ -275,7 +275,7 @@ var _ = Describe("Copier", func() {
 			files := export(ctx, c, p.Key)
 			next := openCore(ctx)
 			made := MustSucceed(create(ctx, next, files, session.CopyOptions{
-				Rack: coreRack.ResourceID(),
+				Rack: embeddedRack.ResourceID(),
 			}))
 			Expect(made.Project.Name).To(Equal("Stand 3"))
 			Expect(made.Records).To(HaveLen(4))
@@ -297,14 +297,14 @@ var _ = Describe("Copier", func() {
 				p, _ := createStand(ctx)
 				files := export(ctx, c, p.Key)
 				Expect(MustSucceed(create(ctx, c, files, session.CopyOptions{
-					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+					RenameIfTaken: true, Rack: embeddedRack.ResourceID(),
 				})).Kept).To(BeEmpty())
 				at := "colors/alarms/colors.json"
 				changed := strings.Replace(files[at], "#ff0000", "#00ff00", 1)
 				Expect(changed).ToNot(Equal(files[at]))
 				files[at] = changed
 				made := MustSucceed(create(ctx, c, files, session.CopyOptions{
-					RenameIfTaken: true, Rack: coreRack.ResourceID(),
+					RenameIfTaken: true, Rack: embeddedRack.ResourceID(),
 				}))
 				Expect(made.Project.Name).To(Equal("Stand 3 (2)"))
 				Expect(made.Kept).To(Equal([]string{at}))
@@ -417,7 +417,7 @@ var _ = Describe("Copier", func() {
 			files := export(ctx, c, p.Key)
 			delete(files, "colors/alarms/colors.json")
 			Expect(create(ctx, openCore(ctx), files, session.CopyOptions{
-				Rack: coreRack.ResourceID(),
+				Rack: embeddedRack.ResourceID(),
 			})).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("lineplots/flow.json")),
 				MatchError(ContainSubstring("lineplots/feed system/pressure.json")),

@@ -170,12 +170,12 @@ var _ = Describe("Stopper", func() {
 		createTask := func(ctx SpecContext, running bool) task.Task {
 			GinkgoHelper()
 			r := rack.Rack{Name: "Driver"}
-			t := task.Task{Type: pagerduty.AlertTaskType, Name: "Stopper"}
+			t := task.Task{Type: pagerduty.AlertTaskType}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
 				}
-				t.Rack = new(r.Key)
+				t.Rack, t.Name = new(r.Key), "On rack "+r.Key.String()
 				return svc.Task.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
 			setRunning(ctx, t, running)

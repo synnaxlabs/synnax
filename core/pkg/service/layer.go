@@ -1795,22 +1795,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		CopierConfig: session.CopierConfig{
-			ImEx:     l.ImEx,
-			Channel:  l.Channel,
-			Resource: l.Resource,
-			Project:  l.Project,
-			Group:    l.Group,
-			Arc:      l.Arc,
-		},
-		Impact:  l.Impact,
-		Commit:  l.Commit,
-		Rack:    l.Rack,
-		Stopper: l.TaskStopper,
-	}); !ok(err, nil) {
-		return nil, err
-	}
 	// Composition migrations move data across service boundaries, so they can only run
 	// once every service table above is open: a table's own chain runs at open, before
 	// later services have staged the legacy data these migrations consume. Table chains
@@ -2073,6 +2057,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeProject: projectDeleter(l.Project, l.Tree),
 		}, plainDeleters(l, cfg.Distribution.DB)),
 	}); err != nil {
+		return nil, err
+	}
+	if l.Applier, err = session.NewApplier(session.ApplierConfig{
+		CopierConfig: session.CopierConfig{
+			ImEx:     l.ImEx,
+			Channel:  l.Channel,
+			Resource: l.Resource,
+			Project:  l.Project,
+			Group:    l.Group,
+			Arc:      l.Arc,
+		},
+		Impact:  l.Impact,
+		Commit:  l.Commit,
+		Rack:    l.Rack,
+		Stopper: l.TaskStopper,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	// Every table that links to channels is open now.

@@ -287,8 +287,8 @@ func onlyFit(f *unitFolder, gone, fresh []*unitFolder) *unitFolder {
 	return nil
 }
 
-// change is one record of the three trees of a unit.
-type change struct {
+// match is one record of the three trees of a unit.
+type match struct {
 	// base is the record in the files that the unit applied last, target the one in the
 	// files to apply, and core the one in the Core. Nil means that the tree has none.
 	base, target, core *unitRecord
@@ -299,7 +299,7 @@ type change struct {
 
 // matcher pairs the records of three trees of one unit.
 type matcher struct {
-	changes []*change
+	matches []*match
 	// lone holds each record of base whose file is gone, by its place.
 	lone map[string]*unitRecord
 	// unfiled holds each record of the Core that no file holds, by its place.
@@ -319,8 +319,8 @@ func newMatcher(base, target, core []*unitRecord) *matcher {
 	m := &matcher{lone: byPlace(base), unfiled: byPlace(core)}
 	for _, t := range target {
 		at := t.place()
-		m.changes = append(
-			m.changes, &change{target: t, base: m.lone[at], core: m.unfiled[at]},
+		m.matches = append(
+			m.matches, &match{target: t, base: m.lone[at], core: m.unfiled[at]},
 		)
 		delete(m.lone, at)
 		delete(m.unfiled, at)
@@ -339,8 +339,8 @@ func isRename(from, to *unitRecord) bool {
 // pairRenames pairs each record whose file is gone with the one new record that it
 // became. The Core can have no record at the new place.
 func (m *matcher) pairRenames() {
-	fresh := make(map[string][]*change)
-	for _, c := range m.changes {
+	fresh := make(map[string][]*match)
+	for _, c := range m.matches {
 		if c.base == nil && c.core == nil {
 			fresh[c.target.filePath()] = append(fresh[c.target.filePath()], c)
 		}
@@ -348,7 +348,7 @@ func (m *matcher) pairRenames() {
 	gone := lo.GroupBy(lo.Values(m.lone), (*unitRecord).filePath)
 	for at, from := range gone {
 		for _, b := range from {
-			to := lo.Filter(fresh[at], func(c *change, _ int) bool {
+			to := lo.Filter(fresh[at], func(c *match, _ int) bool {
 				return isRename(b, c.target)
 			})
 			if len(to) != 1 || lo.CountBy(from, func(other *unitRecord) bool {
@@ -363,7 +363,7 @@ func (m *matcher) pairRenames() {
 
 // pairBase makes b, a record whose file is gone, the base of c. The record of the Core
 // at the place of b becomes the record of c.
-func (m *matcher) pairBase(c *change, b *unitRecord) {
+func (m *matcher) pairBase(c *match, b *unitRecord) {
 	at := b.place()
 	delete(m.lone, at)
 	c.base = b
@@ -376,7 +376,7 @@ func (m *matcher) pairBase(c *change, b *unitRecord) {
 // pick pairs the file at path with to. It returns a validation error when no file is
 // at path, the file has a record, or to names no record that a file can take.
 func (m *matcher) pick(path string, to impact.UnitPair) error {
-	c, ok := lo.Find(m.changes, func(c *change) bool { return c.target.path == path })
+	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
 	}
@@ -412,7 +412,7 @@ func (m *matcher) pick(path string, to impact.UnitPair) error {
 	)
 }
 
-// findFits sets the fits of each change with no record of the Core: the records with
+// findFits sets the fits of each match with no record of the Core: the records with
 // its name in another folder, or with the contents that it has or had.
 func (m *matcher) findFits() {
 	type trait struct {
@@ -432,7 +432,7 @@ func (m *matcher) findFits() {
 	add(lo.OmitBy(m.unfiled, func(at string, _ *unitRecord) bool {
 		return m.lone[at] != nil
 	}))
-	for _, c := range m.changes {
+	for _, c := range m.matches {
 		if c.core != nil {
 			continue
 		}
@@ -447,13 +447,13 @@ func (m *matcher) findFits() {
 	}
 }
 
-// deleted returns a change for each record of base whose file is gone and that the Core
+// deleted returns a match for each record of base whose file is gone and that the Core
 // has, by place.
-func (m *matcher) deleted() []*change {
-	var out []*change
+func (m *matcher) deleted() []*match {
+	var out []*match
 	for _, at := range slices.Sorted(maps.Keys(m.lone)) {
 		if stored := m.unfiled[at]; stored != nil {
-			out = append(out, &change{base: m.lone[at], core: stored})
+			out = append(out, &match{base: m.lone[at], core: stored})
 		}
 	}
 	return out

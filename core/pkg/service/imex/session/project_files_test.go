@@ -254,7 +254,7 @@ var _ = Describe("Project files", func() {
 				opts := imex.ImportOptions{
 					Filename: path.Base(f.Path),
 					Parent:   owner,
-					Rack:     coreRack.ResourceID(),
+					Rack:     embeddedRack.ResourceID(),
 				}
 				to.write(ctx, func(tx gorp.Tx) error {
 					if at := path.Dir(f.Path); path.Base(at) != "arc" {
@@ -304,7 +304,7 @@ var _ = Describe("Project files", func() {
 			}}})
 			c.write(ctx, func(tx gorp.Tx) error {
 				_, err := c.Arc.NewWriter(tx).UpdateTask(ctx, key, arc.TaskUpdate{
-					Rack: new(coreRack), AutoStart: new(true),
+					Rack: new(embeddedRack), AutoStart: new(true),
 				})
 				return err
 			})
@@ -369,7 +369,7 @@ var _ = Describe("Project files", func() {
 			tokens := []string{
 				token(source, imex.ImportOptions{}),
 				token("x := 2\n", imex.ImportOptions{}),
-				token(source, imex.ImportOptions{Rack: coreRack.ResourceID()}),
+				token(source, imex.ImportOptions{Rack: embeddedRack.ResourceID()}),
 				token(source, imex.ImportOptions{Directory: feed}),
 			}
 			Expect(token(source, imex.ImportOptions{})).To(Equal(tokens[0]))
