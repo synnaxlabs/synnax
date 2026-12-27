@@ -10,7 +10,6 @@
 import "@/schematic/node/vessels/tank/Form.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -26,29 +25,14 @@ import { CSS } from "@/css";
 import { useHasCoil } from "@/schematic/assembly/coilHosts";
 import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
 import { Ends } from "@/schematic/ends";
-import { Border } from "@/schematic/node/common/border";
 import { Form } from "@/schematic/node/common/form";
 import { Scale } from "@/schematic/node/common/scale";
-import type { FormProps as NodeFormProps } from "@/schematic/node/spec";
+import type { FormProps } from "@/schematic/node/spec";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.TankNodeConfig>();
-const boxPath = deep.path<schematic.BoxNodeConfig>();
-
-const BoxBorderRadiusNumeric = ({
-  value,
-  onChange,
-}: Input.Control<number | undefined>): ReactElement => (
-  <Input.Numeric
-    value={value ?? Border.DEFAULT_BOX_RADIUS}
-    onChange={onChange}
-    {...Form.DIMENSIONS_INPUT_PROPS}
-  />
-);
-
-const BoxBorderRadiusInput = Component.renderProp(BoxBorderRadiusNumeric);
 
 const SHAPES: Record<schematic.VesselShape, string> = {
   vertical: "Vertical",
@@ -277,12 +261,6 @@ const NozzlesSection = (): ReactElement | null => {
   );
 };
 
-export interface TankFormProps extends NodeFormProps {
-  showBorderRadius?: boolean;
-  showStrokeWidth?: boolean;
-  showFillTab?: boolean;
-}
-
 const FillForm = (): ReactElement => {
   const channel = Base.useFieldValue(path.channel);
   return (
@@ -319,10 +297,7 @@ export const TankForm = ({
   places,
   tab,
   onTabChange,
-  showBorderRadius = false,
-  showStrokeWidth = false,
-  showFillTab = false,
-}: TankFormProps): ReactElement => {
+}: FormProps): ReactElement => {
   const hasCoil = useHasCoil(nodeKey);
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
   const sizeProps = (lower: number) =>
@@ -336,59 +311,6 @@ export const TankForm = ({
         }
       : Form.DIMENSIONS_INPUT_PROPS;
   const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
-  const label = <Form.LabelSection places={places} />;
-  const appearance = (
-    <>
-      <Base.Section title="Appearance">
-        <Form.ColorField path={path.strokeColor} label="Stroke" />
-        <Form.FillField />
-        {showBorderRadius ? (
-          <Base.Field path={boxPath.borderRadius} label="Border radius">
-            {BoxBorderRadiusInput}
-          </Base.Field>
-        ) : (
-          !jacket && <VesselFields />
-        )}
-        {showStrokeWidth && <Form.StrokeWidthField />}
-        {!showBorderRadius && <Form.EndsField />}
-      </Base.Section>
-      {jacket ? (
-        <Base.Section title="Jacket">
-          <Base.NumericField
-            path={path.jacketCoverage}
-            label="Coverage"
-            inputProps={{
-              bounds: { lower: 10, upper: 100 },
-              endContent: "%",
-              integer: true,
-            }}
-          />
-        </Base.Section>
-      ) : (
-        <Base.Section title="Dimensions">
-          <Base.NumericField
-            path={path.dimensions.width}
-            label="Width"
-            inputProps={sizeProps(coilMinWidth(shape))}
-          />
-          <Base.NumericField
-            path={path.dimensions.height}
-            label="Height"
-            inputProps={sizeProps(COIL_MIN_HEIGHT)}
-          />
-        </Base.Section>
-      )}
-      {showFillTab && !jacket && accessories}
-      {!showBorderRadius && <NozzlesSection />}
-    </>
-  );
-  if (!showFillTab)
-    return (
-      <Base.Sections x>
-        {label}
-        {appearance}
-      </Base.Sections>
-    );
   return (
     <Properties.Tabs
       tabs={["style", "label", "fill"]}
@@ -396,10 +318,47 @@ export const TankForm = ({
       onTabChange={onTabChange}
     >
       <Tabs.Content itemKey="style">
-        <Base.Sections x>{appearance}</Base.Sections>
+        <Base.Sections x>
+          <Base.Section title="Appearance">
+            <Form.ColorField path={path.strokeColor} label="Stroke" />
+            <Form.FillField />
+            {!jacket && <VesselFields />}
+            <Form.EndsField />
+          </Base.Section>
+          {jacket ? (
+            <Base.Section title="Jacket">
+              <Base.NumericField
+                path={path.jacketCoverage}
+                label="Coverage"
+                inputProps={{
+                  bounds: { lower: 10, upper: 100 },
+                  endContent: "%",
+                  integer: true,
+                }}
+              />
+            </Base.Section>
+          ) : (
+            <Base.Section title="Dimensions">
+              <Base.NumericField
+                path={path.dimensions.width}
+                label="Width"
+                inputProps={sizeProps(coilMinWidth(shape))}
+              />
+              <Base.NumericField
+                path={path.dimensions.height}
+                label="Height"
+                inputProps={sizeProps(COIL_MIN_HEIGHT)}
+              />
+            </Base.Section>
+          )}
+          {!jacket && accessories}
+          <NozzlesSection />
+        </Base.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <Base.Sections x>{label}</Base.Sections>
+        <Base.Sections x>
+          <Form.LabelSection places={places} />
+        </Base.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="fill">
         <FillForm />

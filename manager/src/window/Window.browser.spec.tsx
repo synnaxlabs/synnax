@@ -29,7 +29,8 @@ const renderWindow = async (
   snapshot: Core.Snapshot,
   overrides?: Partial<Native.Bridge>,
 ) => {
-  await page.viewport(420, 668);
+  // As in `window.rs`, where Windows draws the title bar outside of the page.
+  await page.viewport(420, overrides?.platform === "windows" ? 626 : 668);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Window />

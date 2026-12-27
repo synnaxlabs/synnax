@@ -17,7 +17,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -183,28 +182,6 @@ func (w Writer) CreateMany(ctx context.Context, symbols *[]Symbol) error {
 		}
 	}
 	return nil
-}
-
-// SetGroup moves the symbols with keys into g, or out of their group when g is nil.
-// Each move applies a set of the group.
-func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
-	for _, k := range keys {
-		if _, err := w.Apply(ctx, k, set); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Rename renames the symbol with the given key by applying a set of the name.
-func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	_, err := w.Apply(
-		ctx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
-	)
-	return err
 }
 
 // Delete deletes the symbols with the given keys.

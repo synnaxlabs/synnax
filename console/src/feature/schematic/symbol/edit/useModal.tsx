@@ -324,7 +324,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues(scopeAt(scope))}
+                  readings={Spec.readingsAt(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}

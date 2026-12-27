@@ -297,7 +297,7 @@ class Payload(BaseModel):
             detect drift.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
-        project: Is the project that holds the task. Absent when the task is Core-wide.
+        project: Is the project that holds the task. Absent when the task is global.
     """
 
     key: Key = Field(default_factory=uuid4)

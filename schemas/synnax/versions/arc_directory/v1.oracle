@@ -15,7 +15,7 @@ Directory struct extends v0.Directory {
     project project.Key? {
         @doc value """
             is the project that holds the directory. Absent when the directory is
-            Core-wide.
+            global.
         """
     }
 }
