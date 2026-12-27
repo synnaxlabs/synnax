@@ -43,8 +43,8 @@ const (
 
 // MaxTransit and BeatInterval are variables on this branch only, to measure them.
 var (
-	MaxTransit   = 128 << 10
-	BeatInterval = 50 * time.Millisecond
+	MaxTransit   uint64 = 128 << 10
+	BeatInterval        = 50 * time.Millisecond
 )
 
 // The kinds of a frame.

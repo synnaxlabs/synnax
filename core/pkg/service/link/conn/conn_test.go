@@ -465,7 +465,7 @@ var _ = Describe("Conn", func() {
 
 	DescribeTable("measures the limit",
 		func(ctx SpecContext, kib int, before, after int64, isFullBothWays bool) {
-			conn.MaxTransit = kib << 10
+			conn.MaxTransit = uint64(kib) << 10
 			DeferCleanup(func() { conn.MaxTransit = 128 << 10 })
 			measure(ctx, fmt.Sprintf(
 				"%d KiB, %d then %d Mbit/s, both ways %v",
