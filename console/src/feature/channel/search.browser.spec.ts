@@ -34,7 +34,6 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
-import { createVirtualChannel } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
@@ -131,10 +130,11 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
 
   it("should not offer to add a channel of another project to the focused plot", async () => {
     const usable = await newStoredChannel(client);
-    const foreign = await createVirtualChannel(
-      client,
-      await createPanelProject(client),
-    );
+    const foreign = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      project: await createPanelProject(client),
+    });
     const plot = await client.linePlots.create({
       project: await createPanelProject(client),
       name: uniqueName("plot"),

@@ -235,8 +235,8 @@ export const renderResourceTab = async ({
   provider: Provider = Fragment,
   ...rest
 }: RenderResourceTabParams): Promise<RenderedResourceTab> => {
-  const { panelKey, tabKey } = await createResourceTab(owner, resource);
-  const { key: project } = await owner.projects.create({ name: uniqueName("proj") });
+  const project = await createPanelProject(owner);
+  const { panelKey, tabKey } = await createResourceTab(owner, resource, project);
   const { wrapper, store } = await createPanelWrapper({
     client,
     store: await createTestStore({ preloadedState: createCoreState([CORE], CORE.key) }),
