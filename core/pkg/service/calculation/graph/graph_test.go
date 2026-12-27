@@ -662,7 +662,55 @@ var _ = Describe("Graph", func() {
 					"return 1ns * %s",
 					telem.Int64T,
 				),
+				Entry(
+					"three calculations that pass that time on in a ring",
+					SpecTimeout(20*time.Second),
+					"return 1ns * %s",
+					telem.Int64T, telem.Int64T, telem.Int64T,
+				),
 			)
+
+			It("Should write the DataType of a calculation beside a stored cycle", func(
+				ctx SpecContext,
+			) {
+				s := openServices(ctx)
+				chs := []channel.Channel{
+					{Name: "hy_beside_raw", DataType: telem.Int64T, Virtual: true},
+					{Name: "hy_beside_loop", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := s.channel.NewWriter(tx).
+						CreateMany(ctx, &chs); err != nil {
+						return err
+					}
+					return gorp.NewCreate[calculation.Key, *calculation.Calculation]().
+						Entry(&calculation.Calculation{
+							Key:    uuid.New(),
+							Output: chs[1].Key(),
+							Expression: "if hy_beside_raw > 1 { return 1ns * hy_beside_loop } " +
+								"return 1ns * hy_beside_loop",
+						}).
+						Exec(ctx, tx)
+				})).To(Succeed())
+				beside := MustSucceed(s.calcs.Create(ctx, calctestutil.Calculation{
+					Name:       "hy_beside",
+					Expression: "return hy_beside_raw + 1",
+				}))
+				s.openGraph(ctx)
+				// One pass inspects both calculations, since both read the raw channel.
+				Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return s.channel.NewWriter(tx).
+						ChangeDataType(ctx, chs[0].Key(), telem.Float64T)
+				})).To(Succeed())
+				Eventually(func(g Gomega) {
+					var ch channel.Channel
+					g.Expect(s.channel.NewRetrieve().
+						Where(channel.MatchKeys(beside.Key())).
+						Entry(&ch).
+						Exec(ctx, s.db)).To(Succeed())
+					g.Expect(ch.DataType).To(Equal(telem.Float64T))
+				}).Should(Succeed())
+			})
 
 			It(
 				"Should repair cascaded DataType when a dependent has a lower key than its dependency",

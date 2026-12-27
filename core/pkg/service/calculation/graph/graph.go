@@ -691,10 +691,6 @@ func (g *Graph) reconcile(ctx context.Context, apply func(*pass) error) {
 		return
 	}
 	g.obs.Notify(ctx, entryChanges(p.batch))
-	if len(p.queued) > 0 {
-		// The data types did not settle, and each write would start the next pass.
-		return
-	}
 	// Each data type has its own transaction, so one that fails leaves the others.
 	for key, dataType := range p.retyped {
 		if err = g.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -790,7 +786,7 @@ func (p *pass) apply(
 // inspectQueued inspects each queued calculation, and those that they queue, until none
 // is left. It adds an update to the batch for each valid one. Calculations that read
 // each other, which a v0.62 Core could store, can queue each other without end, so it
-// stops after more rounds than any graph with no cycle needs, and leaves them queued.
+// stops after more rounds than any graph with no cycle needs.
 func (p *pass) inspectQueued(ctx context.Context) {
 	for round := 0; len(p.queued) > 0; round++ {
 		if round > len(p.mu.nodes) {
@@ -798,6 +794,7 @@ func (p *pass) inspectQueued(ctx context.Context) {
 				"the data types of calculations that read each other did not settle",
 				zap.Stringers("channels", p.queued.Slice()),
 			)
+			p.dropUnsettled()
 			return
 		}
 		keys := p.queued.Slice()
@@ -821,6 +818,23 @@ func (p *pass) inspectQueued(ctx context.Context) {
 				)
 			} else if found && p.inspect(ctx, ch, c) {
 				p.batch = append(p.batch, updateOf(ch))
+			}
+		}
+	}
+}
+
+// dropUnsettled drops the new data type of each queued calculation and of those that
+// read it, directly or through others. A write of one would start the next pass, which
+// would not settle either.
+func (p *pass) dropUnsettled() {
+	dropped := make(set.Set[channel.Key])
+	for len(p.queued) > 0 {
+		for key := range p.queued {
+			p.queued.Remove(key)
+			if !dropped.Contains(key) {
+				dropped.Add(key)
+				delete(p.retyped, key)
+				p.enqueueDependents(key)
 			}
 		}
 	}
