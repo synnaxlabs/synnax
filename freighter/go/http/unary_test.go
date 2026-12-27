@@ -1066,6 +1066,7 @@ var _ = Describe("Unary", func() {
 					res := stream(ctx, http2, encode)
 					Expect(io.Copy(&slowReader{pause: pause}, res.Body)).
 						To(BeEquivalentTo(size))
+					Expect(io.Copy(io.Discard, res.Body)).To(BeZero())
 				},
 				Entry("of one block that a slow HTTP/1 client reads",
 					false, writeOnce(16<<20), deadline/10, 16<<20),
