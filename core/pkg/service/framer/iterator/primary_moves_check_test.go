@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -75,18 +74,13 @@ var _ = Describe(
 			_, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
 		}
-		create := func(ctx SpecContext, name string) channel.Channel {
-			GinkgoHelper()
-			ch := channel.Channel{Name: name, DataType: telem.Float32T}
-			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
-			return ch
-		}
 		BeforeEach(func(ctx SpecContext) {
 			node = testutil.NewNode(ctx)
 			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
 			creator.DB, creator.Channel = node.DB, channelSvc
-			input, slow = create(ctx, "moves_in"), create(ctx, "moves_slow")
-			beside := create(ctx, "moves_beside")
+			input = createTurned(ctx, node, channelSvc, "moves_in", false)
+			slow = createTurned(ctx, node, channelSvc, "moves_slow", false)
+			beside := createTurned(ctx, node, channelSvc, "moves_beside", false)
 			w := open(ctx, "slow", secs(0.5), slow.Key())
 			write(w, slow, []float64{0.5, 10.5, 20.5, 30.5}, 100)
 			Expect(w.Close()).To(Succeed())
@@ -114,41 +108,6 @@ var _ = Describe(
 				Expect(w.Close()).To(Succeed())
 			}
 		})
-		// samples returns the value of key at each stamp of fr, in order, and fails
-		// when a
-		// series of key has no stamps in fr for its alignments.
-		samples := func(fr framer.Frame, key channel.Key) ([]telem.TimeStamp, []float32) {
-			GinkgoHelper()
-			var (
-				stamps []telem.TimeStamp
-				values []float32
-			)
-			for _, d := range fr.Get(key).Series {
-				if d.Len() == 0 {
-					continue
-				}
-				Expect(d.Clock).ToNot(BeZero())
-				bounds, found := d.AlignmentBounds(), false
-				for _, t := range fr.Get(channel.Key(d.Clock)).Series {
-					held := t.AlignmentBounds()
-					if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
-						continue
-					}
-					from := int(bounds.Lower - held.Lower)
-					stamps = append(
-						stamps,
-						t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
-					)
-					found = true
-					break
-				}
-				Expect(
-					found,
-				).To(BeTrue(), "no stamps for %v on clock %d", bounds, d.Clock)
-				values = append(values, d.Unmarshal[float32]()...)
-			}
-			return stamps, values
-		}
 
 		DescribeTable(
 			"Should give each value of the calculation at the stamp of its input",
@@ -200,9 +159,8 @@ var _ = Describe(
 				Expect(iter.SeekFirst()).To(BeTrue())
 				for iter.Next(step) {
 					for _, key := range keys {
-						t, v := samples(iter.Value(), key)
-						stamps[key] = append(stamps[key], t...)
-						values[key] = append(values[key], v...)
+						Expect(appendSamples(iter.Value(), key, stamps, values)).
+							To(BeTrue(), "no stamps for %d", key)
 					}
 				}
 				Expect(iter.Error()).To(Succeed())
