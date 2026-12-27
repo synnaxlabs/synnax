@@ -585,6 +585,31 @@ var _ = Describe("Graph", func() {
 			)
 
 			It(
+				"Should settle the DataTypes of a stored cycle that holds three of them",
+				func(ctx SpecContext) {
+					types := []telem.DataType{
+						telem.Int64T,
+						telem.Float32T,
+						telem.Uint16T,
+					}
+					keys := make([]channel.Key, len(types))
+					for i, t := range types {
+						keys[i] = createStoredCalc(ctx, channel.Channel{
+							Name:     fmt.Sprintf("hy_cycle_%d", i),
+							RawKey:   channel.FreeKey + 9110 + channel.Key(i),
+							DataType: t,
+							Virtual:  true,
+						}, fmt.Sprintf("return hy_cycle_%d + 1", (i+1)%len(types))).Key()
+					}
+					openGraph(ctx)
+					settled := retrieveChannelDataType(ctx, keys[0])
+					Expect(types).To(ContainElement(settled))
+					Expect(retrieveChannelDataType(ctx, keys[1])).To(Equal(settled))
+					Expect(retrieveChannelDataType(ctx, keys[2])).To(Equal(settled))
+				},
+			)
+
+			It(
 				"Should repair cascaded DataType when a dependent has a lower key than its dependency",
 				func(ctx SpecContext) {
 					base := channel.Channel{
