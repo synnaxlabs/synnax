@@ -45,20 +45,6 @@ describe("queries", () => {
     await remote.connect();
   });
 
-  describe("checkNewName", () => {
-    it("should name the enumeration that has the name in any case", async () => {
-      const { name } = await createEnumeration();
-      expect(await Enumeration.checkNewName(client, name.toUpperCase())).toBe(
-        `An enumeration named "${name}" already exists`,
-      );
-    });
-
-    it("should return nothing for a free name", async () => {
-      const { name } = await createEnumeration();
-      expect(await Enumeration.checkNewName(client, `${name}-2`)).toBeUndefined();
-    });
-  });
-
   describe("useRetrieve", () => {
     it("should show an entry edit from another client", async () => {
       const created = await createEnumeration();
@@ -163,19 +149,48 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreate", () => {
-    it("should create an enumeration", async () => {
-      const { result } = renderHook(Enumeration.useCreate, { wrapper });
+  describe("useCreateForm", () => {
+    const renderCreateForm = (name: string) => {
+      const entries = [{ key: "off", value: 0, name: "Off", abnormal: false }];
+      const { result } = renderHook(
+        () =>
+          Enumeration.useCreateForm({ query: null, initialValues: { name, entries } }),
+        { wrapper },
+      );
+      return result;
+    };
+
+    it("should create an enumeration with the trimmed name", async () => {
       const name = `created-${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
       await act(async () => {
-        await result.current.updateAsync({
-          name,
-          entries: [{ key: "off", value: 0, name: "Off" }],
-        });
+        expect(await result.current.saveAsync()).toBe(true);
       });
-      expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().enumerations.retrieve(name);
+      expect(stored.key).toBe(result.current.form.value().key);
       expect(stored.entries.map((e) => e.name)).toEqual(["Off"]);
+    });
+
+    it("should create nothing for a name that another enumeration has", async () => {
+      const existing = await createEnumeration();
+      const result = renderCreateForm(existing.name);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(false);
+      });
+      const found = await createTestClient().enumerations.retrieve({
+        where: { name: { eq: existing.name } },
+      });
+      expect(found.map(({ key }) => key)).toEqual([existing.key]);
+    });
+
+    it("should refuse a name of only spaces", () => {
+      const result = renderCreateForm("  ");
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(
+        result.current.form.get(Enumeration.createFormPath.name).status.message,
+      ).toBe("Name is required");
     });
   });
 

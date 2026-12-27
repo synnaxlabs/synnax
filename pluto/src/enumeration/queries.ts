@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { enumeration, type Synnax as Client } from "@synnaxlabs/client";
+import { enumeration } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -73,32 +73,22 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.enumerations.retrieveBuiltins(),
 });
 
-/**
- * Checks the name of a new enumeration.
- *
- * @returns the error to show at the name field when another enumeration has the name in
- * any case, or undefined when the name is free.
- */
-export const checkNewName = async (
-  client: Client,
-  name: string,
-): Promise<string | undefined> => {
-  const [taken] = await client.enumerations.retrieve({
-    where: { name: { eq: name, caseInsensitive: true } },
-    limit: 1,
-  });
-  return taken == null
-    ? undefined
-    : `An enumeration named "${taken.name}" already exists`;
-};
+export const createFormSchema = enumeration.enumerationZ
+  .pick({ key: true, name: true, entries: true })
+  .partial({ key: true })
+  .extend({ name: z.string().trim().min(1, "Name is required") });
 
-export const { useUpdate: useCreate } = Flux.createUpdate<
-  enumeration.New,
-  enumeration.Enumeration
->({
+export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
+
+/** A form that creates an enumeration when the caller saves it. */
+export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
-  verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.enumerations.create(data),
+  initialValues: { name: "", entries: [] },
+  schema: createFormSchema,
+  update: async ({ client, value, reset }) => {
+    const values = value();
+    reset(await client.enumerations.create({ ...values, name: values.name.trim() }));
+  },
 });
 
 export const formSchema = enumeration.enumerationZ.pick({ name: true, entries: true });

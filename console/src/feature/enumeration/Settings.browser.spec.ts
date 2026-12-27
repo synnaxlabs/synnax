@@ -103,18 +103,18 @@ describe("Enumeration.Settings", () => {
     );
   });
 
-  it("should show an error for a name that another enumeration has in any case", async () => {
+  it("should show the Core's refusal of a taken name at the name field", async () => {
     const existing = await client.enumerations.create({
       name: uniqueName("enumeration"),
     });
     await renderEnumerations();
     await clickAndSettle("Create enumeration");
     const field = await screen.findByLabelText("Enumeration name");
-    fireEvent.change(field, { target: { value: existing.name.toUpperCase() } });
+    fireEvent.change(field, { target: { value: existing.name } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
-    const message = `An enumeration named "${existing.name}" already exists`;
+    const message = `An enumeration named ${existing.name} already exists`;
     await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
     await act(async () => await userEvent.hover(field));
     expect(await screen.findByText(message)).toBeTruthy();
@@ -126,7 +126,7 @@ describe("Enumeration.Settings", () => {
     });
     await screen.findByRole("region", { name: `${name} entries` });
     const found = await client.enumerations.retrieve({
-      where: { name: { eq: existing.name, caseInsensitive: true } },
+      where: { name: { eq: existing.name } },
     });
     expect(found.map(({ key }) => key)).toEqual([existing.key]);
   });

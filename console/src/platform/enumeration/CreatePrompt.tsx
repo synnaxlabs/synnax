@@ -9,20 +9,22 @@
 
 import "@/platform/enumeration/CreatePrompt.css";
 
-import type { enumeration } from "@synnaxlabs/client";
+import { type enumeration, UnexpectedError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Enumeration } from "@synnaxlabs/pluto";
-import { deep, uuid } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import { deep } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
+
+const path = Enumeration.createFormPath;
 
 /** Applies one edit of the entries table to the entries. */
 const apply = (
@@ -43,64 +45,55 @@ const Create = ({
   Enumeration.CreatePromptParams,
   enumeration.Key
 >): ReactElement => {
-  const [name, setName] = useState(initialName);
-  const [entries, setEntries] = useState(initialEntries);
-  const handleMove = (from: number, to: number): void =>
-    setEntries((prev) => {
-      const next = prev.filter((_, i) => i !== from);
-      next.splice(to, 0, prev[from]);
-      return next;
-    });
-  // Held with its name, so an answer for an earlier name never marks a later one.
-  const [refused, setRefused] = useState<{ name: string; message: string }>();
-  const trimmed = name.trim();
-  const error = refused?.name === trimmed ? refused.message : undefined;
-  const handleError = Status.useErrorHandler();
-  const { updateAsync, variant } = Enumeration.useCreate({
-    beforeUpdate: async ({ client, data }) => {
-      const message = await Enumeration.checkNewName(client, data.name);
-      if (message == null) return true;
-      setRefused({ name: data.name, message });
-      return false;
+  const { form, save, variant } = Enumeration.useCreateForm({
+    query: null,
+    initialValues: { name: initialName, entries: initialEntries },
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Enumeration key is null");
+      close(key);
     },
   });
+  const entries = Form.useFieldValue<enumeration.Entry[]>(path.entries, { ctx: form });
+  const setEntries = (next: enumeration.Entry[]): void => form.set(path.entries, next);
+  const handleMove = (from: number, to: number): void => {
+    const next = entries.filter((_, i) => i !== from);
+    next.splice(to, 0, entries[from]);
+    setEntries(next);
+  };
   const loading = variant === "loading";
   Modals.useBusy(loading);
-  Modals.useUnsaved(() => name !== initialName || !deep.equal(entries, initialEntries));
-  const handleCreate = (): void => {
-    if (trimmed === "")
-      return setRefused({ name: trimmed, message: "Name is required" });
-    const key = uuid.create();
-    handleError(async () => {
-      if ((await updateAsync({ key, name: trimmed, entries })) !== false) close(key);
-    }, "Failed to create enumeration");
-  };
+  Modals.useUnsaved(() => {
+    const { name, entries } = form.value();
+    return name !== initialName || !deep.equal(entries, initialEntries);
+  });
   return (
     <Modal.Frame className={CSS.BE("enumeration", "create")}>
       <Modal.Header icon={<Icon.Enumeration />}>Enumeration.Create</Modal.Header>
       <Modal.Body>
-        <Input.Item
-          className={CSS.BE("enumeration", "create-name")}
-          showLabel={false}
-          helpText={error}
-          status={error == null ? undefined : "error"}
-          padHelpText
-        >
-          <Input.Text
-            value={name}
-            onChange={setName}
-            placeholder="Enumeration name"
-            aria-label="Enumeration name"
-            variant="text"
-            autoFocus
-            selectOnFocus
-            level="h3"
-            full="x"
-          />
-        </Input.Item>
+        <Form.Form<typeof Enumeration.createFormSchema> {...form}>
+          <Form.Field
+            path={path.name}
+            className={CSS.BE("enumeration", "create-name")}
+            showLabel={false}
+          >
+            {(p) => (
+              <Input.Text
+                placeholder="Enumeration name"
+                aria-label="Enumeration name"
+                variant="text"
+                autoFocus
+                selectOnFocus
+                level="h3"
+                full="x"
+                {...p}
+              />
+            )}
+          </Form.Field>
+        </Form.Form>
         <Enumeration.Table
           value={entries}
-          onChange={(edit) => setEntries((prev) => apply(prev, edit))}
+          onChange={(edit) => setEntries(apply(form.value().entries, edit))}
           onMove={handleMove}
         />
       </Modal.Body>
@@ -109,7 +102,7 @@ const Create = ({
           <Button.Button
             variant="filled"
             status={loading ? "loading" : undefined}
-            onClick={handleCreate}
+            onClick={() => save()}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

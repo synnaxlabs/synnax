@@ -125,19 +125,19 @@ describe("Label.Settings", () => {
     );
   });
 
-  it("should show an error for a name that another label has in any case", async () => {
+  it("should show the Core's refusal of a taken name at the name field", async () => {
     const existing = await createLabel();
     await renderLabels();
     await clickAndSettle("Create label");
     const field = await screen.findByPlaceholderText("Label name");
-    fireEvent.change(field, { target: { value: existing.name.toUpperCase() } });
+    fireEvent.change(field, { target: { value: existing.name } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
     await act(async () => await userEvent.hover(field));
     expect(
-      await screen.findByText(`A label named "${existing.name}" already exists`),
+      await screen.findByText(`A label named ${existing.name} already exists`),
     ).toBeTruthy();
     const name = createTestLabelName(client);
     fireEvent.change(field, { target: { value: name } });
@@ -145,9 +145,7 @@ describe("Label.Settings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     await screen.findByText(name);
-    const labels = await client.labels.retrieve({
-      where: { name: { eq: existing.name, caseInsensitive: true } },
-    });
+    const labels = await client.labels.retrieve({ name: [existing.name] });
     expect(labels.map(({ key }) => key)).toEqual([existing.key]);
   });
 

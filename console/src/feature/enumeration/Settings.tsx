@@ -9,18 +9,18 @@
 
 import "@/feature/enumeration/Settings.css";
 
-import { enumeration } from "@synnaxlabs/client";
+import { enumeration, UnexpectedError } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
@@ -39,6 +39,8 @@ import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { UsedBy } from "@/platform/used-by";
+
+const path = Enumeration.createFormPath;
 
 /** @returns whether a stored built-in differs from its shipped name or entries. */
 const edited = (
@@ -166,61 +168,51 @@ interface CreateFormProps {
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
-  const [name, setName] = useState("");
-  // Held with its name, so an answer for an earlier name never marks a later one.
-  const [refused, setRefused] = useState<{ name: string; message: string }>();
-  const trimmed = name.trim();
-  const error = refused?.name === trimmed ? refused.message : undefined;
-  const { updateAsync, variant } = Enumeration.useCreate({
-    beforeUpdate: async ({ client, data }) => {
-      const message = await Enumeration.checkNewName(client, data.name);
-      if (message == null) return true;
-      setRefused({ name: data.name, message });
-      return false;
+  const [initialValues] = useState(() => ({
+    name: "",
+    entries: Enumeration.createEntries(),
+  }));
+  const { form, save, variant } = Enumeration.useCreateForm({
+    query: null,
+    initialValues,
+    beforeSave: async ({ set }) => {
+      const key = uuid.create();
+      set(path.key, key);
+      creating(key);
+      return true;
     },
-  });
-  const handleError = Status.useErrorHandler();
-  const handleSave = (): void => {
-    if (trimmed === "" || variant === "loading") return;
-    const key = uuid.create();
-    creating(key);
-    handleError(async () => {
-      if (
-        (await updateAsync({
-          key,
-          name: trimmed,
-          entries: Enumeration.createEntries(),
-        })) === false
-      )
-        return;
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Enumeration key is null");
       // The new enumeration lists at the top, so its entries show to take focus.
       created(key);
       close();
       onCreated(key);
-    }, "Failed to create enumeration");
+    },
+  });
+  const handleSave = (): void => {
+    if (variant !== "loading") save();
   };
   const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
     <Collection.CreateFrame>
-      <Flex.Box x align="center" gap="medium">
-        <Input.Item
-          showLabel={false}
-          showHelpText={false}
-          helpText={error}
-          status={error == null ? undefined : "error"}
-        >
-          <Input.Text
-            value={name}
-            onChange={setName}
-            placeholder="Enumeration name"
-            aria-label="Enumeration name"
-            autoFocus
-            grow
-            onKeyDown={onKeyDown}
-          />
-        </Input.Item>
-        <Collection.CreateActions onSave={handleSave} status={variant} />
-      </Flex.Box>
+      <Form.Form<typeof Enumeration.createFormSchema> {...form}>
+        <Flex.Box x align="center" gap="medium">
+          <Form.Field path={path.name} showLabel={false} showHelpText={false}>
+            {(p) => (
+              <Input.Text
+                placeholder="Enumeration name"
+                aria-label="Enumeration name"
+                autoFocus
+                grow
+                onKeyDown={onKeyDown}
+                {...p}
+              />
+            )}
+          </Form.Field>
+          <Collection.CreateActions onSave={handleSave} status={variant} />
+        </Flex.Box>
+      </Form.Form>
     </Collection.CreateFrame>
   );
 };

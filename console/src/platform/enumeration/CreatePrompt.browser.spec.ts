@@ -87,16 +87,13 @@ describe("Enumeration.CreatePromptProvider", () => {
     ]);
   });
 
-  it("should show an error for a name that another enumeration has in any case", async () => {
+  it("should show the Core's refusal of a taken name at the name field", async () => {
     const existing = await client.enumerations.create({ name: `Pump ${id.create()}` });
-    const { result } = await openPrompt({
-      name: existing.name.toUpperCase(),
-      entries: [],
-    });
+    const { result } = await openPrompt({ name: existing.name, entries: [] });
     const field = await nameField();
     fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
     expect(
-      await screen.findByText(`An enumeration named "${existing.name}" already exists`),
+      await screen.findByText(`An enumeration named ${existing.name} already exists`),
     ).toBeTruthy();
     const name = `Pump ${id.create()}`;
     fireEvent.change(field, { target: { value: name } });
@@ -104,6 +101,24 @@ describe("Enumeration.CreatePromptProvider", () => {
     const key = await result;
     if (key == null) throw new Error("expected the key of the new enumeration");
     expect((await client.enumerations.retrieve(key)).name).toBe(name);
+  });
+
+  it("should refuse a name that an enumeration in a project has", async () => {
+    const { key: project } = await client.projects.create({
+      name: `Stand ${id.create()}`,
+    });
+    const { name } = await client.enumerations.create({
+      name: `Pump ${id.create()}`,
+      project,
+    });
+    await openPrompt({ name, entries: [] });
+    await nameField();
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    expect(
+      await screen.findByText(
+        `An enumeration named ${name} already exists in a project`,
+      ),
+    ).toBeTruthy();
   });
 
   it("should ask before an Escape drops a typed entry", async () => {
