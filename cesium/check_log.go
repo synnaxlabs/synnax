@@ -232,27 +232,8 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		return false, nil
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case errors.Is(err, errStopped):
-		return false, err
-	case errors.Is(err, state.ErrStale):
-		c.l.Debug(staleCheck, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, ErrPartReadFailed):
-		// The orphan pass of a later open reads the part again.
-		c.l.Warn(unreadPart, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, place.ErrCorrupt):
-		c.l.Error(failedRead, append(fields, zap.Error(err))...)
-		c.e.errorHandler(errors.Wrapf(
-			err,
-			"segment %d of channel %d failed its block reads and stays unchecked",
-			t.seg,
-			t.key,
-		))
-		return false, nil
 	case err != nil:
-		c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
-		return false, c.fatal(err)
+		return false, c.readFailed(t, err, fields)
 	}
 	if c.sg.rise != nil && len(c.sg.rise.bad()) > 0 {
 		err = c.cut(ctx, t.key, c.sg.rise.bad())
@@ -272,6 +253,34 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	}
 	c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
 	return false, c.fatal(err)
+}
+
+// readFailed logs err, a failure to read t, with fields. It returns err when err must
+// end the pass, and nil when the pass goes on without t.
+func (c *checker) readFailed(t target, err error, fields []zap.Field) error {
+	if errors.Is(err, errStopped) {
+		return err
+	}
+	fields = append(fields, zap.Error(err))
+	switch {
+	case errors.Is(err, state.ErrStale):
+		c.l.Debug(staleCheck, fields...)
+	case errors.Is(err, ErrPartReadFailed):
+		// The orphan pass of a later open reads the part again.
+		c.l.Warn(unreadPart, fields...)
+	case errors.Is(err, place.ErrCorrupt):
+		c.l.Error(failedRead, fields...)
+		c.e.errorHandler(errors.Wrapf(
+			err,
+			"segment %d of channel %d failed its block reads and stays unchecked",
+			t.seg,
+			t.key,
+		))
+	default:
+		c.l.Warn("check of a segment failed", fields...)
+		return c.fatal(err)
+	}
+	return nil
 }
 
 // fatal returns err when the state failed, and nil otherwise.
