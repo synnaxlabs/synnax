@@ -15,15 +15,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
-	"github.com/synnaxlabs/synnax/pkg/api/access/role"
+	apipolicy "github.com/synnaxlabs/synnax/pkg/api/access/policy"
+	apirole "github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbacpolicy "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	rbacrole "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -203,13 +203,13 @@ var _ = Describe("A narrowed session", func() {
 				return apiuser.DeleteRequest{Keys: []user.Key{other.Key}}
 			}),
 			Entry("a new role", "/access/role/create", func() any {
-				return role.CreateRequest{Roles: []rbacrole.Role{{Name: "wider"}}}
+				return apirole.CreateRequest{Roles: []role.Role{{Name: "wider"}}}
 			}),
 			Entry("the delete of a role", "/access/role/delete", func() any {
-				return role.DeleteRequest{Keys: []rbacrole.Key{other.Role}}
+				return apirole.DeleteRequest{Keys: []role.Key{other.Role}}
 			}),
 			Entry("a new policy", "/access/policy/create", func() any {
-				return policy.CreateRequest{Policies: []rbacpolicy.Policy{{
+				return apipolicy.CreateRequest{Policies: []policy.Policy{{
 					Name:    "wider",
 					Role:    other.Role,
 					Objects: []resource.ID{{Type: resource.TypeChannel}},
@@ -219,7 +219,7 @@ var _ = Describe("A narrowed session", func() {
 		)
 
 		It("Should be refused the delete of a policy", func(ctx SpecContext) {
-			p := rbacpolicy.Policy{
+			p := policy.Policy{
 				Name:    uuid.New().String(),
 				Role:    other.Role,
 				Objects: []resource.ID{{Type: resource.TypeChannel}},
@@ -228,8 +228,8 @@ var _ = Describe("A narrowed session", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.RBAC.Policy.NewWriter(tx, false).Create(ctx, &p)
 			})).To(Succeed())
-			Expect(post(token, "/api/v1/access/policy/delete", policy.DeleteRequest{
-				Keys: []rbacpolicy.Key{p.Key},
+			Expect(post(token, "/api/v1/access/policy/delete", apipolicy.DeleteRequest{
+				Keys: []policy.Key{p.Key},
 			}, nil)).To(MatchError(access.ErrDenied))
 		})
 
