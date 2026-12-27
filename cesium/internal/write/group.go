@@ -66,13 +66,10 @@ type logWriter struct {
 	room telem.TimeStamp
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
-	// skip is the predicate of the running Write, which skipHeldKeys calls.
-	skip func(channel.Key) bool
 	// in is the part of the frame of the running Write that w checked.
 	in logFrame
-	// skipHeldKeys is heldOrSkipped, bound at open so that a Write allocates nothing
-	// for it.
-	skipHeldKeys func(channel.Key) bool
+	// skips holds the skip predicate of the running call of the Writer that holds w.
+	skips *skips
 	// stamps finds the stored stamps of the samples of a writer that does not write its
 	// clock, and is nil for a writer that does. plan is the placement of its checked
 	// frame.
@@ -186,9 +183,6 @@ type logWriter struct {
 
 // logFrame is what a logWriter read from its part of a frame before it writes it.
 type logFrame struct {
-	// skip is the predicate of the write, which also skips each key of the writer that
-	// another writer claims.
-	skip func(channel.Key) bool
 	// n is the number of samples of each series, or zero with no series to write.
 	n int64
 	// first and last are the stamps at the ends of the clock series, and step is the
@@ -278,6 +272,7 @@ func (ws *Writers) openLogWriters(
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
 	lock, due := new(writerLock), make(chan struct{}, 1)
+	held := &skips{guard: ws.Guard}
 	clocks := sync.OnceValues(func() (set.Set[channel.Key], error) {
 		return clocksOfOthers(ws.E, groups)
 	})
@@ -293,7 +288,8 @@ func (ws *Writers) openLogWriters(
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
 		writers[i] = opens[i].w
-		writers[i].syncClock, writers[i].lock, writers[i].due = g.SyncClock, lock, due
+		writers[i].syncClock, writers[i].skips = g.SyncClock, held
+		writers[i].lock, writers[i].due = lock, due
 		picks = picks || cfg.Clock == 0
 	}
 	if err := sharedClock(groups, writers); err != nil {
@@ -428,7 +424,6 @@ func (ws *Writers) newLogGroup(
 		fresh:      true,
 		started:    !cfg.Start.IsZero(),
 	}
-	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := readLogChannels(ws.E, w, cfg, i, source, clocks)
 	if err != nil {
 		return logGroup{}, err
@@ -838,7 +833,7 @@ func boolOrder(b bool) int {
 func (w *logWriter) check(fr channel.Frame) error {
 	w.excluded = w.excluded[:0]
 	w.frames++
-	in := logFrame{skip: w.in.skip}
+	var in logFrame
 	clock, n, err := w.validate(fr)
 	if err != nil {
 		return err
@@ -846,7 +841,7 @@ func (w *logWriter) check(fr channel.Frame) error {
 	in.n, in.times = n, clock
 	in.taking = n > 0 && w.clockKey != nil && w.clockKey.frame == w.frames
 	if n > 0 && (w.stamps == nil || in.taking) {
-		if in.skip != nil && in.skip(w.clock) {
+		if w.skips.holds(w, w.clock) {
 			in.held, in.taking = true, false
 		} else if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
 			return err
@@ -912,7 +907,7 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 		return err
 	}
 	if w.number != 0 {
-		refused, err := w.endStretch(ctx, w.in.skip, nil)
+		refused, err := w.endStretch(ctx, w.skips, nil)
 		if err != nil {
 			return err
 		}
@@ -950,7 +945,7 @@ func (w *logWriter) writeKeys(
 	ctx context.Context,
 	fr channel.Frame,
 ) (channel.Frame, bool, error) {
-	skip, n, first, last := w.in.skip, w.in.n, w.in.first, w.in.last
+	n, first, last := w.in.n, w.in.first, w.in.last
 	if n == 0 {
 		return fr, false, nil
 	}
@@ -958,9 +953,9 @@ func (w *logWriter) writeKeys(
 		return w.excludeHeld(fr), true, nil
 	}
 	if w.stamps != nil {
-		return w.writeData(ctx, fr, skip)
+		return w.writeData(ctx, fr)
 	}
-	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
+	if refused, err := w.stretch(ctx, n, first); err != nil || refused {
 		return fr, refused, err
 	}
 	alignment := telem.NewAlignment(w.number, w.next)
@@ -970,7 +965,7 @@ func (w *logWriter) writeKeys(
 		if !ok || fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		if k != w.clock && skip != nil && skip(k) {
+		if k != w.clock && w.skips.holds(w, k) {
 			lk.closeRange()
 			w.excluded = append(w.excluded, k)
 			continue
@@ -1071,10 +1066,9 @@ func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,
 	first telem.TimeStamp,
-	skip func(channel.Key) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
-		if refused, err := w.endStretch(ctx, skip, nil); err != nil || refused {
+		if refused, err := w.endStretch(ctx, w.skips, nil); err != nil || refused {
 			return refused, err
 		}
 	}
@@ -1490,7 +1484,7 @@ func (w *logWriter) putBack() {
 // sends on due, and the next sync logs the records.
 func (w *logWriter) commit(
 	ctx context.Context,
-	skip func(channel.Key) bool,
+	skip *skips,
 ) (telem.TimeStamp, bool, error) {
 	held, committed, err := w.commitVisible(ctx, skip)
 	if err != nil {
@@ -1533,14 +1527,14 @@ func (w *logWriter) signalDue() {
 // samples, and whether it committed any.
 func (w *logWriter) commitVisible(
 	ctx context.Context,
-	skip func(channel.Key) bool,
+	skip *skips,
 ) (held, committed bool, err error) {
 	// clock is nil for a writer that does not write its clock.
 	var clock *logKey
 	if w.stamps == nil {
 		clock = w.keys[0]
 	}
-	if clock != nil && skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
+	if clock != nil && len(clock.ranges) > 0 && skip.holds(w, w.clock) {
 		return true, false, nil
 	}
 	held = w.fillBatch(clock, skip)
@@ -1607,13 +1601,13 @@ func (w *logWriter) commitBatch(ctx context.Context) error {
 // fillBatch sets batch to the keys with samples that skip does not hold, and closes the
 // open range of each. It does not ask skip for clock. It returns true when skip holds a
 // key with samples.
-func (w *logWriter) fillBatch(clock *logKey, skip func(channel.Key) bool) bool {
+func (w *logWriter) fillBatch(clock *logKey, skip *skips) bool {
 	w.batch, w.withheld = w.batch[:0], w.withheld[:0]
 	for _, lk := range w.keys {
 		if len(lk.ranges) == 0 {
 			continue
 		}
-		if lk != clock && skip != nil && skip(lk.ch.Key) {
+		if lk != clock && skip.holds(w, lk.ch.Key) {
 			w.withheld = append(w.withheld, lk.ch.Key)
 			continue
 		}
@@ -1930,7 +1924,7 @@ type keyedHandle struct {
 // returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
-	skip, keep func(channel.Key) bool,
+	skip, keep *skips,
 ) (bool, error) {
 	w.writeSkipped = false
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
@@ -1939,8 +1933,8 @@ func (w *logWriter) endStretch(
 	if w.stamps != nil {
 		return false, nil
 	}
-	if keep != nil && slices.ContainsFunc(w.keys, func(lk *logKey) bool {
-		return keep(lk.ch.Key)
+	if slices.ContainsFunc(w.keys, func(lk *logKey) bool {
+		return keep.asked(w, lk.ch.Key)
 	}) {
 		return true, nil
 	}
@@ -2021,17 +2015,11 @@ func (w *logWriter) readUnclaimed() {
 	}
 }
 
-// skipHeld claims each key of fr that no writer claims any more, with its open segment,
-// unless skip skips it. It returns the refusal of the first key that another writer
-// claims and that skip does not skip, the clock included. Otherwise it keeps, for the
-// rest of the write, a skip that skips each key of w that another writer claims, and
-// asks skip for the others. It asks skip once for each key that w does not claim.
-func (w *logWriter) skipHeld(
-	ctx context.Context,
-	fr channel.Frame,
-	skip func(channel.Key) bool,
-) error {
-	w.in.skip = skip
+// claimWanted claims each key of fr that no writer claims any more, with its open
+// segment, unless the write skips it. It returns the refusal of the first key that
+// another writer claims and that the write does not skip, the clock included. It asks
+// skip once for each key that w does not claim.
+func (w *logWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
 	if w.unclaimed == 0 && w.clockKey == nil {
 		return nil
 	}
@@ -2041,36 +2029,27 @@ func (w *logWriter) skipHeld(
 			continue
 		}
 		if k == w.clock && w.clockKey != nil {
-			if err := w.checkClockFree(fr.RawSeriesAt(i), skip); err != nil {
+			if err := w.checkClockFree(fr.RawSeriesAt(i)); err != nil {
 				return err
 			}
 			continue
 		}
-		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil &&
-			(skip == nil || !skip(k)) {
+		if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil && !w.skips.asked(w, k) {
 			w.wanted = append(w.wanted, k)
 		}
 	}
-	if len(w.wanted) > 0 {
-		if err := w.claimFree(ctx); err != nil {
-			return err
-		}
+	if len(w.wanted) == 0 {
+		return nil
 	}
-	if w.unclaimed > 0 {
-		w.skip, w.in.skip = skip, w.skipHeldKeys
-	}
-	return nil
+	return w.claimFree(ctx)
 }
 
 // checkClockFree returns the refusal of a take of the clock, with the stamps of s,
-// while another writer claims the clock, unless skip skips the clock.
-func (w *logWriter) checkClockFree(
-	s telem.Series,
-	skip func(channel.Key) bool,
-) error {
+// while another writer claims the clock, unless the write skips the clock.
+func (w *logWriter) checkClockFree(s telem.Series) error {
 	// The check of the frame refuses a bad series.
 	valid := w.clockKey.ch.ValidateSeries(s) == nil
-	if w.unstored || !valid || s.Len() == 0 || (skip != nil && skip(w.clock)) {
+	if w.unstored || !valid || s.Len() == 0 || w.skips.asked(w, w.clock) {
 		return nil
 	}
 	held, err := w.st.ClockHeld(s.ValueAt[telem.TimeStamp](0))
@@ -2107,15 +2086,6 @@ func (w *logWriter) claimFree(ctx context.Context) error {
 // errTakeOver marks the error of a takeover of the open segments of claimed keys, which
 // breaks the writer.
 var errTakeOver = errors.New("the takeover of an open segment failed")
-
-// heldOrSkipped reports whether another writer claims k, or the skip of the running
-// Write skips it.
-func (w *logWriter) heldOrSkipped(k channel.Key) bool {
-	if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
-		return true
-	}
-	return w.skip != nil && w.skip(k)
-}
 
 // dropKept takes the stretch that the clock kept when w holds the clock and has not
 // written, so no write goes on with it.

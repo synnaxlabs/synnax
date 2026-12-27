@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -30,9 +29,9 @@ const (
 
 // adaptive is the state of a group whose frames can hold some of its keys.
 type adaptive struct {
-	// clock is the clock of the group, and declared the clock of the group that the
-	// open declared, or zero for that group itself.
-	clock, declared channel.Key
+	// declared is the clock of the group that the open declared, or zero for that group
+	// itself.
+	declared channel.Key
 	// moves is false for a group that moves no key: one of a bounded or an unstored
 	// writer.
 	moves bool
@@ -43,18 +42,7 @@ type adaptive struct {
 	// cut is true when the running write skipped each key of the group with samples in
 	// its frame.
 	cut bool
-	// skip is the predicate of the current call. While memo is true, call keeps the
-	// answers of skip in answers, which a declared group shares with the groups that
-	// moves made from it, so that a Write asks skip once for each key.
-	skip    func(channel.Key) bool
-	memo    bool
-	answers *answers
-	// ask is call, bound at open so that a call allocates nothing for it.
-	ask func(channel.Key) bool
 }
-
-// answers holds the keys that skip was asked for, and the ones it skipped.
-type answers struct{ asked, skipped set.Set[channel.Key] }
 
 // pauses is the pause count of one key in its open segment. A key pauses at a frame
 // that holds it when its last sample does not end at the next alignment of its group,
@@ -78,42 +66,13 @@ func (p *pauses) count(write int) int {
 	return p.n
 }
 
-func newAdaptive(
-	clock, declared channel.Key,
-	moves bool,
-	holder any,
-	answers *answers,
-) *adaptive {
-	a := &adaptive{
-		clock:    clock,
+func newAdaptive(declared channel.Key, moves bool, holder any) *adaptive {
+	return &adaptive{
 		declared: declared,
 		moves:    moves,
 		holder:   holder,
 		pauses:   make(map[channel.Key]*pauses),
-		answers:  answers,
 	}
-	a.ask = a.call
-	return a
-}
-
-// call asks skip for k, and for the clock of the declared group in place of the clock
-// of a group that a move made.
-func (a *adaptive) call(k channel.Key) bool {
-	if k == a.clock && a.declared != 0 {
-		k = a.declared
-	}
-	if !a.memo {
-		return a.skip(k)
-	}
-	if a.answers.asked.Contains(k) {
-		return a.answers.skipped.Contains(k)
-	}
-	a.answers.asked.Add(k)
-	if !a.skip(k) {
-		return false
-	}
-	a.answers.skipped.Add(k)
-	return true
 }
 
 // load starts the pause count of each of keys at the pauses in the open segment that
@@ -206,52 +165,29 @@ func (a *adaptive) present(
 // moved returns true for a group that a pause move made.
 func (w *logWriter) moved() bool { return w.adapt != nil && w.adapt.declared != 0 }
 
-// skipFor returns the predicate that w uses for skip: for an adaptive group, one that
-// keeps the answers of skip while memo is true, and that asks skip for the clock of the
-// declared group in place of the clock of a group that a move made.
-func (w *logWriter) skipFor(
-	skip func(channel.Key) bool,
-	memo bool,
-) func(channel.Key) bool {
-	a := w.adapt
-	if a == nil || skip == nil || (!memo && !w.moved()) {
-		return skip
-	}
-	a.skip, a.memo = skip, memo
-	return a.ask
-}
-
 // lands returns true when the checked frame holds a series of lk that w writes.
 func (w *logWriter) lands(lk *logKey) bool {
-	return lk.frame == w.frames && (w.in.skip == nil || !w.in.skip(lk.ch.Key))
+	return lk.frame == w.frames && !w.skips.holds(w, lk.ch.Key)
 }
 
 // adaptFrame asks skip once for each series of fr of a key of an adaptive group, and
 // leaves out each one that skip skips. It then adds the stamps of each group that a
 // move made, when fr holds one of its keys. It returns true when it left out a series.
-func (w *Writer) adaptFrame(
-	fr channel.Frame,
-	skip func(channel.Key) bool,
-) (channel.Frame, bool) {
+func (w *Writer) adaptFrame(fr channel.Frame) (channel.Frame, bool) {
 	adapts := false
 	for _, g := range w.groups {
 		if g.adapt == nil {
 			continue
 		}
 		g.adapt.cut = false
-		if !g.moved() {
-			adapts = true
-			clear(g.adapt.answers.asked)
-			clear(g.adapt.answers.skipped)
-		}
+		adapts = true
 	}
 	if !adapts {
 		return fr, false
 	}
 	w.excluded = w.excluded[:0]
 	for _, g := range w.groups {
-		ask := g.skipFor(skip, true)
-		if g.adapt == nil || ask == nil {
+		if g.adapt == nil || w.skips.ask == nil {
 			continue
 		}
 		lost, kept := false, false
@@ -260,7 +196,7 @@ func (w *Writer) adaptFrame(
 			if !ok || k == g.clock || fr.ShouldExcludeRaw(i) {
 				continue
 			}
-			if !ask(k) {
+			if !w.skips.asked(g, k) {
 				kept = true
 				continue
 			}
@@ -515,10 +451,10 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		started:    w.started,
 		syncClock:  w.syncClock,
 		lock:       w.lock,
+		skips:      w.skips,
 		due:        w.due,
 		skipsLate:  w.skipsLate,
 	}
-	p.skipHeldKeys = p.heldOrSkipped
 	cfg := state.WriterConfig{
 		Keys:       make([]state.WriterKey, 0, len(keys)+1),
 		Start:      first,
@@ -551,13 +487,7 @@ func (w *Writer) openPause(
 		return err
 	}
 	p := opens[i].w
-	p.adapt = newAdaptive(
-		p.clock,
-		src.named(),
-		true,
-		src.adapt.holder,
-		src.adapt.answers,
-	)
+	p.adapt = newAdaptive(src.named(), true, src.adapt.holder)
 	if opens[i].cfg.Continuing {
 		return nil
 	}
@@ -656,16 +586,8 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 			continue
 		}
 		lw := w.groups[i]
-		lw.adapt = newAdaptive(
-			lw.clock,
-			0,
-			moves,
-			cfg.Holder,
-			&answers{
-				asked:   make(set.Set[channel.Key]),
-				skipped: make(set.Set[channel.Key]),
-			},
-		)
+		lw.adapt = newAdaptive(0, moves, cfg.Holder)
+		w.skips.answers = make(map[channel.Key]bool)
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
 				err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))

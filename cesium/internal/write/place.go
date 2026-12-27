@@ -429,14 +429,13 @@ func (w *logWriter) dropPlan() {
 func (w *logWriter) writeData(
 	ctx context.Context,
 	fr channel.Frame,
-	skip func(channel.Key) bool,
 ) (channel.Frame, bool, error) {
 	defer w.dropPlan()
 	if w.stamps.source != 0 {
 		// Each piece brings its times below, under the clock of its samples.
 		fr = fr.ExcludeKeys([]channel.Key{w.stamps.times.ch.Key})
 	}
-	keys, whole := fr.RawKeys(), w.cut(fr, skip)
+	keys, whole := fr.RawKeys(), w.cut(fr)
 	wrote := slices.ContainsFunc(w.cuts, func(at int) bool { return at >= 0 })
 	if !wrote {
 		if w.stamps.source == 0 {
@@ -488,7 +487,7 @@ func (w *logWriter) writeData(
 // cut sets cuts to 0 for each series of fr that the writer writes, and to -1 for the
 // others and for the keys for which skip returns true, which it excludes and whose open
 // range it closes. It returns the series of fr.
-func (w *logWriter) cut(fr channel.Frame, skip func(channel.Key) bool) []telem.Series {
+func (w *logWriter) cut(fr channel.Frame) []telem.Series {
 	w.cuts, w.whole = w.cuts[:0], w.whole[:0]
 	for i, k := range fr.RawKeys() {
 		w.whole = append(w.whole, fr.RawSeriesAt(i))
@@ -496,7 +495,7 @@ func (w *logWriter) cut(fr channel.Frame, skip func(channel.Key) bool) []telem.S
 		switch {
 		case !ok || fr.ShouldExcludeRaw(i):
 			w.cuts = append(w.cuts, -1)
-		case skip != nil && skip(k):
+		case w.skips.holds(w, k):
 			lk.closeRange()
 			w.excluded = append(w.excluded, k)
 			w.cuts = append(w.cuts, -1)
