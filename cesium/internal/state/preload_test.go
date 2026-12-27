@@ -188,7 +188,7 @@ var _ = Describe("Preloads", func() {
 		failed = errors.New("part read failed")
 		Expect(s.OpenWriter(context.Background(), writer(20))).Error().
 			To(MatchError(failed))
-		Expect(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25)).Error().
+		Expect(beginDelete(s, []uint32{6}, s.Drops(), 15, 25)).Error().
 			To(MatchError(failed))
 	})
 
@@ -227,7 +227,7 @@ var _ = Describe("Preloads", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(1, false, 42)))
 		Expect(w.Close()).To(Succeed())
 		Expect(s.Channel(42)).To(BeNil())
-		d := MustSucceed(s.BeginDelete([]uint32{42}, s.Drops(), 0, telem.TimeStampMax))
+		d := MustSucceed(beginDelete(s, []uint32{42}, s.Drops(), 0, telem.TimeStampMax))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -235,7 +235,7 @@ var _ = Describe("Preloads", func() {
 	It("Should find the ends of a delete in the preloaded records", func() {
 		records[6] = []state.Segment{six}
 		after = func() { parted(6) }
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		whole := state.Needs{
 			Keys: []uint32{6}, Users: []uint32{6}, First: 15, Last: 24,
 		}
@@ -249,7 +249,7 @@ var _ = Describe("Preloads", func() {
 		Expect(d.Ends[0].Right.Segment.ID).To(Equal(uint64(3)))
 		Expect(d.Release()).To(Succeed())
 		records[6] = nil
-		d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d = MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -639,7 +639,7 @@ var _ = Describe("Preloads", func() {
 			"once the delete ends", func(ctx SpecContext) {
 			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 			to := target(ctx, 50, nil, 6)
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()
