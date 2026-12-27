@@ -354,6 +354,37 @@ func boundsFrom(start float64) telem.TimeRange {
 		Range(telem.TimeRangeMax.End)
 }
 
+// readAll reads what keys hold in bounds from storage in one step, and returns the sum
+// of the lengths of its frames.
+func readAll(ctx context.Context, keys channel.Keys, bounds telem.TimeRange) int {
+	GinkgoHelper()
+	client, done := serve(ctx, apiSvc.Iterate)
+	Expect(client.Send(apiframer.IteratorRequest{
+		Keys: keys, Bounds: bounds,
+	})).To(Succeed())
+	Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+	samples := 0
+	do := func(req apiframer.IteratorRequest) bool {
+		Expect(client.Send(req)).To(Succeed())
+		for {
+			res := MustSucceed(client.Receive())
+			if res.Variant == apiframer.IteratorResponseVariantAck {
+				return res.Ack
+			}
+			samples += int(res.Frame.Len())
+		}
+	}
+	do(apiframer.IteratorRequest{Command: apiframer.IteratorCommandSeekFirst})
+	for do(apiframer.IteratorRequest{
+		Command: apiframer.IteratorCommandNext, Span: telem.TimeSpanMax,
+	}) {
+		continue
+	}
+	Expect(client.CloseSend()).To(Succeed())
+	Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+	return samples
+}
+
 var _ = Describe("Proof 3: samples", func() {
 	writer := func(keys ...channel.Key) apiframer.WriterConfig {
 		return apiframer.WriterConfig{
@@ -705,6 +736,38 @@ var _ = Describe("Proof 3: samples", func() {
 		})
 	})
 
+	It("the cost of one read of 1,000 calculated channels, by its length", func(
+		ctx SpecContext,
+	) {
+		in := createStored(ctx, telem.Float64T)
+		outs := make(channel.Keys, 1000)
+		for i := range outs {
+			outs[i] = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + in.Name + " * 2",
+			})).Key()
+		}
+		stamps := make([]float64, 300*100)
+		for i := range stamps {
+			stamps[i] = 1000 + float64(i)/100
+		}
+		w := MustSucceed(openAPIWriter(ctx, apiSvc, writer(in.Key())))
+		w.write(stamps...)
+		MustSucceed(w.commit())
+		Expect(w.end()).To(Succeed())
+		for _, seconds := range []int64{1, 10, 60, 300} {
+			for range 3 {
+				before, start := cpuTime(), time.Now()
+				samples := readAll(ctx, outs, telem.TimeStamp(1000*telem.SecondTS).
+					SpanRange(telem.TimeSpan(seconds)*telem.Second))
+				GinkgoWriter.Printf(
+					"RESULT %v s of data in one read: %v of CPU, %v, length %d\n",
+					seconds, cpuTime()-before, time.Since(start), samples,
+				)
+			}
+		}
+	})
+
 	It("the cost of 1,000 calculated channels, read once a second and live", func(
 		ctx SpecContext,
 	) {
@@ -751,30 +814,7 @@ var _ = Describe("Proof 3: samples", func() {
 				return len(storedSeconds(ctx, apiSvc, in.Key(), boundsFrom(from), 1))
 			}).Should(Equal(100))
 			start := time.Now()
-			client, done := serve(ctx, apiSvc.Iterate)
-			Expect(client.Send(apiframer.IteratorRequest{
-				Keys: outs, Bounds: boundsFrom(from),
-			})).To(Succeed())
-			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-			samples := 0
-			do := func(req apiframer.IteratorRequest) bool {
-				Expect(client.Send(req)).To(Succeed())
-				for {
-					res := MustSucceed(client.Receive())
-					if res.Variant == apiframer.IteratorResponseVariantAck {
-						return res.Ack
-					}
-					samples += int(res.Frame.Len())
-				}
-			}
-			do(apiframer.IteratorRequest{Command: apiframer.IteratorCommandSeekFirst})
-			for do(apiframer.IteratorRequest{
-				Command: apiframer.IteratorCommandNext, Span: telem.TimeSpanMax,
-			}) {
-				continue
-			}
-			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			samples := readAll(ctx, outs, boundsFrom(from))
 			GinkgoWriter.Printf(
 				"  one read: %v, length %d\n",
 				time.Since(start),
