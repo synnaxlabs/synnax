@@ -186,3 +186,6 @@ export const BaseList = <E extends record.Keyed<string>>({
     </Term>
   );
 };
+
+/** The contexts of this module, for a part that another place in the tree draws. */
+export const CONTEXTS = [Term];

@@ -121,7 +121,7 @@ export const Row = ({
           {children}
         </Flex.Box>
       )}
-      <Linked.Tag />
+      <Linked.Tag end />
     </Palette.ListItem>
   );
 };

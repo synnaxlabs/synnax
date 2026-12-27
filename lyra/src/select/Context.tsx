@@ -11,6 +11,16 @@ import { destructor, type record } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { context } from "@/context";
+import { RegistryContext } from "@/select/registry";
+import {
+  ButtonsContext,
+  ClosedContext,
+  InlineContext,
+  KeyboardContext,
+  ListContext,
+  ShownContext,
+  ViewingContext,
+} from "@/select/scope";
 import { Store } from "@/store";
 
 type Value<K extends record.Key = record.Key> = Store.MembershipValue<K>;
@@ -197,3 +207,22 @@ export const useSelected = <K extends record.Key = record.Key>(): K[] =>
 
 /** useClear returns a callback that clears the enclosing selection. */
 export const useClear = (): (() => void) => Members.useContext().clear;
+
+/** The contexts of this module, for a part that another place in the tree draws. */
+export const CONTEXTS = [
+  Members.base,
+  Hover.base,
+  Focus.base,
+  Head.base,
+  Sole.base,
+  ReselectNoop,
+  SetHover,
+  RegistryContext,
+  ClosedContext,
+  InlineContext,
+  ShownContext,
+  ViewingContext,
+  ListContext,
+  ButtonsContext,
+  KeyboardContext,
+];

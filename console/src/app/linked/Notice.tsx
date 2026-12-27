@@ -31,7 +31,7 @@ export const LostLink = (): ReactElement | null => {
         <Icon.Disconnect />
         The link to {name} is lost
       </Text.Text>
-      <Text.Text color={9} grow overflow="fade">
+      <Text.Text color={9} overflow="fade">
         {`Values are from ${lostAt.toString("time", "local")} or before. Commands do not reach ${name}.`}
       </Text.Text>
       <Connection.Retry variant="outlined" size="small" />

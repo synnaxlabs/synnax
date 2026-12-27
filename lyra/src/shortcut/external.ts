@@ -11,6 +11,7 @@ export {
   Area,
   type AreaProps,
   type Condition,
+  CONTEXTS,
   useCommand,
   type UseCommandOptions,
   useKeysActive,

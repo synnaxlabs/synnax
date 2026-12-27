@@ -9,6 +9,7 @@
 
 import { Provider } from "@synnaxlabs/drift/react";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Color, Control, Staleness, Synnax, Telem } from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
@@ -36,16 +37,30 @@ interface ScopeProps extends PropsWithChildren {
 export const Scope = ({ core, children }: ScopeProps): ReactElement => (
   <Session.Linked.CoreContext value={core.key}>
     <Haul.Scope name={core.key}>
-      {Session.Linked.isHome(core.key) ? (
-        <Published>{children}</Published>
-      ) : (
-        <OtherScope core={core}>
+      <Status.AdderScope change={nameStatus(core.key)}>
+        {Session.Linked.isHome(core.key) ? (
           <Published>{children}</Published>
-        </OtherScope>
-      )}
+        ) : (
+          <OtherScope core={core}>
+            <Published>{children}</Published>
+          </OtherScope>
+        )}
+      </Status.AdderScope>
     </Haul.Scope>
   </Session.Linked.CoreContext>
 );
+
+// Both Cores add statuses with the same keys, such as the one of their connection.
+const nameStatus =
+  (core: string) =>
+  (spec: Status.Crude): Status.Crude => {
+    const on = Session.Linked.nameOf(core);
+    const { key, name } = spec;
+    let named = `${name} on ${on}`;
+    if (name == null || name === "") named = on;
+    else if (name === "Connection") named = `Link to ${on}`;
+    return { ...spec, name: named, key: key == null ? undefined : `${core}:${key}` };
+  };
 
 const Published = ({ children }: PropsWithChildren): ReactElement => {
   const key = Session.Linked.useKey();
@@ -53,7 +68,7 @@ const Published = ({ children }: PropsWithChildren): ReactElement => {
   useEffect(() => Session.Linked.setVariant(key, variant), [key, variant]);
   return (
     <>
-      <Linked.Publish />
+      <Linked.Slots />
       {children}
     </>
   );

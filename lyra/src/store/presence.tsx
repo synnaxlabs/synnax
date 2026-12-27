@@ -9,6 +9,7 @@
 
 import { destructor, type record } from "@synnaxlabs/x";
 import {
+  type Context as ReactContext,
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
@@ -43,6 +44,8 @@ export interface Presence<K extends record.Key = record.Key> {
    * notifies only the previous and next holders, so at most two items re-render.
    */
   Context: (props: PresenceProps<K>) => ReactElement;
+  /** The React context under {@link Context}, for a part drawn elsewhere. */
+  base: ReactContext<unknown>;
   useContext: () => ContextValue<K>;
   /**
    * useIsPresent subscribes a single keyed item to the enclosing Provider, re-rendering
@@ -102,5 +105,11 @@ export const createPresence = (name: string): Presence => {
     return useSyncExternalStore(subscribe, getPresent, getPresent);
   };
 
-  return { Context, useContext, useIsPresent, usePresent };
+  return {
+    base: BaseContext as unknown as ReactContext<unknown>,
+    Context,
+    useContext,
+    useIsPresent,
+    usePresent,
+  };
 };

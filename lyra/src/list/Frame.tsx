@@ -32,7 +32,12 @@ import {
 import { Component } from "@/component";
 import { context } from "@/context";
 import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
-import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
+import {
+  type Elements,
+  ElementsContext,
+  ItemsContext,
+  ScrollContext,
+} from "@/list/scope";
 import { scrollBehavior } from "@/util";
 
 /** Function interface for getting items from a list by key(s). */
@@ -635,3 +640,12 @@ export const BaseFrame = <
  * </List.Frame>
  */
 export const Frame = Component.memo(BaseFrame);
+
+/** The contexts of this module, for a part that another place in the tree draws. */
+export const CONTEXTS = [
+  DataContext,
+  UtilContext,
+  ElementsContext,
+  ItemsContext,
+  ScrollContext,
+];

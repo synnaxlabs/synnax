@@ -400,9 +400,6 @@ const [ForeignContext, useForeignContext] = context.create<DraggingState | null>
   displayName: "Haul.ForeignContext",
 });
 
-/** The contexts of this module, for a bridge to another place in the React tree. */
-export const CONTEXTS = [Context, StateContext, ForeignContext];
-
 /** Props for {@link Scope}. */
 export interface ScopeProps extends PropsWithChildren {
   /** Names the scope. Two scopes with one name are one scope. */

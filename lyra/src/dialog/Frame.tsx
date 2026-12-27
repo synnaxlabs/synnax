@@ -562,3 +562,6 @@ export const Frame = ({
   );
 };
 Frame.displayName = "Dialog.Frame";
+
+/** The contexts of this module, for a part that another place in the tree draws. */
+export const CONTEXTS = [Context, InternalContext];

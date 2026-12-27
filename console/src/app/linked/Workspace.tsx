@@ -66,10 +66,12 @@ const Panels = (): ReactElement => {
         lostAt != null && CSS.BM("core-panels", "lost"),
       )}
     >
+      <div className={CSS.BE("core-panels", "body")}>
+        <Ready fallback={<Waiting name={Session.Linked.nameOf(core)} />}>
+          <Mosaic.Mosaic />
+        </Ready>
+      </div>
       <LostLink />
-      <Ready fallback={<Waiting name={Session.Linked.nameOf(core)} />}>
-        <Mosaic.Mosaic />
-      </Ready>
       <ForeignDrag />
     </div>
   );

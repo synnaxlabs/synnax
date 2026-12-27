@@ -26,6 +26,7 @@ import { type color, errors, primitive, TimeRange, TimeSpan } from "@synnaxlabs/
 import { Fragment, type ReactElement, type ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+import { Linked } from "@/platform/linked";
 import { Palette } from "@/platform/palette";
 
 // A result can be deleted while it is highlighted, and a read can fail.
@@ -66,11 +67,14 @@ export const Detail = ({ icon, title, aside, children }: DetailProps): ReactElem
         {icon}
         {title}
       </Text.Text>
-      {aside != null && (
-        <Text.Text level="small" color={9} gap="medium">
-          {aside}
-        </Text.Text>
-      )}
+      <Flex.Box x align="center" gap="medium">
+        {aside != null && (
+          <Text.Text level="small" color={9} gap="medium">
+            {aside}
+          </Text.Text>
+        )}
+        <Linked.Tag />
+      </Flex.Box>
     </Flex.Box>
     {children != null && (
       <Flex.Box y gap="medium" className={CSS.BE("palette", "pane-body")}>

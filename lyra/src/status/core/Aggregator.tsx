@@ -21,7 +21,7 @@ import {
   type ErrorHandler,
   type Log,
 } from "@/status/core/errorHandler";
-import { create, type Status } from "@/status/core/status";
+import { create, type Crude, type Status } from "@/status/core/status";
 
 interface Received {
   status: Status;
@@ -99,6 +99,24 @@ export const Aggregator = ({
         <HandlersContext value={handlers}>{children}</HandlersContext>
       </AdderContext>
     </Context>
+  );
+};
+
+/** Props for {@link AdderScope}. */
+export interface AdderScopeProps extends PropsWithChildren {
+  /** Changes each status that the subtree adds, before the aggregator gets it. */
+  change: (spec: Crude) => Crude;
+}
+
+/** Changes each status of its subtree, such as to say where it comes from. */
+export const AdderScope = ({ change, children }: AdderScopeProps) => {
+  const parent = useAdder();
+  const add: Adder = (spec) => parent(change(spec as Crude) as typeof spec);
+  const handlers = createHandlers(add, printError);
+  return (
+    <AdderContext value={add}>
+      <HandlersContext value={handlers}>{children}</HandlersContext>
+    </AdderContext>
   );
 };
 

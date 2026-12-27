@@ -109,32 +109,32 @@ export const LinkedList = ({
     return results[core]?.subscribe?.(listener, item) ?? (() => {});
   };
   const listItem = ({ key, ...props }: Base.ItemProps<string>) => (
-    <Linked.Bridge key={key} core={split(props.itemKey)[0]}>
+    <Linked.InCore key={key} core={split(props.itemKey)[0]}>
       <Search.ListItem {...props} items={SEARCH_LIST_ITEMS} />
-    </Linked.Bridge>
+    </Linked.InCore>
   );
   const pane = ({ itemKey }: Palette.PaneProps) => (
-    <Linked.Bridge core={split(itemKey)[0]}>
+    <Linked.InCore core={split(itemKey)[0]}>
       <Search.Part items={SEARCH_LIST_ITEMS} itemKey={itemKey} part="Pane" />
-    </Linked.Bridge>
+    </Linked.InCore>
   );
   const menu: Menu.ContextMenuProps["menu"] = ({ keys }) =>
     keys.length === 1 ? (
-      <Linked.Bridge core={split(keys[0])[0]}>
+      <Linked.InCore core={split(keys[0])[0]}>
         <Search.Part
           key={keys[0]}
           items={SEARCH_LIST_ITEMS}
           itemKey={keys[0]}
           part="ContextMenu"
         />
-      </Linked.Bridge>
+      </Linked.InCore>
     ) : null;
   return (
     <>
       {cores.map((core) => (
-        <Linked.Bridge key={core} core={core}>
+        <Linked.InCore key={core} core={core}>
           <Source core={core} term={term} onChange={handleChange} />
-        </Linked.Bridge>
+        </Linked.InCore>
       ))}
       <Palette.BaseList<resource.Resource>
         data={data}

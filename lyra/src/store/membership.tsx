@@ -9,6 +9,7 @@
 
 import { array, destructor, type record } from "@synnaxlabs/x";
 import {
+  type Context as ReactContext,
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
@@ -62,6 +63,8 @@ export interface Membership<K extends record.Key = record.Key> {
    * item re-renders stay surgical via useItem.
    */
   Context: (props: MembershipProps<K>) => ReactElement;
+  /** The React context under {@link Context}, for a part drawn elsewhere. */
+  base: ReactContext<unknown>;
   useContext: () => ContextValue<K>;
   /**
    * useItem subscribes a single keyed item to the enclosing Provider, re-rendering only
@@ -179,5 +182,13 @@ export const createMembership = (name: string): Membership => {
     return res == null ? [] : array.toArray(res);
   };
 
-  return { Context, useContext, useItem, useIsMember, useMembers, useMemberAmong };
+  return {
+    base: BaseContext as unknown as ReactContext<unknown>,
+    Context,
+    useContext,
+    useItem,
+    useIsMember,
+    useMembers,
+    useMemberAmong,
+  };
 };

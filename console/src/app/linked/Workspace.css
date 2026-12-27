@@ -13,6 +13,17 @@
     display: contents;
 }
 
+/* In option 2 the bars of a Core reach the grid of the window through a portal. */
+.console-main__workspace > .console-core-part > * {
+    > .console-nav__bar.lyra--location-top {
+        grid-area: top;
+    }
+
+    > .console-nav__bar.lyra--location-left {
+        grid-area: rail;
+    }
+}
+
 .console-strip {
     min-width: 0;
 }
@@ -51,27 +62,50 @@
     flex: 0 0 auto;
 }
 
+/*
+ * The body and the refused drop share one cell. A positioned box here would paint the
+ * background of the mosaic over the lower canvas, and hide the levels of the tanks.
+ */
 .console-core-panels {
-    position: relative;
-    display: flex;
-    flex-direction: column;
+    display: grid;
     flex-grow: 1;
-    gap: 0.5rem;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
     height: 100%;
 }
 
+.console-core-panels__body {
+    display: flex;
+    flex-direction: column;
+    grid-area: 1 / 1;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 0;
+}
+
+.console-in-core {
+    display: contents;
+}
+
+/*
+ * It floats, because a panel that changes its size moves its drawing, and then a valve
+ * moves under the cursor.
+ */
 .console-lost-link {
     align-items: center;
-    flex-shrink: 0;
+    align-self: end;
+    justify-self: center;
+    grid-area: 1 / 1;
+    z-index: 10;
     gap: 1.5rem;
+    margin-bottom: 1.5rem;
+    max-width: calc(100% - 3rem);
     padding: 0.75rem 0.75rem 0.75rem 1.5rem;
 }
 
 .console-foreign-drag {
-    position: absolute;
-    inset: 0;
+    grid-area: 1 / 1;
     z-index: 10;
     border: 1px dashed var(--pluto-warning-z);
     border-radius: 1rem;

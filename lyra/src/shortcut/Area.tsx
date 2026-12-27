@@ -219,3 +219,6 @@ export const useCommand = (
     [command, node, provide],
   );
 };
+
+/** The contexts of this module, for a part that another place in the tree draws. */
+export const CONTEXTS = [AreaContext];
