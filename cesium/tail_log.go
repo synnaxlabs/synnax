@@ -51,9 +51,9 @@ func (t *tails) markFailed(clock ChannelKey) {
 	t.failed.Add(clock)
 }
 
-// unresumed marks the clock of seg, a segment that a takeover could not resume, as
+// notResumed marks the clock of seg, a segment that a takeover could not resume, as
 // failed, unless t holds a proved loss of seg.
-func (t *tails) unresumed(seg state.Segment) {
+func (t *tails) notResumed(seg state.Segment) {
 	if _, short := t.damaged[seg.Clock][seg.ID]; !short {
 		t.markFailed(seg.Clock)
 	}

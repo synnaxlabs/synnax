@@ -684,7 +684,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 				w.reclaimable.Store(true)
 				continue
 			}
-			checks.unresumed(seg)
+			checks.notResumed(seg)
 			pending.failed, pending.err = failed, err
 		}
 		seals = append(seals, pending)
