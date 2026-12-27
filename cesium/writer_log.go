@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -123,9 +124,13 @@ type logWriter struct {
 	// idle is true until the first write of a writer with no start, which starts its
 	// claims.
 	idle bool
-	// fresh is true until the first stretch of the session, which may go on with the
-	// stretch that the clock kept.
+	// fresh is true until the first stretch of the session. That stretch may go on with
+	// the stretch that the clock kept only when started is true.
 	fresh bool
+	// started is true for a session that opened with a start. One with no start leaves
+	// the time before its first write free for samples that come late, such as those
+	// that a Driver stored while it had no Core.
+	started bool
 	// The uncommitted range: the index of its first sample, its first and last stamps,
 	// and its sample count.
 	from       uint32
@@ -133,6 +138,12 @@ type logWriter struct {
 	samples    uint32
 	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
+	// joined is true from the first stored sample of a stretch to the end of the
+	// stretch. Until then, no next sample needs an earlier keyframe.
+	joined bool
+	// reclaimable is true when an open segment of w may have enough dead bytes to end
+	// early. The owner of the state sets it after a delete.
+	reclaimable atomic.Bool
 	// landed is true when the running write put samples in a key of w. writeSkipped is
 	// true when a write skipped a key of w, landed in none, and no later write landed
 	// in w. The next Commit then commits nothing in w.
@@ -214,6 +225,9 @@ type logKey struct {
 	// last sync are unsynced, or when the file is new.
 	committed int64
 	dirty     bool
+	// ends is true when a delete left the open segment with enough dead bytes for a
+	// rewrite. The segment then ends at the next commit, or at the next keyframe.
+	ends bool
 	// frame is the last frame that held a series of the key.
 	frame int
 	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
@@ -380,8 +394,8 @@ func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
 // and the channels of cfg and is not open yet, against the samples of source when it is
 // not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
-// no start. It holds db.mu only while it reads the channels of cfg, since the open of
-// the state writer can wait.
+// no start. It holds the lock of the keys only while it reads the channels of cfg,
+// since the open of the state writer can wait.
 func (db *DB) newLogGroup(
 	cfg WriterConfig,
 	i int,
@@ -399,6 +413,7 @@ func (db *DB) newLogGroup(
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
+		started:    !cfg.Start.IsZero(),
 	}
 	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg, i, source, clocks)
@@ -479,7 +494,7 @@ func (db *DB) readLogChannels(
 		lk := &logKey{
 			ch:     ch,
 			code:   telem.CodeOf(ch.DataType),
-			newDir: !db.engine.known(key),
+			newDir: !db.engine.state.HasSegments(key),
 		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
@@ -503,7 +518,7 @@ func (db *DB) readLogChannels(
 			w.clockKey = &logKey{
 				ch:     clock,
 				code:   telem.CodeOf(clock.DataType),
-				newDir: !db.engine.known(w.clock),
+				newDir: !db.engine.state.HasSegments(w.clock),
 			}
 		}
 	}
@@ -520,12 +535,12 @@ func (db *DB) readLogChannels(
 	}, nil
 }
 
-// checkWriterKeys checks under db.mu that cfg gives a type for each of its keys, and
-// for its clock unless noClock, and that no key is in a delete or in a directory that
-// Open skipped. It returns ErrDBClosed when db is closed.
+// checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
+// its keys, and for its clock unless noClock, and that no key is in a delete or in a
+// directory that Open skipped. It returns ErrDBClosed when db is closed.
 func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -536,8 +551,8 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
-			return db.noChannelError(key)
+		if err := db.engine.usable(key); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -552,21 +567,6 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 		}
 	}
 	return nil
-}
-
-// known reports whether the state holds a segment or a live part record of key.
-func (e *engine) known(key ChannelKey) bool {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false
-	}
-	if ch.Oldest != 0 {
-		return true
-	}
-	for range ch.All() {
-		return true
-	}
-	return false
 }
 
 // timedByOther reports whether key holds segments and none of them hold the stamps of
@@ -604,7 +604,7 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = e.partClocks(ch, telem.TimeRangeZero)
+			parted, err = e.partClocks(ch)
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = e.partClocks(ch, telem.TimeRangeMax)
 			}
@@ -636,6 +636,10 @@ func (e *engine) partFault(found bool, err error) (bool, error) {
 // keys that the state hands over.
 func (w *logWriter) openState(ctx context.Context, cfg state.WriterConfig) error {
 	w.idle = cfg.Idle
+	cfg.OnReclaimable = func() {
+		w.reclaimable.Store(true)
+		w.signalDue()
+	}
 	st, err := w.e.state.OpenWriter(ctx, cfg)
 	if err != nil {
 		return err
@@ -663,7 +667,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	rd := segment.NewReader(nil)
 	var checks tails
 	var seals []takeoverSeal
-	defer func() { checks.reportTakeover(w.e, seals) }()
+	defer func() { checks.reportHeld(w.e, takeoverErrors(seals)) }()
 	for _, lk := range keys {
 		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
@@ -672,29 +676,25 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		if !held {
 			continue
 		}
-		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
+		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID}
 		if !w.e.sealBounds(lk.ch.DataType).Reached(seg, start) {
 			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
+				// The segment can hold dead bytes from before w held it.
+				w.reclaimable.Store(true)
 				continue
 			}
-			pending.failed, pending.issue = failed, len(checks.errs)
-			if _, bad := checks.damaged[seg.Clock][seg.ID]; bad {
-				checks.errs = append(checks.errs, err)
-			} else {
-				checks.fail(seg.Clock, err)
-			}
+			checks.notResumed(seg)
+			pending.failed, pending.err = failed, err
 		}
 		seals = append(seals, pending)
 	}
-	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(
-			w.st,
-			telem.TimeRange{Start: w.start, End: w.lastCommit},
-			&checks,
-		); err != nil {
-			return err
-		}
+	if err := w.e.repairHeld(
+		w.st,
+		telem.TimeRange{Start: w.start, End: w.lastCommit},
+		&checks,
+	); err != nil {
+		return err
 	}
 	// A refused repair must leave the segment open for the next takeover.
 	for i, pending := range seals {
@@ -708,35 +708,32 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	return nil
 }
 
+// takeoverSeal is an open segment that a takeover seals.
 type takeoverSeal struct {
 	key ChannelKey
 	id  uint64
-	// failed is what failed, when the writer could not resume the segment.
+	// failed is what failed and err its cause, when the writer could not resume the
+	// segment.
 	failed string
-	// issue is the index of the cause in the errors of the check, or -1 with none.
-	issue  int
+	err    error
 	sealed bool
 }
 
-func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
+// takeoverErrors returns an error for each of seals that the writer could not resume.
+func takeoverErrors(seals []takeoverSeal) []error {
+	var errs []error
 	for _, s := range seals {
-		if s.issue < 0 {
+		if s.err == nil {
 			continue
 		}
 		action := "cannot resume"
 		if s.sealed {
 			action = "sealed"
 		}
-		t.errs[s.issue] = errors.Wrapf(t.errs[s.issue],
-			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed)
+		errs = append(errs, errors.Wrapf(s.err,
+			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed))
 	}
-	if len(t.damaged) > 0 {
-		t.report(e, nil)
-	} else {
-		for _, err := range t.errs {
-			e.errorHandler(err)
-		}
-	}
+	return errs
 }
 
 // resume leaves the file held only when the writer can append to it. With an error, it
@@ -748,7 +745,7 @@ func (w *logWriter) resume(
 	seg state.Segment,
 ) (failed string, err error) {
 	key := lk.ch.Key
-	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(key, seg.ID))
+	h, err := w.e.files.reopen(key, seg.ID)
 	if err != nil {
 		return "file cannot be opened", err
 	}
@@ -757,7 +754,7 @@ func (w *logWriter) resume(
 		failed = "writer cannot start"
 		sw, err = segment.NewWriter(h, w.segmentConfig(lk, seg.ID))
 	} else {
-		c := w.e.committed(key, seg)
+		c := w.e.files.committed(key, seg)
 		var (
 			from  int64
 			short bool
@@ -783,7 +780,7 @@ func (w *logWriter) resume(
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
 	return segment.Config{
-		DB:       w.e.db,
+		DB:       w.e.files.db,
 		ID:       id,
 		DataType: uint8(lk.code),
 		Clock:    w.clock,
@@ -1024,8 +1021,9 @@ func (w *logWriter) advance(first, last telem.TimeStamp, step telem.TimeSpan) {
 // stretch makes room for n samples from the stamp first in the stretch of w. It starts
 // a new stretch when w has none, or when n samples would pass the 2^32 - 1 samples of
 // one, after a commit of the uncommitted range with skip. The first stretch of a
-// session goes on with the stretch that the clock kept when the state allows it and the
-// kept stretch has room for n samples. It returns true when skip refuses that commit.
+// session with a start goes on with the stretch that the clock kept when the state
+// allows it and the kept stretch has room for n samples. It returns true when skip
+// refuses that commit.
 func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,
@@ -1049,8 +1047,9 @@ func (w *logWriter) stretch(
 		w.number = a.DomainIndex()
 		return false, err
 	}
-	if w.fresh {
-		w.fresh = false
+	goesOn := w.fresh && w.started
+	w.fresh = false
+	if goesOn {
 		kept, continues, err := w.st.Continue(first, n)
 		if err != nil {
 			return false, err
@@ -1298,13 +1297,15 @@ func (w *logWriter) extend(
 
 // nextStart returns the index and the byte offset of the first keyframe of p, which
 // holds samples of lk, and true, when the next segment of lk starts there: a commit
-// took its open segment to a bound, and no uncommitted sample starts the next one yet.
+// took its open segment to a bound, or a delete asks for its end, and no uncommitted
+// sample starts the next one yet.
 func (w *logWriter) nextStart(
 	lk *logKey,
 	samples uint32,
 	p []byte,
 ) (n, at int, ok bool) {
-	if !lk.ch.DataType.HasKeyframes() || lk.split > 0 || !w.reached(lk, w.e.bounds) {
+	if !lk.ch.DataType.HasKeyframes() || lk.split > 0 ||
+		(!lk.ends && !w.reached(lk, w.e.state.Bounds())) {
 		return 0, 0, false
 	}
 	for ; n < int(samples); n++ {
@@ -1338,7 +1339,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			}
 			lk.newDir = false
 		}
-		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
+		h, err := w.e.files.create(lk.ch.Key, id)
 		if err != nil {
 			return err
 		}
@@ -1375,7 +1376,7 @@ func (w *logWriter) track(
 	n uint32,
 	first, last telem.TimeStamp,
 ) {
-	w.landed = true
+	w.landed, w.joined = true, true
 	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
 		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
 		lk.ranges[i].samples += n
@@ -1706,14 +1707,14 @@ func (w *logWriter) record(r *keyRange, at, shared int) int {
 }
 
 // roll seals each segment that its last commit took to its sealBounds, and carries the
-// uncommitted samples of its key to a new segment, as carry does. A key with none gets
-// its new segment at its next write. The next sync logs the Seals, and a take back
-// after a failed sync takes the segments back to their durable length. It returns true
-// when it sealed a segment.
+// uncommitted samples of its key to a new segment, as carry does. It also seals each
+// segment that endsNow. A key with no uncommitted samples gets its new segment at its
+// next write. The next sync logs the Seals, and a take back after a failed sync takes
+// the segments back to their durable length. It returns true when it sealed a segment.
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
 	for lk := range w.segments() {
-		if !w.reached(lk, w.e.sealBounds(lk.ch.DataType)) {
+		if !w.endsNow(lk) && !w.reached(lk, w.e.sealBounds(lk.ch.DataType)) {
 			continue
 		}
 		if err := w.carry(ctx, lk); err != nil {
@@ -1722,6 +1723,16 @@ func (w *logWriter) roll(ctx context.Context) (bool, error) {
 		rolled = true
 	}
 	return rolled, nil
+}
+
+// endsNow reports whether a delete asked for the end of the segment of lk, and it can
+// end now.
+func (w *logWriter) endsNow(lk *logKey) bool { return lk.ends && w.canEnd(lk) }
+
+// canEnd reports whether a Seal of the segment of lk now leaves its uncommitted samples
+// where they are, and parts no sample from its keyframe.
+func (w *logWriter) canEnd(lk *logKey) bool {
+	return len(lk.ranges) == 0 && (!w.joined || !lk.ch.DataType.HasKeyframes())
 }
 
 // segments returns each key of w and each key of extra. A key of w that another writer
@@ -1798,13 +1809,15 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 }
 
 // sealBounds returns the bounds at which a commit or an open seals a segment of dt. The
-// next segment of a type with keyframes starts at the first one past the bounds of e,
-// so that a read of a segment needs no sample of the segment before it.
+// next segment of a type with keyframes starts at the first one past the bounds of the
+// state, so that a read of a segment needs no sample of the segment before it. When no
+// keyframe comes, the segment seals at twice those bounds.
 func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
+	b := e.state.Bounds()
 	if dt.HasKeyframes() {
-		return e.lateBounds
+		b.Length, b.Pointers, b.Span = 2*b.Length, 2*b.Pointers, 2*b.Span
 	}
-	return e.bounds
+	return b
 }
 
 // reached returns true when the segment of lk is at a bound of b at its last stamp.
@@ -1839,9 +1852,15 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
-	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
-	lk.h, lk.w, lk.split = nil, nil, 0
+	w.leaveSegment(lk)
 	return nil
+}
+
+// leaveSegment takes lk off its segment, which is sealed, and keeps the file for the
+// next sync.
+func (w *logWriter) leaveSegment(lk *logKey) {
+	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
+	lk.h, lk.w, lk.split, lk.ends = nil, nil, 0, false
 }
 
 // keyedHandle is a segment file of the channel key, sealed or open, that a sync must
@@ -1851,10 +1870,11 @@ type keyedHandle struct {
 	h   *segment.Handle
 }
 
-// endStretch commits, then breaks the stretch of a writer of its clock. A writer that
-// does not write its clock leaves the stretches of the clock. When skip holds a key, it
-// commits nothing, keeps the stretch, and returns true. When keep holds a key after the
-// commit, it keeps the stretch and returns true.
+// endStretch commits, then breaks the stretch of a writer of its clock, and ends each
+// segment that a delete asked for. A writer that does not write its clock leaves the
+// stretches of the clock. When skip holds a key, it commits nothing, keeps the stretch,
+// and returns true. When keep holds a key after the commit, it keeps the stretch and
+// returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
 	skip, keep func(ChannelKey) bool,
@@ -1871,7 +1891,20 @@ func (w *logWriter) endStretch(
 	}) {
 		return true, nil
 	}
-	return false, w.breakStretch()
+	if err := w.breakStretch(); err != nil {
+		return false, err
+	}
+	w.joined = false
+	for lk := range w.segments() {
+		if !w.endsNow(lk) {
+			continue
+		}
+		if err := w.seal(lk); err != nil {
+			return false, err
+		}
+		w.signalDue()
+	}
+	return false, nil
 }
 
 // breakStretch makes the next write start a new stretch, and keeps the gap across the
@@ -1992,8 +2025,9 @@ func (w *logWriter) checkClockFree(
 }
 
 // claimFree claims each of wanted that no other writer claims, and goes on with its
-// open segment. A writer that claims its clock goes on with the stretch that the clock
-// kept. It returns the refusal of the first of wanted that another writer claims.
+// open segment. A writer with a start that claims its clock goes on with the stretch
+// that the clock kept. It returns the refusal of the first of wanted that another
+// writer claims.
 func (w *logWriter) claimFree(ctx context.Context) error {
 	claimed, err := w.st.ClaimFree(ctx, w.wanted)
 	if err != nil {
@@ -2182,6 +2216,11 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 		w.sealed = w.sealed[:0]
 		return err
 	}
+	if w.reclaimable.Swap(false) {
+		if err = w.sealReclaimable(true); err != nil {
+			return err
+		}
+	}
 	f := w.begin()
 	if release {
 		w.lock.release(func() { f.fly(w.e) })
@@ -2317,11 +2356,11 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 
 // syncHandles syncs the segment files of hs and names the channel of each that fails.
 func syncHandles(e *engine, hs []keyedHandle) error {
-	files := make([]*segment.Handle, len(hs))
+	handles := make([]*segment.Handle, len(hs))
 	for i, s := range hs {
-		files[i] = s.h
+		handles[i] = s.h
 	}
-	errs := e.budget.SyncEach(files)
+	errs := e.files.syncEach(handles)
 	for i, err := range errs {
 		errs[i] = channel.Wrap(hs[i].key, err)
 	}
@@ -2394,11 +2433,11 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close seals each held segment that a delete emptied, syncs, releases the claims of w,
-// and closes its segment files. An unstored writer holds none of them. Once the engine
-// starts to close, close only closes the files, and returns ErrDBClosed. After a sync
-// with every sample committed, the clock keeps the stretch of w for the next session.
-// It reports its history changes on ctx.
+// close seals each held segment that a delete left with space to give back, syncs,
+// releases the claims of w, and closes its segment files. An unstored writer holds none
+// of them. Once the engine starts to close, close only closes the files, and returns
+// ErrDBClosed. After a sync with every sample committed, the clock keeps the stretch of
+// w for the next session. It reports its history changes on ctx.
 func (w *logWriter) close(ctx context.Context) error {
 	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -2407,7 +2446,7 @@ func (w *logWriter) close(ctx context.Context) error {
 	if w.unstored {
 		return nil
 	}
-	err := w.sealEmpty()
+	err := w.sealReclaimable(false)
 	err = errors.Join(err, w.syncWith(ctx, false, false))
 	// A writer that does not write its clock has no stretch to keep.
 	var kept state.Stretch
@@ -2420,20 +2459,41 @@ func (w *logWriter) close(ctx context.Context) error {
 	return err
 }
 
-// sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
-// once the Seal is durable: no switch comes to seal it on a full disk.
-func (w *logWriter) sealEmpty() error {
-	seals, err := w.st.SealEmpty()
+// sealReclaimable seals each open segment of w that a delete emptied, or left with
+// enough dead bytes for a rewrite: on a full disk no switch comes to seal it, and only
+// a sealed segment gives space back. When w goes on with its segments, it marks each
+// one that cannot end now, which then ends at its next commit or keyframe. An entry
+// with no other record can use the delete reserve of the log.
+func (w *logWriter) sealReclaimable(goesOn bool) error {
+	keep := set.New[ChannelKey]()
+	if goesOn {
+		for lk := range w.segments() {
+			if lk.w != nil && !w.canEnd(lk) {
+				keep.Add(lk.ch.Key)
+			}
+		}
+	}
+	seals, kept, err := w.st.SealReclaimable(keep)
 	if err != nil {
 		return err
 	}
-	for i := range seals {
-		w.entry.Add(&seals[i])
-		for lk := range w.segments() {
-			if lk.h != nil && lk.id == seals[i].Segment {
-				w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
-				lk.h, lk.w = nil, nil
-			}
+	ends := set.New(kept...)
+	for lk := range w.segments() {
+		if lk.w == nil {
+			continue
+		}
+		i, sealed := slices.BinarySearchFunc(
+			seals,
+			lk.id,
+			func(s log.Seal, id uint64) int {
+				return cmp.Compare(s.Segment, id)
+			},
+		)
+		if sealed {
+			w.entry.AddDeleteSeal(&seals[i])
+			w.leaveSegment(lk)
+		} else if ends.Contains(lk.ch.Key) {
+			lk.ends = true
 		}
 	}
 	return nil

@@ -79,6 +79,15 @@ public:
         return channels;
     }
 
+    /// @returns when each held command arrived.
+    [[nodiscard]] ArrivalTimes times() const {
+        ArrivalTimes times;
+        times.by_channel.reserve(this->commands.size());
+        for (const auto &c: this->commands)
+            times.by_channel.emplace_back(c.channel, c.at);
+        return times;
+    }
+
     [[nodiscard]] x::telem::Frame frame() const {
         x::telem::Frame frame(this->commands.size());
         for (const auto &c: this->commands)
@@ -231,6 +240,7 @@ bool Control::run_once() {
             }
             cmd.frame = held.frame();
         }
+        this->sink->arrived(held.empty() ? ArrivalTimes{.at = cmd.at} : held.times());
         if (auto err = this->sink->write(cmd.frame)) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
                 breaker.wait(err.message())) {

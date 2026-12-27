@@ -89,6 +89,8 @@ type Service struct {
 	// outputChecks holds the check of each channel action batch that announces the
 	// calculation key of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
+	// recomputed holds the outputs whose values a transaction changes.
+	recomputed *gorp.Attachment[channel.Key]
 	// written stamps each calculation whose expression a commit writes.
 	written *stamp.Set[Key]
 }
@@ -131,6 +133,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		handleError:  cfg.ErrorHandler,
 		checks:       gorp.NewAttachment[batchCheck[Key]](),
 		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
+		recomputed:   gorp.NewAttachment[channel.Key](),
 		written:      stamp.New[Key](),
 	}
 	if s.handleError == nil {
@@ -150,7 +153,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, c *Calculation) error {
-			return s.NewWriter(tx).rewrite(ctx, *c)
+			_, err := s.NewWriter(tx).rewrite(ctx, *c)
+			s.recomputed.Add(tx, c.Output)
+			return err
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

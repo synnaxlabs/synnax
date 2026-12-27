@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -41,7 +42,9 @@ type indexes struct {
 	interfaceVal *gorp.LookupIndex[Key, *Master, string]
 	rack         *gorp.KeyReference[Key, *Master, rack.Key]
 	group        *gorp.KeyReference[Key, *Master, group.Key]
+	project      *gorp.KeyReference[Key, *Master, project.Key]
 	search       *gorp.SearchIndex[Key, *Master]
+	sibling      *gorp.UniqueIndex[Key, *Master, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -103,12 +106,60 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Master, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Master) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Master,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Master](
 			"search",
 			func(e *Master) []string {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Master records.
+func siblingOf(e *Master) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Master],
+) group.NamedTable[Key, *Master] {
+	return group.NamedTable[Key, *Master]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Master, name string) { e.Name = name },
 	}
 }
 
@@ -119,6 +170,7 @@ func (i indexes) all() []gorp.Index[Key, *Master] {
 		i.name,
 		i.interfaceVal,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -128,6 +180,7 @@ func (i indexes) references() []gorp.Reference[Key, *Master] {
 	return []gorp.Reference[Key, *Master]{
 		i.rack,
 		i.group,
+		i.project,
 	}
 }
 
@@ -289,6 +342,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for masters
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Master] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for masters whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Master] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

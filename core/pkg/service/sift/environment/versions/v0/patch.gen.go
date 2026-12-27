@@ -36,6 +36,8 @@ func (e *Environment) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&e.APIKey, c.Next())
 	case "group":
 		return patch.OptionalValue(&e.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&e.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

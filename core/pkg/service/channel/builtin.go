@@ -104,9 +104,9 @@ func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 // at the top level, with the data type and virtual flag of ch, becomes the built-in,
 // unless the holder of one of its uses computes it. Otherwise Declare renames that
 // channel with the first free suffix (_2, _3) and writes a warning status for it.
-// Before it creates ch, it renames a folder of that name at the top level the same way.
-// Channels of that name in folders stay as they are. Declare fills ch with the stored
-// channel. It returns an error when another built-in holds the name.
+// Before it creates ch, it takes the name from each other holder, as Vacate does.
+// Declare fills ch with the stored channel. It returns an error when another built-in
+// holds the name.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
@@ -131,14 +131,20 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if i == match {
 			continue
 		}
-		if err := w.rehome(ctx, h); err != nil {
+		if w.svc.IsBuiltin(h.Key()) {
+			return errors.Newf(
+				"built-in channel %q has another data type or virtual flag",
+				h.Name,
+			)
+		}
+		if err := w.renameHolder(ctx, h, builtinNeed); err != nil {
 			return err
 		}
 	}
 	if match >= 0 {
 		*ch = holders[match]
 	} else {
-		if err := w.rehomeFolder(ctx, ch.Name); err != nil {
+		if err := w.Vacate(ctx, ch.Name, builtinNeed); err != nil {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
@@ -182,71 +188,119 @@ func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
-// rehome renames h, a channel that holds the name of a built-in, with the first free
-// suffix and writes a warning status that says so.
-func (w Writer) rehome(ctx context.Context, h Channel) error {
-	if w.svc.IsBuiltin(h.Key()) {
-		return errors.Newf(
-			"built-in channel %q has another data type or virtual flag",
-			h.Name,
-		)
+// builtinNeed says in a warning status that a built-in channel needs a name.
+const builtinNeed = "a built-in channel"
+
+// Vacate renames each channel and each channel folder that refuses name to a new record
+// of the top of Global: one at that top, or at the top of a project. Each stays in its
+// place and gets the first free suffix (_2, _3). Vacate writes a warning status for
+// each, which says what the Core needs the name for: need, such as "its metrics
+// folder". It returns an error when a built-in channel holds name.
+func (w Writer) Vacate(ctx context.Context, name, need string) error {
+	clashes, err := w.svc.indexes.sibling.Clashes(
+		ctx, w.tx, group.Sibling{Name: normalizeName(name)},
+	)
+	if err != nil {
+		return err
 	}
-	name, err := w.svc.freeName(ctx, w.tx, h.Name, h.Group, nil)
+	for _, clash := range clashes {
+		place, ok := clash.Held.(group.Sibling)
+		if !ok {
+			continue
+		}
+		switch clash.Holder.Table {
+		case string(resource.TypeGroup):
+			err = w.renameFolder(ctx, clash.Holder.Key, place, need)
+		case tableName:
+			err = w.renameHolderAt(ctx, clash.Holder.Key, need)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renameHolderAt renames the channel with key, in its text form, as renameHolder does,
+// and returns an error for a built-in channel.
+func (w Writer) renameHolderAt(ctx context.Context, key, need string) error {
+	k, err := ParseKey(key)
+	if err != nil {
+		return err
+	}
+	var h Channel
+	if err = w.svc.NewRetrieve().
+		Where(MatchKeys(k)).
+		Entry(&h).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if w.svc.IsBuiltin(k) {
+		return errors.Newf("built-in channel %q holds the name", h.Name)
+	}
+	return w.renameHolder(ctx, h, need)
+}
+
+// renameHolder renames h, a channel that holds a name that the Core needs for need,
+// with the first free suffix and writes a warning status that says so.
+func (w Writer) renameHolder(ctx context.Context, h Channel, need string) error {
+	name, err := w.svc.freeName(ctx, w.tx, placeOf(h), nil)
 	if err != nil {
 		return err
 	}
 	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
 		return err
 	}
-	return w.warnRenamed(ctx, "channel", h.Name, name, fmt.Sprintf(
+	return w.warnRenamed(ctx, "channel", h.Name, name, need, fmt.Sprintf(
 		"Update each calculation, Arc program, and script that names %s.",
 		h.Name,
 	))
 }
 
-// rehomeFolder renames the folder at the root that holds name, if one does, with the
-// first free suffix and writes a warning status that says so.
-func (w Writer) rehomeFolder(ctx context.Context, name string) error {
-	holder, found, err := w.svc.indexes.sibling.Holder(
-		ctx, w.tx, group.Sibling{Name: name},
-	)
-	if err != nil || !found || holder.Table != string(resource.TypeGroup) {
-		return err
-	}
-	key, err := group.KeyFromResourceID(
-		resource.ID{Type: resource.TypeGroup, Key: holder.Key},
-	)
+// renameFolder renames the channel folder with key, in its text form, which holds
+// place, with the first free suffix and writes a warning status that says so.
+func (w Writer) renameFolder(
+	ctx context.Context,
+	key string,
+	place group.Sibling,
+	need string,
+) error {
+	k, err := group.KeyFromResourceID(resource.ID{Type: resource.TypeGroup, Key: key})
 	if err != nil {
 		return err
 	}
-	next, err := w.svc.freeName(ctx, w.tx, name, nil, nil)
+	name, err := w.svc.freeName(ctx, w.tx, place, nil)
 	if err != nil {
 		return err
 	}
-	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, key, next); err != nil {
+	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, k, name); err != nil {
 		return err
 	}
 	return w.warnRenamed(
 		ctx,
 		"folder",
+		place.Name,
 		name,
-		next,
+		need,
 		"Update each calculation, Arc program, and script that names a channel in the "+
 			"folder by its path.",
 	)
 }
 
 // warnRenamed writes the warning status that says the Core renamed the channel or
-// folder from to next, because a built-in channel needs the name from, and then todo.
-func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) error {
+// folder from to next, because the Core needs the name from for need, and then todo.
+func (w Writer) warnRenamed(
+	ctx context.Context,
+	noun, from, next, need, todo string,
+) error {
 	return w.svc.cfg.Status.NewWriter(w.tx).Set(ctx, &status.Status[any]{
 		Name:    next,
 		Variant: status.VariantWarning,
 		Message: "Renamed " + noun,
 		Description: fmt.Sprintf(
-			"The Core needs the name %s for a built-in channel, so the %s %s is now "+
-				"%s. %s",
+			"The Core needs the name %s for %s, so the %s %s is now %s. %s",
 			from,
+			need,
 			noun,
 			from,
 			next,
@@ -256,41 +310,37 @@ func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) 
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that promised does not hold, nor
-// a channel, folder, or tombstone in the folder g.
+// freeName returns the name of place with the first suffix (_2, _3) that promised does
+// not hold, and that no channel, folder, or tombstone keeps from place.
 func (s *Service) freeName(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	name string,
-	g *group.Key,
+	place group.Sibling,
 	promised set.Set[string],
 ) (string, error) {
+	name := place.Name
 	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s_%d", name, i)
-		if promised.Contains(candidate) {
+		place.Name = fmt.Sprintf("%s_%d", name, i)
+		if promised.Contains(place.Name) {
 			continue
 		}
-		if taken, err := s.nameHeld(ctx, snap, candidate, g); err != nil || !taken {
-			return candidate, err
+		if held, err := s.placeHeld(ctx, snap, place); err != nil || !held {
+			return place.Name, err
 		}
 	}
 }
 
-// nameHeld reports whether a channel, folder, or tombstone holds name in the folder g.
-func (s *Service) nameHeld(
+// placeHeld reports whether a channel or a folder refuses a new channel at place, or a
+// tombstone holds place.
+func (s *Service) placeHeld(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	name string,
-	g *group.Key,
+	place group.Sibling,
 ) (bool, error) {
-	place := siblingOf(g, name)
-	held, err := s.NewRetrieve().Where(MatchSiblings(place)).Exists(ctx, snap)
-	if err != nil || held {
-		return held, err
+	place.Name = normalizeName(place.Name)
+	clashes, err := s.indexes.sibling.Clashes(ctx, snap, place)
+	if err != nil || len(clashes) > 0 {
+		return len(clashes) > 0, err
 	}
-	_, held, err = s.indexes.sibling.Holder(ctx, snap, place)
-	if err != nil || held {
-		return held, err
-	}
-	return s.hasTombstone(ctx, snap, name, g)
+	return s.hasTombstone(ctx, snap, place)
 }

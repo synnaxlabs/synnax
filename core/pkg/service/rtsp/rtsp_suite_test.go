@@ -174,7 +174,10 @@ func createCamera(
 	edits ...func(*camera.Camera),
 ) camera.Camera {
 	GinkgoHelper()
-	c := camera.Camera{Rack: rackKey, Name: "Flame Trench Camera"}
+	c := camera.Camera{
+		Rack: rackKey,
+		Name: "Flame Trench Camera " + uuid.New().String(),
+	}
 	c.SetDefaults()
 	c.Address.Host, c.Address.Port = "127.0.0.1", new(port)
 	for _, edit := range edits {
@@ -207,7 +210,7 @@ func withUncheckedTLS(c *camera.Camera) {
 func withLogin(ctx context.Context, password string) func(*camera.Camera) {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Camera password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(password))
@@ -346,6 +349,21 @@ func (v viewer) next() telem.VideoSample {
 // nextTimed returns the next frame of video written to the channel of v and its time.
 func (v viewer) nextTimed() (telem.VideoSample, telem.TimeStamp) {
 	GinkgoHelper()
+	s, at := v.nextSeries()
+	return MustSucceed(telem.DecodeVideoSample(s.At(0))), at
+}
+
+// nextDomain returns the domain of the next frame of video written to the channel of v.
+func (v viewer) nextDomain() uint32 {
+	GinkgoHelper()
+	s, _ := v.nextSeries()
+	return s.Alignment.DomainIndex()
+}
+
+// nextSeries returns the series of the next frame of video written to the channel of v
+// and its time.
+func (v viewer) nextSeries() (telem.Series, telem.TimeStamp) {
+	GinkgoHelper()
 	for {
 		var res framer.StreamerResponse
 		Eventually(v.responses).WithTimeout(10 * time.Second).Should(Receive(&res))
@@ -356,8 +374,7 @@ func (v viewer) nextTimed() (telem.VideoSample, telem.TimeStamp) {
 		Expect(s.Len()).To(Equal(int64(1)))
 		times := res.Frame.TimeOf(v.channel)
 		Expect(times.Len()).To(Equal(int64(1)))
-		return MustSucceed(telem.DecodeVideoSample(s.Series[0].At(0))),
-			times.Series[0].ValueAt[telem.TimeStamp](0)
+		return s.Series[0], times.Series[0].ValueAt[telem.TimeStamp](0)
 	}
 }
 

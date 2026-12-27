@@ -41,7 +41,6 @@ import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import { Vis as PlatformVis } from "@/platform/vis";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
@@ -57,7 +56,7 @@ export interface Group {
 
 const TOOLBAR_ITEMS_GROUP = "Toolbar items";
 const SCHEMATIC_GROUP = "Schematic";
-const DIAGRAM_GROUP = "Schematic and Arc";
+const CANVAS_GROUP = "Schematic canvas";
 const FILE_BROWSER_GROUP = "File browser";
 const CODE_GROUP = "Code editor";
 
@@ -92,8 +91,8 @@ export const GROUPS: Group[] = [
     name: "Dialogs",
     commands: Modals.COMMANDS,
     // The file browser is a dialog. The calculated channel dialog holds a code editor,
-    // and the symbol editor dialog holds the diagram zoom keys and Group selection.
-    overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, DIAGRAM_GROUP],
+    // and the symbol editor dialog holds the canvas zoom keys and Group selection.
+    overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, CANVAS_GROUP],
   },
   // The search palette provides Rename for each result.
   { name: "Search", commands: Search.COMMANDS, overlaps: [TOOLBAR_ITEMS_GROUP] },
@@ -103,9 +102,9 @@ export const GROUPS: Group[] = [
   { name: "Tasks", commands: Task.COMMANDS },
   { name: "Statuses", commands: Status.COMMANDS },
   { name: "ICDs", commands: ICD.COMMANDS },
-  { name: SCHEMATIC_GROUP, commands: Schematic.COMMANDS, overlaps: [DIAGRAM_GROUP] },
-  { name: DIAGRAM_GROUP, commands: PlatformVis.DIAGRAM_COMMANDS },
-  { name: "Arc", commands: Arc.COMMANDS, overlaps: [DIAGRAM_GROUP, CODE_GROUP] },
+  { name: SCHEMATIC_GROUP, commands: Schematic.COMMANDS, overlaps: [CANVAS_GROUP] },
+  { name: CANVAS_GROUP, commands: Schematic.CANVAS_COMMANDS },
+  { name: "Arc", commands: Arc.COMMANDS, overlaps: [CODE_GROUP] },
   { name: "Line plot", commands: LinePlot.COMMANDS },
   { name: "Log", commands: Log.COMMANDS },
   { name: "Table", commands: Table.COMMANDS },

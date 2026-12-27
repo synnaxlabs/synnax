@@ -20,8 +20,8 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
-import { act, render, waitFor } from "@testing-library/react";
+import { id, uuid } from "@synnaxlabs/x";
+import { render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -33,6 +33,7 @@ import {
   createEnumeration as createEnumerationOf,
 } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -97,6 +98,8 @@ const renderNode = async (
 };
 
 describe("Readout under the active lens", () => {
+  fakeRest();
+
   const BANDS = [
     { key: "low", threshold: 0, color: "#00ff00", normal: true },
     { key: "high", threshold: 50, color: "#ff0000" },
@@ -117,7 +120,7 @@ describe("Readout under the active lens", () => {
       telemFactories: [factory],
       renderContext: canvasTest.record(),
     });
-    const { findByText, getByText } = render(
+    const { getByText } = render(
       <Wrapper>
         <Lens.Provider lens="active">
           <Node config={{ channel: key, redline: { bands: BANDS } }} />
@@ -126,18 +129,17 @@ describe("Readout under the active lens", () => {
       </Wrapper>,
     );
     await waitFor(() => expect(sources.has(key)).toBe(true));
-    if (sample != null) act(() => sources.get(key)?.setValue(sample));
-    if (faded) {
-      await findByText("true");
-      return;
-    }
     // A readout fades one second after its first sample ends the wait for data.
-    await sleep.sleep(TimeSpan.milliseconds(1200));
-    getByText("false");
+    await settleAfter(() => {
+      if (sample != null) sources.get(key)?.setValue(sample);
+    });
+    getByText(String(faded));
   });
 });
 
 describe("Readout of a name under the active lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each([
@@ -166,16 +168,15 @@ describe("Readout of a name under the active lens", () => {
     );
     await waitFor(() => expect(sources.has(key)).toBe(true));
     // A readout fades one second after its first sample ends the wait for data.
-    await act(async () => {
-      sources.get(key)?.setValue(sample);
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-    });
+    await settleAfter(() => sources.get(key)?.setValue(sample));
     getByText(sample === 1 ? "Primed" : "Fault");
     getByText(String(faded));
   });
 });
 
 describe("Readout under the controls lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each<[string, DataType, () => Promise<Config>]>([
@@ -210,10 +211,9 @@ describe("Readout under the controls lens", () => {
     );
     await waitFor(() => expect(sources.has(key) || textSources.has(key)).toBe(true));
     // Data that has yet to arrive also keeps a part bright, for one second.
-    await act(async () => {
+    await settleAfter(() => {
       sources.get(key)?.setValue(1);
       textSources.get(key)?.setValue("Chilldown");
-      await sleep.sleep(TimeSpan.milliseconds(1500));
     });
     getByText("false");
   });

@@ -34,7 +34,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 		source, data cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		source = db.createStored(ctx, telem.Int64T)
 		data = db.createStored(ctx, telem.Int64T)
 	})
@@ -97,7 +97,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 	// sourceAt returns a frame of w with a sample of source at each of seconds.
 	sourceAt := func(w *writer.Writer, seconds ...telem.TimeStamp) frame.Frame {
 		return frame.NewMulti(
-			channel.Keys{w.Clocks[channel.Key(source)], channel.Key(source)},
+			channel.Keys{w.Clocks()[channel.Key(source)], channel.Key(source)},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(seconds...),
 				telem.NewSeries(make([]int64, len(seconds))),
@@ -204,7 +204,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			clock := openSource(ctx, writer.ModePersistStream, 10*telem.SecondTS)
 			Expect(clock.Write(sourceAt(clock, 10, 11))).To(BeTrue())
 			Expect(clock.EndDomain(channel.Keys{
-				clock.Clocks[channel.Key(source)],
+				clock.Clocks()[channel.Key(source)],
 			})).To(BeTrue())
 			Expect(clock.Write(sourceAt(clock, 20, 21))).To(BeTrue())
 			Expect(clock.Close()).To(Succeed())

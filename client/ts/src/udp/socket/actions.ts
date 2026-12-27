@@ -29,6 +29,7 @@ const documentZ = z.object({
   group: zod.nullToUndefined(z.string()),
   reads: socketZ.shape.reads,
   writes: socketZ.shape.writes,
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Socket>, action: patch.Action): HandlerResult =>

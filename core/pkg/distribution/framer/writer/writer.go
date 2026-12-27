@@ -10,29 +10,69 @@
 package writer
 
 import (
+	"context"
 	"io"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
+// StreamWriter is a channel-based writer for telemetry frames.
 type StreamWriter = confluence.Segment[Request, Response]
 
+// ErrClosed is returned when a method is called on a Writer after it has been closed,
+// or when its pipeline exits before it answers.
 var ErrClosed = errors.New("writer closed")
 
+// Writer is a buffered, synchronous wrapper around a StreamWriter that exposes a
+// method-based interface for writing frames. Writer is not safe for concurrent use.
 type Writer struct {
-	// Clocks holds the clock that storage picked at the open for each stored channel of
-	// the writer. A frame holds the time of a channel's group under its clock.
-	Clocks    PickedClocks
 	requests  confluence.Inlet[Request]
 	responses confluence.Outlet[Response]
 	shutdown  io.Closer
 	closeErr  error
 	cfg       Config
+	picked    PickedClocks
 }
+
+// New starts stream and returns a Writer that drives it, which the caller must Close.
+// cfg is the configuration that opened stream, and picked holds the clocks that storage
+// picked for it. Once ctx is canceled, Write and Commit return ErrClosed.
+func New(
+	ctx context.Context,
+	stream StreamWriter,
+	cfg Config,
+	picked PickedClocks,
+	ins alamos.Instrumentation,
+) *Writer {
+	sCtx, cancel := signal.WithCancel(ctx, signal.WithInstrumentation(ins))
+	req := confluence.NewStream[Request]()
+	res := confluence.NewStream[Response]()
+	stream.InFrom(req)
+	stream.OutTo(res)
+	stream.Flow(
+		sCtx,
+		confluence.CloseOutputInletsOnExit(),
+		confluence.CancelOnFail(),
+		confluence.RecoverWithErrOnPanic(),
+	)
+	return &Writer{
+		cfg:       cfg,
+		picked:    picked,
+		requests:  req,
+		responses: res,
+		shutdown:  signal.NewHardShutdown(sCtx, cancel),
+	}
+}
+
+// Clocks returns the clock that storage picked at the open for each stored channel of
+// the writer. A frame holds the time of a channel's group under its clock.
+func (w *Writer) Clocks() PickedClocks { return w.picked }
 
 // Write writes the given frame, returning whether the write was authorized. When Sync
 // is false, Write returns true and Commit reports a refused write. The writer sets the
@@ -64,15 +104,19 @@ func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	return res.End, res.Authorized, nil
 }
 
+// SetAuthority updates the control authorities the writer holds over its channels.
 func (w *Writer) SetAuthority(cfg Config) error {
 	_, err := w.exec(Request{Command: CommandSetAuthority, Config: cfg}, true)
 	return err
 }
 
 // EndDomain commits the writer, then ends the domains of the groups that clocks, taken
-// from Clocks, time. It returns false when another writer controls a channel of one of
-// them, and that group then keeps its domains. A key that is no clock of the writer
-// ends nothing.
+// from Clocks, time. The next write to such a group starts a new domain at its first
+// timestamp, which frees the time before that timestamp for a writer in persist mode.
+// It returns false when another writer controls a channel of one of the groups, and
+// that group then keeps its domains. A key that is no clock of the writer ends
+// nothing here. A writer of the service layer refuses such a key, and an empty clocks,
+// with a validation error.
 func (w *Writer) EndDomain(clocks channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: clocks}},
@@ -118,6 +162,8 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	return Response{}, errors.Wrap(ErrClosed, "writer exited without a response")
 }
 
+// Close closes the writer, releasing its control over the written region. Close returns
+// any accumulated write error.
 func (w *Writer) Close() error { return w.close(nil) }
 
 func (w *Writer) close(err error) error {

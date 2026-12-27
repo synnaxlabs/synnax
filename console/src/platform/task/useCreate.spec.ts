@@ -81,7 +81,7 @@ describe("createUseCreate", () => {
     const tsk = await client.tasks.retrieve({ key, schemas });
     expect(tsk.rack).toBe(dev.rack);
     expect(tsk.type).toBe(TYPE);
-    expect(tsk.name).toBe("New Create Task");
+    expect(tsk.name).toMatch(/^New Create Task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 

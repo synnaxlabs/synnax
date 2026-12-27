@@ -45,7 +45,7 @@ var _ = Describe("Background sync", func() {
 			AutoIndexPersistInterval: telem.Hour,
 		})))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[keys[0]], keys[0]},
+			channel.Keys{w.Clocks()[keys[0]], keys[0]},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
 				telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
@@ -56,7 +56,7 @@ var _ = Describe("Background sync", func() {
 		stored := func(ctx context.Context) int64 {
 			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenDBOnFS(ctx, image)
 			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).
 				Get(data).Len()
 		}
@@ -83,7 +83,7 @@ var _ = Describe("Background sync", func() {
 		stored := func(ctx context.Context) int64 {
 			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenDBOnFS(ctx, image)
 			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).
 				Get(data).Len()
 		}

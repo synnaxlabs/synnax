@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/modals/commands";
+export * from "@/platform/modals/confirmLosses";
 export * from "@/platform/modals/factory";
 export { useBusy, useDismiss, usePending, useUnsaved } from "@/platform/modals/Modal";
 export * from "@/platform/modals/Stack";

@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -19,6 +20,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -35,7 +37,7 @@ describe("RTSP camera", async () => {
     name: "rtsp-camera-test",
     integrations: ["rtsp"],
   });
-  const create = async (name = "Test Stand"): Promise<rtsp.camera.Camera> =>
+  const create = async (name = uniqueName("Test Stand")): Promise<rtsp.camera.Camera> =>
     await client.rtsp.cameras.create({
       rack: rack.key,
       name,
@@ -53,11 +55,12 @@ describe("RTSP camera", async () => {
     });
 
     it("should create several cameras", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const cameras = await client.rtsp.cameras.create([
-        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
-        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
+        { rack: rack.key, name: a, address: { host: "a.example.com" } },
+        { rack: rack.key, name: b, address: { host: "b.example.com" } },
       ]);
-      expect(cameras.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(cameras.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for a rack that does not run RTSP", async () => {
@@ -226,10 +229,11 @@ describe("RTSP camera", async () => {
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const c = await create();
       await client.rtsp.cameras.dispatch(
         c.key,
-        rtsp.camera.set({ path: ["name"], value: "Renamed" }),
+        rtsp.camera.set({ path: ["name"], value: name }),
       );
       await client.rtsp.cameras.dispatch(
         c.key,
@@ -239,7 +243,7 @@ describe("RTSP camera", async () => {
         }),
       );
       const retrieved = await client.rtsp.cameras.retrieve({ key: c.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.address).toEqual(c.address);
     });
@@ -247,7 +251,7 @@ describe("RTSP camera", async () => {
     it("should set and clear the password in both sessions", async () => {
       const c = await create();
       const password = await client.secrets.create({
-        name: "RTSP password",
+        name: `RTSP password ${id.create()}`,
         source: "stored",
         value: "camera-password",
       });
@@ -297,7 +301,7 @@ describe("RTSP camera", async () => {
       );
       expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual(reads);
       await expect(client.channels.delete(main.key)).rejects.toThrow(
-        "because rtsp_camera Test Stand uses it as its reads.channel",
+        `because rtsp_camera ${c.name} uses it as its reads.channel`,
       );
     });
 
@@ -322,16 +326,17 @@ describe("RTSP camera", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const c = await create();
       await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       await client.rtsp.cameras.dispatch(
         c.key,
-        rtsp.camera.set({ path: ["name"], value: "Remote" }),
+        rtsp.camera.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(async () => (await other.rtsp.cameras.retrieve({ key: c.key })).name)
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -448,6 +453,13 @@ describe("RTSP camera", async () => {
         key,
         id: rtsp.camera.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a camera into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.rtsp.cameras, key });
     });
   });
 });

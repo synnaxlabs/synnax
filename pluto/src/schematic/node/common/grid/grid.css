@@ -43,6 +43,10 @@
     height: max-content;
     position: absolute;
 
+    /* An item inside a drawing, or moved onto one, paints over it, also when the drawing
+       makes its own stacking context, as it does while a person edits. */
+    z-index: 1;
+
     --offset: calc(2rem / 3);
 
     /* How far the slot shifts along its side, which centers it on the body. */
@@ -129,15 +133,12 @@
         align-self: auto;
     }
 
-    /* A label inside a drawing paints over its face, also when the drawing makes its
-       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
         left: var(--pluto-grid-center-x);
         top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
-        z-index: 1;
     }
 }
 

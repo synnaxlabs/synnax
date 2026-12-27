@@ -53,7 +53,9 @@ func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 					if err != nil {
 						return err
 					}
-					return s.writes.icds.NewWriter(tx).Create(ctx, &ic)
+					return s.writes.icds.NewWriter(tx).
+						WithRenameIfTaken(true).
+						Create(ctx, &ic)
 				},
 			).Run(ctx, tx, ins)
 		},

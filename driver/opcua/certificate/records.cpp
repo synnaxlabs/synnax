@@ -84,12 +84,15 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     if (!stale.empty())
         if (const auto del_err = this->client->certificates.del(stale)) return del_err;
     for (const auto &[key, name]: renamed)
-        if (const auto rename_err = this->client->certificates.rename(key, name))
+        // Another rack can hold the name, so the record keeps its own.
+        if (const auto rename_err = this->client->certificates.rename(key, name);
+            rename_err && !rename_err.matches(x::errors::VALIDATION))
             return rename_err;
     for (auto &file: wanted) {
         if (!file.key.is_nil()) continue;
         synnax::certificate::Certificate c = std::move(file);
-        if (const auto create_err = this->client->certificates.create(c))
+        if (const auto create_err = this->client->certificates
+                                        .create(c, "", {.rename_if_taken = true}))
             return create_err;
     }
     this->synced = std::move(state);

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +27,7 @@ const preloadedState = (
   },
 });
 
-const renderToolbar = (name = "Test Log") =>
+const renderToolbar = (name = uniqueName("Test Log")) =>
   renderLog(Toolbar, {
     log: { name },
     preloadedState: (key) => preloadedState(key),
@@ -34,8 +35,9 @@ const renderToolbar = (name = "Test Log") =>
 
 describe("log/toolbar/Toolbar", () => {
   it("displays the log name in the title", async () => {
-    await renderToolbar("My Log");
-    expect(await screen.findByText("My Log")).toBeDefined();
+    const name = uniqueName("My Log");
+    await renderToolbar(name);
+    expect(await screen.findByText(name)).toBeDefined();
   });
 
   it("renders both tab buttons", async () => {

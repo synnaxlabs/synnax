@@ -20,7 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -35,7 +35,6 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -102,17 +101,14 @@ var _ = Describe("Pick read failure checks", func() {
 		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		core, observed := observer.New(zapcore.WarnLevel)
+		ins, observed := ObservedInstrumentation(zapcore.WarnLevel)
 		logs = observed
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:              node.DB,
 			Channel:         channels,
 			Framer:          node.Framer,
 			ErrorHandler:    errorHandler,
-			Instrumentation: alamos.New("calculation", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 		}))
 		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
 	})
