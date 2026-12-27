@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -53,7 +54,7 @@ func timeOfClock(
 	}
 	// A recorded channel that another clock times now can still hold older samples on
 	// its own stamps.
-	timesItself, err := storesOwnStamps(e, source)
+	_, timesItself, err := read.StoresOwnStamps(e, source)
 	if err != nil {
 		return 0, err
 	}

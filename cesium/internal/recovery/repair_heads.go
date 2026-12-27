@@ -672,25 +672,3 @@ func (h *headless) keep(generation uint64, records []log.Record) []log.Record {
 	}
 	return out
 }
-
-// KillsIn returns the kills lookup of Scan and Salvage for the part p: the kills of
-// the channel of chs at the position of a key in keys, and false for a key whose
-// channel cannot hold a live record of p.
-func KillsIn(
-	p state.Part,
-	keys []channel.Key,
-	chs []*state.Channel,
-) func(key channel.Key) ([]state.Kill, bool) {
-	return func(key channel.Key) ([]state.Kill, bool) {
-		i, ok := slices.BinarySearch(keys, key)
-		if !ok || !MayHold(p, chs[i]) {
-			return nil, false
-		}
-		return chs[i].Kills, true
-	}
-}
-
-// MayHold reports whether p can hold a live record of the key of ch.
-func MayHold(p state.Part, ch *state.Channel) bool {
-	return ch != nil && ch.Oldest != 0 && ch.Oldest <= p.ID && p.ID <= ch.Newest
-}
