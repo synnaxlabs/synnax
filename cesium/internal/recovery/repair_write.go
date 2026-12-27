@@ -12,7 +12,6 @@ package recovery
 import (
 	"context"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,9 +56,6 @@ func (rp *repairer) write(ctx context.Context) error {
 	if err = rp.setAsideParts(); err != nil {
 		return err
 	}
-	if err = rp.setAsideBadParts(); err != nil {
-		return err
-	}
 	g := rp.next
 	if err = log.Prepare(rp.fs, g, rp.r.LogSize); err != nil {
 		return err
@@ -69,7 +65,8 @@ func (rp *repairer) write(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = rp.r.restartFrame(prev); err != nil {
+	rp.r.Pos.End, rp.r.Pos.PrevCRC = log.FramesStart, prev
+	if err = rp.r.Restart([]log.Record{&log.Restart{}}); err != nil {
 		return err
 	}
 	if err = rp.writeHead(g, snapshot); err != nil {
@@ -210,21 +207,17 @@ func unpart(s *state.Snapshot) {
 }
 
 // setAsideDamaged renames each log of the report with a bad frame, and each bad file
-// that setAsideBadParts did not rename, with the suffix .damaged, then syncs the root,
+// that setAsideParts did not rename, with the suffix .damaged, then syncs the root,
 // and sets the names that it used in the report. It must not rename a head or a log
 // before the commit: a root with no head reads as new.
 func (rp *repairer) setAsideDamaged() error {
 	// A log can be in both lists.
 	renamed := make(map[string]string)
-	setAside := func(file string) (string, error) {
+	setAside := func(file string) (name string, err error) {
 		if name, ok := renamed[file]; ok {
 			return name, nil
 		}
-		exists, err := rp.fs.Exists(file)
-		if err != nil || !exists {
-			return "", err
-		}
-		renamed[file], err = renameAside(rp.fs, file, damagedSuffix)
+		renamed[file], err = rp.setAside(file)
 		return renamed[file], err
 	}
 	var err error
@@ -246,32 +239,14 @@ func (rp *repairer) setAsideDamaged() error {
 	return rp.fs.SyncDir("")
 }
 
-// setAsideBadParts renames each part file of the bad files of the report aside and
-// syncs the root. It runs before the commit point, as the first open after the commit
-// removes each part file that the new head does not name.
-func (rp *repairer) setAsideBadParts() error {
-	renamed := false
-	for i := range rp.rep.BadFiles {
-		bf := &rp.rep.BadFiles[i]
-		if _, ok := names.ParseNumber(bf.File, ".part"); !ok {
-			continue
-		}
-		exists, err := rp.fs.Exists(bf.File)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			continue
-		}
-		if bf.Name, err = renameAside(rp.fs, bf.File, damagedSuffix); err != nil {
-			return err
-		}
-		renamed = true
+// setAside renames file of the root with the suffix .damaged, and returns the name that
+// it used, or "" when there is no such file.
+func (rp *repairer) setAside(file string) (string, error) {
+	exists, err := rp.fs.Exists(file)
+	if err != nil || !exists {
+		return "", err
 	}
-	if !renamed {
-		return nil
-	}
-	return rp.fs.SyncDir("")
+	return renameAside(rp.fs, file, damagedSuffix)
 }
 
 // setAsideFiles renames each unrecovered segment file of the report with the suffix
@@ -307,27 +282,26 @@ func (rp *repairer) setAsideFiles() error {
 	return nil
 }
 
-// setAsideParts renames the file of each bad part of the report with the suffix
-// .damaged, then syncs the root, and sets the name that it used in the report. A
-// missing file stays missing.
-func (rp *repairer) setAsideParts() error {
-	if len(rp.rep.BadParts) == 0 {
+// setAsideParts renames the file of each bad part and each part file of the bad files
+// aside, then syncs the root, and sets the names that it used in the report. It runs
+// before the commit point, as the first open after the commit removes each part file
+// that the new head does not name.
+func (rp *repairer) setAsideParts() (err error) {
+	if len(rp.rep.BadParts)+len(rp.rep.BadFiles) == 0 {
 		return nil
 	}
-	for i, bp := range rp.rep.BadParts {
-		name := checkpoint.PartName(bp.ID)
-		exists, err := rp.fs.Exists(name)
-		if err != nil {
+	for i := range rp.rep.BadParts {
+		bp := &rp.rep.BadParts[i]
+		if bp.Name, err = rp.setAside(checkpoint.PartName(bp.ID)); err != nil {
 			return err
 		}
-		if !exists {
+	}
+	for i := range rp.rep.BadFiles {
+		bf := &rp.rep.BadFiles[i]
+		if _, ok := names.ParseNumber(bf.File, ".part"); !ok {
 			continue
 		}
-		if rp.rep.BadParts[i].Name, err = renameAside(
-			rp.fs,
-			name,
-			damagedSuffix,
-		); err != nil {
+		if bf.Name, err = rp.setAside(bf.File); err != nil {
 			return err
 		}
 	}
@@ -367,26 +341,4 @@ func renameAside(fs xfs.FS, name, suffix string) (string, error) {
 		to = name + suffix + "." + strconv.Itoa(k)
 	}
 	return to, fs.Rename(name, to)
-}
-
-// restartFrame writes one frame of a Restart entry at the start of the frames of the
-// log of r.Gen, which links to prev, and syncs it.
-func (r *Recovery) restartFrame(prev uint32) error {
-	var e log.Entry
-	e.Add(&log.Restart{})
-	frame := log.Frame{
-		Count:    1,
-		Sequence: r.Pos.Sequence,
-		PrevCRC:  prev,
-		Entries:  e.Bytes(),
-	}
-	b := frame.Append(nil, r.DB, r.Gen, log.FramesStart)
-	f, err := r.FS.Open(log.Name(r.Gen), os.O_RDWR)
-	if err != nil {
-		return err
-	}
-	if _, err = f.WriteAt(b, log.FramesStart); err == nil {
-		err = f.Sync()
-	}
-	return errors.Join(err, f.Close())
 }

@@ -422,7 +422,7 @@ const lostReason = "from a bad frame, so it may be wrong"
 func (r *Recovery) walk(
 	ctx context.Context,
 	apply func(gap int, sequence uint64, records []log.Record) error,
-) ([]BadFrame, []RepairRecord, error) {
+) (bad []BadFrame, lost []RepairRecord, err error) {
 	r.gaps, r.lost = nil, nil
 	if r.headless != nil {
 		r.gaps = append(r.gaps, gap{r.Head.Generation, r.headless.first - 1})
@@ -431,10 +431,7 @@ func (r *Recovery) walk(
 	if err != nil || !ok {
 		return nil, nil, err
 	}
-	var (
-		bad  []BadFrame
-		lost []RepairRecord
-	)
+	defer func() { err = errors.Join(err, s.v.close()) }()
 	each := func(sequence uint64, records []log.Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -445,11 +442,14 @@ func (r *Recovery) walk(
 		return apply(len(r.gaps), sequence, records)
 	}
 	for {
-		end, sequence, prev, err := r.frames(s.b, s.at, s.sequence, s.prev, each)
+		if err = ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		end, sequence, prev, err := r.framesIn(s.v, s.at, s.sequence, s.prev, each)
 		if err != nil {
 			return nil, nil, err
 		}
-		at, f, found, err := r.frameAfter(s.b, end, sequence, prev)
+		at, f, found, err := r.frameAfter(s.v, end, sequence, prev)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -463,14 +463,15 @@ func (r *Recovery) walk(
 			s.at, s.sequence, s.prev = at, f.Sequence, f.PrevCRC
 			continue
 		}
-		next, crc, ok, err := r.follow(end, sequence, prev)
+		last := s.v
+		next, crc, ok, err := r.openNext(end, sequence, prev)
 		if ok {
-			r.Buf, r.Following = r.Following, r.Buf
 			s = start{next, log.FramesStart, r.First, crc}
-			continue
+		} else {
+			r.Pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
+			s, ok, err = r.passLost(sequence, err)
 		}
-		r.Pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
-		if s, ok, err = r.passLost(sequence, err); err != nil || !ok {
+		if err = errors.Join(err, last.close()); err != nil || !ok {
 			return bad, lost, err
 		}
 	}
@@ -521,8 +522,8 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 	sequence := bf.FirstSequence
 	if ok {
 		for range count {
-			records, n, ok := decodeEntry(&r.Dec, entries)
-			if !ok || sequence > bf.LastSequence {
+			records, n, err := decodeEntry(&r.Dec, entries)
+			if err != nil || sequence > bf.LastSequence {
 				break
 			}
 			for _, rec := range records {
@@ -535,20 +536,20 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 }
 
 // decodeEntry decodes the entry at the start of b with dec, and returns its records and
-// its length, or false when it does not decode.
-func decodeEntry(dec *log.Decoder, b []byte) ([]log.Record, int, bool) {
+// its length.
+func decodeEntry(dec *log.Decoder, b []byte) ([]log.Record, int, error) {
 	n, err := dec.Reset(b)
 	if err != nil {
-		return nil, 0, false
+		return nil, 0, err
 	}
 	var records []log.Record
 	for {
 		rec, ok, err := dec.Next()
 		if err != nil {
-			return nil, 0, false
+			return nil, 0, err
 		}
 		if !ok {
-			return records, n, true
+			return records, n, nil
 		}
 		records = append(records, log.Clone(rec))
 	}

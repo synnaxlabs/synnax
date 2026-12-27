@@ -106,9 +106,7 @@ type Recovery struct {
 	// writes again. It is empty when that log holds no frame.
 	Last    []byte
 	lastOff int64
-	// Buf holds the whole log that a repair walks, and Following the log after it.
-	Buf, Following []byte
-	Dec            log.Decoder
+	Dec     log.Decoder
 }
 
 // List sorts the head and log files of the root, and reports whether a channel
@@ -287,11 +285,6 @@ func (r *Recovery) DataFile() (string, error) {
 	return "", nil
 }
 
-// zeros is zerosIn for a repair, which holds the whole log of generation in b.
-func (r *Recovery) zeros(b []byte, generation uint64, off int64) (bool, error) {
-	return r.zerosIn(r.whole(generation, b), off)
-}
-
 // zerosIn reports whether v holds only zeros from off on. One read can be wrong either
 // way, so it reads them again until two reads agree.
 func (r *Recovery) zerosIn(v *logBytes, off int64) (bool, error) {
@@ -448,16 +441,11 @@ func (r *Recovery) lostLog(g, db uint64) (uint64, error) {
 	if len(r.logs) > 0 {
 		live = max(live, r.logs[len(r.logs)-1]-1)
 	}
-	b := make([]byte, log.FramesStart)
 	for ; g <= live; g++ {
 		if !slices.Contains(r.logs, g) {
 			return g, nil
 		}
-		clear(b)
-		if err := r.reread(g, b, 0); err != nil {
-			return 0, err
-		}
-		_, _, ok, err := r.verifiedHeader(b, db, g)
+		_, ok, err := r.headerOf(db, g)
 		if err != nil {
 			return 0, err
 		}
@@ -472,30 +460,21 @@ func (r *Recovery) lostLog(g, db uint64) (uint64, error) {
 // blocks and the largest frame that recovery reads, never the whole file.
 const logWindow = 16 * log.BlockSize
 
-// logBytes reads the log file of one generation by offset. It holds the bytes of the
-// file from base on: all of them when a repair read the whole file, else a window that
-// moves forward as recovery reads on. A second read writes into the bytes it holds, so
-// that recovery decides on the last read.
+// logBytes reads the log file of one generation by offset, through a window that moves
+// forward as recovery reads on. The window holds the bytes of the file from base on. A
+// second read writes into the bytes it holds, so that recovery decides on the last
+// read.
 type logBytes struct {
 	fs   xfs.FS
 	gen  uint64
 	size int64
-	// file is the open file of a window, and nil when buf holds the whole file.
 	file xfs.File
 	base int64
 	buf  []byte
 }
 
-// openLog opens the log file of generation as a window, or reads it whole into buf when
-// buf is not nil. It returns false when no such file exists.
-func (r *Recovery) openLog(generation uint64, buf *[]byte) (*logBytes, bool, error) {
-	if buf != nil {
-		b, ok, err := r.readInto(buf, generation)
-		if err != nil || !ok {
-			return nil, false, err
-		}
-		return r.whole(generation, b), true, nil
-	}
+// openLog opens the log file of generation. It returns false when no such file exists.
+func (r *Recovery) openLog(generation uint64) (*logBytes, bool, error) {
 	name := log.Name(generation)
 	if ok, err := r.FS.Exists(name); err != nil || !ok {
 		return nil, false, err
@@ -511,11 +490,6 @@ func (r *Recovery) openLog(generation uint64, buf *[]byte) (*logBytes, bool, err
 	return &logBytes{fs: r.FS, gen: generation, size: info.Size(), file: f}, true, nil
 }
 
-// whole returns the logBytes of b, the whole log file of generation.
-func (r *Recovery) whole(generation uint64, b []byte) *logBytes {
-	return &logBytes{fs: r.FS, gen: generation, size: int64(len(b)), buf: b}
-}
-
 // again opens the file of v as a new window of the same size, for a second read.
 func (v *logBytes) again() (*logBytes, error) {
 	f, err := v.fs.Open(log.Name(v.gen), os.O_RDONLY)
@@ -525,15 +499,16 @@ func (v *logBytes) again() (*logBytes, error) {
 	return &logBytes{fs: v.fs, gen: v.gen, size: v.size, file: f}, nil
 }
 
+// close closes the file of v, if v is not nil.
 func (v *logBytes) close() error {
-	if v.file == nil {
+	if v == nil {
 		return nil
 	}
 	return v.file.Close()
 }
 
-// bytes returns the n bytes of v at off, or fewer at the end of the file. A window
-// keeps the bytes that it holds from off on, and reads the rest from the file.
+// bytes returns the n bytes of v at off, or fewer at the end of the file. It keeps the
+// bytes that the window holds from off on, and reads the rest from the file.
 func (v *logBytes) bytes(off, n int64) ([]byte, error) {
 	n = min(n, v.size-off)
 	if n <= 0 {
@@ -594,33 +569,6 @@ func (v *logBytes) zerosFrom(off int64) (bool, error) {
 	return zeros, nil
 }
 
-// readInto reads the whole log file of generation into buf.
-func (r *Recovery) readInto(
-	buf *[]byte,
-	generation uint64,
-) (b []byte, ok bool, err error) {
-	name := log.Name(generation)
-	if ok, err = r.FS.Exists(name); err != nil || !ok {
-		return nil, false, err
-	}
-	f, err := r.FS.Open(name, os.O_RDONLY)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	// A file that a live writer grows may give a new size at each call.
-	size := int(info.Size())
-	*buf = slices.Grow((*buf)[:0], size)[:size]
-	if _, err = f.ReadAt(*buf, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, false, err
-	}
-	return *buf, true, nil
-}
-
 // reread reads n bytes at off of the log of generation again, into b.
 func (r *Recovery) reread(generation uint64, b []byte, off int64) error {
 	f, err := r.FS.Open(log.Name(generation), os.O_RDONLY)
@@ -667,6 +615,16 @@ func (r *Recovery) verifiedHeader(
 	}
 	h, crc, ok := r.header(b, db, generation)
 	return h, crc, ok, nil
+}
+
+// headerOf reads the header of the log of generation, as verifiedHeader does.
+func (r *Recovery) headerOf(db, generation uint64) (log.Header, bool, error) {
+	b := make([]byte, log.FramesStart)
+	if err := r.reread(generation, b, 0); err != nil {
+		return log.Header{}, false, err
+	}
+	h, _, ok, err := r.verifiedHeader(b, db, generation)
+	return h, ok, err
 }
 
 // frameAt returns the frame at off of v when it is valid: its magic, bounds, and check
@@ -735,22 +693,12 @@ func (r *Recovery) nextFrame(v *logBytes, end int64, sequence uint64, prev uint3
 	return 0, log.Frame{}, false, nil
 }
 
-// headLog is openHead for a repair, which reads the whole log of the head into r.Buf.
-func (r *Recovery) headLog() ([]byte, log.Header, uint32, bool, error) {
-	v, h, prev, ok, err := r.openHead(&r.Buf)
-	if err != nil || !ok {
-		return nil, log.Header{}, 0, false, err
-	}
-	return v.buf, h, prev, true, nil
-}
-
-// openHead opens the log of the head as a window, or reads it whole into buf when buf
-// is not nil, and returns it with its header and the crc that its first frame links
-// to. It returns false for the log 1 of a new database whose headers a crash tore,
-// which holds no entry.
-func (r *Recovery) openHead(buf *[]byte) (*logBytes, log.Header, uint32, bool, error) {
+// openHead opens the log of the head, and returns it with its header and the crc that
+// its first frame links to. It returns false for the log 1 of a new database whose
+// headers a crash tore, which holds no entry.
+func (r *Recovery) openHead() (*logBytes, log.Header, uint32, bool, error) {
 	r.Gen = r.Head.Generation
-	v, ok, err := r.openLog(r.Gen, buf)
+	v, ok, err := r.openLog(r.Gen)
 	if err != nil {
 		return nil, log.Header{}, 0, false, err
 	}
@@ -803,7 +751,7 @@ func (r *Recovery) headOf(v *logBytes) (log.Header, uint32, bool, error) {
 func (r *Recovery) Replay(
 	apply func(sequence uint64, records []log.Record) error,
 ) (err error) {
-	v, h, prev, ok, err := r.openHead(nil)
+	v, h, prev, ok, err := r.openHead()
 	if err != nil || !ok {
 		return err
 	}
@@ -824,7 +772,7 @@ func (r *Recovery) Replay(
 			return err
 		}
 		var crc uint32
-		if next, crc, ok, err = r.openNext(end, sequence, prev, nil); err != nil {
+		if next, crc, ok, err = r.openNext(end, sequence, prev); err != nil {
 			return err
 		}
 		if ok {
@@ -859,9 +807,6 @@ func (r *Recovery) fresh1(v *logBytes) (bool, error) {
 	return true, nil
 }
 
-// checkSize refuses a log in b whose size differs from the size in its header h.
-func checkSize(h log.Header, b []byte) error { return checkLength(h, int64(len(b))) }
-
 // checkLength refuses a log of size bytes whose size differs from the size in its
 // header h.
 func checkLength(h log.Header, size int64) error {
@@ -877,31 +822,16 @@ func checkLength(h log.Header, size int64) error {
 	)
 }
 
-// follow is openNext for a repair, which reads the next log whole into r.Following.
-func (r *Recovery) follow(
-	end int64,
-	sequence uint64,
-	prev uint32,
-) ([]byte, uint32, bool, error) {
-	next, crc, ok, err := r.openNext(end, sequence, prev, &r.Following)
-	if err != nil || !ok {
-		return nil, 0, false, err
-	}
-	return next.buf, crc, true, nil
-}
-
 // openNext reports whether the next log goes on after the last valid frame of log
-// r.Gen, which ends at end, and then moves r to it and returns it, as a window or read
-// whole into buf when buf is not nil, with the crc field of its first header. A next
-// log that links to another frame, or whose headers fail though a frame was in it,
-// refuses with an error that wraps place.ErrCorrupt.
+// r.Gen, which ends at end, and then moves r to it and returns it with the crc field of
+// its first header. A next log that links to another frame, or whose headers fail
+// though a frame was in it, refuses with an error that wraps place.ErrCorrupt.
 func (r *Recovery) openNext(
 	end int64,
 	sequence uint64,
 	prev uint32,
-	buf *[]byte,
 ) (*logBytes, uint32, bool, error) {
-	next, ok, err := r.openLog(r.Gen+1, buf)
+	next, ok, err := r.openLog(r.Gen + 1)
 	if err != nil || !ok {
 		return nil, 0, false, err
 	}
@@ -961,17 +891,6 @@ func (r *Recovery) goesOn(
 	)
 }
 
-// frames is framesIn for a repair, which holds the whole log of r.Gen in b.
-func (r *Recovery) frames(
-	b []byte,
-	end int64,
-	sequence uint64,
-	prev uint32,
-	apply func(sequence uint64, records []log.Record) error,
-) (int64, uint64, uint32, error) {
-	return r.framesIn(r.whole(r.Gen, b), end, sequence, prev, apply)
-}
-
 // framesIn applies the valid frames of v, the log of generation r.Gen, from end, and
 // returns the end of the last one with the sequence and link that follow it.
 func (r *Recovery) framesIn(
@@ -1010,20 +929,9 @@ func (r *Recovery) entries(
 ) error {
 	b := f.Entries
 	for i := range uint64(f.Count) {
-		n, err := r.Dec.Reset(b)
+		records, n, err := decodeEntry(&r.Dec, b)
 		if err != nil {
 			return err
-		}
-		var records []log.Record
-		for {
-			rec, ok, err := r.Dec.Next()
-			if err != nil {
-				return err
-			}
-			if !ok {
-				break
-			}
-			records = append(records, log.Clone(rec))
 		}
 		b = b[n:]
 		if err = apply(f.Sequence+i, records); err != nil {
@@ -1047,15 +955,6 @@ func (r *Recovery) scan(v *logBytes, off int64, sequence uint64) error {
 		at,
 		sequence,
 	)
-}
-
-// findFrame is findIn for a repair, which holds the whole log of generation in b.
-func (r *Recovery) findFrame(
-	b []byte,
-	generation uint64,
-	off int64,
-) (int64, log.Frame, bool, error) {
-	return r.findIn(r.whole(generation, b), off)
 }
 
 // findIn returns the first frame of v from off on that passes at its own offset, and

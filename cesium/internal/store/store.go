@@ -315,7 +315,7 @@ func (e *Engine) recover(r *recovery.Recovery) (err error) {
 	}
 	if err = r.Restart(records); err != nil {
 		checks.report(e, nil)
-		r.Buf, r.Last, r.Following = nil, nil, nil
+		r.Last = nil
 		r.Dec = log.Decoder{}
 		e.deferRestart(pendingRestart{r: r, records: records, causes: checks.errs}, err)
 		return nil
