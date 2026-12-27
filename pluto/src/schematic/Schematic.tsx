@@ -61,6 +61,7 @@ import { useDrag } from "@/schematic/useDrag";
 import { useDrop } from "@/schematic/useDrop";
 import { useHits } from "@/schematic/useHits";
 import { useMeasured } from "@/schematic/useMeasured";
+import { useOpened } from "@/schematic/useOpened";
 import { Diagram } from "@/vis/diagram";
 
 /** SelectionOptions tell how a selection came about. */
@@ -129,6 +130,7 @@ const Canvas = ({
   emptyContent,
   tooltipsDisabled = false,
   lens = "all",
+  visible,
   children,
   ...props
 }: SchematicProps): ReactElement => {
@@ -146,6 +148,7 @@ const Canvas = ({
   const { portsOf, sizeOf, besideOf } = useMeasured();
   const selection = Select.useSelection({ selected, onChange: onSelectionChange });
   const { style, filter } = Lens.useFilter();
+  const opened = useOpened(visible);
 
   // An add from outside the canvas gives it the focus, so its keys act on the add.
   const focusCanvas = (): void => {
@@ -238,9 +241,11 @@ const Canvas = ({
             CSS.B("schematic"),
             CSS.BE("symbol", "container"),
             multi && CSS.BM("schematic", "multi"),
+            opened && CSS.BM("schematic", "opened"),
             className,
           )}
           style={style}
+          visible={visible}
           dragHandle={DRAG_HANDLE}
           onConnect={handleConnect}
           onSelectionChange={selection.press}

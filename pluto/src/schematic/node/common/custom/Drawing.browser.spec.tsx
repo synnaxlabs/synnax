@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/Schematic.css";
+
 import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -604,16 +606,21 @@ describe("Custom.Drawing layer", () => {
     ["a drawing that moves", { ...SPEC, looks: [spin] }, false, LAYER],
     ["a drawing that never moves", SPEC, false, "auto"],
     ["a thumbnail of a drawing that moves", { ...SPEC, looks: [spin] }, true, "auto"],
-  ])("should give %s its layer", async (_, spec, still, expected) => {
-    const { container } = await render(
-      <Custom.MotionProvider>
-        <Primitive.Div>
-          <Custom.Drawing spec={spec} still={still} />
-        </Primitive.Div>
-      </Custom.MotionProvider>,
-    );
-    expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
-  });
+  ])(
+    "should give %s its layer in an open schematic",
+    async (_, spec, still, expected) => {
+      const { container } = await render(
+        <div className={CSS.BM("schematic", "opened")}>
+          <Custom.MotionProvider>
+            <Primitive.Div>
+              <Custom.Drawing spec={spec} still={still} />
+            </Primitive.Div>
+          </Custom.MotionProvider>
+        </div>,
+      );
+      expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
+    },
+  );
 });
 
 describe("Custom.Drawing orientation", () => {

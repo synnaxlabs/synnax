@@ -452,6 +452,8 @@ export interface Rendered {
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
   edit: () => void;
+  /** toggle hides the schematic, as a switch to another tab does, or shows it again. */
+  toggle: () => void;
   order: (step: Schematic.Order.Step) => Promise<void>;
   flip: (dir: direction.Direction) => Promise<void>;
   /** change changes the selection to a built-in, as Change symbol does. */
@@ -626,6 +628,7 @@ export const renderSchematic = async (
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     const [edit, setEdit] = useState(editable);
+    const [visible, setVisible] = useState(true);
     const [snapState, setSnapState] = useState(snap);
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
@@ -646,9 +649,16 @@ export const renderSchematic = async (
             >
               Edit
             </button>
+            <button
+              type="button"
+              onClick={() => setVisible((v) => !v)}
+              style={{ position: "fixed", bottom: 0, left: 180 }}
+            >
+              Hide or show
+            </button>
             <Schematic.Schematic
               editable={edit}
-              visible
+              visible={visible}
               onEditableChange={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
@@ -752,6 +762,7 @@ export const renderSchematic = async (
     },
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
+    toggle: () => fireEvent.click(screen.getByText("Hide or show")),
     order: async (step) => await arranged((a) => a.order(step)),
     flip: async (dir) => await arranged((a) => a.flip(dir)),
     change: async (name) => await arranged((a) => a.change(name)),
