@@ -61,12 +61,10 @@ type readGroup struct {
 	last telem.TimeStamp
 	// replaying is true until the first record past last arrives.
 	replaying bool
-	// reserved is the time up to which the filler of the task can store samples.
-	reserved telem.TimeStamp
-	// held is the time from which on only the live writer can write, or TimeStampMax.
+	// held is the time from which on only the live writer can write. It is TimeStampMax
+	// before the first write. It is zero during that write, and from a write that was
+	// not saved until one that is.
 	held telem.TimeStamp
-	// storing is false when the next write that stores starts at a new held.
-	storing bool
 }
 
 // setKeys sets the keys of a frame of g for w.
@@ -330,7 +328,7 @@ func (t *readTask) open(
 	if err != nil {
 		return nil, err
 	}
-	t.gaps = newGaps(t.groups)
+	t.gaps = newGaps()
 	cl, err := conn.open(t.consumerOpts()...)
 	if err != nil {
 		return nil, err
@@ -402,6 +400,7 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 				t.reassigned.Store(true)
 			},
 		),
+		// The commits of the client itself and at a revoke use this context.
 		kgo.WithContext(t.gaps.commitContext(context.Background())),
 		kgo.OnOffsetsFetched(
 			func(_ context.Context, _ *kgo.Client, res *kmsg.OffsetFetchResponse) error {
@@ -412,7 +411,6 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		// The client commits nothing at a revoke by itself once this is set.
 		kgo.OnPartitionsRevoked(
 			func(ctx context.Context, cl *kgo.Client, revoked map[string][]int32) {
-				ctx = t.gaps.commitContext(ctx)
 				if err := cl.CommitMarkedOffsets(ctx); err != nil {
 					t.factoryCfg.L.Warn(
 						"failed to commit the offsets of revoked partitions",
@@ -434,17 +432,17 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 // until a record passes it.
 func (t *readTask) resetGroups(ctx context.Context) error {
 	for _, g := range t.groups {
-		var last telem.TimeStamp
-		if !g.Virtual {
-			var err error
-			last, err = driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
-			if err != nil {
-				return err
-			}
+		g.last = 0
+		g.replaying = false
+		g.held = telem.TimeStampMax
+		if g.Virtual {
+			continue
 		}
-		t.gaps.mu.Lock()
-		g.last, g.replaying = max(last, g.reserved), !g.Virtual
-		t.gaps.mu.Unlock()
+		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
+		if err != nil {
+			return err
+		}
+		g.last, g.replaying = last, true
 	}
 	return nil
 }
@@ -674,8 +672,8 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 }
 
 // keepGroups keeps the rows of the current poll to write, and returns the count of
-// their series and the size of their samples. The live writer holds the time from the
-// first row of a group on, also while the write of it is in flight.
+// their series and the size of their samples. A first write holds all time of its group
+// while it is in flight.
 func (t *readTask) keepGroups() (keys, size int) {
 	t.gaps.mu.Lock()
 	defer t.gaps.mu.Unlock()
@@ -686,7 +684,9 @@ func (t *readTask) keepGroups() (keys, size int) {
 		}
 		keys += len(g.keys)
 		size += g.size()
-		g.held = min(g.held, g.rows[0].ts)
+		if g.held == telem.TimeStampMax {
+			g.held = 0
+		}
 	}
 	return keys, size
 }

@@ -52,8 +52,7 @@ type missedGroup struct {
 	// stretches.
 	writer *framer.Writer
 	// waits is true once a row cannot be stored in the current pass. The later rows
-	// then
-	// wait too, since a group is stored in time order.
+	// then wait too, since a group is stored in time order.
 	waits bool
 }
 
@@ -61,21 +60,22 @@ type missedGroup struct {
 // beside the live side, and stores the samples whose time holds no data. It never
 // streams a sample and takes no control.
 type filler struct {
-	*readTask
+	// live is the task, whose live side runs beside the filler.
+	live *readTask
+	// missed holds the groups that store data.
 	missed []*missedGroup
 	// lost counts the records that Kafka deleted before the task saved them.
 	lost int64
 	// failure is the first error of a group in the current pass.
 	failure error
-	// blocked is true once a row waits for a later pass. The gaps then keep their
-	// starts, and that pass reads the records again.
-	blocked bool
 }
 
 func newFiller(t *readTask) *filler {
-	f := &filler{readTask: t}
+	f := &filler{live: t}
 	for i, g := range t.gapRecords.groups {
-		f.missed = append(f.missed, &missedGroup{readGroup: g, live: t.groups[i]})
+		if !g.Virtual {
+			f.missed = append(f.missed, &missedGroup{readGroup: g, live: t.groups[i]})
+		}
 	}
 	return f
 }
@@ -83,29 +83,25 @@ func newFiller(t *readTask) *filler {
 // run fills the gaps until ctx ends.
 func (f *filler) run(ctx context.Context) error {
 	wait := fillRetryMin
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	timer.Stop()
+	// retry is nil after a pass with no error.
+	var retry <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-f.gaps.ready:
-		case <-timer.C:
+		case <-f.live.gaps.ready:
+		case <-retry:
 		}
 		err := f.pass(ctx)
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			return nil
-		default:
 		}
 		f.warn(ctx, wait, err)
 		if err == nil {
-			wait = fillRetryMin
-			timer.Stop()
+			wait, retry = fillRetryMin, nil
 			continue
 		}
-		timer.Reset(wait)
+		retry = time.After(wait)
 		wait = min(2*wait, fillRetryMax)
 	}
 }
@@ -119,7 +115,7 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 	case err != nil && wait >= fillWarnAfter && !errors.Is(err, storage.ErrDiskFull):
 		w = driver.Warning{
 			Message: "Failed to save records from the time of the full disk",
-			Description: f.factoryCfg.Channel.NameErrors(ctx, err, nil).Error() +
+			Description: f.live.factoryCfg.Channel.NameErrors(ctx, err, nil).Error() +
 				". The task tries again.",
 		}
 	case f.lost > 0:
@@ -132,7 +128,7 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 			),
 		}
 	}
-	f.SetBackground(ctx, w)
+	f.live.SetBackground(ctx, w)
 }
 
 // lane is the records of one gap in a pass.
@@ -226,9 +222,9 @@ func (f *filler) pass(ctx context.Context) (err error) {
 		return err
 	}
 	defer cl.Close()
-	f.failure, f.blocked = nil, false
+	f.failure = nil
 	for _, g := range f.missed {
-		g.last, g.waits = 0, g.Virtual
+		g.last, g.waits = 0, false
 	}
 	defer func() { err = errors.Combine(err, f.closeWriters()) }()
 	reading := func(l *lane) bool { return l.next() < l.end }
@@ -248,11 +244,12 @@ func (f *filler) pass(ctx context.Context) (err error) {
 // lanes returns a lane for each gap that Kafka still holds records of. It moves the
 // start of a gap past the records that Kafka deleted, and counts them as lost.
 func (f *filler) lanes(ctx context.Context) (lanes, error) {
-	open := f.gaps.list()
+	open := f.live.gaps.list()
 	if len(open) == 0 {
 		return nil, nil
 	}
-	starts, err := kadm.NewClient(f.client).ListStartOffsets(ctx, f.topics...)
+	starts, err := kadm.NewClient(f.live.client).
+		ListStartOffsets(ctx, f.live.topics...)
 	if err != nil {
 		return nil, errors.Wrap(err, "listing the oldest records")
 	}
@@ -272,7 +269,7 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 		}
 		if start.Offset > g.from {
 			f.lost += min(start.Offset, g.end) - g.from
-			closed = f.gaps.advance(p, start.Offset) || closed
+			closed = f.live.gaps.advance(p, start.Offset) || closed
 			g.from = start.Offset
 		}
 		if g.from < g.end {
@@ -287,7 +284,8 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 
 // consumer returns a client that reads ls and joins no group.
 func (f *filler) consumer(ctx context.Context, ls lanes) (*kgo.Client, error) {
-	conn, err := taskConnection(ctx, f.factoryCfg, f.cfg.Device)
+	cfg := f.live.factoryCfg
+	conn, err := taskConnection(ctx, cfg, f.live.cfg.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -302,9 +300,9 @@ func (f *filler) consumer(ctx context.Context, ls lanes) (*kgo.Client, error) {
 		kgo.ClientID("synnax-missed-records"),
 		kgo.ConsumePartitions(offsets),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
-		kgo.FetchMaxWait(f.factoryCfg.FetchMaxWait.Duration()),
+		kgo.FetchMaxWait(cfg.FetchMaxWait.Duration()),
 		kgo.FetchMaxBytes(fillFetchBytes),
-		kgo.MetadataMinAge(f.factoryCfg.MetadataMinAge.Duration()),
+		kgo.MetadataMinAge(cfg.MetadataMinAge.Duration()),
 	)
 }
 
@@ -327,32 +325,34 @@ func (f *filler) fetch(ctx context.Context, cl *kgo.Client, ls lanes) error {
 }
 
 // store saves the records of ls that every lane has reached the time of, and moves the
-// starts of their gaps up.
+// starts of their gaps up. Once a record waits for a later pass the gaps keep their
+// starts, and that pass reads the records again.
 func (f *filler) store(ctx context.Context, ls lanes) error {
 	limit := ls.limit()
-	for _, g := range f.missed {
+	for _, g := range f.live.gapRecords.groups {
 		g.reset()
 	}
 	for _, l := range ls {
 		for _, rec := range l.take(limit) {
 			// The live side counted the records that do not decode.
-			f.gapRecords.convert(rec, func(row, string) {})
+			f.live.gapRecords.convert(rec, func(row, string) {})
 		}
 	}
+	var wait bool
 	for _, g := range f.missed {
-		if g.Virtual || len(g.rows) == 0 {
-			continue
+		if !g.waits && len(g.rows) > 0 {
+			if err := f.storeGroup(ctx, g); err != nil {
+				return err
+			}
 		}
-		if err := f.storeGroup(ctx, g); err != nil {
-			return err
-		}
+		wait = wait || g.waits
 	}
-	if f.blocked {
+	if wait {
 		return nil
 	}
-	closed := false
+	var closed bool
 	for _, l := range ls {
-		closed = f.gaps.advance(l.partition, l.next()) || closed
+		closed = f.live.gaps.advance(l.partition, l.next()) || closed
 	}
 	if closed {
 		f.commit(ctx)
@@ -364,13 +364,10 @@ func (f *filler) store(ctx context.Context, ls lanes) error {
 // or an error keeps from being stored waits, and so does each one after it. It returns
 // only an error that ends the pass.
 func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
-	if g.waits {
-		return nil
-	}
 	slices.SortStableFunc(g.rows, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
 	// Each row can move a nanosecond past the one before it.
 	last := g.rows[len(g.rows)-1].ts + telem.TimeStamp(len(g.rows))
-	held := f.gaps.reserve(g.live, last)
+	held := f.live.gaps.reserve(g.live, last)
 	from := g.rows[0].ts
 	if g.writer != nil {
 		from = min(from, g.last+1)
@@ -379,7 +376,7 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 	if err != nil {
 		return f.fail(g, err)
 	}
-	free, wait := g.free(stored, held)
+	free, waits := g.free(stored, held)
 	for i, rows := range free {
 		// Only the first stretch can go on with the writer of the last batch.
 		if i > 0 || len(stored) > 0 && stored[0].Start <= rows[0].ts {
@@ -391,20 +388,17 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 			return f.fail(g, err)
 		}
 	}
-	if wait {
-		g.waits, f.blocked = true, true
-	}
+	g.waits = waits
 	return nil
 }
 
 // free returns the rows of g that can be stored, split where a time range of stored
-// lies
-// between them. It drops each row whose time holds data. wait is true when it leaves
-// out rows from held on.
+// lies between them. It drops each row whose time holds data. waits is true when it
+// leaves out rows from held on.
 func (g *missedGroup) free(
 	stored []telem.TimeRange,
 	held telem.TimeStamp,
-) (free [][]row, wait bool) {
+) (free [][]row, waits bool) {
 	split := true
 	for _, r := range g.rows {
 		for len(stored) > 0 && stored[0].End <= r.ts {
@@ -439,7 +433,7 @@ func (f *filler) stored(
 ) ([]telem.TimeRange, error) {
 	var out []telem.TimeRange
 	for _, key := range g.Channels {
-		times, err := f.factoryCfg.Channel.TimesWithData(ctx, key, tr)
+		times, err := f.live.factoryCfg.Channel.TimesWithData(ctx, key, tr)
 		if err != nil {
 			return nil, err
 		}
@@ -451,11 +445,12 @@ func (f *filler) stored(
 // write stores rows, which are in time order after what the writer of g stored.
 func (f *filler) write(ctx context.Context, g *missedGroup, rows []row) error {
 	if g.writer == nil {
-		cfg := f.writerConfig()
+		cfg := f.live.writerConfig()
 		cfg.Keys, cfg.TimeGroups = g.Channels, []channel.Keys{g.Channels}
 		cfg.Start, cfg.Mode = rows[0].ts, framer.WriterModePersistOnly
 		// A stop lets the write in progress finish.
-		w, err := f.factoryCfg.Framer.OpenWriter(context.WithoutCancel(ctx), cfg)
+		w, err := f.live.factoryCfg.Framer.
+			OpenWriter(context.WithoutCancel(ctx), cfg)
 		if err != nil {
 			return err
 		}
@@ -479,7 +474,7 @@ func (f *filler) write(ctx context.Context, g *missedGroup, rows []row) error {
 // fail makes the rows of g wait for a later pass after err. It returns err when that
 // ends the current pass for every group.
 func (f *filler) fail(g *missedGroup, err error) error {
-	g.waits, f.blocked = true, true
+	g.waits = true
 	f.failure = cmp.Or(f.failure, errors.Wrapf(err, "saving %s", g.name))
 	if errors.Is(err, storage.ErrDiskFull) {
 		return err
@@ -507,9 +502,9 @@ func (f *filler) closeWriters() (err error) {
 // closed. A topic with no new record gets no other commit.
 func (f *filler) commit(ctx context.Context) {
 	var err error
-	f.client.CommitOffsetsSync(
-		f.gaps.commitContext(ctx),
-		f.client.CommittedOffsets(),
+	f.live.client.CommitOffsetsSync(
+		f.live.gaps.commitContext(ctx),
+		f.live.client.CommittedOffsets(),
 		func(
 			_ *kgo.Client,
 			_ *kmsg.OffsetCommitRequest,
@@ -521,6 +516,6 @@ func (f *filler) commit(ctx context.Context) {
 	)
 	if err != nil {
 		// A later start then reads the records again and stores none of them.
-		f.factoryCfg.L.Warn("failed to commit that a gap closed", zap.Error(err))
+		f.live.factoryCfg.L.Warn("failed to commit that a gap closed", zap.Error(err))
 	}
 }

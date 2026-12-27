@@ -254,7 +254,7 @@ var _ = Describe("Writes on a full disk", func() {
 	)
 
 	DescribeTable(
-		"Should say at the write and at the next commit that it was not saved",
+		"Should say only at the write and at the next commit that it was not saved",
 		func(ctx SpecContext, withVirtual bool) {
 			cfg := controlConfig("task", 200, keys...)
 			if withVirtual {
@@ -281,6 +281,10 @@ var _ = Describe("Writes on a full disk", func() {
 					),
 				}).Unsaved).To(Equal(second == 12 || second == 13))
 				streamed(ctx)
+				Expect(exec(writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config:  writer.Config{Authorities: []control.Authority{200}},
+				}).Unsaved).To(BeFalse())
 				if second%2 == 0 {
 					continue
 				}

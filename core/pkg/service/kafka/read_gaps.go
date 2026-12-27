@@ -39,21 +39,24 @@ const gapPrefix = "synnax1:"
 // String returns the commit metadata that names g.
 func (g gap) String() string { return fmt.Sprintf("%s%d-%d", gapPrefix, g.from, g.end) }
 
-// parseGap returns the gap that the commit metadata s names, and false when it names
-// none.
-func parseGap(s string) (g gap, ok bool) {
-	s, ok = strings.CutPrefix(s, gapPrefix)
+// parseGap returns the gap that the commit metadata s names, or an empty gap when it
+// names none.
+func parseGap(s string) gap {
+	s, ok := strings.CutPrefix(s, gapPrefix)
 	from, end, cut := strings.Cut(s, "-")
 	if !ok || !cut {
-		return gap{}, false
+		return gap{}
 	}
-	var fromErr, endErr error
+	var (
+		g               gap
+		fromErr, endErr error
+	)
 	g.from, fromErr = strconv.ParseInt(from, 10, 64)
 	g.end, endErr = strconv.ParseInt(end, 10, 64)
-	if fromErr != nil || endErr != nil || g.from < 0 || g.from >= g.end {
-		return gap{}, false
+	if fromErr != nil || endErr != nil || g.from < 0 {
+		return gap{}
 	}
-	return g, true
+	return g
 }
 
 // gaps holds the gaps of the partitions of a read task. The commit of a partition names
@@ -61,16 +64,12 @@ func parseGap(s string) (g gap, ok bool) {
 type gaps struct {
 	// ready receives when a gap may have time that a fill can write.
 	ready chan struct{}
-	// mu guards open, and last, reserved, held, and storing of each live group.
+	// mu guards open, and last and held of each live group.
 	mu   sync.Mutex
 	open map[partition]gap
 }
 
-// newGaps returns the gaps of a run whose live writer is not open yet and writes live.
-func newGaps(live []*readGroup) *gaps {
-	for _, grp := range live {
-		grp.reserved, grp.held, grp.storing = 0, telem.TimeStampMax, false
-	}
+func newGaps() *gaps {
 	return &gaps{ready: make(chan struct{}, 1), open: make(map[partition]gap)}
 }
 
@@ -86,10 +85,10 @@ func (g *gaps) saved(groups []*readGroup) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, grp := range groups {
-		if grp.Virtual || grp.storing || len(grp.rows) == 0 {
+		if grp.Virtual || grp.held != 0 || len(grp.rows) == 0 {
 			continue
 		}
-		grp.held, grp.storing = grp.rows[0].ts, true
+		grp.held = grp.rows[0].ts
 		if len(g.open) > 0 {
 			g.signal()
 		}
@@ -105,7 +104,9 @@ func (g *gaps) unsaved(groups []*readGroup) {
 		if grp.Virtual {
 			continue
 		}
-		grp.storing = false
+		if grp.held != telem.TimeStampMax {
+			grp.held = 0
+		}
 		for _, r := range grp.rows {
 			p := partition{topic: r.topic, id: r.partition}
 			o, ok := g.open[p]
@@ -124,7 +125,6 @@ func (g *gaps) reserve(grp *readGroup, last telem.TimeStamp) telem.TimeStamp {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if grp.held == telem.TimeStampMax {
-		grp.reserved = max(grp.reserved, last)
 		grp.last = max(grp.last, last)
 	}
 	return grp.held
@@ -202,8 +202,8 @@ func (g *gaps) restore(res *kmsg.OffsetFetchResponse) {
 				if p.Metadata == nil {
 					continue
 				}
-				o, _ := parseGap(*p.Metadata)
-				if o.end = min(o.end, p.Offset); o.from < o.end {
+				// annotate ends a gap at the offset of its commit.
+				if o := parseGap(*p.Metadata); o.from < o.end {
 					g.open[key] = o
 					g.signal()
 				}
