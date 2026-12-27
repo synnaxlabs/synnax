@@ -158,7 +158,9 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
       </ContextMenu.Menu>
     );
   const { id, key, name, lines } = heading;
-  const all = lines.every((line) => selected.includes(line));
+  const inGroup = new Set(lines);
+  const others = selected.filter((line) => !inGroup.has(line));
+  const all = selected.length - others.length === lines.length;
   return (
     <ContextMenu.Menu>
       {id != null && id.type !== "group" && (
@@ -170,13 +172,7 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
       <Menu.Divider />
       <Menu.Item
         itemKey="select"
-        onClick={() =>
-          setSelected(
-            all
-              ? selected.filter((line) => !lines.includes(line))
-              : [...new Set([...selected, ...lines])],
-          )
-        }
+        onClick={() => setSelected(all ? others : [...others, ...lines])}
       >
         <Icon.Channel />
         {`${all ? "Deselect" : "Select"} ${pluralize("channel", lines.length, true)}`}

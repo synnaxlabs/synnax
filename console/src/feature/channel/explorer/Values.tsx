@@ -9,6 +9,7 @@
 
 import { type channel, DataType, framer, TimeStamp } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -110,13 +111,12 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const [samples, setSamples] = useState<ReadonlyMap<channel.Key, Sample>>(
     () => new Map(),
   );
-  // Text, so a scroll that changes no channel leaves the reads alone.
-  const wanted = JSON.stringify(
+  // A scroll that changes no channel leaves the reads alone.
+  const reads = useMemoDeepEqual(
     createReads(shown.filter(({ key }) => readable.has(String(key)))),
   );
   const live = visible && variant === "success";
   useEffect(() => {
-    const reads: Read[] = JSON.parse(wanted);
     if (client == null || !live || reads.length === 0) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -152,7 +152,7 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [client, live, wanted, clockSkew.valueOf()]);
+  }, [client, live, reads, clockSkew.valueOf()]);
   return <Context value={samples}>{children}</Context>;
 };
 

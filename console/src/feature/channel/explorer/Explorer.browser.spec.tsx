@@ -515,6 +515,21 @@ describe("channel explorer", () => {
       await waitFor(() => expect(lines[1].contains(document.activeElement)).toBe(true));
     });
 
+    it("should keep a channel selected when the grouping changes", async () => {
+      const ch = await createVirtualChannel(client);
+      await createRead([[ch, "AIN0"]]);
+      await createRead([[ch, "AIN0"]]);
+      await renderExplorer(await createViewOf("task", [ch]));
+      const lines = await screen.findAllByRole("listitem", { name: ch.name });
+      expect(lines).toHaveLength(2);
+      for (const line of lines) fireEvent.click(within(line).getByRole("checkbox"));
+      await screen.findByText("2 selected");
+      fireEvent.click(screen.getByRole("button", { name: /^Group by/ }));
+      fireEvent.click(await screen.findByRole("option", { name: "No grouping" }));
+      await screen.findByText("1 selected");
+      expect((await checkboxOf(ch)).checked).toBe(true);
+    });
+
     it("should move a channel out of the group of a task that is deleted", async () => {
       const ch = await createVirtualChannel(client);
       const { tsk } = await createRead([[ch, "AIN0"]]);
@@ -735,6 +750,22 @@ describe("channel explorer", () => {
       fireEvent.pointerOver(value, { pointerType: "mouse" });
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip.textContent).toMatch(/^Last sample .*5.* ago$/);
+    });
+
+    it("should read the values of only the lines near the screen", async () => {
+      const channels = await client.channels.create(
+        Array.from({ length: 80 }, () => ({
+          name: uniqueName("stored"),
+          dataType: DataType.FLOAT32,
+        })),
+      );
+      const read = vi.spyOn(client, "readLatest");
+      onTestFinished(() => read.mockRestore());
+      await renderExplorer(await createViewOf("none", channels));
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      const [[keys]] = read.mock.calls;
+      expect(keys).toHaveLength(listed().length);
+      expect(listed().length).toBeLessThan(80);
     });
 
     it("should show the other values when a calculation on screen fails", async () => {

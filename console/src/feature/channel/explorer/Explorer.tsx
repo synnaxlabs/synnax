@@ -136,43 +136,52 @@ const GroupingSelect = ({
   value,
   onChange,
   preview,
-}: GroupingSelectProps): ReactElement => (
-  <Select.Simple<view.ChannelGrouping>
-    resourceName="grouping"
-    searchHidden
-    value={value}
-    onChange={onChange}
-    preview={preview}
-    className={CSS.BE(B, "grouping")}
-    triggerProps={{
-      variant: "text",
-      size: "medium",
-      hideCaret: true,
-      textColor: 9,
-      className: CSS.BE(B, "grouping-trigger"),
-      "aria-label": "Group by",
-      tooltip: `Group by: ${GROUPINGS[value].name}`,
-      tooltipLocation: "bottom",
-    }}
-  >
-    {view.CHANNEL_GROUPINGS.map((grouping) => (
-      <Select.Item<view.ChannelGrouping>
-        key={grouping}
-        itemKey={grouping}
-        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
-        label={
-          <>
-            {GROUPINGS[grouping].icon}
-            <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
-          </>
-        }
-      >
-        {GROUPINGS[grouping].icon}
-        {GROUPINGS[grouping].name}
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
+}: GroupingSelectProps): ReactElement => {
+  const { setSelected } = Select.useContext<EntryKey>();
+  const selected = Select.useSelected<EntryKey>();
+  const handleChange = (next: view.ChannelGrouping): void => {
+    // Only the first line of a channel keeps its key in every grouping.
+    setSelected(channelKeysOf(selected));
+    onChange(next);
+  };
+  return (
+    <Select.Simple<view.ChannelGrouping>
+      resourceName="grouping"
+      searchHidden
+      value={value}
+      onChange={handleChange}
+      preview={preview}
+      className={CSS.BE(B, "grouping")}
+      triggerProps={{
+        variant: "text",
+        size: "medium",
+        hideCaret: true,
+        textColor: 9,
+        className: CSS.BE(B, "grouping-trigger"),
+        "aria-label": "Group by",
+        tooltip: `Group by: ${GROUPINGS[value].name}`,
+        tooltipLocation: "bottom",
+      }}
+    >
+      {view.CHANNEL_GROUPINGS.map((grouping) => (
+        <Select.Item<view.ChannelGrouping>
+          key={grouping}
+          itemKey={grouping}
+          // A narrow toolbar hides the name in the trigger, and the menu keeps it.
+          label={
+            <>
+              {GROUPINGS[grouping].icon}
+              <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
+            </>
+          }
+        >
+          {GROUPINGS[grouping].icon}
+          {GROUPINGS[grouping].name}
+        </Select.Item>
+      ))}
+    </Select.Simple>
+  );
+};
 
 interface CreateMenuProps {
   onCreate: () => void;
@@ -331,6 +340,10 @@ const Internal = (): ReactElement => {
   });
   const channels = useHeld(result.data);
   const records = useRecords(channels);
+  View.useReportLoading(result.variant === "loading");
+  const openCreate = Channel.useCreateModal();
+  const openCalculated = Channel.useCalculatedModal();
+  const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const lines = records == null ? [] : toLines(channels ?? NONE, records);
   const entries = arrange(lines, { grouping, term, closed });
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
@@ -338,10 +351,6 @@ const Internal = (): ReactElement => {
     (key) => byKey.get(key),
     (keys) => keys.flatMap((key) => byKey.get(key) ?? []),
   );
-  View.useReportLoading(result.variant === "loading");
-  const openCreate = Channel.useCreateModal();
-  const openCalculated = Channel.useCalculatedModal();
-  const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const handleOpenChange = (key: string, open: boolean): void =>
     setClosed((prev) => {
       const next = new Set(prev);
