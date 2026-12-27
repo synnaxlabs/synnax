@@ -239,7 +239,7 @@ class Port(BaseModel):
             as <target>#<field>. The next deploy reuses them.
         status: Is the current status of the port.
         group: Is the group the port sits in, if any.
-        project: Is the project that holds the port. Absent when the port is Core-wide.
+        project: Is the project that holds the port. Absent when the port is global.
     """
 
     key: Key = Field(default_factory=uuid4)

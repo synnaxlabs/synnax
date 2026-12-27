@@ -63,7 +63,7 @@ var _ = Describe("Delete by keys and names", func() {
 	) {
 		byKey, keyHasData := written(ctx)
 		byName, nameHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{byKey.Key()},
 			Names:  []string{byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -78,7 +78,7 @@ var _ = Describe("Delete by keys and names", func() {
 		both, bothHasData := written(ctx)
 		byName, nameHasData := written(ctx)
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{both.Key()},
 			Names:  []string{both.Name, byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -92,7 +92,7 @@ var _ = Describe("Delete by keys and names", func() {
 		ctx SpecContext,
 	) {
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(otherHasData()).To(BeTrue())
@@ -108,7 +108,6 @@ var _ = Describe("Delete by keys and names", func() {
 			)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
-				db,
 				apiframer.DeleteRequest{
 					Names:  []string{ch.Name},
 					Bounds: telem.TimeRangeMax,
@@ -123,7 +122,7 @@ var _ = Describe("Delete by keys and names", func() {
 		func(ctx SpecContext) {
 			byKey, keyHasData := written(ctx)
 			missing := UniqueChannelName()
-			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 				Keys:   channel.Keys{byKey.Key()},
 				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,
@@ -143,13 +142,19 @@ var _ = Describe("Delete by keys and names", func() {
 			Project: &missing,
 			Bounds:  telem.TimeRangeMax,
 		}
-		Expect(apiSvc.Delete(rootCtx(ctx), db, req)).Error().To(And(
+		notFound := And(
 			MatchError(query.ErrNotFound),
 			MatchError("project "+missing.String()+" not found"),
-		))
+		)
+		Expect(apiSvc.Delete(rootCtx(ctx), req)).Error().To(notFound)
+		Expect(apiSvc.DeleteOutsideRanges(rootCtx(ctx), req)).Error().To(notFound)
+		preview := apiframer.PreviewDeleteRequest{DeleteRequest: req}
+		Expect(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Error().To(notFound)
 		Expect(hasData()).To(BeTrue())
-		req.Project = &p.Key
-		Expect(apiSvc.Delete(rootCtx(ctx), db, req)).Error().ToNot(HaveOccurred())
+		preview.Project = &p.Key
+		Expect(MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Size).
+			To(BeNumerically(">", 0))
+		MustSucceed(apiSvc.Delete(rootCtx(ctx), preview.DeleteRequest))
 		Expect(hasData()).To(BeFalse())
 	})
 })

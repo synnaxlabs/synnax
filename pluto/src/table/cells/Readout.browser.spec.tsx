@@ -20,7 +20,7 @@ import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
-import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
@@ -73,17 +73,10 @@ describe("Cell.Readout redline", () => {
         <table className="pluto-table">
           <tbody>
             <tr className="pluto-table__row">
-              <Cell.Readout
-                {...table.readoutCellConfigZ.parse({
-                  variant: "readout",
-                  redline: REDLINE,
-                })}
-                cellKey="c1"
+              <TestCell
+                config={{ variant: "readout", redline: REDLINE }}
                 box={box.construct(xy.ZERO, width, 36)}
                 selected={selected}
-                editable={false}
-                onSelect={vi.fn()}
-                onChange={vi.fn()}
               />
             </tr>
           </tbody>
@@ -201,16 +194,11 @@ describe("Cell.Readout kinds", () => {
           <tbody>
             <tr className="pluto-table__row">
               <Counted id="c1">
-                <Cell.Readout
-                  {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
-                  cellKey="c1"
+                <TestCell
+                  config={{ variant: "readout", ...config }}
                   box={cell}
                   fill={fill}
                   borderRadius={borderRadius}
-                  selected={false}
-                  editable={false}
-                  onSelect={vi.fn()}
-                  onChange={vi.fn()}
                 />
               </Counted>
             </tr>
