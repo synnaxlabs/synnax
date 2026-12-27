@@ -75,6 +75,7 @@ Policy struct {
         each role in its roles.
     """
     @go entry
+    @go imex         schema
     @go marshal
     @go migrate
     @resource type   "policy"
