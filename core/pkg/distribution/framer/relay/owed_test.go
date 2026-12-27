@@ -254,7 +254,7 @@ var _ = Describe("Owed clocks", func() {
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedData}))
 	})
 
-	It("Should keep the owed stamps at the write tap when another streamer changes "+
+	It("Should keep the owed stamps in the relay when another streamer changes "+
 		"its keys", func() {
 		_, res := stream(channel.Keys{owedData}, nil)
 		write(values(at(1, 0), 2), telem.Series{})
@@ -264,7 +264,7 @@ var _ = Describe("Owed clocks", func() {
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedClock}))
 	})
 
-	It("Should keep the owed stamps of one streamer at the write tap when another "+
+	It("Should keep the owed stamps of one streamer in the relay when another "+
 		"streamer that is owed more of the clock leaves", func() {
 		_, res := stream(channel.Keys{owedData}, nil)
 		req, other := stream(channel.Keys{owedOther}, nil)
