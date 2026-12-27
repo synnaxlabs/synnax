@@ -104,7 +104,10 @@ const Linear = (): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "linear");
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
   const outputUnit = Form.useFieldValue(formPath.outputUnit);
-  const perUnit = outputUnit === "" ? undefined : `${outputUnit} per ${inputUnit}`;
+  const perUnit =
+    inputUnit === "" || outputUnit === ""
+      ? undefined
+      : `${outputUnit} per ${inputUnit}`;
   return (
     <Flex.Box x gap="large">
       <Form.NumericField
@@ -218,11 +221,20 @@ const CURVES: Record<curve.Type, () => ReactElement> = {
 
 const SelectKind = (): ReactElement => {
   const { value, onChange, preview } = Form.useField(formPath.curve);
+  // Each kind comes from the last curve that the user edited, not from the one before
+  // it, so a look at another kind loses no point of a table.
+  const [{ edited, shown }, setLast] = useState({ edited: value, shown: value });
+  const handleChange = (kind: curve.Type): void => {
+    const from = deep.equal(value, shown) ? edited : value;
+    const next = convert(from, kind);
+    setLast({ edited: from, shown: next });
+    onChange(next);
+  };
   return (
     <Input.Item label="Scale by" padHelpText={false}>
       <Select.Buttons<curve.Type>
         value={value.type}
-        onChange={(kind: curve.Type) => onChange(convert(value, kind))}
+        onChange={handleChange}
         preview={preview}
       >
         <Select.Item<curve.Type> itemKey="map">
@@ -293,6 +305,7 @@ export const Fields = (): ReactElement => {
             grow={false}
             inputProps={{
               "aria-label": "Unit of the reading",
+              placeholder: "None",
               className: CSS.BE(CLASS, "number"),
             }}
           />

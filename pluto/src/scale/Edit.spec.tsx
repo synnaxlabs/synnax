@@ -184,6 +184,55 @@ describe("Scale.Editor", () => {
     );
   });
 
+  it("should bring back every point of a table after a look at other kinds", async () => {
+    const curve: scale.New["curve"] = {
+      type: "table",
+      breakpoints: [
+        { preScaled: 0, scaled: 0 },
+        { preScaled: 1, scaled: 20 },
+        { preScaled: 2, scaled: 50 },
+      ],
+    };
+    const key = await createScale({ curve });
+    await renderEditor(key);
+    pickKind("Linear");
+    pickKind("Polynomial");
+    await waitFor(async () =>
+      expect((await stored(key)).curve).toEqual({
+        type: "polynomial",
+        coeffs: [0, 25],
+      }),
+    );
+    pickKind("Table");
+    await waitFor(async () => expect((await stored(key)).curve).toEqual(curve));
+  });
+
+  it("should change the kind of an edited curve, not of the one before it", async () => {
+    const key = await createScale();
+    await renderEditor(key);
+    pickKind("Linear");
+    commit("Offset", "0");
+    pickKind("Two points");
+    await waitFor(async () =>
+      expect((await stored(key)).curve).toEqual({
+        type: "map",
+        preScaled: { lower: 0, upper: 10 },
+        scaled: { lower: 0, upper: 1250 },
+      }),
+    );
+  });
+
+  it("should name the unit of a slope only with both units", async () => {
+    const key = await createScale({
+      inputUnit: "",
+      curve: { type: "linear", slope: 125, offset: 0 },
+    });
+    await renderEditor(key);
+    expect(screen.queryByText(/per/)).toBeNull();
+    commit("Unit of the reading", "V");
+    expect(await screen.findByText("psi per V")).toBeTruthy();
+  });
+
   it("should show a table out of order as an error and keep the stored one", async () => {
     const curve: scale.New["curve"] = {
       type: "table",
