@@ -433,6 +433,19 @@ describe("HardenedStreamer", () => {
         expect(await read).toBe(A);
         expect(opener).toHaveBeenCalledTimes(2);
       });
+
+      it("should back off when no update caused the refusal", async () => {
+        const opener = createOpener(
+          new FakeStreamer([REFUSAL]),
+          new FakeStreamer([NEVER]),
+        );
+        const hardened = await open(opener, { breaker: { baseInterval: BASE } });
+        const read = expect(hardened.read()).rejects.toThrow(EOF);
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(opener).toHaveBeenCalledTimes(1);
+        hardened.close();
+        await read;
+      });
     });
 
     it("should send an update again when its stream drops right after the ack", async () => {

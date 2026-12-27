@@ -96,7 +96,7 @@ export class HardenedStreamer implements Streamer {
   private reconnecting: Promise<void> | null = null;
   // unanswered is true from an update until the Core acks it or a new stream opens.
   private unanswered = false;
-  // refusal is the last rejection of an update.
+  // refusal is the last rejection of an update on the current stream.
   private refusal: Error | null = null;
 
   constructor(
@@ -155,7 +155,7 @@ export class HardenedStreamer implements Streamer {
   /**
    * Opens the underlying stream, retrying connectivity failures under the breaker.
    * Call once after construction; {@link open} does both.
-   * @throws the open failure when it is not retriable or the breaker is exhausted.
+   * @throws the open failure when a retry cannot fix it or the breaker is exhausted.
    */
   async start(): Promise<void> {
     await this.runStreamer(false);
@@ -185,6 +185,7 @@ export class HardenedStreamer implements Streamer {
         this.current = next;
         this.openedAt = TimeStamp.now();
         this.unanswered = false;
+        this.refusal = null;
         if (notifyReopen) this.onReopen?.();
         return;
       } catch (e) {
@@ -250,10 +251,9 @@ export class HardenedStreamer implements Streamer {
       // A rejection of the keys recurs on every retry. The Core ends the stream with
       // it, so the stream reopens with the keys accepted before. Until then the ended
       // stream fails each update with the same error, which does not answer it.
-      if (isDefinitive(err)) {
-        const answered = err !== this.refusal;
-        this.refusal = answered ? err : null;
-        if (answered) throw err;
+      if (isDefinitive(err) && err !== this.refusal) {
+        this.refusal = err;
+        throw err;
       }
       // an EOF the client did not ask for is a drop, as in read
       await this.reconnect(err, current);
