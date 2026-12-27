@@ -983,6 +983,42 @@ var _ = Describe("Pause moves", func() {
 			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1))
 		})
 
+		It(
+			"Should ask skip once for each key in a Write, and again in the next Commit "+
+				"and the next Write",
+			func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2)
+				pause(ctx, w, 64, keys(d1), d2)
+				mustCommit(ctx, w)
+				var asked, held []cesium.ChannelKey
+				skip := func(k cesium.ChannelKey) bool {
+					asked = append(asked, k)
+					return slices.Contains(held, k)
+				}
+				fr, cut := writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				asked, held = nil, keys(d1)
+				_, cut = MustSucceed2(w.Commit(ctx, skip))
+				Expect(cut).To(BeTrue())
+				Expect(asked).To(ContainElements(declared, d1, d2))
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 1))
+				asked, held = nil, keys(d2)
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeTrue())
+				Expect(fr.Get(d2).Series).To(BeEmpty())
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 2))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 1))
+			},
+		)
+
 		It("Should end the domain of the declared clock and of the clock of a move at "+
 			"once, by the skip of the declared clock", func(ctx SpecContext) {
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
