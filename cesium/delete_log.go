@@ -52,7 +52,7 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 		db.engine.keys.RUnlock()
 		checked, own := set.New(maybe...), db.engine.clocksAmong(maybe)
 		db.engine.keys.Lock()
-		if db.closed.Load() {
+		if db.engine.keys.closed.Load() {
 			db.engine.keys.Unlock()
 			return ErrDBClosed
 		}
@@ -114,7 +114,7 @@ func (db *DB) logDelete(
 	keys, clocks []ChannelKey,
 	d *state.Delete,
 ) error {
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	if now, nowClocks, ok := db.splitDelete(asked, own, checked); !ok ||
@@ -147,7 +147,6 @@ func (db *DB) logDelete(
 		db.reads.drop(key)
 	}
 	db.engine.keys.markAsked(keys, asked)
-	db.deletes.Add(1)
 	db.engine.askDelete()
 	return nil
 }
@@ -472,7 +471,7 @@ func (db *DB) removeDropped(
 // is.
 func (db *DB) restartError() error {
 	err := db.engine.restartError()
-	if err != nil && db.closed.Load() {
+	if err != nil && db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	return err
@@ -617,7 +616,7 @@ func (db *DB) checkRange(ctx context.Context, tr telem.TimeRange) error {
 			tr.End,
 		)
 	}
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	return nil
@@ -860,7 +859,7 @@ func (db *DB) readRangeKeys(
 ) (maybe []ChannelKey, drops uint64, err error) {
 	db.engine.keys.Lock()
 	defer db.engine.keys.Unlock()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return nil, 0, ErrDBClosed
 	}
 	for _, k := range keys {
@@ -878,7 +877,6 @@ func (db *DB) readRangeKeys(
 // and asks Run to remove their files.
 func (db *DB) endClocks(clocks []ChannelKey) {
 	db.engine.keys.markDeleting(clocks)
-	db.deletes.Add(1)
 	db.engine.askDelete()
 }
 

@@ -50,7 +50,7 @@ type StoredKey struct {
 // that removes a key because it has no Users must then remove nothing.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return nil, ErrDBClosed
 	}
 	db.engine.keys.RLock()

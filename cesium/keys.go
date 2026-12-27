@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
@@ -55,6 +56,11 @@ type keys struct {
 	// skipped holds the keys of the channel directories that Open skipped. Their files
 	// stay until a Delete of their key.
 	skipped set.Set[ChannelKey]
+	// deletes counts the entries of delete intents. It grows after the keys of an entry
+	// are in deleting, so a read can skip its check of them while it holds.
+	deletes atomic.Uint64
+	// closed is true once Close of the DB began. It changes only under the lock.
+	closed atomic.Bool
 	sync.RWMutex
 }
 
@@ -80,6 +86,7 @@ func (k *keys) markDeleting(clocks []ChannelKey) {
 	k.Lock()
 	defer k.Unlock()
 	k.deleting.Add(clocks...)
+	k.deletes.Add(1)
 }
 
 // markAsked marks logged, the keys whose delete intents a delete of asked logged, and
@@ -92,6 +99,7 @@ func (k *keys) markAsked(logged, asked []ChannelKey) {
 		k.deleting.Add(key)
 	}
 	k.retry(asked)
+	k.deletes.Add(1)
 }
 
 // retry forgets the failed removal of each key of asked in a delete, and reports

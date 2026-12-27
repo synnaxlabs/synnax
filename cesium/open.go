@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
@@ -51,7 +50,6 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
 	db := &DB{
 		options:        o,
-		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
 		reads:          newReads(e),

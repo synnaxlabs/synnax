@@ -46,7 +46,7 @@ func (db *DB) Takeover(
 	keys ...ChannelKey,
 ) error {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	if from == to {

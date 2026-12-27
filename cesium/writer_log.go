@@ -541,7 +541,7 @@ func (db *DB) readLogChannels(
 func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 	db.engine.keys.RLock()
 	defer db.engine.keys.RUnlock()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	check := func(key ChannelKey) error {

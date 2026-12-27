@@ -113,7 +113,6 @@ type DB struct {
 	historyChanges observe.Observer[HistoryChange]
 	// writers counts the writers that opened.
 	writers atomic.Uint64
-	closed  *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
 	// engine holds the state and the files of the DB.
@@ -126,9 +125,6 @@ type DB struct {
 	compact *compactor
 	// check gives each unchecked version 0 segment its check file and its checks.
 	check *checker
-	// deletes counts the channel deletes. It grows after the delete marks its channels
-	// in the keys of the engine, so a read can skip its check of them while it holds.
-	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
@@ -176,7 +172,7 @@ func (db *DB) Read(
 	keys ...channel.Key,
 ) (frame Frame, err error) {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return frame, ErrDBClosed
 	}
 	_, span := db.T.Bench(ctx, "read")
@@ -200,7 +196,7 @@ func (db *DB) Read(
 // and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	if err := db.run.Begin(); err != nil {
@@ -261,7 +257,7 @@ func (db *DB) Close(ctx context.Context) error {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
 	db.engine.keys.Lock()
-	db.closed.Store(true)
+	db.engine.keys.closed.Store(true)
 	db.engine.keys.Unlock()
 	if !first {
 		return nil

@@ -245,7 +245,7 @@ func (e *engine) oldFileSize(f oldFile) (telem.Size, error) {
 // returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return 0, ErrDBClosed
 	}
 	infos, err := db.fs.List("")
