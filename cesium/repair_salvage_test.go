@@ -310,6 +310,7 @@ var _ = Describe("Repair of a bad part", func() {
 		rep := repair(ctx)
 		kept, lost := expected(2)
 		Expect(lost).To(ContainElement(BeElementOf(deleted)))
+		Expect(lost).To(ContainElement(BeElementOf(live)))
 		Expect(stored(ctx)).To(Equal(lo.Intersect(live, kept)))
 		Expect(rep.Unread).To(Equal(unread(rep, 1, lo.Intersect(live, lost)...)))
 	})
