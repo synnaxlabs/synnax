@@ -75,23 +75,32 @@ type Conn struct {
 	uptime func() time.Duration
 
 	writeMu sync.Mutex
+	// written is the data that left, guarded by writeMu.
+	written uint64
 	// ready closes once this side has returned a beat, so its data has a proof in front
 	// of it.
 	ready chan struct{}
 	// owed holds the newest beat that this side has not returned.
 	owed chan [beatSize]byte
 
+	// transit is the data that writers sent or are about to send, and how much of it
+	// the other Core took.
 	transit struct {
 		sync.Mutex
-		room           *sync.Cond
-		sent, returned uint64
+		room        *sync.Cond
+		sent, taken uint64
 	}
 
 	// proven is when the last returned beat left.
-	proven   atomic.Int64
-	expiry   *time.Timer
-	received chan piece
-	rest     piece
+	proven atomic.Int64
+	expiry *time.Timer
+
+	// unread is the data that no Read returned yet.
+	unread struct {
+		sync.Mutex
+		arrived *sync.Cond
+		pieces  []piece
+	}
 
 	end      sync.Once
 	cause    error
@@ -110,15 +119,15 @@ func newConn(carrier net.Conn, r *bufio.Reader, uptime func() time.Duration) *Co
 		uptime = xtime.Uptime
 	}
 	c := &Conn{
-		Conn:     carrier,
-		r:        r,
-		uptime:   uptime,
-		ready:    make(chan struct{}),
-		owed:     make(chan [beatSize]byte, 1),
-		received: make(chan piece, 2*maxTransit/maxFrame),
-		done:     make(chan struct{}),
+		Conn:   carrier,
+		r:      r,
+		uptime: uptime,
+		ready:  make(chan struct{}),
+		owed:   make(chan [beatSize]byte, 1),
+		done:   make(chan struct{}),
 	}
 	c.transit.room = sync.NewCond(&c.transit)
+	c.unread.arrived = sync.NewCond(&c.unread)
 	c.expiry = time.AfterFunc(maxAge, func() { c.stop(ErrStale) })
 	c.routines.Go(c.beat)
 	c.routines.Go(c.receive)
@@ -148,8 +157,11 @@ func (c *Conn) stop(cause error) {
 		c.expiry.Stop()
 		close(c.done)
 		c.transit.Lock()
-		defer c.transit.Unlock()
 		c.transit.room.Broadcast()
+		c.transit.Unlock()
+		c.unread.Lock()
+		c.unread.arrived.Broadcast()
+		c.unread.Unlock()
 	})
 }
 
@@ -162,28 +174,61 @@ func (*Conn) SetReadDeadline(time.Time) error { return os.ErrNoDeadline }
 // SetWriteDeadline implements net.Conn.
 func (*Conn) SetWriteDeadline(time.Time) error { return os.ErrNoDeadline }
 
-// Read implements net.Conn. Only one goroutine can call it at a time.
+// hasEnded returns true once c has ended, so its cause is set.
+func (c *Conn) hasEnded() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// Read implements net.Conn. What came before the end of c goes first.
 func (c *Conn) Read(p []byte) (int, error) {
-	if len(c.rest.data) == 0 {
-		// What came before the end of c still counts, so it goes first.
-		select {
-		case c.rest = <-c.received:
-		default:
-			select {
-			case c.rest = <-c.received:
-			case <-c.done:
-				return 0, c.cause
-			}
-		}
+	n, proven, ok := c.take(p)
+	if !ok {
+		return 0, c.cause
 	}
 	// The data can have waited here, for a slow reader or while the host slept.
-	if c.uptime()-c.rest.proven > maxAge {
+	if c.uptime()-proven > maxAge {
 		c.stop(ErrStale)
 		return 0, c.cause
 	}
-	n := copy(p, c.rest.data)
-	c.rest.data = c.rest.data[n:]
 	return n, nil
+}
+
+// take waits for data and moves it to p. It returns false when c ended.
+func (c *Conn) take(p []byte) (n int, proven time.Duration, ok bool) {
+	c.unread.Lock()
+	defer c.unread.Unlock()
+	for len(c.unread.pieces) == 0 {
+		if c.hasEnded() {
+			return 0, 0, false
+		}
+		c.unread.arrived.Wait()
+	}
+	first := &c.unread.pieces[0]
+	n, proven = copy(p, first.data), first.proven
+	if first.data = first.data[n:]; len(first.data) == 0 {
+		first.data = nil
+		c.unread.pieces = c.unread.pieces[1:]
+	}
+	return n, proven, true
+}
+
+// keep holds data for the next Read. It never waits for one, because the proofs of the
+// data that this side sends come behind it. The age limit bounds what it holds.
+func (c *Conn) keep(data []byte) error {
+	proven := time.Duration(c.proven.Load())
+	c.unread.Lock()
+	defer c.unread.Unlock()
+	if len(c.unread.pieces) > 0 && c.uptime()-c.unread.pieces[0].proven > maxAge {
+		return ErrStale
+	}
+	c.unread.pieces = append(c.unread.pieces, piece{proven: proven, data: data})
+	c.unread.arrived.Signal()
+	return nil
 }
 
 // Write implements net.Conn.
@@ -197,14 +242,10 @@ func (c *Conn) Write(p []byte) (n int, err error) {
 		if err := c.waitForRoom(len(part)); err != nil {
 			return n, err
 		}
-		if err := c.writeFrame(frameData, part); err != nil {
+		if err := c.writeData(part); err != nil {
 			return n, err
 		}
 		n += len(part)
-		// The beat behind the data asks for the proof that makes room again.
-		if err := c.writeBeat(); err != nil {
-			return n, err
-		}
 	}
 	return n, nil
 }
@@ -212,38 +253,55 @@ func (c *Conn) Write(p []byte) (n int, err error) {
 func (c *Conn) waitForRoom(n int) error {
 	c.transit.Lock()
 	defer c.transit.Unlock()
-	for c.transit.sent-c.transit.returned+uint64(n) > maxTransit {
-		select {
-		case <-c.done:
+	for c.transit.sent-c.transit.taken+uint64(n) > maxTransit {
+		if c.hasEnded() {
 			return c.cause
-		default:
-			c.transit.room.Wait()
 		}
+		c.transit.room.Wait()
 	}
 	c.transit.sent += uint64(n)
 	return nil
 }
 
-func (c *Conn) writeFrame(kind byte, content []byte) error {
-	frame := make([]byte, 0, headSize+len(content))
-	frame = binary.BigEndian.AppendUint32(append(frame, kind), uint32(len(content)))
+// writeData writes data and a beat behind it, whose return makes room again.
+func (c *Conn) writeData(data []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	if _, err := c.Conn.Write(append(frame, content...)); err != nil {
+	c.written += uint64(len(data))
+	frames := make([]byte, 0, 2*headSize+len(data)+beatSize)
+	return c.write(c.appendBeat(appendFrame(frames, frameData, data)))
+}
+
+func (c *Conn) writeBeat() error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.write(c.appendBeat(nil))
+}
+
+func (c *Conn) writeEcho(beat [beatSize]byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.write(appendFrame(nil, frameEcho, beat[:]))
+}
+
+// appendBeat appends a beat with the data that is in front of it. The caller holds
+// writeMu until the beat has left, so beats and data keep their order.
+func (c *Conn) appendBeat(b []byte) []byte {
+	beat := binary.BigEndian.AppendUint64(nil, uint64(c.uptime()))
+	return appendFrame(b, frameBeat, binary.BigEndian.AppendUint64(beat, c.written))
+}
+
+func appendFrame(b []byte, kind byte, content []byte) []byte {
+	b = binary.BigEndian.AppendUint32(append(b, kind), uint32(len(content)))
+	return append(b, content...)
+}
+
+func (c *Conn) write(frames []byte) error {
+	if _, err := c.Conn.Write(frames); err != nil {
 		c.stop(err)
 		return c.cause
 	}
 	return nil
-}
-
-func (c *Conn) writeBeat() error {
-	// The time comes first, so that the beat never looks younger than it is.
-	at := c.uptime()
-	c.transit.Lock()
-	sent := c.transit.sent
-	c.transit.Unlock()
-	beat := binary.BigEndian.AppendUint64(nil, uint64(at))
-	return c.writeFrame(frameBeat, binary.BigEndian.AppendUint64(beat, sent))
 }
 
 // beat sends the beats of an idle connection and returns those of the other side.
@@ -256,7 +314,7 @@ func (c *Conn) beat() {
 		case <-ticker.C:
 			err = c.writeBeat()
 		case owed := <-c.owed:
-			if err = c.writeFrame(frameEcho, owed[:]); err == nil && !isReady {
+			if err = c.writeEcho(owed); err == nil && !isReady {
 				isReady = true
 				close(c.ready)
 			}
@@ -266,8 +324,8 @@ func (c *Conn) beat() {
 	}
 }
 
-// receive takes frames, also while nobody reads: a beat that waits for a reader would
-// block both sides, because HTTP/2 writes before it reads.
+// receive takes frames, also while nobody reads: HTTP/2 can stop reading until a write
+// ends, and that write waits for a proof that only receive takes.
 func (c *Conn) receive() {
 	for {
 		if err := c.receiveFrame(); err != nil {
@@ -301,12 +359,7 @@ func (c *Conn) receiveFrame() error {
 	case frameEcho:
 		c.prove(content)
 	default:
-		select {
-		case c.received <- piece{
-			proven: time.Duration(c.proven.Load()), data: content,
-		}:
-		case <-c.done:
-		}
+		return c.keep(content)
 	}
 	return nil
 }
@@ -317,6 +370,6 @@ func (c *Conn) prove(beat []byte) {
 	c.expiry.Reset(max(at+maxAge-c.uptime(), 0))
 	c.transit.Lock()
 	defer c.transit.Unlock()
-	c.transit.returned = binary.BigEndian.Uint64(beat[8:])
+	c.transit.taken = binary.BigEndian.Uint64(beat[8:])
 	c.transit.room.Broadcast()
 }

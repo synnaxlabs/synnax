@@ -50,6 +50,7 @@ func NewCaller(ins alamos.Instrumentation) *Caller { return &Caller{ins: ins} }
 func (c *Caller) Use(conn *Conn) error {
 	carrier := &http.Transport{
 		Protocols: onlyHTTP2(),
+		HTTP2:     http2Config(),
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return conn, nil
 		},

@@ -218,6 +218,9 @@ var _ = Describe("Caller and Listener", func() {
 				}
 			}
 		})
+		mux.HandleFunc("/hold", func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		})
 		c := startCore(mux)
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c.connect(dialed, accepted)
@@ -227,6 +230,22 @@ var _ = Describe("Caller and Listener", func() {
 			))
 			DeferCleanup(MustSucceed(c.caller.RoundTrip(req)).Body.Close)
 		}
+		uploadCtx, stop := context.WithCancel(ctx)
+		var uploads sync.WaitGroup
+		for range 16 {
+			uploads.Go(func() {
+				req, err := http.NewRequestWithContext(
+					uploadCtx, http.MethodPost, "http://any/hold", zeros{},
+				)
+				if err == nil {
+					_, _ = c.caller.RoundTrip(req)
+				}
+			})
+		}
+		DeferCleanup(func() {
+			stop()
+			uploads.Wait()
+		})
 		// Long enough for the readers that stopped to fill all that they can.
 		time.Sleep(maxAge)
 		for range 20 {

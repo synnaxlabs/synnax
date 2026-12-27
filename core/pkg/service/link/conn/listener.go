@@ -52,19 +52,18 @@ func NewListener(ins alamos.Instrumentation) *Listener {
 // Serve accepts what the other Core opens over conn until conn or l ends, and returns
 // why conn ended. The other Core must give its end of the connection to Caller.Use.
 func (l *Listener) Serve(conn *Conn) error {
-	var handlers sync.WaitGroup
+	// Each handler holds serving, which http.Server does not wait for.
+	var serving sync.RWMutex
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			handlers.Add(1)
-			defer handlers.Done()
-			l.serveStream(conn, w, r)
+			serving.RLock()
+			defer serving.RUnlock()
+			if !conn.hasEnded() {
+				l.serveStream(conn, w, r)
+			}
 		}),
 		Protocols: onlyHTTP2(),
-		HTTP2: &http.HTTP2Config{
-			MaxConcurrentStreams:          maxStreams,
-			MaxReceiveBufferPerStream:     maxUnread,
-			MaxReceiveBufferPerConnection: maxUnreadTotal,
-		},
+		HTTP2:     http2Config(),
 	}
 	accepted := make(chan struct{})
 	go func() {
@@ -77,8 +76,11 @@ func (l *Listener) Serve(conn *Conn) error {
 	}()
 	err := srv.Serve(&single{conn: conn})
 	<-accepted
-	handlers.Wait()
-	return errors.Combine(conn.Wait(), errors.Skip(err, net.ErrClosed))
+	cause := conn.Wait()
+	// conn has ended, so a handler that starts later does nothing.
+	serving.Lock()
+	defer serving.Unlock()
+	return errors.Combine(cause, errors.Skip(err, net.ErrClosed))
 }
 
 func (l *Listener) serveStream(conn *Conn, w http.ResponseWriter, r *http.Request) {
@@ -183,6 +185,15 @@ func join(pipe net.Conn, in io.ReadCloser, out io.WriteCloser) error {
 func logEnd(ins alamos.Instrumentation, err error) {
 	if err != nil {
 		ins.L.Debug("a stream of a link ended", zap.Error(err))
+	}
+}
+
+// http2Config returns the limits of both ends of a connection.
+func http2Config() *http.HTTP2Config {
+	return &http.HTTP2Config{
+		MaxConcurrentStreams:          maxStreams,
+		MaxReceiveBufferPerStream:     maxUnread,
+		MaxReceiveBufferPerConnection: maxUnreadTotal,
 	}
 }
 
