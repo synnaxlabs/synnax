@@ -14,13 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/x/defaults"
@@ -170,39 +168,5 @@ var _ = Describe("Writer", func() {
 				Entry(&log.Log{}).
 				Exec(ctx, tx)).To(Succeed())
 		})
-	})
-
-	Describe("Children", func() {
-		It(
-			"Should return the project's groups and visualizations",
-			func(ctx SpecContext) {
-				proj := project.Project{Name: "parent"}
-				Expect(svc.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
-				g := group.Group{Name: "folder", Parent: new(proj.ResourceID())}
-				Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-				l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
-				Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-				p := panel.Panel{Name: "p", Project: &proj.Key}
-				Expect(panelSvc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-				Expect(svc.Children(ctx, tx, proj.Key)).To(ConsistOf(
-					g.ResourceID(), l.ResourceID(), p.ResourceID(),
-				))
-			},
-		)
-	})
-	It("Should return the children of a project through a snapshot", func(
-		ctx SpecContext,
-	) {
-		proj := project.Project{Name: "snapshot"}
-		Expect(svc.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
-		l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
-		Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-		Expect(tx.Commit(ctx)).To(Succeed())
-		var children []resource.ID
-		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-			children, err = svc.Children(ctx, snap, proj.Key)
-			return err
-		})).To(Succeed())
-		Expect(children).To(ConsistOf(l.ResourceID()))
 	})
 })

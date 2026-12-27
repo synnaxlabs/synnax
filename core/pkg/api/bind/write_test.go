@@ -1324,7 +1324,7 @@ var _ = Describe("Carried records", func() {
 		GinkgoHelper()
 		c := chassis.Chassis{
 			Rack:         rck.Key,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -1339,7 +1339,7 @@ var _ = Describe("Carried records", func() {
 		return device.Device{
 			Key:          uuid.New(),
 			Rack:         rck.Key,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -1684,7 +1684,7 @@ var _ = Describe("Vouched records", func() {
 		e.SetDefaults()
 		e.Key = uuid.New()
 		e.Rack = rck.Key
-		e.Name = "sift"
+		e.Name = "sift " + e.Key.String()
 		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
 		e.APIKey = &key
 		return e
@@ -1737,7 +1737,7 @@ var _ = Describe("Vouched records", func() {
 		return opcua.Server{
 			Key:        uuid.New(),
 			Rack:       rck.Key,
-			Name:       "plc",
+			Name:       "plc " + uuid.New().String(),
 			Connection: conn,
 		}
 	}

@@ -23,27 +23,28 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// convertRoot reads the state of the old layout in the root of o, in segments of at
+// convertRoot reads the state of the old layout in the root of cfg, in segments of at
 // most pointers pointers, and writes the channel file of each of its channels for
 // database db. It syncs each old data file that the state names, syncWidth files at a
 // time. It changes no old file. It returns the state, and the old files and channel
 // directories that it left unread.
 func convertRoot(
-	o *options,
+	cfg *engineConfig,
+	progress func(done, total int) error,
 	db uint64,
 	pointers int,
 ) (*state.Snapshot, []UnreadFile, error) {
-	intents, err := oldIntents(o)
+	intents, err := oldIntents(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	plan, err := convert.Read(convert.Config{
-		Instrumentation: o.Instrumentation,
-		FS:              o.fs,
-		Codec:           o.metaCodec,
+		Instrumentation: cfg.Instrumentation,
+		FS:              cfg.fs,
+		Codec:           cfg.metaCodec,
 		Intents:         intents,
 		Pointers:        pointers,
-		Progress:        o.conversionProgress,
+		Progress:        progress,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -52,11 +53,11 @@ func convertRoot(
 	g.SetLimit(syncWidth)
 	for _, ch := range plan.Channels {
 		g.Go(func() error {
-			fs, err := o.fs.Sub(names.Dir(ch.Key))
+			fs, err := cfg.fs.Sub(names.Dir(ch.Key))
 			if err != nil {
 				return err
 			}
-			return writeChannelFile(fs, o.metaCodec, db, ch)
+			return writeChannelFile(fs, cfg.metaCodec, db, ch)
 		})
 	}
 	olds := set.New[string]()
@@ -66,9 +67,9 @@ func convertRoot(
 		}
 	}
 	for name := range olds {
-		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
+		g.Go(func() error { return syncFile(convert.OldFS{FS: cfg.fs}, name) })
 	}
-	unread, err := unreadOf(o.fs, plan)
+	unread, err := unreadOf(cfg.fs, plan)
 	if err = errors.Join(err, g.Wait()); err != nil {
 		return nil, nil, err
 	}
@@ -113,14 +114,14 @@ func unreadOf(fs xfs.FS, plan *convert.Plan) ([]UnreadFile, error) {
 }
 
 // oldIntents returns the keys of the live delete intents of the old layout in the root
-// of o, and writes nothing. It sends damaged batches to the error handler, as the old
+// of cfg, and writes nothing. It sends damaged batches to the error handler, as the old
 // layout's Open does.
-func oldIntents(o *options) ([]ChannelKey, error) {
-	ok, err := o.fs.Exists(intentsFile)
+func oldIntents(cfg *engineConfig) ([]ChannelKey, error) {
+	ok, err := cfg.fs.Exists(intentsFile)
 	if err != nil || !ok {
 		return nil, err
 	}
-	f, err := o.fs.Open(intentsFile, os.O_RDONLY)
+	f, err := cfg.fs.Open(intentsFile, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +130,7 @@ func oldIntents(o *options) ([]ChannelKey, error) {
 		return nil, err
 	}
 	if r.corrupt > 0 {
-		o.errorHandler(damagedIntentsError(r.corrupt))
+		cfg.errorHandler(damagedIntentsError(r.corrupt))
 	}
 	return r.keys.Slice(), nil
 }

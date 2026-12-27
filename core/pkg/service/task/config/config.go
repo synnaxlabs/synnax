@@ -509,6 +509,7 @@ func newTaskReference[E gorp.Entry[uuid.UUID]]() *gorp.KeyReference[uuid.UUID, E
 		Table:    string(resource.TypeTask),
 		OnDelete: gorp.Cascade,
 		Kind:     gorp.Place,
+		Owner:    true,
 		Targets:  func(e E) []uuid.UUID { return []uuid.UUID{e.GorpKey()} },
 	})
 }

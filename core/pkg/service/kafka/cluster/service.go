@@ -92,6 +92,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		certs:      s.cfg.Certificate,
 		racks:      s.cfg.Rack,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

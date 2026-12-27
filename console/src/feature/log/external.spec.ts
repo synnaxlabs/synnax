@@ -39,6 +39,21 @@ describe("Log.TABS restore", () => {
     expect(restored.project).toEqual(to.key);
   });
 
+  it("should keep a restored global log global", async () => {
+    const { restore } = Log.TABS[log.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.logs.create({ name: uniqueName("global") });
+    await client.logs.retrieve(key);
+    await client.logs.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.logs.watch(key).getCached())).toBe(true),
+    );
+    await restore({ client, project, resource: log.resourceID(key) });
+    const restored = await createTestClient().logs.retrieve(key);
+    expect(restored.project).toBeUndefined();
+  });
+
   it("should number a restored log whose name another one took", async () => {
     const { restore } = Log.TABS[log.TYPE_RESOURCE_ID.type];
     assert(restore != null);

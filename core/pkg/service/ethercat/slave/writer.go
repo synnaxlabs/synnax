@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -34,6 +35,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Slave]
+	named      group.NamedTable[Key, *Slave]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -41,6 +43,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a slave whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -166,10 +175,10 @@ func validateSlave(s Slave) error {
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one, and a slave
 // takes the project of its master, if any. It returns a validation error when s is
-// invalid, a binding does not address one entry of its PDOs, two bindings hold one read
-// or state channel, its rack or master does not exist, it is in another project than
-// its master, or a slave with its key exists. After the transaction commits, Create
-// broadcasts a create action that carries the stored slave.
+// invalid, its name is taken, a binding does not address one entry of its PDOs, two
+// bindings hold one read or state channel, its rack or master does not exist, it is in
+// another project than its master, or a slave with its key exists. After the
+// transaction commits, Create broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -181,7 +190,7 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Project, err = w.follow(ctx, *s, nil); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -196,9 +205,10 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 // action edits only its path, so concurrent edits to different fields both survive. A
 // slave that moves to another master takes the project of that master, if any. Apply
 // returns an error wrapping validate.ErrValidation when an action is a create, the
-// result is invalid, a binding does not address one entry of its PDOs, two bindings
-// hold one read or state channel, or the slave leaves the project of its master. It
-// returns an error wrapping query.ErrNotFound when no slave is stored under key.
+// result is invalid or has a taken name, a binding does not address one entry of its
+// PDOs, two bindings hold one read or state channel, or the slave leaves the project of
+// its master. It returns an error wrapping query.ErrNotFound when no slave is stored
+// under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	followed, err := w.update(ctx, key, func(s Slave) (Slave, error) {
 		return Reduce(s, acts...)
@@ -264,7 +274,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		if err := w.setStatus(ctx, next); err != nil {

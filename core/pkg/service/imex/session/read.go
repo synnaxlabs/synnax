@@ -61,6 +61,11 @@ func (r fileRecord) at(err error) error {
 	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
 }
 
+// path returns the path that names the record in the files.
+func (r fileRecord) path() string {
+	return strings.Join(append(slices.Clip(r.folders), r.env.Name), pathSeparator)
+}
+
 // uniqueTypes are the types whose name is unique among all records of the type in a
 // unit, whatever their folder. The name of any other type is unique in its folder.
 var uniqueTypes = set.New(

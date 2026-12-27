@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	xjson "github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -99,12 +101,10 @@ var _ = Describe("Tree", func() {
 		files, _ = MustSucceed2(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
-	// load imports files for a person who can retrieve and create each record.
+	// load imports files for a person who can do every action to each record.
 	load := func(ctx SpecContext) project.Project {
 		GinkgoHelper()
-		b := MustSucceed(l.Bundle.Decode(
-			ctx, files, "Stand.zip", readAll, everything,
-		))
+		b := MustSucceed(l.Bundle.Decode(ctx, files, "Stand.zip", readAll, everything))
 		b.RenameIfTaken = true
 		var p project.Project
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -166,39 +166,24 @@ var _ = Describe("Tree", func() {
 		})
 	})
 
-	It("Should put the task of an Arc on the only rack that runs Arcs", func(
+	It("Should give an Arc no task, and tell a person to deploy it", func(
 		ctx SpecContext,
 	) {
 		p := load(ctx)
 		Expect(p.Name).To(Equal("Stand 3 (1)"))
-		Expect(statusesOf(ctx, p.Name)).To(BeEmpty())
+		Expect(statusesOf(ctx, p.Name)).To(ConsistOf(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Imported Arcs that are not deployed"),
+			HaveField("Description", HaveSuffix(
+				"\n- `projects/stand 3/arc/interlock.json`",
+			)),
+		)))
 		var tasks []task.Task
 		Expect(l.Task.NewRetrieve().
 			Where(task.MatchNames("interlock")).
 			Entries(&tasks).
 			Exec(ctx, core)).To(Succeed())
-		Expect(tasks).To(HaveLen(2))
-		Expect(tasks).To(HaveEach(HaveField("Rack", HaveValue(Equal(coreRack.Key)))))
-	})
-
-	It("Should tell the Arcs that got no task because several racks run Arcs", func(
-		ctx SpecContext,
-	) {
-		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Rack.NewWriter(tx).Apply(ctx, l.Rack.EmbeddedKey,
-				rack.NewSetAction(rack.SetPayload{
-					Path:  []string{"integrations"},
-					Value: []rack.Integration{rack.IntegrationArc},
-				}),
-			)
-		})).To(Succeed())
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
-			HaveField("Variant", status.VariantError),
-			HaveField("Message", "Imported with empty links"),
-			HaveField("Description", ContainSubstring(
-				"- the rack of the Arc in `projects/stand 3/arc/interlock.json`",
-			)),
-		)))
+		Expect(tasks).To(HaveLen(1))
 	})
 
 	It("Should tell the global items that this Core has with other contents", func(
@@ -207,10 +192,12 @@ var _ = Describe("Tree", func() {
 		changed := strings.Replace(string(files[colors]), "#ff0000", "#00ff00", 1)
 		Expect(changed).ToNot(Equal(string(files[colors])))
 		files[colors] = []byte(changed)
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
+		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Imported with the global items of this Core"),
-			HaveField("Description", ContainSubstring("- `"+colors+"`")),
+			HaveField("Description", ContainSubstring(
+				"- color `Alarm red`, in `"+colors+"`",
+			)),
 		)))
 	})
 
@@ -229,10 +216,93 @@ var _ = Describe("Tree", func() {
 			}},
 		}
 		files[view] = MustSucceed(json.Marshal(body))
-		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(HaveField(
-			"Description",
-			ContainSubstring("- log `Feed.Pressure`, in `"+view+"` at `root."),
+		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Imported with empty links"),
+			HaveField("Description", ContainSubstring(
+				"- log `Feed.Pressure`, in `"+view+"` at `root.",
+			)),
 		)))
+	})
+
+	Describe("Tasks with auto start", func() {
+		const starting = "Imported tasks that start with the Driver"
+		// create makes a task on the device dev that starts with the Driver.
+		create := func(ctx SpecContext, name string, dev device.Key) {
+			GinkgoHelper()
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &task.Task{
+					Name:    name,
+					Type:    "labjack_read",
+					Project: &stand,
+					Config: msgpack.EncodedJSON{
+						"device":      dev.String(),
+						"sample_rate": 100,
+						"stream_rate": 25,
+						"auto_start":  true,
+					},
+				})
+			})).To(Succeed())
+		}
+		createDevice := func(ctx SpecContext, name string, serial uint32) device.Key {
+			GinkgoHelper()
+			dev := device.Device{
+				Rack:       coreRack.Key,
+				Name:       name,
+				Serial:     serial,
+				Connection: device.ConnectionUSB,
+				Model:      device.ModelT7,
+				Ports:      device.Ports{Variant: device.T7Ports{}},
+			}
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			return dev.Key
+		}
+		export := func(ctx SpecContext) {
+			GinkgoHelper()
+			files, _ = MustSucceed2(
+				l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll),
+			)
+		}
+
+		It("Should list each one that starts", func(ctx SpecContext) {
+			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
+			export(ctx)
+			var tasks []task.Task
+			Expect(l.Task.NewRetrieve().
+				Where(task.MatchNames("Read")).
+				Entries(&tasks).
+				Exec(ctx, core)).To(Succeed())
+			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Delete(ctx, tasks[0].Key, false)
+			})).To(Succeed())
+			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", starting),
+				HaveField("Description", SatisfyAll(
+					HaveSuffix("\n- `projects/stand 3/tasks/read.json`"),
+					Not(ContainSubstring("Auto start is off")),
+				)),
+			)))
+		})
+
+		It("Should list each one that shares its device, with auto start off", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "Read", createDevice(ctx, "T7", 470010001))
+			export(ctx)
+			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Turned off auto start on imported tasks"),
+				HaveField("Description", SatisfyAll(
+					HavePrefix("Auto start is off on the tasks below"),
+					HaveSuffix(
+						"\n- `projects/stand 3/tasks/read.json`, on labjack device `T7`",
+					),
+				)),
+			)))
+		})
 	})
 
 	It("Should refuse a tree of a newer format", func(ctx SpecContext) {

@@ -30,9 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -76,10 +76,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Arc *arc.Service
-	// Rack holds the racks that the task of an imported Arc can go to.
+	// Task finds the tasks of this Core that start with the Driver.
 	//
 	// [REQUIRED]
-	Rack *rack.Service
+	Task *task.Service
 	// Status stores what an import could not match.
 	//
 	// [REQUIRED]
@@ -105,7 +105,7 @@ func (c Config) Override(other Config) Config {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Arc = override.Nil(c.Arc, other.Arc)
-	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Task = override.Nil(c.Task, other.Task)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -122,13 +122,13 @@ func (c Config) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("arc", c.Arc)
-	v.NotNil("rack", c.Rack)
+	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
-// Service exports and imports project bundles.
+// Service exports projects as files, and imports such files.
 type Service struct {
 	cfg    Config
 	copier *session.Copier
@@ -147,6 +147,7 @@ func NewService(cfgs ...Config) (*Service, error) {
 		Project:  cfg.Project,
 		Group:    cfg.Group,
 		Arc:      cfg.Arc,
+		Task:     cfg.Task,
 	})
 	if err != nil {
 		return nil, err
@@ -161,11 +162,13 @@ const (
 
 // Export returns the files of a copy of the project with key as snap holds it, by their
 // paths, and the ID of each record and folder that they show, so that the caller can
-// enforce access on them. The files are a tree of that project with each global color,
-// enumeration, custom symbol, ICD, task, and Arc that it uses, and Decode reads them. A
-// channel that readable refuses keeps its key in a file. A file leaves out each other
-// link that no path can name, such as the tab of a panel with a record of another
-// project. Export returns query.ErrNotFound if no project has key.
+// enforce access on them. The files are a tree of that project with each global record
+// that it uses, and Decode reads them. A channel that readable refuses keeps its key in
+// a
+// file. A file leaves out each other link that no path can name, such as the tab of a
+// panel with a record of another project. Export returns query.ErrNotFound if no
+// project
+// has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -198,7 +201,7 @@ func (s *Service) Export(
 	return files, records, nil
 }
 
-// Bundle is a project bundle that Decode read, ready for Import.
+// Bundle is the exported project that Decode read, ready for Import.
 type Bundle struct {
 	// RenameIfTaken gives the project that Import creates a free name, such as
 	// "Stand 4 (1)", when another project holds its name.
@@ -232,15 +235,15 @@ type legacyMember struct {
 // Decode reads the bundle in files and migrates each member, except panels, to its
 // current shape. The manifest, or the extension-stripped filename, names the project. A
 // root LAYOUT.json with no manifest is the legacy (version 0) format. A synnax.json at
-// the root is a tree of one project, whose links Import resolves. A channel path of a
-// bundle resolves only through the groups and channels that readable allows. Invalid
-// bundles return validation errors naming the offending file, and paths that match no
-// such channel return one validation error that lists every such path. Decode migrates
-// the members and resolves every channel path against one snapshot of the DB, which
-// waits for each open transaction and holds off each new one until Decode returns, so a
-// caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx. The Import of the bundle takes allows as the
-// imex.ImportOptions.Allows of each member.
+// the root with neither is a tree of one project, whose links Import resolves. A
+// channel path of a bundle resolves only through the groups and channels that readable
+// allows. Invalid bundles return validation errors naming the offending file, and paths
+// that match no such channel return one validation error that lists every such path.
+// Decode migrates the members and resolves every channel path against one snapshot of
+// the DB, which waits for each open transaction and holds off each new one until Decode
+// returns, so a caller runs Decode before its own transaction. Decode stops between
+// members once ctx ends, and returns the error of ctx. The Import of the bundle takes
+// allows as the imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
@@ -268,13 +271,14 @@ func (s *Service) read(
 	files zip.Files,
 	file string,
 ) (Bundle, error) {
-	if _, ok := files[imex.FormatFilename]; ok {
-		return s.readTree(ctx, files)
-	}
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
 	if !ok {
 		layout, ok := files[legacy.LayoutFilename]
+		// A member of an older format can have the name "synnax" and take this path.
+		if _, isTree := files[imex.FormatFilename]; isTree && !ok {
+			return s.readTree(ctx, files)
+		}
 		if !ok {
 			return Bundle{}, errors.Wrapf(
 				validate.ErrValidation, "bundle holds no %s", imex.FormatFilename,
@@ -355,9 +359,11 @@ func (s *Service) decodeMembers(
 // Import creates a fresh project from b on tx: directories become groups, members
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
-// gets a free one. A tree also makes the tasks, the Arcs, and each global item that is
-// not on this Core. The tasks of its Arcs go to the only rack that runs Arc programs.
-// Import stores a status that lists each link of a tree that it left empty.
+// gets a free one, but a taken Arc name is an error. A tree also makes the tasks, the
+// Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
+// can start before a person deploys it. Import stores a status that lists each link of
+// a
+// tree that it left empty, and one that lists each Arc to deploy.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

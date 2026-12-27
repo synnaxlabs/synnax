@@ -16,8 +16,8 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Interner turns state lists into enumerations in one transaction. Lists with the same
@@ -58,14 +58,7 @@ func (in *Interner) Intern(
 	name string,
 	entries []Entry,
 ) (Enumeration, error) {
-	values := set.Set[float64]{}
-	kept := make([]Entry, 0, len(entries))
-	for _, e := range entries {
-		if !values.Contains(e.Value) {
-			values.Add(e.Value)
-			kept = append(kept, e)
-		}
-	}
+	kept := lo.UniqBy(entries, func(e Entry) float64 { return e.Value })
 	id, err := contentID(kept)
 	if err != nil {
 		return Enumeration{}, err

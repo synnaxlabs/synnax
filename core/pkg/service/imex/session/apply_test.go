@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
@@ -88,6 +89,7 @@ var _ = Describe("Applier", func() {
 				resource.TypeColor,
 				resource.TypeLineplot,
 				resource.TypePanel,
+				resource.TypeSchematic,
 			}
 		}
 		tree := session.NewTree(
@@ -522,6 +524,39 @@ var _ = Describe("Applier", func() {
 				To(BeEmpty())
 		})
 
+		It("Should write schematics that open each other", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			createPages(ctx, c, &p.Key)
+			files := filesOf(ctx, &p)
+			c.write(ctx, func(tx gorp.Tx) error {
+				var all []schematic.Schematic
+				if err := c.Schematic.NewRetrieve().
+					Entries(&all).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return c.Schematic.NewWriter(tx).Delete(ctx, lo.Map(all, func(
+					s schematic.Schematic,
+					_ int,
+				) schematic.Key {
+					return s.Key
+				})...)
+			})
+			unit.Files = maps.Clone(files)
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(files))
+
+			unit = applied(ctx, p)
+			detail := standFolder + "/schematics/detail.json"
+			unit.Files[standFolder+"/schematics/zoom.json"] = unit.Files[detail]
+			delete(unit.Files, detail)
+			edit(unit.Files, standFolder+"/schematics/zoom.json", "Detail", "Zoom")
+			edit(unit.Files, standFolder+"/schematics/overview.json", "Detail", "Zoom")
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
 		It("Should keep an edit in the Core that the files did not make", func(
 			ctx SpecContext,
 		) {
@@ -660,12 +695,10 @@ var _ = Describe("Applier", func() {
 				"lineplots/feed/pressure.json", "lineplots/pressure.json",
 			}))
 			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeCreate))
-			Expect(res.Lines[0].Pairs).To(ConsistOf(
-				impact.UnitPair{Path: new("lineplots/pressure.json")},
-			))
+			Expect(res.Lines[0].Fits).To(ConsistOf("lineplots/pressure.json"))
 			res = MustSucceed(apply(ctx, unit, session.UnitOptions{
 				Picks: []impact.UnitPick{{
-					Path: "lineplots/feed/pressure.json", Pair: &res.Lines[0].Pairs[0],
+					Path: "lineplots/feed/pressure.json", From: &res.Lines[0].Fits[0],
 				}},
 			}))
 			Expect(linePaths(res)).To(Equal([]string{"lineplots/feed/pressure.json"}))
@@ -674,6 +707,74 @@ var _ = Describe("Applier", func() {
 				HaveField("Key", plot.Key), HaveField("Group", Not(BeNil())),
 			))
 		})
+
+		It("Should pair a file with a record that a person renamed in the Core", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			plot := createPlot(ctx, "Pressure", p, nil)
+			unit := applied(ctx, p)
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.LinePlot.NewWriter(tx).Apply(ctx, plot.Key,
+					lineplot.NewSetAction(lineplot.SetPayload{
+						Path: []string{"name"}, Value: "Feed Pressure",
+					}),
+				)
+				return err
+			})
+			pick := impact.UnitPick{
+				Path:   "lineplots/pressure.json",
+				From:   new("lineplots/feed pressure.json"),
+				Choice: new(impact.UnitChoiceApply),
+			}
+			MustSucceed(apply(
+				ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{pick}},
+			))
+			Expect(plots(ctx)).To(HaveLen(1))
+			Expect(plots(ctx)["Pressure"].Key).To(Equal(plot.Key))
+		})
+
+		DescribeTable("Should refuse a file as a rename of", func(
+			ctx SpecContext,
+			path, from, reason string,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			createPlot(ctx, "Pressure", p, nil)
+			unit := applied(ctx, p)
+			unit.Files[standFolder+"/lineplots/flow.json"] = strings.Replace(
+				unit.Files[standFolder+"/lineplots/pressure.json"],
+				"Pressure",
+				"Flow",
+				1,
+			)
+			Expect(plan(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
+				Path: path, From: &from,
+			}}})).Error().To(SatisfyAll(
+				MatchError(
+					validate.ErrValidation,
+				),
+				MatchError(ContainSubstring(reason)),
+			))
+		},
+			Entry(
+				"a record that has a file",
+				"lineplots/flow.json",
+				"lineplots/pressure.json",
+				"no lineplot with no file is there",
+			),
+			Entry(
+				"another record when it has its own",
+				"lineplots/pressure.json",
+				"lineplots/flow.json",
+				"has a record, so it is no rename",
+			),
+			Entry(
+				"a record when the file does not exist",
+				"lineplots/power.json",
+				"lineplots/pressure.json",
+				`no file is at "lineplots/power.json"`,
+			),
+		)
 
 		It("Should move an Arc automation to the folder of its file", func(
 			ctx SpecContext,
@@ -688,7 +789,7 @@ var _ = Describe("Applier", func() {
 			}
 			MustSucceed(apply(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
 				Path: "arc/feed/interlock.json",
-				Pair: &impact.UnitPair{Path: new("arc/interlock.json")},
+				From: new("arc/interlock.json"),
 			}}}))
 			var (
 				stored arc.Arc

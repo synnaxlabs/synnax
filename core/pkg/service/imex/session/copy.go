@@ -16,7 +16,9 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -25,6 +27,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -33,7 +37,7 @@ import (
 )
 
 // copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it.
+// type names no record of a type after it. A schematic can name another one.
 var copyTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
@@ -41,24 +45,20 @@ var copyTypes = []resource.Type{
 	resource.TypeICD,
 	resource.TypeLineplot,
 	resource.TypeLog,
-	resource.TypeSchematic,
 	resource.TypeTable,
 	resource.TypeVideo,
+	resource.TypeSchematic,
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
 }
 
 // carriedTypes are the types of the global records that a copy of a project holds when
-// a file of the copy names them. A file of a type names no record of a type after it.
-var carriedTypes = []resource.Type{
-	resource.TypeColor,
-	resource.TypeEnumeration,
-	resource.TypeSchematicSymbol,
-	resource.TypeICD,
-	resource.TypeTask,
-	resource.TypeArc,
-}
+// a file of the copy names them, in the order of copyTypes. No file names a panel.
+var carriedTypes = slices.DeleteFunc(
+	slices.Clone(copyTypes),
+	func(t resource.Type) bool { return t == resource.TypePanel },
+)
 
 // CopierConfig is the configuration for creating a Copier.
 type CopierConfig struct {
@@ -86,6 +86,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Arc *arc.Service
+	// Task finds the tasks of this Core that start with the Driver.
+	//
+	// [REQUIRED]
+	Task *task.Service
 }
 
 var _ config.Config[CopierConfig] = CopierConfig{}
@@ -98,6 +102,7 @@ func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Arc = override.Nil(c.Arc, other.Arc)
+	c.Task = override.Nil(c.Task, other.Task)
 	return c
 }
 
@@ -110,6 +115,7 @@ func (c CopierConfig) Validate() error {
 	v.NotNil("project", c.Project)
 	v.NotNil("group", c.Group)
 	v.NotNil("arc", c.Arc)
+	v.NotNil("task", c.Task)
 	return v.Error()
 }
 
@@ -128,8 +134,9 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 
 // Export returns the files of a copy of the project with key as snap holds it, sorted
 // by path, and the records and folders that they show. The files are those of a tree
-// with that project and each global color, enumeration, custom symbol, ICD, task, and
-// Arc that they name. No link of a file names a record that readable refuses, but
+// with that project and each global record that they name. An Arc also names each
+// module
+// that its text imports. No link of a file names a record that readable refuses, but
 // Export also writes the records of the project that readable refuses, so the caller
 // checks each record that Export returns. It returns query.ErrNotFound when the project
 // does not exist.
@@ -160,10 +167,13 @@ func (c *Copier) Export(
 		return nil, nil, err
 	}
 	files = append(files, inProject...)
+	if err = c.nameModules(ctx, snap, readable, proj.named, inProject); err != nil {
+		return nil, nil, err
+	}
 	// A file of a type adds the records that it names to global.only, so the types that
 	// name others come first.
 	for _, typ := range slices.Backward(carriedTypes) {
-		carried, err := global.Files(typ)
+		carried, err := global.closure(typ)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -188,6 +198,63 @@ func (c *Copier) Export(
 	}), nil
 }
 
+// closure returns the files of the records of type typ in t.only, and of each record of
+// typ that such a file names, such as the page of a schematic.
+func (t *Tree) closure(typ resource.Type) ([]TreeFile, error) {
+	for {
+		before := t.countOnly(typ)
+		if before == 0 {
+			return nil, nil
+		}
+		files, err := t.Files(typ)
+		if err != nil || t.countOnly(typ) == before {
+			return files, err
+		}
+	}
+}
+
+func (t *Tree) countOnly(typ resource.Type) int {
+	return lo.CountBy(slices.Collect(maps.Keys(t.only)), func(id resource.ID) bool {
+		return id.Type == typ
+	})
+}
+
+// nameModules adds to named each module that an Arc of files or of named imports and
+// that readable accepts.
+func (c *Copier) nameModules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	readable func(resource.ID) bool,
+	named set.Set[resource.ID],
+	files []TreeFile,
+) error {
+	importers := named.Copy()
+	for _, f := range files {
+		importers.Add(f.Records...)
+	}
+	var arcs []arc.Key
+	for id := range importers {
+		if id.Type != resource.TypeArc {
+			continue
+		}
+		key, err := uuid.Parse(id.Key)
+		if err != nil {
+			return err
+		}
+		arcs = append(arcs, key)
+	}
+	modules, err := c.cfg.Arc.Imported(ctx, snap, arcs...)
+	if err != nil {
+		return err
+	}
+	for _, key := range modules {
+		if id := arc.ResourceID(key); readable == nil || readable(id) {
+			named.Add(id)
+		}
+	}
+	return nil
+}
+
 // ProjectFiles are the files of a copy of one project, which ReadProject read.
 type ProjectFiles struct {
 	name string
@@ -197,10 +264,9 @@ type ProjectFiles struct {
 }
 
 // ReadProject reads files, the files of a tree with one project, by their paths from
-// its root. The global records of the tree are only named colors, enumerations, custom
-// symbols, ICDs, tasks, and Arcs. ReadProject returns a validation error that names
-// every file that it
-// cannot read. It does not look for the records that the links name.
+// its root. The tree has no global record of another type than those that a copy
+// carries. ReadProject returns a validation error that names every file that it cannot
+// read. It does not look for the records that the links name.
 func (c *Copier) ReadProject(
 	ctx context.Context,
 	files map[string]string,
@@ -254,9 +320,6 @@ type CopyOptions struct {
 	// RenameIfTaken gives the project a free name, such as "Stand 4 (1)", when another
 	// project holds its name.
 	RenameIfTaken bool
-	// Rack is the rack of the task of each new Arc. When it is zero, no Arc of the copy
-	// has a task.
-	Rack resource.ID
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those of the copy. Nil means every record.
 	Retrievable func(resource.ID) bool
@@ -270,11 +333,35 @@ type Copy struct {
 	Project project.Project
 	// Records are the new records in the project.
 	Records []resource.ID
-	// Kept are the paths of the files with a global record that this Core has with
-	// other contents. The copy uses the one of this Core.
-	Kept []string
+	// Kept are the global records of the files that this Core has with other contents.
+	// The copy uses those of this Core.
+	Kept []Kept
 	// Unmatched are the links that the copy left empty.
 	Unmatched []Unmatched
+	// Starting are the new tasks whose files have auto start on.
+	Starting []Starting
+}
+
+// Starting is a new task whose file has auto start on.
+type Starting struct {
+	// File is the path of the file.
+	File string
+	// Off is true when CreateProject turned auto start off, because a task that this
+	// Core had before starts on Device.
+	Off bool
+	// Device is the device that the two tasks share. It is the zero Resource when Off
+	// is false.
+	Device resource.Resource
+}
+
+// Kept is a global record that a file and this Core have with different contents.
+type Kept struct {
+	// File is the path of the file.
+	File string
+	// Type is the type of the record.
+	Type resource.Type
+	// Name is the path that names the record in the files.
+	Name string
 }
 
 // Unmatched is a link of a file that names no record of this Core.
@@ -290,11 +377,16 @@ type Unmatched struct {
 }
 
 // CreateProject makes a new project from files in tx. A global record of files that
-// this Core has at the same path is not made again. Any other becomes a record of the
-// new project. CreateProject returns a validation error that lists every channel path
-// that matches no channel. A link to a record that no copy brings, such as a device or
-// a secret, stays empty when this Core has no such record, and the Copy lists it. A tab
-// of a panel with such a link is left out.
+// this Core has at the same path is not made again, and a built-in one never is, also
+// when it has another name here. Any other becomes a record of the new project. A
+// record or a folder gets a free name when a global one holds its name, but an Arc and
+// its directory do not, since the text of an Arc names them. CreateProject returns a
+// validation error that lists every channel path that matches no channel. A link to a
+// record that no copy brings, such as a device or a secret, stays empty when this Core
+// has no such record, and the Copy lists it. A tab of a panel with such a link is left
+// out. No new Arc has a task, so none can start before a person deploys it, and the
+// Copy lists each Arc whose file has one as a link to a rack. A new task keeps auto
+// start, unless a task that this Core had before starts on one of its devices.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -310,10 +402,11 @@ func (c *Copier) CreateProject(
 	w := &copyWriter{out: Copy{Project: proj}}
 	w.writer = newWriter(ctx, tx, c.cfg, writerOptions{
 		project:     &proj.Key,
-		rack:        opts.Rack,
+		freeNames:   true,
 		retrievable: opts.Retrievable,
 		allows:      opts.Allows,
 		leave:       w.leave,
+		change:      w.startOnce,
 	})
 	missing, err := w.missing(files.carried)
 	if err != nil {
@@ -334,7 +427,10 @@ func (c *Copier) CreateProject(
 // copyWriter writes the records of one copy.
 type copyWriter struct {
 	*writer
-	out Copy
+	// starting holds the devices of the tasks that start with the Driver and that this
+	// Core had before the copy. It is nil until startingDevices reads them.
+	starting set.Set[resource.ID]
+	out      Copy
 }
 
 // leave leaves out a link that names no record of this Core, and lists it, unless a
@@ -343,19 +439,22 @@ func (w *copyWriter) leave(
 	rec fileRecord,
 	t resource.Type,
 	at []string,
-	name string,
+	name imex.Name,
 ) bool {
-	if slices.Contains(carriedTypes, t) {
+	// A new record of the project names no project, so it cannot keep a link that a
+	// global record has to a record of a project.
+	if name.Project == "" && slices.Contains(carriedTypes, t) {
 		return false
 	}
 	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
-		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name,
+		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name.Text,
 	})
 	return true
 }
 
-// missing returns the records of carried that this Core does not have. It notes each
-// one that this Core has with other contents.
+// missing returns the records of carried that this Core does not have. A link of a file
+// to any other one names the record of this Core. missing notes each one that this Core
+// has with other contents.
 func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 	stored := NewTree(
 		w.ctx,
@@ -376,25 +475,34 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 			out = append(out, rec)
 			continue
 		}
+		w.recs.match(rec.path(), id, resource.ID{})
 		same, err := stored.holds(id, rec)
 		if err != nil {
 			return nil, rec.at(err)
 		}
-		if !same && !slices.Contains(w.out.Kept, rec.file) {
-			w.out.Kept = append(w.out.Kept, rec.file)
+		if !same {
+			w.out.Kept = append(w.out.Kept, Kept{
+				File: rec.file, Type: rec.typ, Name: rec.path(),
+			})
 		}
 	}
 	return out, nil
 }
 
-// find returns the stored record in the place of rec. ok is false when there is none.
+// find returns the stored record in the place of rec. ok is false when there is none
+// that a path may name.
 func (t *Tree) find(rec fileRecord) (id resource.ID, ok bool, err error) {
 	format, err := t.export.imex.Format(rec.env)
 	if err != nil {
 		return resource.ID{}, false, err
 	}
 	if _, ok := rec.env.Field(imex.BuiltinField); ok {
-		return recordOf(rec.env, format, imex.ImportOptions{}, t.recs)
+		id, _, err := recordOf(rec.env, format, imex.ImportOptions{}, t.recs)
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		r, ok, err := t.recs.get(id)
+		return id, ok && r.readable, err
 	}
 	all, err := t.recs.of(rec.typ)
 	if err != nil {
@@ -459,8 +567,93 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 			wrong = append(wrong, rec.at(err))
 			continue
 		}
+		w.recs.match(rec.path(), id, w.out.Project.ResourceID())
 		w.out.Records = append(w.out.Records, id)
 	}
-	w.recs.forget(t)
-	return errors.Join(wrong...)
+	if len(wrong) > 0 {
+		return errors.Join(wrong...)
+	}
+	return w.complete(t)
+}
+
+// autoStartField is the field of a task file that starts the task with the Driver.
+const autoStartField = "auto_start"
+
+// startOnce returns env, the file of rec with its links resolved. It leaves out the
+// auto start of a task when a task that this Core had before starts on one of its
+// devices.
+func (w *copyWriter) startOnce(
+	rec fileRecord,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, error) {
+	var body map[string]jsontext.Value
+	if rec.typ != resource.TypeTask {
+		return env, nil
+	}
+	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
+		return imex.Envelope{}, err
+	}
+	if string(body[autoStartField]) != "true" {
+		return env, nil
+	}
+	taken, err := w.startingDevices()
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	starting := Starting{File: rec.file}
+	if _, err = env.MapLinks(format.Links, func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		id := resource.ID{Type: l.Type, Key: name.Text}
+		if starting.Off || !taken.Contains(id) {
+			return name, true, nil
+		}
+		dev, _, err := w.recs.get(id)
+		starting.Off, starting.Device = true, dev.Resource
+		return name, true, err
+	}); err != nil {
+		return imex.Envelope{}, err
+	}
+	w.out.Starting = append(w.out.Starting, starting)
+	if !starting.Off {
+		return env, nil
+	}
+	return env.WithoutFields(autoStartField)
+}
+
+// startingDevices returns the devices of the tasks that start with the Driver and that
+// this Core had before the copy. Call it before the copy writes a task with auto start.
+func (w *copyWriter) startingDevices() (set.Set[resource.ID], error) {
+	if w.starting != nil {
+		return w.starting, nil
+	}
+	var tasks []task.Task
+	if err := w.cfg.Task.NewRetrieve().
+		Where(task.MatchInternal(false)).
+		Entries(&tasks).
+		Exec(w.ctx, w.tx); err != nil {
+		return nil, err
+	}
+	w.starting = make(set.Set[resource.ID])
+	for _, t := range tasks {
+		if on, ok := t.Config[autoStartField].(bool); !ok || !on {
+			continue
+		}
+		links, err := gorp.LinksOf(w.ctx, w.tx, gorp.Target{
+			Table: taskconfig.TableName(t.Type), Key: gorp.FormatKey(t.Key),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range links {
+			id := resource.ID{Type: resource.Type(l.Target.Table), Key: l.Target.Key}
+			if resource.IsDevice(id.Type) {
+				w.starting.Add(id)
+			}
+		}
+	}
+	return w.starting, nil
 }

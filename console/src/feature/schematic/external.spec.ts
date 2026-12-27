@@ -67,6 +67,23 @@ describe("Schematic.TABS restore", () => {
     expect(restored.group).toBeUndefined();
   });
 
+  it("should keep a restored global schematic global", async () => {
+    const { restore } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.schematics.create({ name: uniqueName("global") });
+    await client.schematics.retrieve(key);
+    await client.schematics.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.schematics.watch(key).getCached())).toBe(
+        true,
+      ),
+    );
+    await restore({ client, project, resource: schematic.resourceID(key) });
+    const restored = await createTestClient().schematics.retrieve(key);
+    expect(restored.project).toBeUndefined();
+  });
+
   it("should number a restored schematic whose name another one took", async () => {
     const { restore } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
     assert(restore != null);

@@ -137,17 +137,17 @@ func dataOf(
 	return data, nil
 }
 
-// takeCrashes returns an FS over disk that takes a crash image of disk at each change
-// of its files, as eventFS calls onEvent, and checks the image with check. stop ends
-// the takes and returns the number of images and a line for each image that check
-// failed.
+// takeCrashes returns an FS over disk that, between calls to start and stop, takes a
+// crash image of disk at each change of its files, as eventFS calls onEvent, and checks
+// the image with check. stop ends the takes and returns the number of images and a line
+// for each image that check failed.
 func takeCrashes(
 	disk *fault.FS,
 	check func(image *fault.FS) error,
-) (fs xfs.FS, stop func() (int, []string)) {
+) (fs xfs.FS, start func(), stop func() (int, []string)) {
 	var (
 		mu       sync.Mutex
-		taking   = true
+		taking   bool
 		images   int
 		failures []string
 	)
@@ -170,7 +170,12 @@ func takeCrashes(
 		}
 		images++
 	}
-	return eventFS{FS: disk, onEvent: take}, func() (int, []string) {
+	start = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		taking = true
+	}
+	return eventFS{FS: disk, onEvent: take}, start, func() (int, []string) {
 		mu.Lock()
 		defer mu.Unlock()
 		taking = false
@@ -415,7 +420,8 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 			}
 			return sameOld(image, before)
 		}
-		crashFS, stopCrashes := takeCrashes(disk, check)
+		crashFS, startCrashes, stopCrashes := takeCrashes(disk, check)
+		startCrashes()
 		db, closeDB := openConverted(ctx, crashFS)
 		images, failures := stopCrashes()
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))

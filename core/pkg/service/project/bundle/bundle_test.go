@@ -35,7 +35,6 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/zip"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -169,45 +168,26 @@ func leaf(tabs ...panel.Tab) panel.Node {
 // members of a project, or the groups and members of a group.
 func childrenOf(ctx SpecContext, id resource.ID) []resource.Resource {
 	GinkgoHelper()
-	var ids []resource.ID
-	if id.Type == resource.TypeProject {
-		key := MustSucceed(project.KeyFromResourceID(id))
-		deps := MustSucceed(projectSvc.Children(ctx, tx, key))
-		grouped := set.New[resource.ID]()
-		for _, d := range deps {
-			if d.Type == resource.TypeGroup {
-				inner := MustSucceed(group.KeyFromResourceID(d))
-				grouped.Add(descendants(ctx, inner)...)
+	var children []resource.Resource
+	for _, t := range []resource.Type{
+		resource.TypeGroup,
+		resource.TypeLineplot,
+		resource.TypeLog,
+		resource.TypePanel,
+		resource.TypeTask,
+		resource.TypeArc,
+	} {
+		for _, p := range MustSucceed(resourceSvc.Placed(ctx, tx, t)) {
+			grouped := slices.ContainsFunc(p.Places, func(at resource.ID) bool {
+				return at.Type == resource.TypeGroup
+			})
+			if slices.Contains(p.Places, id) &&
+				(id.Type == resource.TypeGroup || !grouped) {
+				children = append(children, p.Resource)
 			}
 		}
-		for _, d := range deps {
-			if !grouped.Contains(d) {
-				ids = append(ids, d)
-			}
-		}
-	} else {
-		key := MustSucceed(group.KeyFromResourceID(id))
-		ids = MustSucceed(groupSvc.Children(ctx, tx, key))
 	}
-	children := MustSucceed(
-		resourceSvc.Retrieve(ctx, tx, func(resource.ID) bool { return true }, ids...),
-	)
-	Expect(children).To(HaveLen(len(ids)))
 	return children
-}
-
-// descendants returns every group and member that sits under the group with key.
-func descendants(ctx SpecContext, key group.Key) []resource.ID {
-	GinkgoHelper()
-	children := MustSucceed(groupSvc.Children(ctx, tx, key))
-	out := slices.Clone(children)
-	for _, c := range children {
-		if c.Type == resource.TypeGroup {
-			inner := MustSucceed(group.KeyFromResourceID(c))
-			out = append(out, descendants(ctx, inner)...)
-		}
-	}
-	return out
 }
 
 func bundleManifest(name string) []byte {
@@ -259,10 +239,10 @@ func bundlePanel(name string, paths ...string) []byte {
 
 func retrievePanel(ctx SpecContext, id resource.ID) panel.Panel {
 	GinkgoHelper()
-	keys := MustSucceed(panel.KeysFromResourceIDs([]resource.ID{id}))
+	key := MustSucceed(resource.ParseUUIDKey(id))
 	var p panel.Panel
 	Expect(panelSvc.NewRetrieve().
-		Where(panel.MatchKeys(keys...)).
+		Where(panel.MatchKeys(key)).
 		Entry(&p).
 		Exec(ctx, tx)).To(Succeed())
 	return p
@@ -703,6 +683,19 @@ var _ = Describe("Import", func() {
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(1))
 	})
 
+	It("Should read a file synnax.json beside a manifest as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importProject(ctx, zip.Files{
+			"manifest.json": bundleManifest("Stand 3"),
+			"synnax.json":   bundleLog("synnax"),
+		})
+		Expect(proj.Name).To(Equal("Stand 3"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"),
+		))
+	})
+
 	It("Should allow equal member names in different directories", func(
 		ctx SpecContext,
 	) {
@@ -1034,6 +1027,22 @@ var _ = Describe("Legacy tiling", func() {
 			Expect(ok).To(BeTrue())
 			Expect(children).To(ContainElement(HaveField("ID", r.Resource)))
 		}
+	})
+
+	It("Should read a file synnax.json beside the layout as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importTiling(ctx, zip.Files{
+			"synnax.json": legacyLogState(nil),
+			"LAYOUT.json": legacyTilingFile(map[string]map[string]any{
+				"main": {"key": "main", "type": "main", "name": "Main"},
+				"k1":   {"key": "k1", "type": "log", "name": "synnax"},
+			}, map[string]any{"main": map[string]any{"root": legacyLeaf("k1")}}),
+		})
+		Expect(proj.Name).To(Equal("Legacy Project"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"), HaveField("Name", "Main"),
+		))
 	})
 
 	It("Should preserve split direction and fractional size", func(ctx SpecContext) {

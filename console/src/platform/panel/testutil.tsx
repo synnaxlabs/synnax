@@ -41,17 +41,20 @@ import {
 export const getMosaicLeaf = (): HTMLElement =>
   getBySelector<HTMLElement>(document, ".pluto-mosaic__leaf");
 
-/** Persists a panel with the given tree to the Core, parented to a throwaway project.
- * */
+/**
+ * Persists a panel with the given tree to the Core, in the given project or in a new
+ * one. A panel refuses a tab for a record of another project.
+ */
 export const createServerPanel = async (
   client: Synnax,
   root: panel.New["root"],
+  project?: project.Key,
 ): Promise<panel.Panel> =>
   await client.panels.create({
     key: uuid.create(),
     name: uniqueName("panel"),
     root,
-    project: await createPanelProject(client),
+    project: project ?? (await createPanelProject(client)),
   });
 
 export interface ResourceTab {
@@ -61,21 +64,20 @@ export interface ResourceTab {
 
 /**
  * Creates a single-leaf panel holding one resource tab for the given resource, so the
- * panel scope hooks a mounted tab content reads (useTabResource) resolve to it.
+ * panel scope hooks a mounted tab content reads (useTabResource) resolve to it. Pass
+ * the project of the resource, unless the resource is global.
  */
 export const createResourceTab = async (
   client: Synnax,
   id: resource.ID,
+  project?: project.Key,
 ): Promise<ResourceTab> => {
   const tabKey = uuid.create();
-  const { key: panelKey } = await client.panels.create({
-    name: uniqueName("panel"),
-    root: {
-      variant: "leaf",
-      tabs: [{ variant: "resource", key: tabKey, resource: id }],
-    },
-    project: await createPanelProject(client),
-  });
+  const { key: panelKey } = await createServerPanel(
+    client,
+    { variant: "leaf", tabs: [{ variant: "resource", key: tabKey, resource: id }] },
+    project,
+  );
   return { panelKey, tabKey };
 };
 
@@ -87,7 +89,10 @@ export interface PanelWrapperParams extends Pick<
   store?: TestStore;
   panelKey?: panel.Key;
   tabKey?: panel.TabKey;
-  /** Project selected in the session. Created on the Core when omitted. */
+  /**
+   * Project selected in the session. Defaults to the project of the panel, or to a new
+   * project when there is no panel.
+   */
   project?: project.Key;
 }
 
@@ -113,8 +118,11 @@ export const createPanelWrapper = async ({
     store,
     ...rest,
   });
-  const projectKey =
-    project ?? (await client.projects.create({ name: uniqueName("project") })).key;
+  const panelProject =
+    project == null && panelKey != null
+      ? (await client.panels.retrieve(panelKey)).project
+      : undefined;
+  const projectKey = project ?? panelProject ?? (await createPanelProject(client));
   resolvedStore.dispatch(Session.Project.select(projectKey));
   // A scoped panel renders because it is the window's selected panel; tab
   // focus/visibility selectors require that term.
@@ -153,13 +161,18 @@ export const focusTab = (
   store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }));
 };
 
-/** Opens the resource in a tab of its own panel, then focuses the tab. */
+/**
+ * Opens the resource in a tab of its own panel, then selects the project and focuses
+ * the tab.
+ */
 export const focusResource = async (
   client: Synnax,
   store: TestStore,
   id: resource.ID,
+  project?: project.Key,
 ): Promise<ResourceTab> => {
-  const tab = await createResourceTab(client, id);
+  const tab = await createResourceTab(client, id, project);
+  if (project != null) store.dispatch(Session.Project.select(project));
   focusTab(store, tab.panelKey, tab.tabKey);
   return tab;
 };
@@ -222,8 +235,8 @@ export const renderResourceTab = async ({
   provider: Provider = Fragment,
   ...rest
 }: RenderResourceTabParams): Promise<RenderedResourceTab> => {
-  const { panelKey, tabKey } = await createResourceTab(owner, resource);
-  const { key: project } = await owner.projects.create({ name: uniqueName("proj") });
+  const project = await createPanelProject(owner);
+  const { panelKey, tabKey } = await createResourceTab(owner, resource, project);
   const { wrapper, store } = await createPanelWrapper({
     client,
     store: await createTestStore({ preloadedState: createCoreState([CORE], CORE.key) }),

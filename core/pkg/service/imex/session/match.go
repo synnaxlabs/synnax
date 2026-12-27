@@ -20,7 +20,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -373,9 +372,10 @@ func (m *matcher) pairBase(c *match, b *unitRecord) {
 	}
 }
 
-// pick pairs the file at path with to. It returns a validation error when no file is
-// at path, the file has a record, or to names no record that a file can take.
-func (m *matcher) pick(path string, to impact.UnitPair) error {
+// pick pairs the file at path with the record at the path from. It returns a validation
+// error when no file is at path, the file has a record, or no record that a file can
+// take is at from.
+func (m *matcher) pick(path, from string) error {
 	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
@@ -385,30 +385,25 @@ func (m *matcher) pick(path string, to impact.UnitPair) error {
 			validate.ErrValidation, "%s has a record, so it is no rename", path,
 		)
 	}
-	if to.Path != nil {
-		for _, b := range m.lone {
-			if b.typ == c.target.typ && b.path == *to.Path {
-				m.pairBase(c, b)
-				return nil
-			}
+	for _, b := range m.lone {
+		if b.typ == c.target.typ && b.path == from {
+			m.pairBase(c, b)
+			return nil
 		}
 	}
-	if to.Record != nil {
-		for at, r := range m.unfiled {
-			if r.id != *to.Record || r.typ != c.target.typ {
-				continue
-			}
-			if b := m.lone[at]; b != nil {
-				m.pairBase(c, b)
-				return nil
-			}
+	for at, r := range m.unfiled {
+		if r.typ == c.target.typ && r.path == from {
 			c.core = r
 			delete(m.unfiled, at)
 			return nil
 		}
 	}
 	return errors.Wrapf(
-		validate.ErrValidation, "%s cannot be a rename of a record with a file", path,
+		validate.ErrValidation,
+		"%s cannot be a rename of %q: no %s with no file is there",
+		path,
+		from,
+		c.target.typ,
 	)
 }
 
