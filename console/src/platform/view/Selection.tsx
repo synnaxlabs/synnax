@@ -46,7 +46,7 @@ const useSelectAll = (): (() => void) => {
   return () => setSelected(getData());
 };
 
-/** The menu item that selects every item of an explorer. */
+/** The menu item for {@link SelectAllKeys}. */
 export const SelectAllItem = (): ReactElement => {
   const selectAll = useSelectAll();
   return (
@@ -57,7 +57,11 @@ export const SelectAllItem = (): ReactElement => {
   );
 };
 
-const SelectAllKeys = (): null => {
+/**
+ * Selects every item of an explorer with Mod+A. Mount it only in an explorer that reads
+ * all its items at once, since it cannot select an item of a page not yet read.
+ */
+export const SelectAllKeys = (): null => {
   Shortcut.useCommand(SELECT_ALL_COMMAND, useSelectAll());
   return null;
 };
@@ -75,31 +79,27 @@ const ClearKeys = ({ onClear }: ClearKeysProps): null => {
  * Says how many items of an explorer are selected, those that a scroll or a search
  * hides included, since a menu acts on them all. A click clears the selection.
  */
-export const Selection = (): ReactElement => {
+export const Selection = (): ReactElement | null => {
   const { length: count } = Select.useSelected();
   const clear = Select.useClear();
+  if (count === 0) return null;
   return (
     <>
-      <SelectAllKeys />
-      {count > 0 && (
-        <>
-          <ClearKeys onClear={clear} />
-          <Button.Button
-            variant="text"
-            size="medium"
-            gap="small"
-            textColor={9}
-            tooltip="Clear selection"
-            tooltipLocation="bottom"
-            shortcut={CLEAR_SELECTION_COMMAND}
-            className={CSS.BE("view", "selection")}
-            onClick={clear}
-          >
-            {count.toLocaleString()} selected
-            <Icon.Close />
-          </Button.Button>
-        </>
-      )}
+      <ClearKeys onClear={clear} />
+      <Button.Button
+        variant="text"
+        size="medium"
+        gap="small"
+        textColor={9}
+        tooltip="Clear selection"
+        tooltipLocation="bottom"
+        shortcut={CLEAR_SELECTION_COMMAND}
+        className={CSS.BE("view", "selection")}
+        onClick={clear}
+      >
+        {count.toLocaleString()} selected
+        <Icon.Close />
+      </Button.Button>
     </>
   );
 };

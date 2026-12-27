@@ -798,7 +798,7 @@ describe("Channel.Overview", () => {
     const ch = await createChannel();
     await renderOverview(ch.key);
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByText("Copy as JSON");
+    await screen.findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
   });
 

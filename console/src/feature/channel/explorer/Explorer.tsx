@@ -283,6 +283,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
   };
   return (
     <Provider>
+      <View.SelectAllKeys />
       <View.Items<EntryKey>
         ref={ref}
         contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}

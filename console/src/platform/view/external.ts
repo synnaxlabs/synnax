@@ -17,7 +17,7 @@ export * from "@/platform/view/filter";
 export * from "@/platform/view/Form";
 export * from "@/platform/view/Frame";
 export * from "@/platform/view/Items";
-export { COMMANDS, SelectAllItem } from "@/platform/view/Selection";
+export { COMMANDS, SelectAllItem, SelectAllKeys } from "@/platform/view/Selection";
 export * from "@/platform/view/tab";
 export * from "@/platform/view/Toolbar";
 export * from "@/platform/view/tooltip";

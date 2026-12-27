@@ -717,6 +717,42 @@ describe("range/explorer/Explorer", () => {
       );
     });
 
+    it("should act on a selected range that is scrolled out of the list", async () => {
+      const writeText = stubClipboardWriteText();
+      const token = uniqueToken();
+      // Ended long ago, so the ranges never crowd those that specs in parallel read.
+      const start = TimeStamp.now().sub(TimeSpan.days(365));
+      const ranges = await client.ranges.create(
+        Array.from({ length: 60 }, (_, i) => ({
+          name: `${token} ${i}`,
+          timeRange: new TimeRange(
+            start.add(TimeSpan.seconds(i)),
+            start.add(TimeSpan.hours(1)),
+          ),
+        })),
+      );
+      onTestFinished(async () => await client.ranges.delete(ranges.map((r) => r.key)));
+      const [newest, oldest] = [ranges[59].name, ranges[0].name];
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(newest, token);
+      fireEvent.click(checkboxOf(newest));
+      const list = screen.getByRole("list", { name: "Ranges" });
+      await waitFor(() => {
+        list.scrollTop = list.scrollHeight;
+        itemOf(oldest);
+      });
+      expect(screen.queryByRole("listitem", { name: newest })).toBeNull();
+      fireEvent.click(checkboxOf(oldest));
+      await screen.findByText("2 selected");
+      await openContextMenu(() => itemOf(oldest));
+      const copy = await openSubmenu("Copy");
+      fireEvent.click(within(copy).getByRole("menuitem", { name: "Names" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${newest}\n${oldest}`),
+      );
+    });
+
     it("should open a new line plot of the range on Plot", async () => {
       const rng = await createRange(uniqueName("plotted"));
       const store = await renderExplorer();
