@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -157,8 +156,8 @@ type groupWriter struct {
 	excluded []channel.Key
 	sealed   []keyedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
-	// that skip or a split keeps out of it, records its records, and commits the copies
-	// of the records that the state commits and the entry logs.
+	// that skip or a split keeps out of it, records its records, and commits the
+	// Commits of the records.
 	batch    []*groupKey
 	withheld []channel.Key
 	records  []groupRecord
@@ -166,11 +165,8 @@ type groupWriter struct {
 	// queued holds the full entries before entry, oldest first, which the next sync
 	// logs in order, so no entry passes the entry limit.
 	queued []log.Entry
-	// logged holds the Commits of queued and entry. spent holds those of the entries
-	// since the last state commit that succeeded, which the state may still read: the
-	// log hands it the records of an entry before it answers the Append. free holds the
-	// Commits to fill again.
-	logged, spent, free []*log.Commit
+	// logged holds the Commits of queued and entry.
+	logged []*log.Commit
 	// due is the channel of SyncDue of the Writer.
 	due chan struct{}
 	// flight is the sync of w in progress, or nil. spare is the entry buffer that the
@@ -198,7 +194,7 @@ type groupFrame struct {
 // groupRecord is a commit record in progress.
 type groupRecord struct {
 	frame  int
-	commit log.Commit
+	commit *log.Commit
 }
 
 // groupKey is the open segment of one key of a groupWriter.
@@ -1641,13 +1637,12 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		w.commits = append(w.commits, w.commitOf(&rec.commit))
+		w.commits = append(w.commits, rec.commit)
 	}
 	backfills, err := w.st.Commit(w.withheld, w.commits...)
 	if err != nil {
 		return err
 	}
-	w.reclaim()
 	for _, b := range backfills {
 		c := w.commits[b.Commit]
 		if b.Uncertain && !w.e.PartAfter(b.Key, telem.TimeStamp(c.Last)+1) {
@@ -1671,43 +1666,11 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 	return nil
 }
 
-// commitOf returns a Commit that holds the fields of rec, from free when it holds one.
-func (w *groupWriter) commitOf(rec *log.Commit) *log.Commit {
-	var c *log.Commit
-	if n := len(w.free); n > 0 {
-		c, w.free = w.free[n-1], w.free[:n-1]
-	} else {
-		c = new(log.Commit)
-	}
-	slots := c.Slots[:0]
-	slots = append(slots, rec.Slots...)
-	*c = *rec
-	c.Slots = slots
-	return c
-}
-
-// reclaim frees the spent Commits after a state commit that succeeded. The state runs
-// its calls in order, so the commit ran after each request that reads the records of an
-// entry that the log answered before it. A commit that the state refuses can return
-// while the state still runs those requests, so an error frees nothing. A build with
-// invariants empties each freed Commit, so a later read of it fails the state.
-func (w *groupWriter) reclaim() {
-	if invariants.Enabled {
-		for _, c := range w.spent {
-			*c = log.Commit{Slots: c.Slots[:0]}
-		}
-	}
-	w.free = append(w.free, w.spent...)
-	clear(w.spent)
-	w.spent = w.spent[:0]
-}
-
-// resetEntry empties the entry and the queue, and makes their Commits spent.
+// resetEntry empties the entry and the queue, and forgets their Commits.
 func (w *groupWriter) resetEntry() {
 	w.entry.Reset()
 	clear(w.queued)
 	w.queued = w.queued[:0]
-	w.spent = append(w.spent, w.logged...)
 	clear(w.logged)
 	w.logged = w.logged[:0]
 	w.against = 0
@@ -1728,20 +1691,13 @@ func (w *groupWriter) record(r *keyRange, at, shared int) int {
 	if i := slices.IndexFunc(w.records[:at], holds); i >= 0 {
 		return i
 	}
-	if len(w.records) < cap(w.records) {
-		w.records = w.records[:len(w.records)+1]
-	} else {
-		w.records = append(w.records, groupRecord{})
-	}
-	rec := &w.records[len(w.records)-1]
-	rec.frame = r.frame
-	rec.commit = log.Commit{
+	w.records = append(w.records, groupRecord{frame: r.frame, commit: &log.Commit{
 		Samples:   r.samples,
 		Alignment: uint64(r.alignment),
 		First:     int64(r.first),
 		Last:      int64(r.last),
-		Slots:     rec.commit.Slots[:0],
-	}
+		Slots:     make([]log.Slot, 0, len(w.batch)),
+	}})
 	return len(w.records) - 1
 }
 
@@ -2273,9 +2229,8 @@ func (w *groupWriter) awaitFlight() {
 // flight is a sync of a groupWriter. It owns what the sync makes durable, so its file
 // and log syncs need no lock of the writer.
 type flight struct {
-	// entries holds the entries to log, oldest first, and logged their Commits.
+	// entries holds the entries to log, oldest first.
 	entries []log.Entry
-	logged  []*log.Commit
 	// handles holds the files to sync, and sealed the files of the sealed segments,
 	// which the land closes.
 	handles, sealed []keyedHandle
@@ -2291,7 +2246,6 @@ type flight struct {
 func (w *groupWriter) begin() *flight {
 	f := &flight{
 		entries: append(w.queued, w.entry),
-		logged:  w.logged,
 		sealed:  w.sealed,
 		pinned:  w.pinned,
 		done:    make(chan struct{}),
@@ -2331,8 +2285,6 @@ func (f *flight) fly(e *store.Engine) {
 func (w *groupWriter) land(ctx context.Context, f *flight) (err error) {
 	defer close(f.done)
 	w.flight = nil
-	// The log no longer reads the records of f once it answered, nor after an error.
-	w.spent = append(w.spent, f.logged...)
 	last := &f.entries[len(f.entries)-1]
 	last.Reset()
 	w.spare = *last
