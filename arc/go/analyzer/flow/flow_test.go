@@ -4201,11 +4201,11 @@ var _ = Describe("Flow Sink Type Compatibility", func() {
 	It(
 		"Should report an unknown qualified func source without a sink mismatch",
 		func(bCtx SpecContext) {
-			ast := MustSucceed(parser.Parse("import time\ntime.nosuch() -> num_u8"))
+			ast := MustSucceed(parser.Parse("import time\ntime.missing() -> num_u8"))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, sinkResolver...))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			Expect(ctx.Diagnostics.String()).To(ContainSubstring("nosuch"))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring("missing"))
 			Expect(ctx.Diagnostics.String()).ToNot(ContainSubstring("does not match"))
 		},
 	)
