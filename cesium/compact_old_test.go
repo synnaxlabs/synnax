@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -96,7 +97,7 @@ var _ = Describe("Copies of old data files", func() {
 	// WithVersion0Rewritable when room is not nil.
 	options := func(room func() telem.Size, opts ...cesium.Option) []cesium.Option {
 		all := []cesium.Option{
-			cesium.WithGCConfig(cesium.GCConfig{Rate: math.MaxInt64}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: math.MaxInt64}),
 			errs.handler(),
 		}
 		if room != nil {
@@ -469,7 +470,7 @@ var _ = Describe("Copies of old data files", func() {
 				ctx,
 				roomy,
 				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 20}),
 			)
 			var took time.Duration
 			Eventually(func() ([]string, error) {

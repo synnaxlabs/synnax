@@ -26,9 +26,7 @@ type Retrieve struct {
 	indexes indexes
 	// access is shared by each copy of the Retrieve, so a filter that Where added reads
 	// what Allow and InUnit set when the query runs.
-	access *access
-	// builtin holds the filters of MatchBuiltin.
-	builtin *builtinFilters
+	access  *access
 	filters *queryFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
@@ -38,10 +36,12 @@ type Retrieve struct {
 	host node.Key
 }
 
-type queryFilters struct {
-	calculated calculatedFilters
-	used       usedFilters
-}
+// filterPair holds a filter and its opposite. A Service builds each pair once, so that
+// a request allocates none.
+type filterPair struct{ in, out gorp.Filter[Key, *Channel] }
+
+// queryFilters holds the filters of MatchBuiltin, MatchCalculated, and MatchUsed.
+type queryFilters struct{ builtin, calculated, used filterPair }
 
 // access holds the records that a filter can read, and where a path starts.
 type access struct {
@@ -71,24 +71,18 @@ func (r Retrieve) InUnit(project uuid.UUID) Retrieve {
 	return r
 }
 
-// builtinFilters holds the filters of MatchBuiltin for one Service. The Service builds
-// them once, so that a request allocates none.
-type builtinFilters struct{ in, out gorp.Filter[Key, *Channel] }
-
-func newBuiltinFilters(builtins *atomic.Pointer[builtinSet]) builtinFilters {
-	return builtinFilters{
-		in: gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
-			return builtins.Load().contains(ch.Key()), nil
-		}),
-		out: gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
-			return !builtins.Load().contains(ch.Key()), nil
-		}),
-	}
+func newBuiltinFilters(builtins *atomic.Pointer[builtinSet]) filterPair {
+	in := gorp.Match(func(_ gorp.Context, ch *Channel) (bool, error) {
+		return builtins.Load().contains(ch.Key()), nil
+	})
+	return filterPair{in: in, out: gorp.Not(in)}
 }
 
-func matchBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.builtin.in }
+func matchBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.builtin.in }
 
-func matchNotBuiltin(r Retrieve) gorp.Filter[Key, *Channel] { return r.builtin.out }
+func matchNotBuiltin(r Retrieve) gorp.Filter[Key, *Channel] {
+	return r.filters.builtin.out
+}
 
 // MatchBuiltin returns a filter for the built-in channels when builtin is true, or for
 // every other channel when it is false.

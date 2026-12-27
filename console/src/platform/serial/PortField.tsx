@@ -26,11 +26,7 @@ const FIND_PARAMS = {
     `Check that the serial adapter is plugged in to ${name} and its driver is installed.`,
 };
 
-interface PortInputProps extends Input.Control<string> {
-  autoFocus?: boolean;
-}
-
-const PortInput = ({ value, onChange, autoFocus }: PortInputProps): ReactElement => {
+const PortInput = ({ value, onChange }: Input.Control<string>): ReactElement => {
   const key = Form.useFieldValue(formPath.rack);
   // The serial integration lists the ports, also for a form of another integration.
   const reason = Rack.useBlockedReason({
@@ -48,7 +44,6 @@ const PortInput = ({ value, onChange, autoFocus }: PortInputProps): ReactElement
       value={value}
       onChange={onChange}
       placeholder="/dev/ttyUSB0"
-      autoFocus={autoFocus}
       findLabel="Find ports"
       listLabel="Serial ports"
       blocked={blocked}
@@ -64,7 +59,7 @@ const PortInput = ({ value, onChange, autoFocus }: PortInputProps): ReactElement
   );
 };
 
-export interface PortFieldProps extends Pick<PortInputProps, "autoFocus"> {
+export interface PortFieldProps {
   /** The path to the path of the port in the form values. */
   path: deep.Target<string>;
   label: string;
@@ -74,8 +69,8 @@ export interface PortFieldProps extends Pick<PortInputProps, "autoFocus"> {
  * The path of a serial port. The person types it, or picks one of the ports that the
  * Driver on the "rack" of the form finds.
  */
-export const PortField = ({ path, label, autoFocus }: PortFieldProps): ReactElement => (
+export const PortField = ({ path, label }: PortFieldProps): ReactElement => (
   <Form.Field<string> path={path} label={label} padHelpText={false} emptiable>
-    {(p) => <PortInput {...p} autoFocus={autoFocus} />}
+    {(p) => <PortInput {...p} />}
   </Form.Field>
 );
