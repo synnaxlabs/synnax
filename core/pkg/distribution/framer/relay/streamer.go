@@ -91,7 +91,9 @@ type StreamerConfig struct {
 	// of. Each frame reaches them or the new streamer, never both: they send the frames
 	// from before its connection and then end with no error, and it sends the later
 	// ones. Its open ack means that they get no more frames. Keep their inlets open
-	// until they end, or they lose the frames that they have not sent yet.
+	// until they end, or they lose the frames that they have not sent yet. One of them
+	// that itself replaces others must have connected first, or those others go on and
+	// get each later frame too.
 	//
 	// [OPTIONAL] - Defaults to empty.
 	Replaces []Streamer

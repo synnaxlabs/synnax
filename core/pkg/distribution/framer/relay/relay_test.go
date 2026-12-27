@@ -247,12 +247,38 @@ var _ = Describe("Relay", func() {
 				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)()
-			// A streamer can see the start or the end of Run first, so try many.
-			for range 20 {
-				sCtx, _ := relayFlow(ctx, r)
-				Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
-			}
+			sCtx, _ := relayFlow(ctx, r)
+			Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
 		})
+
+		It("Should end each streamer that connects as Run returns", func(
+			ctx SpecContext,
+		) {
+			for round := range 150 {
+				r := openRelay(relay.Config{
+					Writes: confluence.NewStream[relay.Response](1),
+				})
+				runCtx, end := context.WithCancel(ctx)
+				defer end()
+				stop := StartRun(func(context.Context) error { return r.Run(runCtx) })
+				streamers := make([]signal.Context, 96)
+				for i := range streamers {
+					reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{}))
+					confluencetestutil.Attach(reader, 1)
+					sCtx, cancel := signal.WithCancel(ctx)
+					defer cancel()
+					streamers[i] = sCtx
+					if i == round%len(streamers) {
+						end()
+					}
+					reader.Flow(sCtx)
+				}
+				stop()
+				for _, sCtx := range streamers {
+					Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay")))
+				}
+			}
+		}, SpecTimeout(20*time.Second))
 
 		It("Should stop a streamer whose context ends before Run starts", func(
 			ctx SpecContext,
