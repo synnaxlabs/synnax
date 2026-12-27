@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
 )
 
 var _ bind.Named = TreeExportRequest{}
@@ -36,7 +37,9 @@ func (r TreeExportRequest) Named() []resource.ID {
 type TreeExportResponse = zip.Files
 
 // ExportTree returns the files of the units of req, as session.Applier.Export writes
-// them. The subject needs retrieve on every record and folder that the files show.
+// them. The subject needs retrieve on every record and folder that the files show, and
+// on every other record that the read of one needs, such as a channel of a calculation.
+// A denial on such an other record does not name it.
 func (s *Service) ExportTree(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -48,7 +51,13 @@ func (s *Service) ExportTree(
 	if err != nil {
 		return nil, err
 	}
-	if err = snap.Enforce(records...); err != nil {
+	err = s.cfg.Resource.Refuse(ctx, snap, snap.Allowed, records)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		if err = snap.Enforce(denied.Refused); denied.Refused != denied.ID {
+			err = bind.Redact(err, snap.Allowed)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	files := make(TreeExportResponse, len(written))
