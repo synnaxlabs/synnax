@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -71,22 +70,17 @@ var _ = Describe("Range metadata upgrade", func() {
 		)
 		keys := make(map[string]channel.Key, len(renames))
 		for from, next := range renames {
-			ch := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-				Name:     from,
-				RawKey:   distchannel.FreeKey,
-				DataType: dataTypes[from],
-				Virtual:  true,
-			}}))[0]
-			keys[next] = ch.Key()
+			key := MustSucceed(n.Channel.Allocate(ctx, 1, true))[0]
+			keys[next] = key
 			Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
 				Set(ctx, &channelv0.Channel{
-					Name:        ch.Name,
+					Name:        from,
 					Leaseholder: node.KeyFree,
-					DataType:    ch.DataType,
-					LocalKey:    ch.Key().LocalKey(),
+					DataType:    dataTypes[from],
+					LocalKey:    key.LocalKey(),
 					Virtual:     true,
 				})).To(Succeed())
-			id := resource.ID{Type: resource.TypeChannel, Key: ch.Key().String()}
+			id := resource.ID{Type: resource.TypeChannel, Key: key.String()}
 			resources = append(resources, ontology.Resource{ID: id})
 			edges = append(edges, parentOf(rootID, id))
 		}
