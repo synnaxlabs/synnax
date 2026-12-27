@@ -130,7 +130,8 @@ var _ = Describe("Session", func() {
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = write(ctx, tx, imex.ImportOptions{
-					Parent: project.ResourceID(proj.Key),
+					Parent:        project.ResourceID(proj.Key),
+					RenameIfTaken: true,
 				})
 				return err
 			})).To(Succeed())

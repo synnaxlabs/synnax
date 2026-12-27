@@ -22,6 +22,10 @@
 
 namespace synnax::icd {
 namespace {
+std::string unique(const std::string &name) {
+    return name + " " + x::uuid::create().to_string();
+}
+
 ICD status_icd(const std::string &name) {
     x::json::Parser parser(
         x::json::json{
@@ -54,7 +58,7 @@ ICD status_icd(const std::string &name) {
 /// @brief it should create an ICD and retrieve it by key with every field intact.
 TEST(ICDClient, CreatesAndRetrievesByKey) {
     const auto client = new_test_client();
-    auto ic = status_icd("Rig");
+    auto ic = status_icd(unique("Rig"));
     const auto sent = ic.to_json();
     ASSERT_NIL(client.icds.create(ic));
     const auto retrieved = ASSERT_NIL_P(client.icds.retrieve(ic.key));
@@ -64,7 +68,7 @@ TEST(ICDClient, CreatesAndRetrievesByKey) {
 /// @brief it should refuse to create an ICD whose key exists.
 TEST(ICDClient, RejectsDuplicateKeyOnCreate) {
     const auto client = new_test_client();
-    auto ic = status_icd("Rig");
+    auto ic = status_icd(unique("Rig"));
     ASSERT_NIL(client.icds.create(ic));
     auto duplicate = ic;
     const auto err = client.icds.create(duplicate);
@@ -75,15 +79,15 @@ TEST(ICDClient, RejectsDuplicateKeyOnCreate) {
 /// @brief it should retrieve several ICDs by key.
 TEST(ICDClient, RetrievesManyByKey) {
     const auto client = new_test_client();
-    auto first = status_icd("First");
-    auto second = status_icd("Second");
+    auto first = status_icd(unique("First"));
+    auto second = status_icd(unique("Second"));
     ASSERT_NIL(client.icds.create(first));
     ASSERT_NIL(client.icds.create(second));
     const auto icds = ASSERT_NIL_P(client.icds.retrieve({first.key, second.key}));
     std::set<std::string> names;
     for (const auto &ic: icds)
         names.insert(ic.name);
-    ASSERT_EQ(names, (std::set<std::string>{"First", "Second"}));
+    ASSERT_EQ(names, (std::set<std::string>{first.name, second.name}));
 }
 
 /// @brief it should retrieve no ICDs for no keys.

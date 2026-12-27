@@ -11,6 +11,7 @@ package environment_test
 
 import (
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -63,7 +64,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpenContext(layer.Open(ctx, node))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		if err := svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("key")); err != nil {
 			return err
