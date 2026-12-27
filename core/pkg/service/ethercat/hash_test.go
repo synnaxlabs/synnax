@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -29,19 +30,21 @@ import (
 
 var _ = Describe("Module edits", func() {
 	var (
-		env   *racktestutil.Services
-		svc   *ethercat.Service
-		tasks *tasktestutil.Tasks
-		bus   master.Master
+		env    *racktestutil.Services
+		svc    *ethercat.Service
+		scales *scale.Service
+		tasks  *tasktestutil.Tasks
+		bus    master.Master
 		// known has a serial number, and unknown has none.
 		known, unknown slave.Slave
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: env.DB}))
 		svc = MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     env.DB,
 			Status: env.Status,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: env.DB})),
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     env.DB,
@@ -116,6 +119,34 @@ var _ = Describe("Module edits", func() {
 		Expect(t.ConfigHash).ToNot(BeEmpty())
 		return t.ConfigHash
 	}
+
+	It("Should change the config hash with the scale of an enabled channel", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(scaletestutil.Create(ctx, env.DB, scales, ""))
+		createScaled := func(ctx context.Context, disabled bool) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"type":       "entry",
+					"key":        "a",
+					"device":     known.Key,
+					"index":      0x6000,
+					"sub_index":  1,
+					"bit_length": 16,
+					"data_type":  "int16",
+					"scale":      key,
+					"disabled":   disabled,
+				}},
+			}))
+		}
+		used, unused := createScaled(ctx, false), createScaled(ctx, true)
+		before, beforeUnused := hash(ctx, used), hash(ctx, unused)
+		Expect(scaletestutil.Set(ctx, env.DB, scales, key, 250, "curve", "slope")).
+			To(Succeed())
+		Expect(hash(ctx, used)).ToNot(Equal(before))
+		Expect(hash(ctx, unused)).To(Equal(beforeUnused))
+	})
 
 	for _, kind := range []string{"read", "write"} {
 		Context("On a "+kind+" task", func() {

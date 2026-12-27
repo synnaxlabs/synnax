@@ -38,10 +38,9 @@ type InlineInput struct {
 // the write that creates the records, or nil when there are none. A record takes the
 // name of the channel of its input, read through snap, or task, the name of the task,
 // for an input with no channel or when channels is nil. The write numbers a name that
-// is taken. A scale that was not
-// finished gives no value, so LiftInline disables its input, which keeps raw readings
-// out of a channel of scaled values, and logs it through ins. It skips a scale whose
-// input is not in inputs.
+// is taken. A scale that was not finished gives no value, so LiftInline disables its
+// input, which keeps raw readings out of a channel of scaled values, and logs it
+// through ins. It skips a scale whose input is not in inputs.
 func (s *Service) LiftInline(
 	ctx context.Context,
 	snap gorp.Snapshot,

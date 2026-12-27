@@ -26,7 +26,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -64,6 +66,7 @@ func openRack(ctx context.Context, statusSvc *status.Service) *rack.Service {
 var _ = Describe("Service", func() {
 	var (
 		svc        *logix.Service
+		scales     *scale.Service
 		channelSvc *svcchannel.Service
 		tasks      *tasktestutil.Tasks
 		racks      *rack.Service
@@ -81,11 +84,12 @@ var _ = Describe("Service", func() {
 			Status:  statusSvc,
 			Group:   groupSvc,
 		}))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 			Rack:   racks,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -104,7 +108,31 @@ var _ = Describe("Service", func() {
 			Entry("db", "db"),
 			Entry("status", "status"),
 			Entry("rack", "rack"),
+			Entry("scale", "scale"),
 		)
+	})
+
+	It("Should change the config hash with the scale of an enabled channel", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+		create := func(ctx context.Context, disabled bool) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "tag": "Pressure", "data_type": "float32",
+					"scale":    key,
+					"disabled": disabled,
+				}},
+			}))
+		}
+		used, unused := create(ctx, false), create(ctx, true)
+		before := MustSucceed(svc.Read.Hash(ctx, db, used))
+		beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+		Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+			To(Succeed())
+		Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+		Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
 	})
 
 	Describe("Stores", func() {

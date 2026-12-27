@@ -102,7 +102,8 @@ func DetachEach[T any](
 	return changed, nil
 }
 
-// CheckStart returns a validation error when a task cannot start with reads: at the path
+// CheckStart returns a validation error when a task cannot start with reads: at the
+// path
 // of the first message that reads no fields, or, naming the field, when a field has
 // another unit than the scale of its binding takes. It reads each ICD and scale through
 // snap, and skips a read of an ICD or a message that does not exist, which the check of

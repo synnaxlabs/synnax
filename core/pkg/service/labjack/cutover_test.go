@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	labjackv4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -37,8 +39,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -379,9 +385,10 @@ var _ = Describe("Cutover", func() {
 
 	var logs *observer.ObservedLogs
 
+	var ins alamos.Instrumentation
+
 	openObserved := func(ctx context.Context) *labjack.Service {
 		GinkgoHelper()
-		var ins alamos.Instrumentation
 		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:              node.DB,
@@ -476,6 +483,185 @@ var _ = Describe("Cutover", func() {
 				FilterField(zap.String("channel", "tc")).
 				Len()).To(Equal(1))
 		})
+	})
+
+	Describe("The scales of a stored read config", func() {
+		analog := func(
+			key string,
+			ch channel.Key,
+			old taskv2.ScaleVariant,
+		) labjackv3.ReadChannel {
+			return labjackv3.ReadChannel{Variant: labjackv3.AnalogReadChannel{
+				BaseReadChannel: labjackv3.BaseReadChannel{
+					Key: key, Port: "AIN0", Channel: ch,
+				},
+				Range: 10,
+				Scale: taskv2.Scale{Variant: old},
+			}}
+		}
+		// held reports whether the database holds a value at key.
+		held := func(key []byte) bool {
+			GinkgoHelper()
+			_, closer, err := node.DB.Get(key)
+			if errors.Is(err, query.ErrNotFound) {
+				return false
+			}
+			Expect(err).ToNot(HaveOccurred())
+			Expect(closer.Close()).To(Succeed())
+			return true
+		}
+		// move stores a read config with chs, opens the service, moves the scales of
+		// the config as the Core does once the tasks open, and returns the channels
+		// of the config by key.
+		move := func(
+			ctx context.Context,
+			chs ...labjackv3.ReadChannel,
+		) map[string]labjack.ReadChannel {
+			GinkgoHelper()
+			cfg := labjackv3.ReadConfig{Key: uuid.New(), Channels: chs}
+			putRead(ctx, cfg)
+			svc := openObserved(ctx)
+			staged := []byte(labjackv4.StagedScalesKVPrefix + cfg.Key.String())
+			Expect(held(staged)).To(BeTrue())
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.ScaleMigration(func(
+					_ context.Context, _ gorp.Tx, keys []uuid.UUID,
+				) (map[uuid.UUID]string, error) {
+					Expect(keys).To(Equal([]uuid.UUID{cfg.Key}))
+					return map[uuid.UUID]string{cfg.Key: "Stand"}, nil
+				}).Run(ctx, tx, ins)
+			})
+			Expect(held(staged)).To(BeFalse())
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](cfg.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(got.Inline).To(BeNil())
+			return lo.KeyBy(got.Channels, func(ch labjack.ReadChannel) string {
+				return ch.Base().Key
+			})
+		}
+		stored := func(ctx context.Context) []scale.Scale {
+			GinkgoHelper()
+			var found []scale.Scale
+			Expect(scales.NewRetrieve().Entries(&found).Exec(ctx, node.DB)).
+				To(Succeed())
+			return found
+		}
+
+		DescribeTable("Should become a record named after the channel",
+			func(
+				ctx SpecContext,
+				old taskv2.ScaleVariant,
+				expected curve.CurveVariant,
+			) {
+				chs := createChannels(ctx, 1)
+				var named channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(chs[0])).
+					Entry(&named).
+					Exec(ctx, node.DB)).To(Succeed())
+				got := move(ctx, analog("ai", chs[0], old))
+				found := stored(ctx)
+				Expect(found).To(HaveLen(1))
+				Expect(found[0]).To(Equal(scale.Scale{
+					Key:       found[0].Key,
+					Name:      named.Name,
+					InputUnit: "V",
+					Curve:     curve.Curve{Variant: expected},
+				}))
+				Expect(got["ai"].Variant).To(SatisfyAll(
+					HaveField("Scale", HaveValue(Equal(found[0].Key))),
+					HaveField("Disabled", BeFalse()),
+				))
+			},
+			Entry("a line",
+				taskv2.LinearScale{Slope: 2.25, Offset: -1},
+				curve.LinearCurve{Slope: 2.25, Offset: -1},
+			),
+			Entry("a map",
+				taskv2.MapScale{PreScaledMin: 0.5, PreScaledMax: 4.5, ScaledMax: 500},
+				curve.MapCurve{
+					PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+					Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+				},
+			),
+			Entry("a table out of order",
+				taskv2.TableScale{
+					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
+				},
+				curve.TableCurve{Breakpoints: []curve.Breakpoint{
+					{PreScaled: 0, Scaled: 0}, {PreScaled: 1, Scaled: 10},
+				}},
+			),
+			Entry("a polynomial",
+				taskv2.PolynomialScale{Coeffs: []float64{1, 2}},
+				curve.PolynomialCurve{Coeffs: []curve.Coefficient{1, 2}},
+			),
+		)
+
+		It("Should keep the units of a thermocouple", func(ctx SpecContext) {
+			got := move(ctx, labjackv3.ReadChannel{
+				Variant: labjackv3.ThermocoupleReadChannel{
+					BaseReadChannel: labjackv3.BaseReadChannel{Key: "tc", Port: "AIN4"},
+					Units:           labjackv3.TemperatureUnitsFahrenheit,
+					Scale: taskv2.Scale{
+						Variant: taskv2.LinearScale{Slope: 1, Offset: 0.5},
+					},
+				},
+			})
+			Expect(got["tc"].Variant).To(HaveField("Scale", Not(BeNil())))
+			Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
+				HaveField("Name", "Stand"),
+				HaveField("InputUnit", "°F"),
+			)))
+		})
+
+		It("Should disable a channel whose scale was not finished, and keep the rest",
+			func(ctx SpecContext) {
+				got := move(
+					ctx,
+					analog("open", 0, taskv2.TableScale{}),
+					analog("plain", 0, taskv2.NoneScale{}),
+					analog("done", 0, taskv2.LinearScale{Slope: 2}),
+				)
+				for key, disabled := range map[string]bool{
+					"open": true, "plain": false, "done": false,
+				} {
+					Expect(got[key].Base().Disabled).To(Equal(disabled), key)
+				}
+				Expect(got["open"].Variant).To(HaveField("Scale", BeNil()))
+				Expect(got["plain"].Variant).To(HaveField("Scale", BeNil()))
+				Expect(stored(ctx)).To(HaveLen(1))
+				Expect(logs.FilterMessageSnippet("its scale was not finished").
+					FilterField(zap.String("task", "Stand")).
+					FilterField(zap.String("input", "open")).
+					Len()).To(Equal(1))
+			},
+		)
+
+		It("Should keep a scale that a config uses from a delete", func(
+			ctx SpecContext,
+		) {
+			move(ctx, analog("ai", 0, taskv2.LinearScale{Slope: 2}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).Delete(ctx, stored(ctx)[0].Key)
+			})).To(MatchError(ContainSubstring("references it through")))
+			Expect(stored(ctx)).To(HaveLen(1))
+		})
+
+		It("Should stage nothing for a config that a 0.62.1 Core stored with no scale",
+			func(ctx SpecContext) {
+				read := decodeReleased[labjackv3.ReadConfig]("read_config.hex")
+				putRead(ctx, read)
+				openObserved(ctx)
+				Expect(held(
+					[]byte(labjackv4.StagedScalesKVPrefix + read.Key.String()),
+				)).To(BeFalse())
+			},
+		)
 	})
 
 	Describe("A channel on several ports", func() {

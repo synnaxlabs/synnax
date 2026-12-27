@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -60,6 +61,7 @@ var _ = Describe("Service", func() {
 		tasks        *tasktestutil.Tasks
 		statuses     *status.Service
 		racks        *rack.Service
+		scales       *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a mqtt service and a task service of its own.
@@ -76,11 +78,12 @@ var _ = Describe("Service", func() {
 			ctx,
 			enumeration.ServiceConfig{DB: db},
 		))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
-			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			Scale:       scales,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -1254,6 +1257,35 @@ var _ = Describe("Service", func() {
 				},
 			)
 		})
+
+		It("Should change the config hash with the scale of an enabled Sparkplug entry",
+			func(ctx SpecContext) {
+				key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				create := func(ctx context.Context, disabled bool) task.Key {
+					GinkgoHelper()
+					return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+						"entries": []any{map[string]any{
+							"key":       "tag",
+							"type":      "sparkplug",
+							"disabled":  disabled,
+							"group":     "plant",
+							"edge_node": "line1",
+							"tag":       "temp",
+							"data_type": "float32",
+							"scale":     key,
+						}},
+					}))
+				}
+				used, unused := create(ctx, false), create(ctx, true)
+				before := MustSucceed(svc.Read.Hash(ctx, db, used))
+				beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+				Expect(scaletestutil.Set(
+					ctx, db, scales, key, 250, "curve", "slope",
+				)).To(Succeed())
+				Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			},
+		)
 
 		It("Should change the config hash when the data type of a command channel "+
 			"changes", func(ctx SpecContext) {

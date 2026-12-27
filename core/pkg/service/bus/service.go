@@ -395,9 +395,10 @@ func (s *Service[R, W, PR, PW]) checkRead(
 }
 
 // checkReadStart checks cfg as checkRead does, that each message of an entry binds a
-// field, which the task needs to start, then against CheckReadStart, and then that the
-// task can tell apart the messages that it reads. CheckReadStart goes first, so that a
-// make that refuses a message with no rule, as CAN does, gives its own error.
+// field and each scale takes the unit of its field, which the task needs to start, then
+// against CheckReadStart, and then that the task can tell apart the messages that it
+// reads. CheckReadStart goes first, so that a make that refuses a message with no rule,
+// as CAN does, gives its own error.
 func (s *Service[R, W, PR, PW]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,

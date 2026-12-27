@@ -143,7 +143,8 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the entry binds a field.
+// that each message of the entry binds a field, and that each scale takes the unit of
+// its field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,

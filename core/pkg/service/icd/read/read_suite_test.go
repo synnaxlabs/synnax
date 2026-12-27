@@ -36,16 +36,18 @@ var (
 	db     *gorp.DB
 	enums  *enumeration.Service
 	icdSvc *icd.Service
+	scales *scale.Service
 )
 
 var _ = BeforeEach(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	enums = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enums,
-		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+		Scale:       scales,
 	}))
 })

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
@@ -158,6 +159,12 @@ func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
 func framed(rd read.Read) read.Read {
 	rd.Framed = true
 	return rd
+}
+
+// scaled returns b with a scale.
+func scaled(b icd.ReadBinding) icd.ReadBinding {
+	b.Scale = new(uuid.New())
+	return b
 }
 
 func readOf(m icd.Message, bindings ...icd.ReadBinding) icd.ReadMessage {
@@ -404,6 +411,16 @@ var _ = Describe("Read", func() {
 				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
 			})
 
+			DescribeTable("Should accept a field read through a scale",
+				func(ctx SpecContext, f icd.JSONField, key channel.Key) {
+					rm := readOf(status, scaled(bind(f, key)))
+					Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
+				},
+				Entry("on a float channel", temp, valueKey),
+				Entry("on an integer channel", temp, totalKey),
+				Entry("with a scale of its own on an integer channel", ticks, totalKey),
+			)
+
 			It("Should accept a read of binary messages and a read of text messages",
 				func(ctx SpecContext) {
 					Expect(check(ctx,
@@ -616,6 +633,17 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.bindings.0.channel",
 					"field state of kind string cannot read into channel value of "+
 						"data type float64",
+				),
+				Entry("a field that holds no number read through a scale",
+					readOf(status, scaled(bind(state, valueKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field state of kind string cannot take a scale",
+				),
+				Entry("a field read through a scale into a channel of no numbers",
+					readOf(status, scaled(bind(temp, timeKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field temp with a scale cannot read into channel time of data "+
+						"type timestamp",
 				),
 				Entry("a scaled field with an integer data type",
 					readOf(status, icd.ReadBinding{
@@ -1017,6 +1045,19 @@ var _ = Describe("Read", func() {
 			cobs := reframed(ctx, icd.Framing{Variant: icd.CobsFraming{}})
 			Expect(sum(ctx, readAt(0, cobs, rm))).
 				To(Equal(sum(ctx, readAt(0, ic.Key, rm))))
+		})
+
+		It("Should cover the scale of a binding", func(ctx SpecContext) {
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+			b := bind(temp, valueKey)
+			plain := sum(ctx, readAt(0, ic.Key, readOf(status, b)))
+			b.Scale = &key
+			rd := readAt(0, ic.Key, readOf(status, b))
+			before := sum(ctx, rd)
+			Expect(before).ToNot(Equal(plain))
+			Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+				To(Succeed())
+			Expect(sum(ctx, rd)).ToNot(Equal(before))
 		})
 
 		It("Should mark a read of a message that the ICD lacks", func(

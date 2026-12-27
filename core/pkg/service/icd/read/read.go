@@ -691,7 +691,11 @@ func (f field) checkScaled(dt telem.DataType, target string) error {
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
 		return nil
 	default:
-		return validate.Errorf("field %s with a scale cannot read into %s", f.name, target)
+		return validate.Errorf(
+			"field %s with a scale cannot read into %s",
+			f.name,
+			target,
+		)
 	}
 }
 
