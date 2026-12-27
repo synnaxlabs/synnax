@@ -10,8 +10,10 @@
 package impact_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,15 +31,19 @@ import (
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -262,6 +268,125 @@ var _ = Describe("Units", func() {
 		res := MustSucceed(find(AuthedCtx(ctx, u), req))
 		Expect(res.Commit).To(HaveValue(Equal(hash)))
 		Expect(res.CommitPath).To(HaveValue(Equal(folder)))
+	})
+
+	Describe("Delete of a running task", func() {
+		var (
+			running task.Task
+			// body is the global unit from which the file of running is gone.
+			body   func() apiimpact.UnitFiles
+			req    apiimpact.UnitPlanParams
+			runner user.User
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name: "pressure", DataType: telem.Float32T, Virtual: true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			running = createRunningTask(ctx, db, layer, ch.Key())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Commit.NewWriter(tx).Set(ctx, &commit.Commit{Hash: hash})
+			})).To(Succeed())
+			files := MustSucceed(session.NewTree(
+				ctx,
+				layer.ImEx,
+				layer.Channel,
+				layer.Resource,
+				db,
+				nil,
+				resource.ID{},
+			).Files(resource.TypeTask))
+			Expect(files).To(HaveLen(1))
+			text := MustSucceed(json.Marshal(files[0].Envelope))
+			body = func() apiimpact.UnitFiles {
+				return apiimpact.UnitFiles{"base/" + files[0].Path: text}
+			}
+			req = apiimpact.UnitPlanParams{Commit: hash, BaseCommit: new(hash)}
+			runner = createUser(ctx)
+			grant(ctx, runner, access.ActionRetrieve, lo.Map([]resource.Type{
+				resource.TypeChannel,
+				resource.TypeColor,
+				resource.TypeDevice,
+				resource.TypeEnumeration,
+				resource.TypeGroup,
+				resource.TypePolicy,
+				resource.TypeRole,
+				resource.TypeTask,
+			}, func(t resource.Type, _ int) resource.ID {
+				return resource.ID{Type: t}
+			})...)
+			grant(
+				ctx,
+				runner,
+				access.ActionUpdate,
+				running.Rack.ResourceID(),
+				resource.ID{Type: resource.TypeCommit},
+			)
+			grant(
+				ctx,
+				runner,
+				access.ActionCreate,
+				resource.ID{Type: resource.TypeCommit},
+			)
+		})
+		grantDelete := func(ctx SpecContext) {
+			GinkgoHelper()
+			grant(
+				ctx,
+				runner,
+				access.ActionDelete,
+				running.ResourceID(),
+				resource.ID{Type: resource.TypeStatus},
+			)
+		}
+
+		It("Should show that the task runs and stop it before the delete", func(
+			ctx SpecContext,
+		) {
+			grantDelete(ctx)
+			seen := MustSucceed(plan(AuthedCtx(ctx, runner), body(), req))
+			Expect(seen.Lines).To(ConsistOf(SatisfyAll(
+				HaveField("Record", HaveValue(Equal(running.ResourceID()))),
+				HaveField("Change", impact.UnitChangeDelete),
+				HaveField("Running", BeTrue()),
+			)))
+			driver := expectStop(ctx, db, layer, running, func() {
+				reportStopped(ctx, db, layer, running)
+			})
+			MustSucceed(apply(AuthedCtx(ctx, runner), body(), apiimpact.UnitApplyParams{
+				UnitPlanParams: req, Token: seen.Token,
+			}))
+			Eventually(driver).Should(BeClosed())
+			Expect(taskExists(ctx, db, layer, running.Key)).To(BeFalse())
+		})
+
+		It("Should delete nothing when the stop fails", func(ctx SpecContext) {
+			grantDelete(ctx)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			reqCtx := AuthedCtx(canceled, runner)
+			driver := expectStop(ctx, db, layer, running, cancel)
+			Expect(apply(reqCtx, body(), apiimpact.UnitApplyParams{
+				UnitPlanParams: req,
+			})).Error().To(MatchError(context.Canceled))
+			Eventually(driver).Should(BeClosed())
+			Expect(taskExists(ctx, db, layer, running.Key)).To(BeTrue())
+		})
+
+		It("Should stop nothing for a user who cannot delete the task", func(
+			ctx SpecContext,
+		) {
+			commands := streamCommands(ctx, layer)
+			Expect(apply(AuthedCtx(ctx, runner), body(), apiimpact.UnitApplyParams{
+				UnitPlanParams: req,
+			})).Error().To(MatchError(access.ErrDenied))
+			Consistently(commands).
+				WithTimeout(500 * time.Millisecond).
+				ShouldNot(Receive())
+			Expect(taskExists(ctx, db, layer, running.Key)).To(BeTrue())
+		})
 	})
 
 	It("Should refuse a body with no params", func(ctx SpecContext) {

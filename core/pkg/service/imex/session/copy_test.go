@@ -75,21 +75,23 @@ func createPages(
 	return pair[0]
 }
 
+func copierOf(c core) *session.Copier {
+	GinkgoHelper()
+	return MustSucceed(session.NewCopier(session.CopierConfig{
+		ImEx:        c.ImEx,
+		Channel:     c.Channel,
+		Calculation: c.Calculation,
+		Resource:    c.Resource,
+		Project:     c.Project,
+		Group:       c.Group,
+		Arc:         c.Arc,
+		Task:        c.Task,
+	}))
+}
+
 var _ = Describe("Copier", func() {
 	var c core
 	BeforeEach(func(ctx SpecContext) { c = openCore(ctx) })
-	copierOf := func(of core) *session.Copier {
-		GinkgoHelper()
-		return MustSucceed(session.NewCopier(session.CopierConfig{
-			ImEx:     of.ImEx,
-			Channel:  of.Channel,
-			Resource: of.Resource,
-			Project:  of.Project,
-			Group:    of.Group,
-			Arc:      of.Arc,
-			Task:     of.Task,
-		}))
-	}
 	export := func(ctx SpecContext, of core, key project.Key) map[string]string {
 		GinkgoHelper()
 		files, _ := MustSucceed2(copierOf(of).Export(ctx, of.db, key, nil))
@@ -291,6 +293,7 @@ var _ = Describe("Copier", func() {
 			Expect(session.NewCopier()).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("imex")),
 				MatchError(ContainSubstring("channel")),
+				MatchError(ContainSubstring("calculation")),
 				MatchError(ContainSubstring("resource")),
 				MatchError(ContainSubstring("project")),
 				MatchError(ContainSubstring("group")),
@@ -767,6 +770,15 @@ var _ = Describe("Copier", func() {
 				"projects/stand 3/project.json",
 				"synnax.json",
 			}))
+			// Git can check a file out with the line breaks of Windows.
+			windows := maps.Clone(files)
+			for _, at := range []string{"arc/units.arc", "arc/utils.arc"} {
+				windows[at] = strings.ReplaceAll(files[at], "\n", "\r\n")
+			}
+			Expect(windows).ToNot(Equal(files))
+			Expect(MustSucceed(create(
+				ctx, c, windows, session.CopyOptions{RenameIfTaken: true},
+			)).Kept).To(BeEmpty())
 			next := openCore(ctx)
 			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
 			var copied arc.Arc
@@ -935,7 +947,7 @@ var _ = Describe("Copier", func() {
 			})
 		})
 
-		It("Should list every channel path that names no channel", func(
+		It("Should name the field of each path that names no channel", func(
 			ctx SpecContext,
 		) {
 			p := c.createProject(ctx, "Stand 3")
@@ -961,7 +973,12 @@ var _ = Describe("Copier", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`no channel is at "valve_1", "valve_2"`,
+					"projects/stand 3/tasks/read valve_1.json: channels.0.channel: "+
+						`no channel is at "valve_1"`,
+				)),
+				MatchError(ContainSubstring(
+					"projects/stand 3/tasks/read valve_2.json: channels.0.channel: "+
+						`no channel is at "valve_2"`,
 				)),
 			))
 			var projects []project.Project

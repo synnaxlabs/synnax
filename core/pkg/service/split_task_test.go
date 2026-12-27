@@ -156,7 +156,7 @@ func importThroughRoute(
 	fctx := AuthedCtx(ctx, u)
 	fctx.Set("params", params)
 	svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
-		ImEx: l.ImEx, Channel: l.Channel,
+		ImEx: l.ImEx, Channel: l.Channel, Resource: l.Resource,
 	}))
 	return MustSucceed(bind.WriteRights(NewBinder(n.DB, l), svc.Import)(fctx, env))
 }

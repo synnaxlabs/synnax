@@ -63,17 +63,22 @@ var _ = Describe("Files of an older version", func() {
 	plan := func(
 		ctx SpecContext, unit session.Unit, opts session.UnitOptions,
 	) (session.UnitResult, error) {
+		read, err := applier.Read(ctx, unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
 		tx := c.db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		return applier.Plan(ctx, tx, unit, opts)
+		return applier.Plan(ctx, tx, read, opts)
 	}
 	apply := func(
 		ctx SpecContext, unit session.Unit, picks ...impact.UnitPick,
 	) session.UnitResult {
 		GinkgoHelper()
+		read := MustSucceed(applier.Read(ctx, unit))
 		var res session.UnitResult
 		c.write(ctx, func(tx gorp.Tx) (err error) {
-			res, err = applier.Apply(ctx, tx, unit, session.UnitOptions{Picks: picks})
+			res, err = applier.Apply(ctx, tx, read, session.UnitOptions{Picks: picks})
 			return err
 		})
 		return res
@@ -143,7 +148,7 @@ var _ = Describe("Files of an older version", func() {
 			for _, ie := range []imex.ImportExporter{
 				c.Label, c.Color, c.Enumeration, c.ICD, c.RBAC.Role, c.RBAC.Policy,
 				c.Secret, c.Certificate, c.Schematic, c.Schematic.Symbol, c.Log,
-				c.Table, c.Video, c.Panel, c.Arc,
+				c.Table, c.Video, c.Panel, c.Arc, c.Channel, c.Calculation,
 				nextPlots{c.LinePlot},
 			} {
 				Expect(registry.RegisterImportExporter(ie)).To(Succeed())

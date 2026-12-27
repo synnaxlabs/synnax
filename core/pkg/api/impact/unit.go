@@ -63,7 +63,7 @@ const paramsFilename = "params.json"
 
 // unitRequest is the plan or apply of unit with params.
 type unitRequest struct {
-	unit   session.Unit
+	unit   session.ReadUnit
 	params UnitApplyParams
 }
 
@@ -75,15 +75,20 @@ func (r unitRequest) Named() []resource.ID {
 	return []resource.ID{project.ResourceID(*r.unit.Project)}
 }
 
-func newUnitRequest(files UnitFiles, params UnitApplyParams) (unitRequest, error) {
-	req := unitRequest{params: params, unit: session.Unit{
+// readUnit reads files, the body of a request with params.
+func (s *Service) readUnit(
+	ctx context.Context,
+	files UnitFiles,
+	params UnitApplyParams,
+) (unitRequest, error) {
+	unit := session.Unit{
 		Path:      params.Path,
 		Project:   params.Project,
 		Commit:    params.Commit,
 		Base:      params.BaseCommit,
 		Files:     make(map[string]string, len(files)),
 		BaseFiles: make(map[string]string),
-	}}
+	}
 	for name, content := range files {
 		if name == paramsFilename {
 			continue
@@ -91,9 +96,9 @@ func newUnitRequest(files UnitFiles, params UnitApplyParams) (unitRequest, error
 		folder, at, _ := strings.Cut(name, "/")
 		switch {
 		case folder == "files" && at != "":
-			req.unit.Files[at] = string(content)
+			unit.Files[at] = string(content)
 		case folder == "base" && at != "" && params.BaseCommit != nil:
-			req.unit.BaseFiles[at] = string(content)
+			unit.BaseFiles[at] = string(content)
 		default:
 			return unitRequest{}, errors.Wrapf(
 				validate.ErrValidation,
@@ -102,7 +107,11 @@ func newUnitRequest(files UnitFiles, params UnitApplyParams) (unitRequest, error
 			)
 		}
 	}
-	return req, nil
+	read, err := s.cfg.Applier.Read(ctx, unit)
+	if err != nil {
+		return unitRequest{}, err
+	}
+	return unitRequest{unit: read, params: params}, nil
 }
 
 // optionsOf returns the options of req for the subject of ctx, whose rights are rights.
@@ -167,7 +176,7 @@ func (s *Service) UnitPlanHandler(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
-		req, err := newUnitRequest(files, UnitApplyParams{UnitPlanParams: params})
+		req, err := s.readUnit(ctx, files, UnitApplyParams{UnitPlanParams: params})
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
@@ -191,7 +200,7 @@ func (s *Service) UnitApplyHandler(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
-		req, err := newUnitRequest(files, params)
+		req, err := s.readUnit(ctx, files, params)
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}

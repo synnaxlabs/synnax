@@ -30,13 +30,13 @@ import (
 // oldestVersions holds the version of each file type in the first tree that an export
 // wrote. The lift of an older file can lose data, because its import by itself takes
 // steps that need the Core or that read the version of the file. A type that is not
-// here
-// was at version 0. A new version of a type never changes its entry.
+// here was at version 0. A new version of a type never changes its entry.
 var oldestVersions = map[string]imex.Version{
 	"arc":                 5,
 	"arc-automation":      5,
 	"arc-module":          5,
 	"certificate":         1,
+	"channel":             3,
 	"color":               1,
 	"enumeration":         1,
 	"ethercat_read":       4,
@@ -323,8 +323,7 @@ var noRecord = uuid.Nil().String()
 type linkPaths struct {
 	records map[uuid.UUID]string
 	// ids holds the whole link of each ID and each page of a schematic, since a link in
-	// a
-	// file can also name a project.
+	// a file can also name a project.
 	ids      map[resource.ID]jsontext.Value
 	keys     map[string]channel.Key
 	channels map[channel.Key]jsontext.Value
