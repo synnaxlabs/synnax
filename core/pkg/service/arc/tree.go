@@ -131,6 +131,10 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)
+	in, err := directoryOf(opts, w.root)
+	if err != nil {
+		return resource.ID{}, err
+	}
 	if opts.Record != nil {
 		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
 			return resource.ID{}, err
@@ -139,12 +143,6 @@ func (s *Service) writeTree(
 			return resource.ID{}, err
 		}
 	} else {
-		in := w.root
-		if !opts.Directory.IsZero() {
-			if in, err = directory.KeyFromResourceID(opts.Directory); err != nil {
-				return resource.ID{}, validate.PathedError(err, "directory")
-			}
-		}
 		a.SetBase(b)
 		if err = w.create(ctx, &a, in); err != nil {
 			return resource.ID{}, err
@@ -156,6 +154,18 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
+}
+
+// directoryOf returns the key of the directory of opts, or root when they name none.
+func directoryOf(opts imex.ImportOptions, root directory.Key) (directory.Key, error) {
+	if opts.Directory.IsZero() {
+		return root, nil
+	}
+	key, err := directory.KeyFromResourceID(opts.Directory)
+	if err != nil {
+		return directory.Key{}, validate.PathedError(err, "directory")
+	}
+	return key, nil
 }
 
 // setTask gives the task of the Arc with key the settings next. stored are the settings
