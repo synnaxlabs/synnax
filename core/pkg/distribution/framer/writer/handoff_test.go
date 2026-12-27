@@ -106,15 +106,6 @@ var _ = Describe("Writes across a handoff", func() {
 		Expect(series).To(HaveLen(1))
 		return series[0].Unmarshal[int64]()[0]
 	}
-	// write writes fr through w in the background, and returns where the result goes.
-	write := func(w *writer.Writer, fr frame.Frame) chan bool {
-		authorized := make(chan bool, 1)
-		go func() {
-			defer GinkgoRecover()
-			authorized <- MustSucceed(w.Write(fr))
-		}()
-		return authorized
-	}
 	// holdSend holds the next send of a writer into r until the spec releases it or
 	// ends. It returns a channel that closes once the send is held, and the release.
 	holdSend := func(
@@ -205,7 +196,7 @@ var _ = Describe("Writes across a handoff", func() {
 			keys := createChannels(ctx, db, l)
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, keys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(low, keys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, keys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			opened := make(chan *writer.Writer, 1)
 			go func() {
@@ -215,7 +206,7 @@ var _ = Describe("Writes across a handoff", func() {
 			var high *writer.Writer
 			Eventually(ctx, opened).Should(Receive(&high))
 			DeferClose(high)
-			highWrites := write(high, frameOf(high, keys, 11, 2))
+			highWrites := writeBeside(high, frameOf(high, keys, 11, 2))
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
 			Expect(receive(ctx, highWrites)).To(BeTrue())
@@ -270,7 +261,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(ctx, r.Outlet()).Should(Receive())
 			Eventually(
 				ctx,
-				write(high, frameOf(high, keys, 11, 2)),
+				writeBeside(high, frameOf(high, keys, 11, 2)),
 			).Should(Receive(BeTrue()))
 		},
 		Entry(
@@ -317,7 +308,7 @@ var _ = Describe("Writes across a handoff", func() {
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, keys)))
 			Eventually(
 				ctx,
-				write(high, frameOf(high, keys, 11, 3)),
+				writeBeside(high, frameOf(high, keys, 11, 3)),
 			).Should(Receive(BeTrue()))
 		},
 		Entry(
@@ -349,11 +340,11 @@ var _ = Describe("Writes across a handoff", func() {
 			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, keys)))
 			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, keys)))
 			held, release := holdSend(ctx, r)
-			firstWrites := write(first, frameOf(first, keys, 10, 1))
+			firstWrites := writeBeside(first, frameOf(first, keys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			Eventually(
 				ctx,
-				write(second, frameOf(second, keys, 11, 2)),
+				writeBeside(second, frameOf(second, keys, 11, 2)),
 			).Should(Receive(BeTrue()))
 			release()
 			Expect(receive(ctx, firstWrites)).To(BeTrue())
@@ -378,17 +369,17 @@ var _ = Describe("Writes across a handoff", func() {
 			}
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(low, vKeys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, vKeys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
-			midWrites := write(mid, frameOf(mid, midKeys, 10, 2))
+			midWrites := writeBeside(mid, frameOf(mid, midKeys, 10, 2))
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes u from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, uKeys)))
 			Eventually(
 				ctx,
-				write(high, frameOf(high, uKeys, 11, 3)),
+				writeBeside(high, frameOf(high, uKeys, 11, 3)),
 			).Should(Receive(BeTrue()))
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
@@ -415,18 +406,18 @@ var _ = Describe("Writes across a handoff", func() {
 			vKeys := channel.Keys{channel.Key(v)}
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(low, vKeys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, vKeys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			midKeys := append(channel.Keys{channel.Key(v)}, stored...)
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
-			midWrites := write(mid, frameOf(mid, midKeys, 10, 2))
+			midWrites := writeBeside(mid, frameOf(mid, midKeys, 10, 2))
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes the stored channels from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, stored)))
 			Eventually(
 				ctx,
-				write(high, frameOf(high, stored, 11, 3)),
+				writeBeside(high, frameOf(high, stored, 11, 3)),
 			).Should(Receive(BeTrue()))
 			_, committed := MustSucceed2(high.Commit())
 			Expect(committed).To(BeTrue())
@@ -455,12 +446,12 @@ var _ = Describe("Writes across a handoff", func() {
 			xy := slices.Concat(x, y)
 			z := openAutoCommit(ctx, db, "z", y, 1)
 			held, release := holdSend(ctx, r)
-			zWrites := write(z, frameOf(z, y, 10, 1))
+			zWrites := writeBeside(z, frameOf(z, y, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// a takes y from the held write, so a stores x, then waits before y.
 			a := openAutoCommit(ctx, db, "a", xy, 2, 2)
 			fs.armed.Store(true)
-			aWrites := write(a, frameOf(a, xy, 11, 2))
+			aWrites := writeBeside(a, frameOf(a, xy, 11, 2))
 			// The write of a must run before c opens, or c takes x with no write to
 			// wait for.
 			Eventually(ctx, fs.entered).Should(BeClosed())
@@ -468,7 +459,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Consistently(aWrites).ShouldNot(Receive())
 			// c takes x from a while a waits.
 			c := openAutoCommit(ctx, db, "c", x, 3)
-			cWrites := write(c, frameOf(c, x, 12, 3))
+			cWrites := writeBeside(c, frameOf(c, x, 12, 3))
 			Consistently(cWrites).ShouldNot(Receive())
 			release()
 			Expect(receive(ctx, zWrites)).To(BeTrue())
@@ -575,7 +566,7 @@ var _ = Describe("Writes across a handoff", func() {
 			first := MustSucceed(open(ctx, db, "first", 1, keys))
 			Eventually(
 				ctx,
-				write(first, frameOf(first, keys, 10, 1)),
+				writeBeside(first, frameOf(first, keys, 10, 1)),
 			).Should(Receive(BeTrue()))
 			second := MustSucceed(db.svc.Open(ctx, writer.Config{
 				ControlSubject:   control.Subject{Key: "second", Name: "second"},
@@ -594,7 +585,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(second.Close()).To(overlap)
 			Eventually(
 				ctx,
-				write(first, frameOf(first, keys, at, 3)),
+				writeBeside(first, frameOf(first, keys, at, 3)),
 			).Should(Receive(BeTrue()))
 			Expect(MustCommit(first)).To(Equal(at*telem.SecondTS + 1))
 			Expect(first.Close()).To(Succeed())

@@ -163,16 +163,11 @@ func readSecond(
 	return out
 }
 
-// mustOpenDBOnFS opens a Cesium DB on fsys, and a writer service over it. The DB closes
-// when the spec or container that opens it ends.
-func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+// mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
+// DB closes when the spec or container that opens it ends.
+func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys)
-}
-
-func openTestDB(ctx context.Context, fsys fs.FS, extra ...cesium.Option) *testDB {
-	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, newTestRelay(10_000), opts...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
