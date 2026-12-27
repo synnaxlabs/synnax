@@ -36,7 +36,7 @@ func addOutputs[P ~string](
 ) {
 	for port, pair := range ports {
 		at := place(kind, string(port))
-		places.AddOptional(at+".command", pair.Command)
+		places.Add(at+".command", pair.Command)
 		places.AddOptional(at+".state", pair.State)
 	}
 }

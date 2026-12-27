@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -75,7 +75,7 @@ func openBench(ctx SpecContext) bench {
 // text returns the text of the one file of the records of t in the project.
 func (b bench) text(ctx SpecContext, t resource.Type) string {
 	GinkgoHelper()
-	files := texts(b.files(ctx, b.proj.ResourceID(), nil, t))
+	files := texts(b.files(ctx, project.ResourceID(b.proj), nil, t))
 	Expect(files).To(HaveLen(1))
 	return lo.Values(files)[0]
 }
@@ -86,7 +86,7 @@ func (b bench) apply(ctx SpecContext, text string) {
 		_, err := session.ApplyImport(
 			ctx, b.ImEx, b.Channel, b.Resource, tx,
 			session.File{Text: text, Tree: true, Options: imex.ImportOptions{
-				Parent: b.proj.ResourceID(),
+				Parent: project.ResourceID(b.proj),
 				Rack:   coreRack.ResourceID(),
 				Allows: func(access.Action, resource.ID) bool { return true },
 			}},
@@ -177,7 +177,7 @@ func (b bench) labJackWrite(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
 	d := b.labJack(ctx, labjack.T7Ports{
 		DigitalOutput: map[labjack.T7DigitalPort]channel.CommandStatePair{
-			"DIO5": {Command: &b.speed, State: &b.flow},
+			"DIO5": {Command: b.speed, State: &b.flow},
 		},
 	})
 	return entries(d.Key, map[string]any{
@@ -254,7 +254,7 @@ func (b bench) niDigitalWrite(ctx SpecContext) msgpack.EncodedJSON {
 	return b.ni(ctx, func(d *ni.Device) {
 		d.DigitalOutput = map[uint16]ni.DigitalOutputChannels{
 			0: {Lines: map[uint8]channel.CommandStatePair{
-				5: {Command: &b.speed, State: &b.flow},
+				5: {Command: b.speed, State: &b.flow},
 			}},
 		}
 	}, map[string]any{
@@ -647,7 +647,7 @@ var _ = Describe("Wired task files", func() {
 				ctx, new(defaults.Fill(icd.ICD{Name: "Pump"})),
 			)
 		})
-		files := b.files(ctx, b.proj.ResourceID(), nil, resource.TypeTask)
+		files := b.files(ctx, project.ResourceID(b.proj), nil, resource.TypeTask)
 		Expect(files).To(HaveLen(1))
 		Expect(files[0].Unnamed).To(HaveExactElements(
 			HaveField("Path", []string{"endpoints", "0", "icd"}),
@@ -694,10 +694,13 @@ var _ = Describe("Wired task files", func() {
 			ctx SpecContext,
 		) {
 			wire(ctx, b.speed, b.speed)
-			files := texts(b.files(ctx, b.proj.ResourceID(), func(id resource.ID) bool {
+			readable := func(id resource.ID) bool {
 				return id.Type != resource.TypeLabjackDevice
-			}, resource.TypeTask))
-			Expect(lo.Values(files)).
+			}
+			files := b.files(
+				ctx, project.ResourceID(b.proj), readable, resource.TypeTask,
+			)
+			Expect(lo.Values(texts(files))).
 				To(HaveExactElements(ContainSubstring(`"channel":"pump_speed"`)))
 		})
 
@@ -717,7 +720,7 @@ var _ = Describe("Wired task files", func() {
 					})),
 				)
 			})
-			files := b.files(ctx, b.proj.ResourceID(), nil, resource.TypeTask)
+			files := b.files(ctx, project.ResourceID(b.proj), nil, resource.TypeTask)
 			Expect(files).To(HaveLen(1))
 			Expect(files[0].Unnamed).To(HaveExactElements(
 				HaveField("Path", []string{"device"}),

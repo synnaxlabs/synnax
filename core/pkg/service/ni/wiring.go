@@ -73,7 +73,7 @@ func places(devices *device.Service) wiring.Reader {
 		}
 		for port, chs := range d.DigitalOutput {
 			for line, pair := range chs.Lines {
-				places.AddOptional(outputLinePlace(port, line, "command"), pair.Command)
+				places.Add(outputLinePlace(port, line, "command"), pair.Command)
 				places.AddOptional(outputLinePlace(port, line, "state"), pair.State)
 			}
 		}
