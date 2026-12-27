@@ -21,7 +21,15 @@ from websockets.server import ServerProtocol
 from websockets.sync.client import ClientConnection as SyncClientConnection
 from websockets.sync.server import ServerConnection
 
-from freighter import EOF, URL, Empty, KeepAlive, Unreachable, websocket
+from freighter import (
+    EOF,
+    URL,
+    Empty,
+    KeepAlive,
+    ReceiveOverflow,
+    Unreachable,
+    websocket,
+)
 from freighter.keep_alive import Liveness
 from freighter.websocket import (
     AsyncWebsocketClient,
@@ -368,6 +376,17 @@ class TestSyncStream:
         s.live.clear()
         time.sleep(_TIMEOUT * 2)
         with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+
+    def test_overflow_while_paused(self, server: tuple[URL, _Server]) -> None:
+        """Should fail the first read when the messages that it reads ahead pass the
+        limit."""
+        url, s = server
+        s.data_count = 100
+        stream = _sync(url, receive_limit=len(_DATA) * 10).stream("/", Empty, Empty)
+        s.live.clear()
+        time.sleep(_TIMEOUT + 0.1)
+        with pytest.raises(ReceiveOverflow):
             stream.receive()
 
     def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:

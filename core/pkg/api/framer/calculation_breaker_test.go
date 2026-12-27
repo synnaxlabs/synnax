@@ -27,24 +27,12 @@ import (
 )
 
 var _ = Describe("Calculation breaker", func() {
-	virtual := func(ctx SpecContext) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-
 	It(
 		"Should deny a read of a calculation whose record, edited through the "+
 			"calculation API, reads a channel the subject cannot read",
 		func(ctx SpecContext) {
-			visible, hidden := virtual(ctx), virtual(ctx)
+			visible := createVirtual(ctx, telem.Float32T)
+			hidden := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				Expression: fmt.Sprintf("return %s * 2", visible.Name),
@@ -80,7 +68,7 @@ var _ = Describe("Calculation breaker", func() {
 		"Should allow a read of a channel whose calculation is deleted without "+
 			"access to the channels the calculation read",
 		func(ctx SpecContext) {
-			input := virtual(ctx)
+			input := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				Expression: fmt.Sprintf("return %s * 2", input.Name),

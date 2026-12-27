@@ -66,12 +66,13 @@ var _ = Describe(
 		}
 		analyze := func(ctx SpecContext, expression string) error {
 			GinkgoHelper()
-			_, err := compiler.NewAnalyzer(resolver.New(svc, db), db).AnalyzeExpression(
-				ctx,
-				channel.Channel{Name: UniqueChannelName(), Virtual: true},
-				expression,
-				false,
-			)
+			_, err := compiler.NewAnalyzer(resolver.ByReader(svc, db), db).
+				AnalyzeExpression(
+					ctx,
+					channel.Channel{Name: UniqueChannelName(), Virtual: true},
+					expression,
+					false,
+				)
 			return err
 		}
 		inNamedFolder := func(ctx SpecContext, folderName string) (
@@ -83,7 +84,7 @@ var _ = Describe(
 			ch := create(ctx, UniqueChannelName(), &g.Key)
 			path := folderName + "." + ch.Name
 			Eventually(func(g Gomega) {
-				g.Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
+				g.Expect(resolver.New(svc, db, nil).Search(ctx, ch.Name)).
 					To(ContainElement(HaveField("Name", path)))
 			}).Should(Succeed())
 			return ch, path
@@ -200,7 +201,7 @@ var _ = Describe(
 			g := folder(ctx, "repeat_a")
 			name := UniqueChannelName()
 			inFolder := create(ctx, name, &g.Key)
-			r := resolver.New(svc, db)
+			r := resolver.New(svc, db, nil)
 			Expect(r.Resolve(ctx, name)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring(`no channel at "`+name+`"`)),

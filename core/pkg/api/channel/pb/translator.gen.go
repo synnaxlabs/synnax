@@ -53,6 +53,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		v := r.Calculation.String()
 		pb.Calculation = &v
 	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
+	}
 	return pb, nil
 }
 
@@ -98,6 +102,13 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Calculation = &v
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Project = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -269,6 +280,10 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	if r.Limit != nil {
 		pb.Limit = r.Limit
 	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
+	}
 	return pb, nil
 }
 
@@ -308,6 +323,13 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	}
 	if pb.Limit != nil {
 		r.Limit = pb.Limit
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.RetrieveRequest{}, err
+		}
+		r.Project = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

@@ -44,7 +44,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
+				cesium.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		}
 	})
@@ -272,9 +272,14 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		root.write(disk)
 		gate := newOpGateFS(disk)
 		// The pass reads each block two times, and finds the next pointer of the index
-		// in its first block.
+		// in its first block. At this rate, the read of a block takes time.
 		db, _ := startPass(
-			ctx, gate, func() { gate.armAfter(2, "read", "1/1.domain") }, opts...,
+			ctx,
+			gate,
+			func() { gate.armAfter(2, "read", "1/1.domain") },
+			append(opts, cesium.WithGCConfig(
+				cesium.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
+			))...,
 		)
 		Eventually(gate.waiting).Should(Receive())
 		awaitSwitchArmed(fake)

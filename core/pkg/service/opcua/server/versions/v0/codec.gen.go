@@ -15,6 +15,7 @@ import (
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -325,6 +326,12 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -412,6 +419,19 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
 		}
 	}
 	return nil

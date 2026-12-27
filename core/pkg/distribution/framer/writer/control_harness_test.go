@@ -11,7 +11,10 @@ package writer_test
 
 import (
 	"context"
+	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -29,6 +32,7 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -543,8 +547,8 @@ type storageWriter struct {
 // clock returns the clock that storage picked for key, a stored channel of the writer.
 func (w *storageWriter) clock(key cesium.ChannelKey) cesium.ChannelKey {
 	GinkgoHelper()
-	Expect(w.w.Clocks).To(HaveKey(channel.Key(key)))
-	return uint32(w.w.Clocks[channel.Key(key)])
+	Expect(w.w.Clocks()).To(HaveKey(channel.Key(key)))
+	return uint32(w.w.Clocks()[channel.Key(key)])
 }
 
 // frame returns a frame that holds a sample of each of keys, stored int64 channels, at
@@ -584,8 +588,8 @@ func timedFrame(
 	GinkgoHelper()
 	var fr frame.Frame
 	for i, key := range keys {
-		Expect(w.Clocks).To(HaveKey(key))
-		clock := w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		clock := w.Clocks()[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
 		}
@@ -598,8 +602,8 @@ func timedFrame(
 func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 	GinkgoHelper()
 	return lo.Uniq(lo.Map(keys, func(key channel.Key, _ int) channel.Key {
-		Expect(w.Clocks).To(HaveKey(key))
-		return w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		return w.Clocks()[key]
 	}))
 }
 
@@ -659,21 +663,6 @@ func (w *storageWriter) SetAuthority(cfg storageConfig) error {
 	})
 }
 
-// EndDomain ends the domains of clocks.
-func (w *storageWriter) EndDomain(
-	_ context.Context,
-	clocks ...cesium.ChannelKey,
-) error {
-	authorized, err := w.w.EndDomain(channel.KeysFromUint32(clocks))
-	if err != nil {
-		return err
-	}
-	if !authorized {
-		return errors.Wrap(xcontrol.ErrUnauthorized, "end domain refused")
-	}
-	return nil
-}
-
 // Close closes the writer.
 func (w *storageWriter) Close() error { return w.w.Close() }
 
@@ -687,4 +676,57 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 // virtualChannel returns a virtual channel with the given key.
 func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
 	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
+}
+
+// controlRecorder holds each batch of control transfers that a service delivers.
+type controlRecorder struct {
+	mu      sync.Mutex
+	updates []writer.ControlUpdate
+}
+
+func (r *controlRecorder) record(_ context.Context, u writer.ControlUpdate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updates = append(r.updates, u)
+}
+
+func (r *controlRecorder) batches() []writer.ControlUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.updates)
+}
+
+// storedChannel returns the record of a stored int64 channel with no index.
+func storedChannel(key channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{Key: uint32(key), DataType: telem.Int64T}
+}
+
+// controlConfig returns the configuration of a sync writer of the subject name that
+// starts at 10s with auth on keys and does not auto commit. The key of the subject is
+// not its name, so a spec sees a mix of the two.
+func controlConfig(
+	name string,
+	auth xcontrol.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return writer.Config{
+		ControlSubject:   xcontrol.Subject{Key: name + "-key", Name: name},
+		Keys:             keys,
+		Start:            10 * telem.SecondTS,
+		Authorities:      []xcontrol.Authority{auth},
+		EnableAutoCommit: new(false),
+		Sync:             new(true),
+	}
+}
+
+// domainDataFile matches the name of a domain data file of a channel.
+var domainDataFile = regexp.MustCompile(`^[0-9a-f]{16}\.seg$`)
+
+// dataSync matches the sync of a data file of key.
+func dataSync(key channel.Key) Match {
+	return func(c *Call) bool {
+		dir, file := path.Split(c.Path)
+		return c.Op == OpSync && domainDataFile.MatchString(file) &&
+			path.Base(dir) == strconv.FormatUint(uint64(key), 10)
+	}
 }

@@ -24,6 +24,7 @@ import { SynnaxError } from "@/errors";
 import {
   type ChannelRetriever,
   type CrudeSamples,
+  inProject,
   WriteAdapter,
 } from "@/framer/adapter";
 import { WSWriterCodec } from "@/framer/codec";
@@ -67,9 +68,10 @@ export type CrudeWriterMode = z.input<typeof writerModeZ>;
 const baseWriterConfigZ = z.object({
   /**
    * start sets where the time range that the writer claims begins. The claim keeps late
-   * data and deletes of other callers out. With no start, the writer claims no time
-   * until its first write, in every mode. A writer opened with timeOf needs a start,
-   * and it must be a stored stamp of that channel.
+   * data of other callers out, and that of a writer that only persists also keeps their
+   * deletes out. With no start, the writer claims no time until its first write, in
+   * every mode. A writer opened with timeOf needs a start, and it must be a stored
+   * stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
@@ -124,6 +126,7 @@ export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 
 // The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
+  ...channel.projectOptionsZ.shape,
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
@@ -196,6 +199,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
+      channel.payloadZ.transform((p) => p.key),
       z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,
@@ -290,7 +294,10 @@ export class Writer {
     config: WriterConfig,
   ): Promise<Writer> {
     const cfg = zod.parse(writerConfigZ, config);
-    const adapter = await WriteAdapter.open(retrieveChannels, cfg.channels);
+    const adapter = await WriteAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      cfg.channels,
+    );
     client = client.withCodec(new WSWriterCodec(adapter.codec));
     const [timeGroups, timeOf] = await Promise.all([
       cfg.timeGroups == null
@@ -317,9 +324,12 @@ export class Writer {
     return this.openedSubjectKey;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
   async write(
-    channel: channel.Key[] | channel.Name[],
+    channel: channel.Lookup | channel.Payload,
+    data: CrudeSamples,
+  ): Promise<void>;
+  async write(
+    channel: (channel.Lookup | channel.Payload)[],
     data: CrudeSamples[],
   ): Promise<void>;
   async write(
@@ -334,10 +344,10 @@ export class Writer {
   /**
    * Writes data to the channels of the writer.
    *
-   * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples, and is never a channel. The data must follow
-   * these rules:
+   * @param channelsOrData - A channel, its key, or its name, or a list of them, with
+   * their data in `series`. Otherwise, a frame or a record of channel keys or names to
+   * series. `time` holds the time of the samples, and is never a channel. The data must
+   * follow these rules:
    *
    *    1. A write of stored channels holds `time`, unless the writer opened with
    *       arrivalTimed. Then no write holds it.

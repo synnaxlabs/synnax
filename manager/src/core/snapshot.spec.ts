@@ -11,7 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot } from "@/native/testutil";
+import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 describe("snapshot", () => {
   it("should wait while the system works on a change, and not once it failed", () => {
@@ -23,6 +23,12 @@ describe("snapshot", () => {
       snapshot: { request: { change, error: "raw" } },
     });
     expect(Core.isWaiting(failed)).toBe(false);
+  });
+
+  it("should read the update of an older updater, which writes no refusal", () => {
+    const update = { ...pretendUpdate(), refused: undefined };
+    const snapshot = Core.snapshotZ.parse({ ...pretendSnapshot(), update });
+    expect(snapshot.update).toEqual({ ...update, refused: false });
   });
 
   it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
@@ -50,10 +56,12 @@ describe("snapshot", () => {
       { type: "stop" },
       { type: "restart" },
       { type: "set_port", port: 9091 },
+      { type: "set_console_updates", on: true },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
       { type: "cancel_update" },
+      { type: "retry_update" },
       { type: "go_back" },
       { type: "setup" },
       { type: "uninstall" },

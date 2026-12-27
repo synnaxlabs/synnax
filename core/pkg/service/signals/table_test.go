@@ -36,6 +36,7 @@ import (
 	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	logixcontrollerversions "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions"
 	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
 	mqttbrokerversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
 	nichassisversions "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions"
@@ -349,6 +350,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[kafkaclusterversions.Key, kafkaclusterversions.Cluster](),
 				"sy_kafka_cluster_set",
 				"sy_kafka_cluster_delete",
+			),
+			Entry(
+				"logixcontroller.Controller",
+				defaultChannelNames[logixcontrollerversions.Key, logixcontrollerversions.Controller](),
+				"sy_logix_controller_set",
+				"sy_logix_controller_delete",
 			),
 			Entry(
 				"modbusserver.Server",

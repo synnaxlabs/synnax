@@ -19,6 +19,7 @@ import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
 import { srgb } from "@/schematic/testutil";
@@ -56,7 +57,7 @@ const SPEC: schematic.symbol.Spec = {
 };
 
 const Painted = (): ReactElement => (
-  <Custom.Drawing spec={SPEC} paints={Custom.usePaints(SPEC, 0)} />
+  <Custom.Drawing spec={SPEC} paints={Custom.usePaints(SPEC, Custom.NO_READINGS)} />
 );
 
 const Wrapper = createSynnaxWrapper({ client: null });
@@ -145,7 +146,10 @@ interface ActiveProps {
 }
 
 const ActiveDrawing = ({ value }: ActiveProps): ReactElement => (
-  <Custom.Drawing spec={ACTIVE_SPEC} paints={Custom.usePaints(ACTIVE_SPEC, value)} />
+  <Custom.Drawing
+    spec={ACTIVE_SPEC}
+    paints={Custom.usePaints(ACTIVE_SPEC, createReadings(ACTIVE_SPEC, value))}
+  />
 );
 
 const Active = (props: ActiveProps): ReactElement => (
@@ -163,117 +167,6 @@ describe("Custom.Drawing state change", () => {
     await expect.poll(() => body?.getAttribute("fill")).toBe(color.hex(FILL));
     await rerender(<Active value={0} />);
     await expect.poll(() => body?.hasAttribute("fill")).toBe(false);
-  });
-});
-
-const STALE = color.construct("#e5a50a");
-
-// Shapes whose strokes show: by a region, by their own paint in a region with no
-// stroke, and by their own paint outside every region.
-const SHOWN = [".stroked", ".unset", ".loose"];
-// Shapes whose strokes do not show: by a region, with no stroke of their own, and
-// outside the drawn tree.
-const HIDDEN = [".unstroked", ".bare", ".template"];
-
-const COLORED_SPEC = createSpec(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
-    '<rect class="stroked" width="10" height="10" stroke="red"/>' +
-    '<rect class="unstroked" width="5" height="5" stroke="none" fill="blue"/>' +
-    '<rect class="unset" width="4" height="4" stroke="red"/>' +
-    '<rect class="loose" width="3" height="3" stroke="red"/>' +
-    '<rect class="bare" width="2" height="2" fill="blue"/>' +
-    '<defs><rect class="template" width="1" height="1" stroke="red"/></defs>' +
-    "</svg>",
-);
-
-const COLORED_PAINTS: Custom.Paint[] = [
-  { selectors: [".stroked"], stroke: STROKE },
-  { selectors: [".unstroked"], stroke: color.TRANSPARENT, fill: FILL },
-  { selectors: [".unset"] },
-];
-
-const DISPLAY = "--pluto-symbol-display";
-
-const ColoredDrawing = ({
-  strokeColor,
-}: {
-  strokeColor?: color.Crude;
-}): ReactElement => (
-  <Theming.Provider theme={Theming.SYNNAX_DARK}>
-    <Primitive.Div>
-      <Custom.Drawing
-        spec={COLORED_SPEC}
-        paints={COLORED_PAINTS}
-        strokeColor={strokeColor}
-      />
-    </Primitive.Div>
-  </Theming.Provider>
-);
-
-const renderColored = async (strokeColor?: color.Crude) => {
-  const { container, rerender } = await render(
-    <ColoredDrawing strokeColor={strokeColor} />,
-  );
-  const query = (selector: string): Element => {
-    const el = container.querySelector(selector);
-    if (el == null) throw new Error(`${selector} not mounted`);
-    return el;
-  };
-  return {
-    stroke: (selector: string): string => computed(query(selector), "stroke"),
-    display: (): string => computed(query("svg"), DISPLAY),
-    rerender: async (next?: color.Crude) => {
-      await rerender(<ColoredDrawing strokeColor={next} />);
-    },
-  };
-};
-
-const renderColoredBuiltin = async (strokeColor: color.Crude) => {
-  const { container } = await render(
-    <Theming.Provider theme={Theming.SYNNAX_DARK}>
-      <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={strokeColor}>
-        <rect width="10" height="10" />
-      </Primitive.SVG>
-    </Theming.Provider>,
-  );
-  const svg = container.querySelector("svg");
-  const rect = container.querySelector("rect");
-  if (svg == null || rect == null) throw new Error("built-in symbol not mounted");
-  return { display: computed(svg, DISPLAY), stroke: computed(rect, "stroke") };
-};
-
-describe("Custom.Drawing symbol color", () => {
-  it("should give the root svg the display color of a built-in symbol", async () => {
-    const builtin = await renderColoredBuiltin(STALE);
-    const { display } = await renderColored(STALE);
-    expect(display()).toBe(builtin.display);
-  });
-
-  it.each(SHOWN)("should paint the %s stroke as a built-in symbol", async (shape) => {
-    const builtin = await renderColoredBuiltin(STALE);
-    const { stroke } = await renderColored(STALE);
-    expect(stroke(shape)).toBe(builtin.stroke);
-  });
-
-  it.each(HIDDEN)("should keep the %s stroke hidden", async (shape) => {
-    const plain = await renderColored();
-    const { stroke } = await renderColored(STALE);
-    expect(stroke(shape)).toBe(plain.stroke(shape));
-  });
-
-  it.each([...SHOWN, ...HIDDEN, "svg"])(
-    "should restore the %s stroke when the symbol color clears",
-    async (shape) => {
-      const plain = await renderColored();
-      const { stroke, rerender } = await renderColored(STALE);
-      await rerender(undefined);
-      expect(stroke(shape)).toBe(plain.stroke(shape));
-    },
-  );
-
-  it("should not stroke a shape with no stroke of its own", async () => {
-    const { stroke } = await renderColored();
-    expect(stroke(".bare")).toBe("none");
   });
 });
 
@@ -312,6 +205,7 @@ describe("Custom.Drawing root paint", () => {
         return { fill, stroke };
       };
       expect(paint(shape)).toEqual(paint(svg));
+      expect(paint(shape).stroke).toBe("none");
     },
   );
 });
@@ -356,7 +250,7 @@ const HOLD_SVG =
 
 const BUILTIN_HOLD = (
   <Toggle.Button onClickDelay={HOLD_DELAY}>
-    <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={STALE}>
+    <Primitive.SVG dimensions={{ width: 10, height: 10 }}>
       <rect width="10" height="10" />
     </Primitive.SVG>
   </Toggle.Button>
@@ -383,7 +277,7 @@ const HOLD_PAINTS: Custom.Paint[] = [
 const renderCustomHeld = async (): Promise<Element> =>
   await renderHeld(
     <Toggle.Button className={CSS.BM("symbol", "custom")} onClickDelay={HOLD_DELAY}>
-      <Custom.Drawing spec={HOLD_SPEC} paints={HOLD_PAINTS} strokeColor={STALE} />
+      <Custom.Drawing spec={HOLD_SPEC} paints={HOLD_PAINTS} />
     </Toggle.Button>,
   );
 
@@ -694,6 +588,31 @@ describe("Custom.Drawing inline styles", () => {
     expect(group?.style.getPropertyValue("opacity")).toBe("");
     expect(path?.getAttribute("stroke-dashoffset")).toBe("2");
     expect(path?.style.getPropertyValue("stroke-width")).toBe("3");
+  });
+});
+
+describe("Custom.Drawing layer", () => {
+  const spin: schematic.symbol.Look = {
+    key: "spin",
+    part: "main",
+    motion: { type: "spin", rate: 1 },
+  };
+  // Only WebKit on Apple systems has this font, and only WebKit gains from the layer.
+  const LAYER = window.CSS.supports("font: -apple-system-body") ? "transform" : "auto";
+
+  it.each([
+    ["a drawing that moves", { ...SPEC, looks: [spin] }, false, LAYER],
+    ["a drawing that never moves", SPEC, false, "auto"],
+    ["a thumbnail of a drawing that moves", { ...SPEC, looks: [spin] }, true, "auto"],
+  ])("should give %s its layer", async (_, spec, still, expected) => {
+    const { container } = await render(
+      <Custom.MotionProvider>
+        <Primitive.Div>
+          <Custom.Drawing spec={spec} still={still} />
+        </Primitive.Div>
+      </Custom.MotionProvider>,
+    );
+    expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
   });
 });
 

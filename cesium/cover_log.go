@@ -12,14 +12,16 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -201,9 +203,6 @@ type cover struct {
 	// dropped holds each key that a Drop took out of the state and whose directory has
 	// not gone.
 	dropped map[ChannelKey]droppedKey
-	// failed holds the dropped keys whose directory a removal on the executor failed to
-	// remove, until removeDeleted marks them torn.
-	failed set.Set[ChannelKey]
 	// closed is true once the engine closes. From then on, free takes no file.
 	closed bool
 	// oldFiles counts, for each old data file, the version 0 segments that name it and
@@ -242,7 +241,6 @@ func newCover() cover {
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
 		dropped:   map[ChannelKey]droppedKey{},
-		failed:    make(set.Set[ChannelKey]),
 		oldFiles:  map[oldFile]int{},
 	}
 }
@@ -284,8 +282,9 @@ func (c *cover) waitAll() {
 }
 
 // unlinkLater unlinks what free took on the executor, then removes each directory that
-// is due, and sends each failure to the error handler. It asks Run to mark torn each
-// key whose directory stays.
+// is due, and sends each failure to the error handler. It cannot take the lock of the
+// keys there: a Delete holds that lock while it waits for a step that the executor
+// runs.
 func (e *engine) unlinkLater(f freed) {
 	if len(f.dead) == 0 && len(f.dirs) == 0 && len(f.parts) == 0 {
 		return
@@ -305,33 +304,12 @@ func (e *engine) unlinkLater(f freed) {
 				ErrCleanFailed,
 			))
 		}
-		failed := false
 		for _, key := range dirs {
-			if err = e.removeDir(key); err == nil {
-				continue
+			if err = e.removeDir(key); err != nil {
+				e.errorHandler(removeFailedError(key, err))
 			}
-			e.errorHandler(removeFailedError(key, err))
-			if !errors.Is(err, errUnsynced) {
-				e.cover.Lock()
-				e.cover.failed.Add(key)
-				e.cover.Unlock()
-				failed = true
-			}
-		}
-		if failed {
-			e.askDelete()
 		}
 	})
-}
-
-// takeFailed returns the keys whose directory a removal on the executor failed to
-// remove, and forgets them.
-func (e *engine) takeFailed() []ChannelKey {
-	e.cover.Lock()
-	defer e.cover.Unlock()
-	keys := e.cover.failed.Slice()
-	e.cover.failed = make(set.Set[ChannelKey])
-	return keys
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
@@ -345,15 +323,12 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	var err error
 	for _, d := range dead {
-		segErr := e.closeHandle(d.Key, d.Segment)
+		segErr := e.files.closeSegment(d.Key, d.Segment)
 		if e.lastOfFile(d) {
-			segErr = errors.Join(
-				segErr,
-				e.dataFS(d.File).Remove(dataFileName(d.Key, d.Segment, d.File)),
-			)
+			segErr = errors.Join(segErr, e.files.remove(d.Key, d.Segment, d.File))
 		}
 		if d.Checked {
-			segErr = errors.Join(segErr, e.fs.Remove(checkName(d.Key, d.Segment)))
+			segErr = errors.Join(segErr, e.fs.Remove(names.Check(d.Key, d.Segment)))
 		}
 		if segErr != nil {
 			err = errors.Join(err, errors.Wrapf(
@@ -377,6 +352,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	e.cover.ended()
 	e.cover.Unlock()
+	e.rewrites.removed()
 	return dirs, err
 }
 
@@ -473,10 +449,10 @@ var errUnsynced = errors.New("files removed before a failed sync")
 // error handler. A key whose files fail to go stays dropped until a later dropDir or
 // the next Open. A failed sync after its files went is marked with errUnsynced.
 func (e *engine) removeDir(key ChannelKey) error {
-	if err := e.closeHandles(key); err != nil {
+	if err := e.files.closeKey(key); err != nil {
 		e.errorHandler(removeFailedError(key, err))
 	}
-	kept, err := removeLogDir(e.fs, keyToDirName(key))
+	kept, err := removeLogDir(e.fs, names.Dir(key))
 	gone := err == nil || errors.Is(err, errUnsynced)
 	if err == nil && !kept {
 		if err = e.fs.SyncDir(""); err != nil {
@@ -493,11 +469,20 @@ func (e *engine) removeDir(key ChannelKey) error {
 	return err
 }
 
-// droppingKeys returns the keys for which dropping reports true.
-func (e *engine) droppingKeys() []ChannelKey {
+// droppingKeys returns the keys for which dropping reports true: in left those whose
+// last removal ended and left the directory, and in waiting the others.
+func (e *engine) droppingKeys() (waiting, left set.Set[ChannelKey]) {
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	return slices.Collect(maps.Keys(e.cover.dropped))
+	waiting, left = set.New[ChannelKey](), set.New[ChannelKey]()
+	for key, d := range e.cover.dropped {
+		if d.taken && e.cover.unlinking[key] == 0 {
+			left.Add(key)
+		} else {
+			waiting.Add(key)
+		}
+	}
+	return waiting, left
 }
 
 // dropping reports whether a Drop took key out of the state and the removal of its
@@ -507,4 +492,83 @@ func (e *engine) dropping(key ChannelKey) bool {
 	defer e.cover.Unlock()
 	_, dropped := e.cover.dropped[key]
 	return dropped
+}
+
+// rewriteSignal wakes the owner of the rewrites when the engine made a candidate, or
+// freed the disk space that the last pass lacked.
+type rewriteSignal struct {
+	wake chan struct{}
+	// starved is true when the last pass ended for want of disk space, and removals
+	// counts the calls of removed.
+	starved  atomic.Bool
+	removals atomic.Uint64
+	// mu guards tracked and changed.
+	mu sync.Mutex
+	// tracked holds the keys of the old data files, and changed the time range of the
+	// records of each of them that changed since the last takeChanged.
+	tracked set.Set[ChannelKey]
+	changed map[ChannelKey]telem.TimeRange
+}
+
+func newRewriteSignal() rewriteSignal {
+	return rewriteSignal{
+		wake:    make(chan struct{}, 1),
+		tracked: set.New[ChannelKey](),
+		changed: make(map[ChannelKey]telem.TimeRange),
+	}
+}
+
+// track makes r keep the changes of key.
+func (r *rewriteSignal) track(key ChannelKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tracked.Add(key)
+}
+
+// change tells r that the state changed records of key in tr, and returns at once.
+func (r *rewriteSignal) change(key ChannelKey, tr telem.TimeRange) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.tracked.Contains(key) {
+		return
+	}
+	if last, ok := r.changed[key]; ok {
+		tr = last.Union(tr)
+	}
+	r.changed[key] = tr
+}
+
+// takeChanged returns the changes of the tracked keys since the last call.
+func (r *rewriteSignal) takeChanged() map[ChannelKey]telem.TimeRange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.changed
+	r.changed = make(map[ChannelKey]telem.TimeRange)
+	return changed
+}
+
+// signal asks for a look for candidates, and returns at once.
+func (r *rewriteSignal) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// removed tells r that segment files are gone, and returns at once. It signals when the
+// last pass ended for want of disk space.
+func (r *rewriteSignal) removed() {
+	r.removals.Add(1)
+	if r.starved.Swap(false) {
+		r.signal()
+	}
+}
+
+// starve keeps that a pass ended for want of disk space. removals is the count from
+// before the pass, as the space can have come after the copy that found none.
+func (r *rewriteSignal) starve(removals uint64) {
+	r.starved.Store(true)
+	if r.removals.Load() != removals {
+		r.signal()
+	}
 }

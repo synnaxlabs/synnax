@@ -11,9 +11,11 @@ package channel_test
 
 import (
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -27,7 +29,9 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -131,4 +135,40 @@ func grantOn(
 	GinkgoHelper()
 	key := MustSucceed(user.KeyFromResourceID(subject))
 	MustSucceed(rbactestutil.Grant(ctx, db, rbacSvc, userSvc, key, actions, objects...))
+}
+
+// deniedOn matches an error that denies the subject the action on the object.
+func deniedOn(
+	subject resource.ID,
+	action access.Action,
+	object resource.ID,
+) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(access.ErrDenied),
+		MatchError(access.Denied(subject, action, object).Error()),
+	)
+}
+
+// createSchematic creates a schematic that shows the channel, in its own project.
+func createSchematic(ctx SpecContext, ch channel.Key) schematic.Schematic {
+	GinkgoHelper()
+	proj := project.Project{Name: uuid.New().String()}
+	var value schematic.ReadoutNodeConfig
+	value.SetDefaults()
+	value.Channel = ch
+	sch := schematic.Schematic{
+		Name: uuid.New().String(),
+		Nodes: []schematic.Node{{
+			Key:    "value",
+			Config: schematic.NodeConfig{Variant: value},
+		}},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+			return err
+		}
+		sch.Project = &proj.Key
+		return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+	})).To(Succeed())
+	return sch
 }

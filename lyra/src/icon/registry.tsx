@@ -258,6 +258,7 @@ import {
   SiPagerduty,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";
@@ -272,7 +273,15 @@ import {
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderBottom,
   TbBorderCornerSquare,
+  TbBorderHorizontal,
+  TbBorderLeft,
+  TbBorderNone,
+  TbBorderOuter,
+  TbBorderRight,
+  TbBorderTop,
+  TbBorderVertical,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -528,6 +537,7 @@ export const Logo = {
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Rockwell: wrapSVGIcon(SiRockwellautomation, "logo-rockwell"),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
   Windows: wrapSVGIcon(FaWindows, "logo-windows"),
@@ -583,6 +593,17 @@ export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
+/** Each icon is a block of cells that shows the lines it names. */
+export const Border = {
+  None: wrapSVGIcon(TbBorderNone, "border-none"),
+  Outside: wrapSVGIcon(TbBorderOuter, "border-outside"),
+  BetweenRows: wrapSVGIcon(TbBorderHorizontal, "border-between-rows"),
+  BetweenColumns: wrapSVGIcon(TbBorderVertical, "border-between-columns"),
+  Top: wrapSVGIcon(TbBorderTop, "border-top"),
+  Bottom: wrapSVGIcon(TbBorderBottom, "border-bottom"),
+  Left: wrapSVGIcon(TbBorderLeft, "border-left"),
+  Right: wrapSVGIcon(TbBorderRight, "border-right"),
+};
 export const Insert = {
   Row: {
     Above: wrapSVGIcon(TbRowInsertTop, "insert-row-above"),

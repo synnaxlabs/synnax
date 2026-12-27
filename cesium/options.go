@@ -69,6 +69,9 @@ type options struct {
 	// conversionProgress receives the progress of a conversion of the old layout. It is
 	// nil without WithConversionProgress.
 	conversionProgress func(done, total int) error
+	// version0Room returns the free space that a copy of an old data file may use. It
+	// is nil without WithVersion0Rewritable.
+	version0Room func() telem.Size
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -252,6 +255,17 @@ func WithClockKeys(
 // point read in a cached block reads and checks nothing again. Without it, a data read
 // reads only the bytes it needs, checks nothing, and uses no cache.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
+
+// WithVersion0Rewritable lets the garbage collection copy each data file of the old
+// layout into the files of new data, then remove it. A delete from an old data file
+// then frees space, as one from new data does. UndoPointerLog no longer gives the
+// samples of a removed file back, so set it only once no undo to the old layout can
+// come. A copy that frees nothing starts only when it fits in the size that room
+// returns, which must return at once. Without the option, an old data file goes only
+// once a delete leaves it with no sample.
+func WithVersion0Rewritable(room func() telem.Size) Option {
+	return func(o *options) { o.version0Room = room }
+}
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
 // struct for more details.

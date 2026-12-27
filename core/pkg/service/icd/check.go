@@ -857,61 +857,80 @@ func (c *checker) checkIdentifier(
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		if limit := MaxCANID(id); id.ID > limit {
+		c.checkCANIdentifier(path, idPath, p, id)
+	case FieldIdentifier:
+		c.checkFieldIdentifier(idPath, id, binary)
+	}
+}
+
+// checkCANIdentifier checks id, the identifier at idPath of the payload p at path.
+func (c *checker) checkCANIdentifier(
+	path, idPath []string,
+	p BinaryPayload,
+	id CANIdentifier,
+) {
+	if limit := MaxCANID(id); id.ID > limit {
+		c.addf(
+			pathOf(idPath, "id"),
+			"id 0x%X exceeds the maximum 0x%X",
+			id.ID,
+			limit,
+		)
+	}
+	if id.BitrateSwitched && !id.Fd {
+		c.addf(
+			pathOf(idPath, "bitrate_switched"),
+			"only a CAN FD frame can switch bitrates",
+		)
+	}
+	maxLength, carrier := CANLength(id)
+	if MultiFrame(id) {
+		if !id.Extended {
 			c.addf(
-				pathOf(idPath, "id"),
-				"id 0x%X exceeds the maximum 0x%X",
-				id.ID,
-				limit,
-			)
-		}
-		if id.BitrateSwitched && !id.Fd {
-			c.addf(
-				pathOf(idPath, "bitrate_switched"),
-				"only a CAN FD frame can switch bitrates",
-			)
-		}
-		maxLength, carrier := CANLength(id)
-		if MultiFrame(id) {
-			if !id.Extended {
-				c.addf(
-					pathOf(idPath, "extended"),
-					"%s needs an extended identifier",
-					carrier,
-				)
-			}
-			if id.Fd {
-				c.addf(pathOf(idPath, "fd"), "%s cannot use CAN FD frames", carrier)
-			}
-		}
-		if p.Length != nil && *p.Length > maxLength {
-			c.addf(
-				pathOf(path, "length"),
-				"length %d exceeds the %d bytes %s carries",
-				*p.Length,
-				maxLength,
+				pathOf(idPath, "extended"),
+				"%s needs an extended identifier",
 				carrier,
 			)
 		}
-	case FieldIdentifier:
-		f, ok := binary[id.Field]
-		switch {
-		case !ok:
+		if id.Fd {
+			c.addf(pathOf(idPath, "fd"), "%s cannot use CAN FD frames", carrier)
+		}
+	}
+	if p.Length != nil && *p.Length > maxLength {
+		c.addf(
+			pathOf(path, "length"),
+			"length %d exceeds the %d bytes %s carries",
+			*p.Length,
+			maxLength,
+			carrier,
+		)
+	}
+}
+
+// checkFieldIdentifier checks id, the identifier at idPath of a payload with the fields
+// in binary.
+func (c *checker) checkFieldIdentifier(
+	idPath []string,
+	id FieldIdentifier,
+	binary map[FieldKey]BinaryField,
+) {
+	f, ok := binary[id.Field]
+	switch {
+	case !ok:
+		c.addf(
+			pathOf(idPath, "field"),
+			"the identifier field is not in this message",
+		)
+	case !integral(f):
+		c.addf(pathOf(idPath, "field"), "the identifier must be an integer field")
+	case validBitLength(f.Base().BitLength) && id.Value.Variant != nil:
+		if _, fit := RawBits(f, id.Value); !fit {
 			c.addf(
-				pathOf(idPath, "field"),
-				"the identifier field is not in this message",
+				pathOf(idPath, "value"),
+				"value %s does not fit the field %q",
+				id.Value,
+				f.Base().Name,
 			)
-		case !integral(f):
-			c.addf(pathOf(idPath, "field"), "the identifier must be an integer field")
-		case validBitLength(f.Base().BitLength) && id.Value.Variant != nil:
-			if _, fit := RawBits(f, id.Value); !fit {
-				c.addf(
-					pathOf(idPath, "value"),
-					"value %s does not fit the field %q",
-					id.Value,
-					f.Base().Name,
-				)
-			}
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/loop"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
@@ -48,6 +49,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Threshold float32
+	// Version0Rewritable lets a Replace take a version 0 segment that has its checks,
+	// when Threshold is above zero.
+	//
+	// [OPTIONAL]
+	Version0Rewritable bool
 	// Block is the stream bytes of a block of a segment. A rewrite pads its output to
 	// whole blocks, and a candidate of encoding as progressions holds 2 blocks or more
 	// live. Zero pads nothing and names no candidate of encoding.
@@ -207,7 +213,8 @@ type State struct {
 	// keys maps each key to its channel for readers. The owner replaces the map when it
 	// adds or drops a key.
 	keys atomic.Pointer[map[uint32]*keyEntry]
-	wake chan struct{}
+	// loop runs a step each time requests are queued.
+	loop *loop.Loop
 	exit chan struct{}
 	mu   struct {
 		sync.Mutex
@@ -215,8 +222,6 @@ type State struct {
 		err    error
 		closed bool
 	}
-	step    func()
-	stepped chan bool
 	// asked holds the loads that the owner runs at the end of its next request. any is
 	// true while it holds one, so a request without them takes no lock.
 	asked struct {
@@ -267,21 +272,15 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if cfg.Now == nil {
 		cfg.Now = telem.Now
 	}
-	if cfg.After == nil {
-		after := make(chan struct{})
-		close(after)
-		cfg.After = after
-	}
 	if cfg.Generation == 0 {
 		cfg.Generation = 1
 	}
 	s := &State{
-		cfg:     cfg,
-		core:    newCore(cfg),
-		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
-		stepped: make(chan bool, 1),
+		cfg:  cfg,
+		core: newCore(cfg),
+		exit: make(chan struct{}),
 	}
+	s.loop = loop.New(s.run, cfg.Executor, cfg.After)
 	s.core.generation = cfg.Generation
 	s.core.parts.Store(new(cfg.Parts))
 	if err := s.core.load(head); err != nil {
@@ -290,7 +289,6 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	s.cfg.Parts = nil
 	s.storeKeys()
 	s.core.count.end()
-	s.step = s.run
 	return s, nil
 }
 
@@ -299,11 +297,12 @@ func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
-// Config.Preload, and for a Check, the record of its key at its stamp when only a part
-// holds its segment, unless PutBack put them back. It returns the error of
-// Config.Preload. It returns an error that wraps ErrRefused for a record that breaks a
-// rule, or log.ErrUnknown for one this binary does not apply. It reads no part for a
-// Commit, whose writer checked the parts before it logged it.
+// Config.Preload, unless PutBack put them back. For a Check, and for a Replace whose
+// old segment Gone did not mark, it does so for the record of the segment when only a
+// part holds it. It returns the error of Config.Preload. It returns an error that wraps
+// ErrRefused for a record that breaks a rule, or log.ErrUnknown for one this binary
+// does not apply. It reads no part for a Commit, whose writer checked the parts before
+// it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
@@ -340,26 +339,32 @@ func (s *State) ReplaySwitch(generation uint64) *Snapshot {
 	return s.core.switchHead(generation)
 }
 
-// restore puts back the part records that each Tombstone of records cuts, and the
-// record of the segment of each Check, from s.pre. It returns errMissing when s.pre
-// lacks some.
+// restore puts back the part records that each Tombstone of records cuts, the record of
+// the segment of each Check, and that of the old segment of each Replace that Gone did
+// not mark, from s.pre. It returns errMissing when s.pre lacks some.
 func (s *State) restore(records []log.Record) error {
 	for _, r := range records {
-		if c, ok := r.(*log.Check); ok {
-			s.core.putBackCheck(c, &s.pre)
-			continue
-		}
-		t, ok := r.(*log.Tombstone)
-		if !ok {
-			continue
-		}
-		ch := s.core.channels[t.Key]
-		if ch == nil {
-			continue
-		}
-		pl, _ := s.pre.of(ch, telem.TimeStamp(t.Start), telem.TimeStamp(t.End)-1)
-		if pl != nil {
-			s.core.putBack(ch, pl.Segments)
+		switch r := r.(type) {
+		case *log.Check:
+			s.core.putBackSegment(r.Key, r.Segment, telem.TimeStamp(r.At), &s.pre)
+		case *log.Replace:
+			key, ok := createdKey(records, r.New)
+			if ok && !s.core.gone.Contains(r.Old) {
+				s.core.putBackReplaced(key, r, &s.pre)
+			}
+		case *log.Tombstone:
+			ch := s.core.channels[r.Key]
+			if ch == nil {
+				continue
+			}
+			pl, _ := s.pre.of(
+				ch,
+				telem.TimeStamp(r.Start),
+				telem.TimeStamp(r.End)-1,
+			)
+			if pl != nil {
+				s.core.putBack(ch, pl.Segments)
+			}
 		}
 	}
 	if s.pre.missing {
@@ -402,33 +407,16 @@ func (s *State) Run(ctx context.Context) error {
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
-	var after <-chan struct{}
-	done := ctx.Done()
-	for {
-		select {
-		case <-done:
-			done, after = nil, s.cfg.After
-			continue
-		case <-after:
-			s.mu.Lock()
-			s.mu.closed = true
-			s.mu.Unlock()
-		case <-s.wake:
-		}
-		if s.cfg.Executor == nil {
-			s.step()
-		} else {
-			s.cfg.Executor(s.step)
-		}
-		closed := <-s.stepped
-		if err := s.Err(); err != nil {
-			s.drain()
-			return err
-		}
-		if closed {
-			return nil
-		}
+	s.loop.Run(ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.mu.closed = true
+	})
+	err := s.Err()
+	if err != nil {
+		s.drain()
 	}
+	return err
 }
 
 // Done returns a channel that closes once Run returns.
@@ -449,7 +437,7 @@ func (s *State) drain() {
 }
 
 // run is one step of the owner: it runs every queued request, and ends the publish
-// count after each.
+// count after each. It ends the loop once the state failed.
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
@@ -467,12 +455,13 @@ func (s *State) run() {
 	}
 	clear(queue)
 	s.spare = queue[:0]
-	if err := s.Err(); err != nil {
+	err := s.Err()
+	if err != nil {
 		s.failParked(err)
 	} else if closed {
 		s.failParked(errClosed)
 	}
-	s.stepped <- closed
+	s.loop.Done(err != nil)
 }
 
 // pushDead hands the Deads of the request that just ended to OnDead. Only the owner
@@ -502,10 +491,7 @@ func (s *State) enqueue(r request) error {
 	}
 	s.mu.queue = append(s.mu.queue, r)
 	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.loop.Wake()
 	return nil
 }
 
@@ -707,9 +693,11 @@ func (r *durableRequest) run(s *State) {
 }
 
 // sealDeleted logs the Seal of each segment that a Tombstone of records left with no
-// live pointer, so its file goes once the Seal is durable: each open segment that no
-// writer holds, and each segment whose Seal the log refused. The entry may use the
-// delete reserve, since on a full disk no switch comes to seal the segment.
+// live pointer, or with enough dead bytes for a rewrite, since only a sealed segment
+// gives space back: each open segment that no writer holds, and each segment whose Seal
+// the log refused. The entry may use the delete reserve, since on a full disk no switch
+// comes to seal the segment. It calls OnReclaimable of the writer of each such segment
+// that a writer holds.
 func (s *State) sealDeleted(records []log.Record) {
 	var (
 		e  log.Entry
@@ -717,7 +705,7 @@ func (s *State) sealDeleted(records []log.Record) {
 	)
 	for _, rec := range records {
 		r, ok := rec.(*log.Tombstone)
-		if !ok || (ch != nil && ch.key == r.Key) {
+		if !ok || (ch != nil && ch.next.Key == r.Key) {
 			continue
 		}
 		if ch = s.core.channels[r.Key]; ch == nil {
@@ -725,7 +713,15 @@ func (s *State) sealDeleted(records []log.Record) {
 		}
 		sealed := false
 		for _, seg := range ch.segs {
-			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
+			if seg.holder != nil {
+				if call := seg.holder.cfg.OnReclaimable; call != nil &&
+					s.core.shrinks(seg) {
+					call()
+				}
+				continue
+			}
+			if (seg.vis.Sealed && !seg.sealDue) || !seg.dur.created ||
+				(!seg.unused() && !s.core.shrinks(seg)) {
 				continue
 			}
 			if !seg.vis.Sealed {
@@ -748,20 +744,10 @@ func (s *State) sealDeleted(records []log.Record) {
 	}
 }
 
-type settleRequest struct{ done chan error }
-
-func (r *settleRequest) fail(err error) { r.done <- err }
-
-func (r *settleRequest) run(*State) { r.done <- nil }
-
 // Settle returns once the owner ran every request queued before the call, or with the
 // error of a failed or closed state.
 func (s *State) Settle() error {
-	r := &settleRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return err
-	}
-	return wait(s, r.done)
+	return s.ask(func() error { return nil })
 }
 
 // Drops returns the count of the Drop records that the state applied.
@@ -849,25 +835,28 @@ func (r *partedRequest) run(s *State) {
 			rg = r.ranges[i]
 		}
 		// A range names the parts of the new head even when its bounds stay.
-		if ch.oldest != 0 || rg.Oldest != 0 {
-			ch.oldest, ch.newest, ch.parts = rg.Oldest, rg.Newest, r.parts
+		if ch.next.Oldest != 0 || rg.Oldest != 0 {
+			ch.next.Oldest, ch.next.Newest, ch.next.Parts = rg.Oldest, rg.Newest, r.parts
 			if rg.Oldest == 0 {
-				ch.partedLast = telem.TimeStampMin
+				ch.next.PartedLast = telem.TimeStampMin
 			}
 			changed.Add(key)
 		}
-		if slices.ContainsFunc(ch.kills, folded) {
-			ch.kills = slices.DeleteFunc(slices.Clone(ch.kills), folded)
+		if slices.ContainsFunc(ch.next.Kills, folded) {
+			ch.next.Kills = slices.DeleteFunc(slices.Clone(ch.next.Kills), folded)
 			changed.Add(key)
 		}
-		if len(ch.kills) == 0 {
+		if len(ch.next.Kills) == 0 {
 			// The head counts each live record, and no cut came after its snapshot.
-			ch.partedSize = rg.Size
+			ch.next.PartedSize = rg.Size
 		}
 	}
-	held := uint64(0)
+	held := set.New[uint64]()
 	if s.chk != nil {
-		held = s.chk.segment
+		held.Add(s.chk.segment)
+	}
+	if s.rep != nil {
+		held.Add(s.rep.old)
 	}
 	for key, ch := range c.channels {
 		if c.forget(ch, held) {
@@ -906,10 +895,10 @@ func (c *core) retag(tags []Tag) set.Set[uint32] {
 }
 
 // forget takes each segment whose record a part of the last head holds out of ch, and
-// reports whether it took one. It leaves a segment that a delete in progress reads, the
-// segment held, which a Check in flight names, and one whose part the head does not
-// name, which the next switch writes to a new part.
-func (c *core) forget(ch *keyEntry, held uint64) bool {
+// reports whether it took one. It leaves a segment that a delete in progress reads,
+// each one of held, which a Check or a Replace in flight names, and one whose part the
+// head does not name, which the next switch writes to a new part.
+func (c *core) forget(ch *keyEntry, held set.Set[uint64]) bool {
 	parts := c.headParts()
 	kept := ch.segs[:0]
 	for _, s := range ch.segs {
@@ -920,7 +909,7 @@ func (c *core) forget(ch *keyEntry, held uint64) bool {
 		)
 		// The check of the Tombstones of a delete reads the segments that it reaches.
 		first, last := s.visSpan.first, s.visSpan.last
-		if !named || s.vis.ID == held || c.deleting(s.key, first, last) != nil ||
+		if !named || held.Contains(s.vis.ID) || c.deleting(s.key, first, last) != nil ||
 			c.deleting(s.vis.Clock, first, last) != nil {
 			kept = append(kept, s)
 			continue
@@ -977,18 +966,6 @@ func (s *State) checkCommits(records []log.Record) {
 	for key := range keys {
 		s.core.channels[key].checkViews()
 	}
-}
-
-type snapshotRequest struct {
-	snap *Snapshot
-	done chan error
-}
-
-func (r *snapshotRequest) fail(err error) { r.done <- err }
-
-func (r *snapshotRequest) run(s *State) {
-	r.snap = s.core.snapshot()
-	r.done <- nil
 }
 
 // waited is a request that its caller waits for with a context. Once the caller gives
@@ -1058,12 +1035,10 @@ func wait(s *State, done chan error) error {
 // Snapshot returns the durable state after every entry that Durable queued before the
 // call.
 func (s *State) Snapshot() (*Snapshot, error) {
-	r := &snapshotRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.snap, nil
+	var snap *Snapshot
+	err := s.ask(func() error {
+		snap = s.core.snapshot()
+		return nil
+	})
+	return snap, err
 }

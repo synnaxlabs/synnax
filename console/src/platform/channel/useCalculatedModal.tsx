@@ -12,8 +12,10 @@ import "@/platform/channel/CalculatedModal.css";
 import {
   channel,
   DataType,
-  type group,
+  group,
   impact,
+  type project,
+  type resource,
   status,
   TimeSpan,
 } from "@synnaxlabs/client";
@@ -28,7 +30,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Arc, Channel, Code, Synnax } from "@synnaxlabs/pluto";
+import { Arc, Channel, Code, Group, Synnax } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
@@ -101,11 +103,16 @@ const readsOf = (tokens: Code.SemanticToken[], text: string): string[] => {
 };
 
 /**
- * @returns the query of the channels that reads names, or null for no channels. The
- * Core reads a bare name as the channel of that name at the top level, as a path.
+ * @returns the query of the channels that reads names in the project, or null for no
+ * channels. The Core reads a bare name as the channel of that name at the top level, as
+ * a path. With no project, reads names global channels, and no project can hold a
+ * channel at the path of a global one.
  */
-const readsQuery = (reads: string[]): Channel.ListQuery | null =>
-  reads.length === 0 ? null : { where: { path: { in: reads } } };
+const readsQuery = (
+  reads: string[],
+  project?: project.Key,
+): Channel.ListQuery | null =>
+  reads.length === 0 ? null : { where: { path: { in: reads } }, project };
 
 const ExpressionEditor = ({
   value,
@@ -141,15 +148,45 @@ const ExpressionEditor = ({
   );
 };
 
+/** @returns the record that gives the expression its project. */
+const editorResource = (
+  channelKey?: channel.Key,
+  folder?: group.Key | null,
+): resource.ID | undefined => {
+  if (primitive.isNonZero(channelKey)) return channel.resourceID(channelKey);
+  return folder == null ? undefined : group.resourceID(folder);
+};
+
+interface UseProjectReturn {
+  project?: project.Key;
+  /** Whether the project is still unknown. */
+  loading: boolean;
+}
+
+/** @returns the project of a stored channel, or the one that holds the folder. */
+const useProject = (
+  channelKey?: channel.Key,
+  folder?: group.Key | null,
+): UseProjectReturn => {
+  const isEdit = primitive.isNonZero(channelKey);
+  const stored = Channel.useResult(isEdit ? { key: channelKey } : null);
+  const folders = Group.useResultAncestors(
+    isEdit || folder == null ? null : { keys: [folder] },
+  );
+  return {
+    project:
+      stored.data?.project ??
+      folders.data?.find(({ parent }) => parent?.type === "project")?.parent?.key,
+    loading: stored.variant === "loading" || folders.variant === "loading",
+  };
+};
+
 const Calculated = ({
   channelKey,
-  group,
+  group: initialFolder,
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
-  const resource = primitive.isZero(channelKey)
-    ? undefined
-    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
   const client = Synnax.use();
@@ -163,7 +200,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group },
+    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group: initialFolder },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -188,22 +225,31 @@ const Calculated = ({
   // The language server names the channels that the expression reads as the user
   // types. Until its first answer, the picker lists the reads of the stored expression.
   const [typedReads, setTypedReads] = useState<string[] | null>(null);
+  const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
+  const resource = editorResource(channelKey, folder);
+  const { project, loading: projectLoading } = useProject(channelKey, folder);
   let primaryQuery: Channel.ListQuery | null = null;
-  if (typedReads != null) primaryQuery = readsQuery(typedReads);
+  if (typedReads != null)
+    primaryQuery = projectLoading ? null : readsQuery(typedReads, project);
   else if (storedReads.length > 0)
     primaryQuery = { where: { key: { in: storedReads } } };
   // The form keeps a choice that the expression stops reading, as the next edit can
   // read it again. Until then the field shows no choice, and the save names none.
   const primary = Form.useFieldValue(path.primary, { ctx: form });
   const { touched } = Form.useFieldState(path.expression, { ctx: form });
-  const primaryPath = Channel.useResult(
+  const primaryChannel = Channel.useResult(
     primitive.isZero(primary) ? null : { key: primary, includePath: true },
-  ).data?.path;
+  ).data;
+  // Two projects can hold a channel at one path, and a new channel can change projects.
+  const primaryElsewhere =
+    !projectLoading &&
+    primaryChannel?.project != null &&
+    primaryChannel.project !== project;
   const primaryUnread =
     touched &&
     typedReads != null &&
-    primaryPath != null &&
-    !typedReads.includes(primaryPath);
+    primaryChannel?.path != null &&
+    (primaryElsewhere || !typedReads.includes(primaryChannel.path));
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -250,6 +296,8 @@ const Calculated = ({
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <ExpressionEditor
+                // The editor reads its resource only on mount.
+                key={resource?.key}
                 value={value}
                 onChange={onChange}
                 stored={isEdit}

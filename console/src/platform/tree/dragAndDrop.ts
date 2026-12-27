@@ -24,8 +24,8 @@ export interface UseDragAndDropProps {
   store: Store.Store;
   root: resource.ID;
   resolveItem: (type: resource.Type) => Item;
-  /** The item that takes drops on the root. Defaults to the item of its type. */
-  rootItem?: Item;
+  /** The item that takes drops on the root. */
+  rootItem: Item;
   selectedRef: RefObject<string[]>;
   contract: (...keys: string[]) => void;
   getResource: GetResource;
@@ -77,8 +77,7 @@ export const useDragAndDrop = ({
     // The tree does not show its root, so the root has no name to give.
     const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
     if (destination == null) return null;
-    const typeItem = resolveItem(destination.id.type);
-    const item = atRoot ? (rootItem ?? typeItem) : typeItem;
+    const item = atRoot ? rootItem : resolveItem(destination.id.type);
     // An item inside another dragged item travels with it. Moving it explicitly would
     // re-parent it onto the destination as a sibling of its own parent.
     const contained = store.getContained(dropped.map(({ key }) => key));

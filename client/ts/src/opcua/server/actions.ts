@@ -36,6 +36,7 @@ const documentZ = z.object({
   writes: writeZ.array(),
   unresolved: unresolvedZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

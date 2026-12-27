@@ -168,6 +168,7 @@ TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
     );
     const auto v = bus::testutil::text_field("v");
     auto ic = bus::testutil::text_icd(v, {.framing = std::nullopt});
+    ic.name += " " + ic.key.to_string();
     ASSERT_NIL(this->client->icds.create(ic));
     EXPECT_NE(
         this->configure_write_task(

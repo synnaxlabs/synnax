@@ -50,6 +50,7 @@ var _ = Describe("macOS service", func() {
 		}
 		_, found := MustSucceed2(service.Lookup())
 		Expect(found).To(BeFalse())
+		Expect(service.CertsDir()).To(BeEmpty())
 		Expect(service.CheckHold()).To(Succeed())
 		Expect(execute("status")).To(ContainSubstring("Status:  Not installed"))
 		Expect(execute("start")).Error().
@@ -69,6 +70,8 @@ var _ = Describe("macOS service", func() {
 		Entry("hold", "stop", "--hold"),
 		Entry("restart", "restart"),
 		Entry("set", "set", "port", "9091"),
+		Entry("log", "log"),
+		Entry("support file", "support-file"),
 		Entry("setup", "setup"),
 	)
 
@@ -108,6 +111,8 @@ var _ = Describe("macOS service", func() {
 			"set",
 			"setup",
 			"status",
+			"log",
+			"support-file",
 		} {
 			Expect(out).To(MatchRegexp(`(?m)^  ` + name + ` `))
 		}

@@ -15,7 +15,7 @@ from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, node, resource
+from synnax import group as group_, node, project as project_, resource
 from synnax.resource import ID
 from x import control, filter, telem
 from x.filter import shorthand
@@ -98,6 +98,7 @@ class Where(BaseModel):
         used: Matches channels that a record reads or writes through a stored link, or
             channels with no such link when false. Records the caller cannot retrieve
             count.
+        projects: Matches the channels in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -117,8 +118,9 @@ class Where(BaseModel):
     grouped: bool | None = None
     calculated: bool | None = None
     used: filter.Bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", "within", mode="before")
+    @field_validator("groups", "within", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -144,6 +146,7 @@ WhereInput = TypedDict(
         "grouped": bool,
         "calculated": bool,
         "used": filter.BoolInput,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -201,6 +204,7 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
+        project: Is the project that holds the channel. Absent when global.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -215,6 +219,7 @@ class Payload(BaseModel):
     path: str | None = None
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -232,11 +237,16 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        project: Is the project to read each path of the where in, and each name of a
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
         strict: Looks up each key, name, and path of the where as the Core does: a name
             is the channel of that name at the top level, and a missing one fails as not
             found. A strict where holds only key, name, and path matches, at the top
             level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit.
+            order, cursor, or limit. A name or path at which several projects hold a
+            channel fails.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -248,6 +258,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_uses: bool = False
     include_path: bool = False
+    project: project_.Key | None = None
     strict: bool = False
 
 

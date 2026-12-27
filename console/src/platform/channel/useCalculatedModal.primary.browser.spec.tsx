@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { type channel, DataType, type group, project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Arc, Code } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -45,8 +45,11 @@ const createArcConsoleWrapper: typeof createConsoleWrapper = async (params) => {
   return { wrapper: Wrapper, store };
 };
 
-const openModal = async (channelKey?: channel.Key): Promise<void> => {
-  await renderModalOpener(Channel.useCalculatedModal, [{ channelKey }], {
+const openModal = async (
+  channelKey?: channel.Key,
+  folder?: group.Key,
+): Promise<void> => {
+  await renderModalOpener(Channel.useCalculatedModal, [{ channelKey, group: folder }], {
     client,
     createWrapper: createArcConsoleWrapper,
   });
@@ -244,6 +247,65 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         { timeout: MONACO_TIMEOUT },
       );
       expect(options.map(({ id }) => id)).toEqual([String(top.key)]);
+    });
+
+    describe("two projects with a channel at one path", () => {
+      /** Creates a project with a channel folder that holds a channel called leaf. */
+      const createStand = async (folderName: string, leaf: string) => {
+        const { key } = await client.projects.create({ name: uniqueName("project") });
+        const folder = await client.groups.create({
+          name: folderName,
+          scope: "channel",
+          parent: project.resourceID(key),
+        });
+        const input = await client.channels.create({
+          name: leaf,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          group: folder.key,
+        });
+        return { folder, input };
+      };
+
+      const expectOnlyOption = async (
+        leaf: string,
+        { key }: channel.Channel,
+      ): Promise<void> => {
+        const auto = await findDialogTriggerByText(EMPTY);
+        await fire(() => fireEvent.click(auto));
+        await screen.findByPlaceholderText("Search channels...");
+        const options = await screen.findAllByRole(
+          "option",
+          { name: new RegExp(leaf) },
+          { timeout: MONACO_TIMEOUT },
+        );
+        expect(options.map(({ id }) => id)).toEqual([String(key)]);
+      };
+
+      it("should list only the channel in the project of a new channel's folder", async () => {
+        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const { folder, input } = await createStand(folderName, leaf);
+        await createStand(folderName, leaf);
+        await openModal(undefined, folder.key);
+        await userEvent.click(await findEditor());
+        await userEvent.keyboard(`return ${folderName}.${leaf}`);
+        await expectOnlyOption(leaf, input);
+      });
+
+      it("should list only the channel in the project of a stored calculation", async () => {
+        const [folderName, leaf] = [uniqueName("stand"), uniqueName("pt")];
+        const { folder, input } = await createStand(folderName, leaf);
+        await createStand(folderName, leaf);
+        const calc = await client.calculations.create({
+          name: uniqueName("calc"),
+          group: folder.key,
+          expression: `return ${folderName}.${leaf}`,
+        });
+        await openModal(calc.output);
+        await userEvent.click(await findEditor());
+        await userEvent.keyboard("{End} + 1");
+        await expectOnlyOption(leaf, input);
+      });
     });
 
     it("should keep the choice through a refused save and store it once the expression reads it again", async () => {
