@@ -19,6 +19,7 @@ import {
   type PortKind,
 } from "@/feature/ni/task/ports";
 import {
+  type AIChannel,
   ANALOG_READ_SCHEMAS,
   ANALOG_READ_TYPE,
   ANALOG_WRITE_SCHEMAS,
@@ -33,6 +34,14 @@ import {
 } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 import type { Task } from "@/platform/task";
+
+// A thermocouple can take its reference temperature from another analog input.
+const portsRead = (channel: AIChannel, hardware: ni.device.Hardware): string[] => {
+  const ports = ANALOG_INPUT.holds(channel, hardware);
+  return "cjc" in channel && channel.cjc.source === "chan"
+    ? [...ports, `${ANALOG_INPUT.prefix}${channel.cjc.port}`]
+    : ports;
+};
 
 /**
  * Returns the ports of the device and the ones that the tasks use, or null for a device
@@ -55,7 +64,7 @@ export const devicePorts = (
   const used = Device.readUsedPorts(tasks, {
     [ANALOG_READ_TYPE]: Device.createReadPorts(
       ANALOG_READ_SCHEMAS.config,
-      holdsOf(ANALOG_INPUT),
+      here((channel) => portsRead(channel, hardware)),
     ),
     [ANALOG_WRITE_TYPE]: Device.createReadPorts(
       ANALOG_WRITE_SCHEMAS.config,

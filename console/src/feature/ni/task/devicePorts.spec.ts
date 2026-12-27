@@ -90,6 +90,18 @@ describe("devicePorts", () => {
     expect(used).toEqual(new Set(["ai1", "ai5"]));
   });
 
+  it("should count the port of a thermocouple's reference temperature", () => {
+    const { used } = portsOf(DEVICE, [
+      analogRead({
+        type: "ai_thermocouple",
+        port: 1,
+        terminalConfig: "RSE",
+        cjc: { source: "chan", port: 4 },
+      }),
+    ]);
+    expect(used).toEqual(new Set(["ai1", "ai4"]));
+  });
+
   it("should count a line that a task reads and another writes once", () => {
     const line = { port: 0, line: 2 };
     const ports = portsOf(DEVICE, [
