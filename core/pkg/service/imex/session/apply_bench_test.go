@@ -48,7 +48,7 @@ func BenchmarkUnit(b *testing.B) {
 			b.Errorf("failed to close the node: %v", err)
 		}
 	}()
-	for _, n := range []int{10, 100, 1000} {
+	for _, n := range []int{10, 1000, 5000} {
 		benchUnit(b, node.DB, l, n)
 	}
 }
@@ -71,8 +71,12 @@ func benchUnit(b *testing.B, db *gorp.DB, l *service.Layer, n int) {
 			b.ReportAllocs()
 			start := time.Now()
 			for b.Loop() {
+				read, err := l.Applier.Read(c.unit)
+				if err != nil {
+					b.Fatalf("failed to read the files: %v", err)
+				}
 				tx := db.OpenTx()
-				res, err := l.Applier.Plan(ctx, tx, c.unit, session.UnitOptions{})
+				res, err := l.Applier.Plan(ctx, tx, read, session.UnitOptions{})
 				if err != nil {
 					b.Fatalf("failed to plan: %v", err)
 				}
@@ -135,8 +139,12 @@ func createBenchUnit(
 		Files:   contents(append(files, header)),
 		Commit:  commit,
 	}
+	read, err := l.Applier.Read(unit)
+	if err != nil {
+		b.Fatalf("failed to read the files: %v", err)
+	}
 	if err = db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := l.Applier.Apply(ctx, tx, unit, session.UnitOptions{})
+		_, err := l.Applier.Apply(ctx, tx, read, session.UnitOptions{})
 		return err
 	}); err != nil {
 		b.Fatalf("failed to apply: %v", err)

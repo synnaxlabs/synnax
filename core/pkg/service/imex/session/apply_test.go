@@ -11,12 +11,15 @@ package session_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -30,11 +33,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -76,23 +82,25 @@ var _ = Describe("Applier", func() {
 		GinkgoHelper()
 		var (
 			owner resource.ID
-			types = sharedTypes
+			kinds = sharedTypes
 		)
 		if p != nil {
 			owner = p.ResourceID()
-			types = []resource.Type{
+			kinds = []resource.Type{
 				resource.TypeArc,
 				resource.TypeColor,
 				resource.TypeLineplot,
+				resource.TypeLog,
 				resource.TypePanel,
 				resource.TypeSchematic,
+				resource.TypeTable,
 			}
 		}
 		tree := session.NewTree(
 			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, owner,
 		)
 		return contents(append(
-			MustSucceed(tree.Files(types...)), MustSucceed(tree.Header()),
+			MustSucceed(tree.Files(kinds...)), MustSucceed(tree.Header()),
 		))
 	}
 	plan := func(
@@ -100,18 +108,26 @@ var _ = Describe("Applier", func() {
 		unit session.Unit,
 		opts session.UnitOptions,
 	) (session.UnitResult, error) {
+		read, err := applier.Read(unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
 		tx := c.db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		return applier.Plan(ctx, tx, unit, opts)
+		return applier.Plan(ctx, tx, read, opts)
 	}
 	apply := func(
 		ctx SpecContext,
 		unit session.Unit,
 		opts session.UnitOptions,
 	) (session.UnitResult, error) {
+		read, err := applier.Read(unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
 		var res session.UnitResult
-		err := c.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			res, err = applier.Apply(ctx, tx, unit, opts)
+		err = c.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			res, err = applier.Apply(ctx, tx, read, opts)
 			return err
 		})
 		return res, err
@@ -440,6 +456,13 @@ var _ = Describe("Applier", func() {
 			l := line(res, "arc/interlock.json")
 			Expect(l.Choice).To(BeNil())
 			Expect(l.Racks).To(ConsistOf(own.Key, embeddedRack))
+			Expect(plan(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
+				Path: "arc/interlock.json", Rack: new(rack.Key(9)),
+			}}})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("arc/interlock.json")),
+				MatchError(ContainSubstring("cannot use rack 9")),
+			))
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("arc/interlock.json")),
@@ -550,6 +573,66 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, standFolder+"/schematics/zoom.json", "Detail", "Zoom")
 			edit(unit.Files, standFolder+"/schematics/overview.json", "Detail", "Zoom")
 			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should write each page before a schematic that opens it", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			var (
+				plot = defaults.Fill(
+					lineplot.LinePlot{Name: "Pressure", Project: &p.Key},
+				)
+				list = defaults.Fill(log.Log{Name: "Events", Project: &p.Key})
+				grid = defaults.Fill(table.Table{Name: "Limits", Project: &p.Key})
+				view = schematic.Schematic{Name: "Overview", Project: &p.Key}
+			)
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.LinePlot.NewWriter(tx).Create(ctx, &plot); err != nil {
+					return err
+				}
+				if err := c.Log.NewWriter(tx).Create(ctx, &list); err != nil {
+					return err
+				}
+				if err := c.Table.NewWriter(tx).Create(ctx, &grid); err != nil {
+					return err
+				}
+				for _, page := range []schematic.Page{
+					{Type: schematic.PageTypeLineplot, Key: plot.Key.String()},
+					{Type: schematic.PageTypeLog, Key: list.Key.String()},
+					{Type: schematic.PageTypeTable, Key: grid.Key.String()},
+				} {
+					ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+					ref.Page = page
+					view.Nodes = append(view.Nodes, schematic.Node{
+						Key:    string(page.Type),
+						Config: schematic.NodeConfig{Variant: ref},
+					})
+				}
+				return c.Schematic.NewWriter(tx).Create(ctx, &view)
+			})
+			unit.Files = filesOf(ctx, &p)
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Schematic.NewWriter(tx).Delete(ctx, view.Key); err != nil {
+					return err
+				}
+				if err := c.LinePlot.NewWriter(tx).Delete(ctx, plot.Key); err != nil {
+					return err
+				}
+				if err := c.Log.NewWriter(tx).Delete(ctx, list.Key); err != nil {
+					return err
+				}
+				return c.Table.NewWriter(tx).Delete(ctx, grid.Key)
+			})
+			Expect(linePaths(MustSucceed(apply(ctx, unit, session.UnitOptions{})))).
+				To(ConsistOf(
+					"lineplots/pressure.json",
+					"logs/events.json",
+					"schematics/overview.json",
+					"tables/limits.json",
+				))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
@@ -832,6 +915,132 @@ var _ = Describe("Applier", func() {
 			))
 		})
 
+		It("Should refuse a file that names a record by the name it had", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			red := c.createColor(ctx, "Alarm", nil, &p.Key)
+			l := defaults.Fill(lineplot.LinePlot{
+				Name:    "Pressure",
+				Project: &p.Key,
+				Rules: []lineplot.Rule{{
+					Key:   "limit",
+					Label: "Limit",
+					Axis:  lineplot.AxisKeyY1,
+					Color: &color.Ref{Variant: color.NamedRef{Key: red.Key}},
+				}},
+			})
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.LinePlot.NewWriter(tx).Create(ctx, &l)
+			})
+			unit := applied(ctx, p)
+			edit(unit.Files, standFolder+"/colors/colors.json", `"Alarm"`, `"Warning"`)
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("lineplots/pressure.json")),
+				MatchError(ContainSubstring("Alarm")),
+			))
+			edit(unit.Files, standFolder+"/lineplots/pressure.json", "Alarm", "Warning")
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should refuse to delete a built-in color", func(ctx SpecContext) {
+			unit := appliedGlobal(ctx)
+			const colors = "colors/series/colors.json"
+			var file struct {
+				Type    string           `json:"type"`
+				Version int              `json:"version"`
+				Colors  []map[string]any `json:"colors"`
+			}
+			Expect(json.Unmarshal([]byte(unit.Files[colors]), &file)).To(Succeed())
+			gone, i, ok := lo.FindIndexOf(file.Colors, func(n map[string]any) bool {
+				return n["builtin"] != nil
+			})
+			Expect(ok).To(BeTrue())
+			file.Colors = slices.Delete(file.Colors, i, i+1)
+			unit.Files[colors] = string(MustSucceed(json.Marshal(file)))
+			at := fmt.Sprintf("%s#%s", colors, gone["name"])
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(colors)),
+				MatchError(ContainSubstring("no one can delete it")),
+			))
+			Expect(line(MustSucceed(apply(ctx, unit, session.UnitOptions{
+				Picks: []impact.UnitPick{{
+					Path: at, Choice: new(impact.UnitChoiceKeep),
+				}},
+			})), at).Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+		})
+
+		It("Should delete a record that another project's schematic draws only with a "+
+			"pick for the schematic", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			valve := defaults.Fill(symbol.Symbol{Name: "Ball valve", Data: symbol.Spec{
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
+					Markup: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+				}},
+			}})
+			var view schematic.Schematic
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Schematic.Symbol.NewWriter(tx).Create(
+					ctx, &valve,
+				); err != nil {
+					return err
+				}
+				view = schematic.Schematic{
+					Name: "Overview", Project: &p.Key, Nodes: []schematic.Node{{
+						Key: "valve",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.SymbolNodeConfig{Spec: symbol.Ref{
+								Variant: symbol.CustomRef{Key: valve.Key},
+							}},
+						}),
+					}},
+				}
+				return c.Schematic.NewWriter(tx).Create(ctx, &view)
+			})
+			unit := appliedGlobal(ctx)
+			delete(unit.Files, "symbols/ball valve.json")
+			held := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(held.Holders.Entries).To(ConsistOf(SatisfyAll(
+				HaveField("Record", view.ResourceID()),
+				HaveField("Effect", impact.EffectRestrict),
+				HaveField("Choices", ContainElement(impact.EffectDelete)),
+			)))
+			Expect(apply(ctx, unit, session.UnitOptions{})).
+				Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
+			MustSucceed(apply(ctx, unit, session.UnitOptions{
+				HolderPicks: map[resource.ID]impact.Effect{
+					view.ResourceID(): impact.EffectDelete,
+				},
+			}))
+			Expect(c.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(view.Key)).
+				Exists(ctx, c.db)).To(BeFalse())
+			Expect(filesOf(ctx, nil)).ToNot(HaveKey("symbols/ball valve.json"))
+		})
+
+		It("Should refuse a pick for a record that holds no deleted one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			plot := createPlot(ctx, "Pressure", p, nil)
+			createPlot(ctx, "Flow", p, nil)
+			unit := applied(ctx, p)
+			picks := session.UnitOptions{HolderPicks: map[resource.ID]impact.Effect{
+				plot.ResourceID(): impact.EffectDelete,
+			}}
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(plot.ResourceID().String())),
+				MatchError(ContainSubstring("holds no record")),
+			)
+			Expect(plan(ctx, unit, picks)).Error().To(refused)
+			delete(unit.Files, standFolder+"/lineplots/flow.json")
+			Expect(plan(ctx, unit, picks)).Error().To(refused)
+		})
+
 		It("Should take an Arc automation off its rack when its file has no task", func(
 			ctx SpecContext,
 		) {
@@ -876,6 +1085,14 @@ var _ = Describe("Applier", func() {
 					MatchError(ContainSubstring("deletes this one too")),
 				))
 				delete(unit.Files, "secrets/plant private key.json")
+				Expect(apply(ctx, unit, session.UnitOptions{Picks: []impact.UnitPick{{
+					Path:   "secrets/plant private key.json",
+					Choice: new(impact.UnitChoiceKeep),
+				}}})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("secrets/plant private key.json")),
+					MatchError(ContainSubstring("deletes this one too")),
+				))
 				Expect(linePaths(MustSucceed(apply(ctx, unit, session.UnitOptions{})))).
 					To(Equal([]string{
 						"certificates/plant.json", "secrets/plant private key.json",
@@ -928,6 +1145,59 @@ var _ = Describe("Applier", func() {
 			Expect(plots(ctx)).To(HaveKey("Flow"))
 		})
 
+		It("Should refuse the token of a plan from before another apply", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			unit.Base, unit.BaseFiles = nil, nil
+			seen := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			other := unit
+			other.Commit = "3333333333333333333333333333333333333333"
+			MustSucceed(apply(ctx, other, session.UnitOptions{}))
+			Expect(apply(ctx, unit, session.UnitOptions{Token: seen.Token})).
+				Error().To(BeAssignableToTypeOf(impact.PlanChangedError{}))
+		})
+
+		DescribeTable("Should refuse", func(
+			ctx SpecContext,
+			picks []impact.UnitPick,
+			message string,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			views := c.createGroup(ctx, group.Group{
+				Name: "Feed", Parent: new(p.ResourceID()),
+			})
+			createPlot(ctx, "Pressure", p, &views.Key)
+			unit := applied(ctx, p)
+			maps.DeleteFunc(unit.Files, func(at, _ string) bool {
+				return strings.Contains(at, "/feed/")
+			})
+			Expect(plan(ctx, unit, session.UnitOptions{Picks: picks})).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+			))
+		},
+			Entry("a pick for a path with no file", []impact.UnitPick{{
+				Path:   "lineplots/presure.json",
+				Choice: new(impact.UnitChoiceKeep),
+			}}, `no file is at "lineplots/presure.json"`),
+			Entry("two picks for one path", []impact.UnitPick{
+				{
+					Path:   "lineplots/feed/pressure.json",
+					Choice: new(impact.UnitChoiceKeep),
+				},
+				{
+					Path:   "lineplots/feed/pressure.json",
+					Choice: new(impact.UnitChoiceApply),
+				},
+			}, `"lineplots/feed/pressure.json" has more than one pick`),
+			Entry("a pick to keep a folder", []impact.UnitPick{{
+				Path: "lineplots/feed", Choice: new(impact.UnitChoiceKeep),
+			}}, `no choice for the folder "lineplots/feed"`),
+		)
+
 		DescribeTable("Should refuse files that are no unit", func(
 			ctx SpecContext,
 			change func(*session.Unit),
@@ -953,6 +1223,13 @@ var _ = Describe("Applier", func() {
 				u.Files["colors/colors.json"] = `{"type":"color","version":0,"colors":[` +
 					`{"name":"Alarm","light":"#ff0000"}]}`
 			}, "is outside the folder"),
+			Entry("a file of a project for the global records", func(u *session.Unit) {
+				u.Path, u.Project = "", nil
+			}, "is in a project, and the unit is the global records"),
+			Entry("a broken file in the base", func(u *session.Unit) {
+				u.Base = new(firstCommit)
+				u.BaseFiles = map[string]string{standFolder + "/project.json": "{"}
+			}, "the files that the unit applied last"),
 			Entry("a project for the global records", func(u *session.Unit) {
 				u.Path, u.Files = "", nil
 			}, "the global records are in no project"),
@@ -1013,6 +1290,54 @@ var _ = Describe("Applier", func() {
 				Candidates: []project.Key{p.Key, named.Key},
 			}))
 		})
+
+		It("Should pass over a project with the name whose files are in another folder",
+			func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				applied(ctx, p)
+				found := MustSucceed(applier.Find(
+					ctx, c.db, "projects/a", map[string]string{
+						"projects/a": "Stand 3", standFolder: "Stand 4",
+					}, all,
+				))
+				Expect(found).To(Equal(session.FoundUnit{}))
+			},
+		)
+
+		DescribeTable(
+			"Should find among the projects that applied from one folder",
+			func(ctx SpecContext, name string, want func(a, b project.Key) types.GomegaMatcher) {
+				first := c.createProject(ctx, "Stand 3")
+				applied(ctx, first)
+				second := c.createProject(ctx, "Stand 4")
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+						Project: &second.Key, Hash: secondCommit, Path: standFolder,
+					})
+				})
+				found := MustSucceed(applier.Find(
+					ctx, c.db, standFolder, map[string]string{standFolder: name}, all,
+				))
+				Expect(found).To(want(first.Key, second.Key))
+			},
+			Entry("the one with the name in the file", "Stand 4",
+				func(_, b project.Key) types.GomegaMatcher {
+					return SatisfyAll(
+						HaveField("Project", HaveValue(Equal(b))),
+						HaveField("Commit.Hash", secondCommit),
+						HaveField("Candidates", BeEmpty()),
+					)
+				},
+			),
+			Entry("no project when none has the name", "Stand 5",
+				func(a, b project.Key) types.GomegaMatcher {
+					return SatisfyAll(
+						HaveField("Project", BeNil()),
+						HaveField("Candidates", ConsistOf(a, b)),
+					)
+				},
+			),
+		)
 
 		It("Should pass over a project that the subject cannot read", func(
 			ctx SpecContext,

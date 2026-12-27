@@ -46,25 +46,34 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	if rec.entry != nil {
 		r.path += "#" + rec.env.Name
 	}
-	var fields map[string]jsontext.Value
-	if err := json.Unmarshal([]byte(rec.text), &fields); err != nil {
+	var err error
+	if r.content, err = contentOf(rec.text, rec.beside); err != nil {
 		return nil, rec.at(err)
+	}
+	return r, nil
+}
+
+// contentOf returns the canonical form, without its name, of the record whose file
+// holds text, with the text beside the file. sameContent compares two of them.
+func contentOf(text string, beside *string) (string, error) {
+	var fields map[string]jsontext.Value
+	if err := json.Unmarshal([]byte(text), &fields); err != nil {
+		return "", err
 	}
 	delete(fields, "name")
 	encoded, err := json.Marshal(fields)
 	if err != nil {
-		return nil, rec.at(err)
+		return "", err
 	}
 	content := jsontext.Value(encoded)
 	if err = content.Canonicalize(jsontext.CanonicalizeRawInts(false)); err != nil {
-		return nil, rec.at(err)
+		return "", err
 	}
-	r.content = string(content)
-	if rec.beside != nil {
-		// Git can check a file out with the line breaks of Windows.
-		r.content += "\n" + strings.ReplaceAll(*rec.beside, "\r\n", "\n")
+	if beside == nil {
+		return string(content), nil
 	}
-	return r, nil
+	// Git can check a file out with the line breaks of Windows.
+	return string(content) + "\n" + strings.ReplaceAll(*beside, "\r\n", "\n"), nil
 }
 
 // same reports whether r and other hold the same record at the same place. An item of

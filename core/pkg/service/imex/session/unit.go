@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -46,14 +47,130 @@ type Unit struct {
 	BaseFiles map[string]string
 }
 
+// ReadUnit is a Unit whose files Applier.Read read.
+type ReadUnit struct {
+	Unit
+	files []*unitRecord
+	base  []unitRecords
+}
+
+// unitRecords are the records of the files of one unit, in the form that a plan
+// compares. The project is the first one.
+type unitRecords struct {
+	folder  string
+	records []*unitRecord
+}
+
+// Read reads the files of unit for Plan and Apply. Every other write waits for the
+// transaction of those two, so call Read before it opens. Read returns a validation
+// error that names every file that it cannot read. It does not look at the links or
+// the fields of a record.
+func (a *Applier) Read(unit Unit) (ReadUnit, error) {
+	read := ReadUnit{Unit: unit}
+	units, err := readUnits(a.cfg.ImEx, unit.Files)
+	if err != nil {
+		return ReadUnit{}, err
+	}
+	if read.files, err = recordsOf(units, unit.Path); err != nil {
+		return ReadUnit{}, err
+	}
+	read.base, err = readUnits(a.cfg.ImEx, unit.BaseFiles)
+	if err != nil {
+		return ReadUnit{}, errors.Wrap(err, "the files that the unit applied last")
+	}
+	return read, nil
+}
+
+// typesOf returns the types of the records that the unit at folder can hold.
+func typesOf(folder string) []resource.Type {
+	if folder == "" {
+		return treeTypes
+	}
+	return copyTypes
+}
+
+// readUnits returns the records of files, the files of a tree, by their units.
+func readUnits(
+	registry *imex.Service,
+	files map[string]string,
+) ([]unitRecords, error) {
+	units, err := readFiles(registry, files)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		out   = make([]unitRecords, len(units))
+		wrong []error
+	)
+	for i, u := range units {
+		out[i].folder = u.folder
+		wrong = append(wrong, checkTypes(u, typesOf(u.folder)))
+		if u.folder != "" {
+			p := path.Join(u.folder, projectFilename)
+			env, err := decodeText(File{Text: files[p]})
+			if err != nil {
+				return nil, err
+			}
+			u.records = slices.Insert(u.records, 0, fileRecord{
+				text: files[p], file: p, typ: resource.TypeProject, env: env,
+			})
+		}
+		for _, rec := range u.records {
+			r, err := newUnitRecord(u, rec)
+			if err != nil {
+				return nil, err
+			}
+			out[i].records = append(out[i].records, r)
+		}
+	}
+	return out, errors.Join(wrong...)
+}
+
+// recordsOf returns a copy of each record of the unit of units at folder. It returns a
+// validation error when another unit holds a record too.
+func recordsOf(units []unitRecords, folder string) ([]*unitRecord, error) {
+	where := errors.Wrapf(
+		validate.ErrValidation, "is outside the folder %s of the unit", folder,
+	)
+	if folder == "" {
+		where = errors.Wrap(
+			validate.ErrValidation,
+			"is in a project, and the unit is the global records",
+		)
+	}
+	var (
+		out   []*unitRecord
+		wrong []error
+		found bool
+	)
+	for _, u := range units {
+		found = found || u.folder == folder
+		for _, r := range u.records {
+			if u.folder != folder {
+				wrong = append(wrong, r.at(where))
+				continue
+			}
+			out = append(out, new(*r))
+		}
+	}
+	if !found {
+		wrong = append(wrong, errors.Wrapf(
+			validate.ErrValidation, "folder %s has no %s", folder, projectFilename,
+		))
+	}
+	return out, errors.Join(wrong...)
+}
+
 // UnitOptions are the inputs of the caller to Plan and Apply.
 type UnitOptions struct {
 	// User is who applies the unit, or nil for no user.
 	User *user.Key
-	// Picks are the picks for the lines of the plan. A choice for a path with no line
-	// has no effect.
+	// Picks are the picks for the lines of the plan, at most one for each path. A pick
+	// for a record or a folder with no line has no effect. One for a path that is in no
+	// tree fails.
 	Picks []impact.UnitPick
-	// HolderPicks are the picks for the records that hold a deleted record.
+	// HolderPicks are the picks for the records that hold a deleted record. A pick for
+	// any other record fails.
 	HolderPicks map[resource.ID]impact.Effect
 	// Token is the token of the plan that the caller saw. Empty skips the check. Plan
 	// ignores it.
@@ -68,57 +185,33 @@ type UnitOptions struct {
 // UnitResult is what an apply of a unit does, or would do.
 type UnitResult struct {
 	impact.UnitPlan
-	// Stops are the records that the caller must stop before the apply deletes them, as
-	// impact.Service.Stopping returns them.
+	// Stops are the running tasks that the caller must stop before the apply deletes
+	// them.
 	Stops []resource.ID
-}
-
-// applyTypes are the types of the records that a unit holds, in the order that an apply
-// writes them. A file of a type names no record of a type after it.
-var applyTypes = []resource.Type{
-	resource.TypeColor,
-	resource.TypeLabel,
-	resource.TypeEnumeration,
-	resource.TypeSecret,
-	resource.TypeCertificate,
-	resource.TypeSchematicSymbol,
-	resource.TypeICD,
-	resource.TypeLineplot,
-	resource.TypeLog,
-	resource.TypeSchematic,
-	resource.TypeTable,
-	resource.TypeVideo,
-	resource.TypeTask,
-	resource.TypeArc,
-	resource.TypePanel,
-	resource.TypeRole,
-	resource.TypePolicy,
 }
 
 // unitApply is one apply of a unit.
 type unitApply struct {
 	*writer
-	cfg   ApplierConfig
-	unit  Unit
-	in    UnitOptions
-	picks map[string]impact.UnitPick
+	services ApplierConfig
+	unit     ReadUnit
+	request  UnitOptions
+	picks    map[string]impact.UnitPick
 	// strict refuses a line that needs a pick, and a delete that a holder refuses.
 	strict bool
 	// types are the types of the records that the unit can hold.
 	types []resource.Type
+	// last is the hash of the commit that the unit applied last, or "" for none.
+	last string
 	// stored writes the files of the unit as the Core holds them before the apply.
 	stored *Tree
 	lines  []*unitLine
 	res    UnitResult
 }
 
-// start makes the writer of w. For the files of a new project, it makes the project of
-// target first.
-func (w *unitApply) start(
-	ctx context.Context,
-	tx gorp.Tx,
-	target []*unitRecord,
-) error {
+// start makes the writer of w. For the files of a new project, it makes the project
+// first.
+func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 	owner := w.unit.Project
 	if w.unit.Path == "" {
 		if owner != nil {
@@ -127,94 +220,48 @@ func (w *unitApply) start(
 			), "project")
 		}
 	} else if owner == nil {
-		p := project.Project{Name: target[0].env.Name}
-		if err := w.cfg.Project.NewWriter(tx).Create(ctx, &p); err != nil {
-			return target[0].at(err)
+		p := project.Project{Name: w.unit.files[0].env.Name}
+		if err := w.services.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+			return w.unit.files[0].at(err)
 		}
 		owner = &p.Key
 	}
-	w.writer = newWriter(ctx, tx, w.cfg.CopierConfig, writerOptions{
+	w.writer = newWriter(ctx, tx, w.services.CopierConfig, writerOptions{
 		project:     owner,
-		retrievable: w.in.Retrievable,
-		allows:      w.in.Allows,
+		retrievable: w.request.Retrievable,
+		allows:      w.request.Allows,
 	})
 	return nil
 }
 
-// readFiles returns the records of files, the files of the unit at folder. The project
-// of the unit is the first record.
-func (w *unitApply) readFiles(
-	folder string,
-	files map[string]string,
-) ([]*unitRecord, error) {
-	units, err := readFiles(w.cfg.ImEx, files)
-	if err != nil {
-		return nil, err
-	}
-	var (
-		out   []*unitRecord
-		wrong []error
-		found bool
-	)
-	for _, u := range units {
-		if u.folder != folder {
-			for _, rec := range u.records {
-				wrong = append(wrong, rec.at(errors.Wrapf(
-					validate.ErrValidation, "is outside the folder %q", folder,
-				)))
-			}
-			continue
-		}
-		found = true
-		wrong = append(wrong, checkTypes(u, w.types))
-		if folder != "" {
-			p := path.Join(folder, projectFilename)
-			env, err := decodeText(File{Text: files[p]})
-			if err != nil {
-				return nil, err
-			}
-			u.records = slices.Insert(u.records, 0, fileRecord{
-				text: files[p], file: p, typ: resource.TypeProject, env: env,
-			})
-		}
-		for _, rec := range u.records {
-			r, err := newUnitRecord(u, rec)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, r)
-		}
-	}
-	if !found {
-		wrong = append(wrong, errors.Wrapf(
-			validate.ErrValidation, "folder %s has no %s", folder, projectFilename,
-		))
-	}
-	return out, errors.Join(wrong...)
-}
-
 // readBase returns the records of the files that the unit applied last, or none when it
-// applies with no base.
+// applies with no base. It sets w.last.
 func (w *unitApply) readBase(
 	ctx context.Context,
 	snap gorp.Snapshot,
 ) ([]*unitRecord, error) {
-	if w.unit.Base == nil {
-		return nil, nil
-	}
 	if w.unit.Path != "" && w.unit.Project == nil {
+		if w.unit.Base == nil {
+			return nil, nil
+		}
 		return nil, errors.Wrap(
 			validate.ErrValidation, "a new project has no commit that it applied last",
 		)
 	}
-	last, err := lastCommit(ctx, snap, w.cfg.Commit, w.unit.Project)
+	last, err := lastCommit(ctx, snap, w.services.Commit, w.unit.Project)
 	if err != nil {
 		return nil, err
+	}
+	if last != nil {
+		w.last = last.Hash
+	}
+	if w.unit.Base == nil {
+		return nil, nil
 	}
 	if last == nil || last.Hash != *w.unit.Base {
 		return nil, impact.PlanChangedError{}
 	}
-	recs, err := w.readFiles(last.Path, w.unit.BaseFiles)
+	recs, err := recordsOf(w.unit.base, last.Path)
 	return recs, errors.Wrap(err, "the files that the unit applied last")
 }
 
@@ -259,7 +306,11 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	recs, err := w.readFiles(root, texts)
+	units, err := readUnits(w.cfg.ImEx, texts)
+	if err != nil {
+		return nil, errors.Wrap(err, "the files of the records in the Core")
+	}
+	recs, err := recordsOf(units, root)
 	if err != nil {
 		return nil, err
 	}

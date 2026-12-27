@@ -767,6 +767,15 @@ var _ = Describe("Copier", func() {
 				"projects/stand 3/project.json",
 				"synnax.json",
 			}))
+			// Git can check a file out with the line breaks of Windows.
+			windows := maps.Clone(files)
+			for _, at := range []string{"arc/units.arc", "arc/utils.arc"} {
+				windows[at] = strings.ReplaceAll(files[at], "\n", "\r\n")
+			}
+			Expect(windows).ToNot(Equal(files))
+			Expect(MustSucceed(create(
+				ctx, c, windows, session.CopyOptions{RenameIfTaken: true},
+			)).Kept).To(BeEmpty())
 			next := openCore(ctx)
 			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
 			var copied arc.Arc

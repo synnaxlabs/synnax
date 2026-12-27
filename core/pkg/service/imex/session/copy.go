@@ -36,11 +36,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it. A schematic can name another one.
-var copyTypes = []resource.Type{
+// treeTypes are the types of the records that a tree holds, in the order that they are
+// written. A file of a type names no record of a type after it. A schematic can name
+// another one.
+var treeTypes = []resource.Type{
 	resource.TypeColor,
+	resource.TypeLabel,
 	resource.TypeEnumeration,
+	resource.TypeSecret,
+	resource.TypeCertificate,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
 	resource.TypeLineplot,
@@ -51,7 +55,19 @@ var copyTypes = []resource.Type{
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
+	resource.TypeRole,
+	resource.TypePolicy,
 }
+
+// copyTypes are those of treeTypes that can be in a project.
+var copyTypes = lo.Without(
+	treeTypes,
+	resource.TypeLabel,
+	resource.TypeSecret,
+	resource.TypeCertificate,
+	resource.TypeRole,
+	resource.TypePolicy,
+)
 
 // carriedTypes are the types of the global records that a copy of a project holds when
 // a file of the copy names them, in the order of copyTypes. No file names a panel.
@@ -533,19 +549,19 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 	if len(files) > 1 {
 		beside = files[1].Text
 	}
-	if (beside == nil) != (rec.beside == nil) ||
-		beside != nil && *beside != *rec.beside {
-		return false, nil
-	}
 	encoded, err := json.Marshal(files[0].Envelope)
 	if err != nil {
 		return false, err
 	}
-	stored, read := jsontext.Value(encoded), jsontext.Value(rec.text)
-	if err = errors.Join(stored.Canonicalize(), read.Canonicalize()); err != nil {
+	stored, err := contentOf(string(encoded), beside)
+	if err != nil {
 		return false, err
 	}
-	return string(stored) == string(read), nil
+	read, err := contentOf(rec.text, rec.beside)
+	if err != nil {
+		return false, rec.at(err)
+	}
+	return files[0].Envelope.Name == rec.env.Name && sameContent(stored, read), nil
 }
 
 // create makes the records of recs of type t, and the folders that hold them.

@@ -214,8 +214,9 @@ UnitLine struct {
     }
     running     bool          {
         @doc value """
-            reports whether the record is a task that runs now. The apply does not
-            deploy it, so it goes on with its old config.
+            reports whether the record is a task that runs now, or an Arc whose task
+            does. The apply does not deploy a changed task, so it goes on with its old
+            config. The apply stops a task before it deletes it.
         """
     }
 
@@ -224,7 +225,10 @@ UnitLine struct {
 
 UnitPick struct {
     path   string      {
-        @doc value "is the path of the lines that the pick is for."
+        @doc value """
+            is the path of the lines that the pick is for. A plan refuses a path that no
+            file and no record has, and a second pick for one path.
+        """
     }
     choice UnitChoice? {
         @doc value "is what the apply does with the lines. Absent takes the default."

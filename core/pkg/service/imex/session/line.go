@@ -15,13 +15,16 @@ import (
 	"encoding/json/v2"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,10 +43,56 @@ func (l *unitLine) applies() bool {
 	return l.Choice == nil || *l.Choice == impact.UnitChoiceApply
 }
 
+// checkPicks returns a validation error for each second pick for one path, and for each
+// pick for a path that no record and no folder of trees has.
+func (w *unitApply) checkPicks(trees ...[]*unitRecord) error {
+	if len(w.request.Picks) == 0 {
+		return nil
+	}
+	known, picked := make(set.Set[string]), make(set.Set[string])
+	for _, recs := range trees {
+		for _, r := range recs {
+			known.Add(r.path)
+		}
+		for _, f := range foldersOf(recs) {
+			known.Add(f.dirs.Slice()...)
+		}
+	}
+	var wrong []error
+	for _, p := range w.request.Picks {
+		if picked.Contains(p.Path) {
+			wrong = append(wrong, errors.Wrapf(
+				validate.ErrValidation, "%q has more than one pick", p.Path,
+			))
+		}
+		picked.Add(p.Path)
+		if !known.Contains(p.Path) {
+			wrong = append(wrong, errors.Wrapf(
+				validate.ErrValidation,
+				"no file is at %q, so a pick has no effect",
+				p.Path,
+			))
+		}
+	}
+	return errors.Join(wrong...)
+}
+
+// checkFolderPick returns a validation error when a person picked to keep the folder at
+// dir as the Core has it.
+func (w *unitApply) checkFolderPick(dir string) error {
+	pick := w.picks[dir].Choice
+	if pick == nil || *pick == impact.UnitChoiceApply {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation, "the plan offers no choice for the folder %q", dir,
+	)
+}
+
 // pair pairs the files of m as the picks ask.
 func (w *unitApply) pair(m *matcher) error {
 	var wrong []error
-	for _, p := range w.in.Picks {
+	for _, p := range w.request.Picks {
 		if p.From != nil {
 			wrong = append(wrong, m.pick(p.Path, *p.From))
 		}
@@ -63,8 +112,16 @@ func (w *unitApply) plan(m *matcher) error {
 		if pick := w.picks[l.Path].Choice; pick != nil {
 			l.Choice = pick
 		}
-		if err := w.pickRack(l); err != nil {
-			return err
+		err := w.pickRack(l)
+		if err == nil {
+			err = checkDelete(l)
+		}
+		if err != nil {
+			if !errors.Is(err, validate.ErrValidation) {
+				return err
+			}
+			wrong = append(wrong, err)
+			continue
 		}
 		if w.strict && l.Choice == nil {
 			wrong = append(wrong, c.target.at(errors.Wrap(
@@ -78,7 +135,6 @@ func (w *unitApply) plan(m *matcher) error {
 			)))
 		}
 		if c.core != nil {
-			var err error
 			if l.Before, l.BeforeText, err = contents(c.core.fileRecord); err != nil {
 				return err
 			}
@@ -131,8 +187,26 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 	return l, true
 }
 
+// checkDelete returns a validation error when l deletes a built-in record.
+func checkDelete(l *unitLine) error {
+	if l.target != nil || !l.applies() {
+		return nil
+	}
+	name, ok := l.core.env.Field(imex.BuiltinField)
+	if !ok {
+		return nil
+	}
+	return l.base.at(errors.Wrapf(
+		validate.ErrValidation,
+		"the files need the built-in %s %q, since no one can delete it",
+		l.Type,
+		name,
+	))
+}
+
 // pickRack sets the rack of l when its apply needs one: the pick, or the only one that
-// fits. With more, l lists them and has no choice.
+// fits. With more, l lists them and has no choice. It returns a validation error when
+// the pick does not fit.
 func (w *unitApply) pickRack(l *unitLine) error {
 	if l.target == nil || !l.applies() {
 		return nil
@@ -141,11 +215,7 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	if err != nil || !needs {
 		return err
 	}
-	if pick := w.picks[l.Path].Rack; pick != nil {
-		l.rack = pick.ResourceID()
-		return nil
-	}
-	q := w.cfg.Rack.NewRetrieve()
+	q := w.services.Rack.NewRetrieve()
 	if l.Type == resource.TypeArc {
 		q = q.Where(rack.MatchIntegration(rack.IntegrationArc))
 	}
@@ -156,6 +226,15 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	all = slices.DeleteFunc(all, func(r rack.Rack) bool {
 		return !w.readable(r.ResourceID())
 	})
+	if pick := w.picks[l.Path].Rack; pick != nil {
+		if !slices.ContainsFunc(all, func(r rack.Rack) bool { return r.Key == *pick }) {
+			return l.target.at(errors.Wrapf(
+				validate.ErrValidation, "cannot use rack %d", *pick,
+			))
+		}
+		l.rack = pick.ResourceID()
+		return nil
+	}
 	if len(all) == 0 {
 		return nil
 	}
@@ -209,11 +288,21 @@ func folderLine(dir string, id resource.ID, change impact.UnitChange) *unitLine 
 }
 
 // show fills in what the lines show of the records after the apply. It returns a
-// validation error for each file whose record went with a deleted one.
+// validation error for each record that a file holds or that a person kept, and that
+// went with a deleted one.
 func (w *unitApply) show(m *matcher) error {
 	now := w.tree()
+	kept := lo.Filter(m.matches, func(c *match, _ int) bool {
+		return c.core != nil && c.core.typ != resource.TypeProject
+	})
 	for _, l := range w.lines {
-		if l.match == nil || l.target == nil {
+		if l.match == nil {
+			continue
+		}
+		if l.target == nil {
+			if !l.applies() {
+				kept = append(kept, l.match)
+			}
 			continue
 		}
 		if !l.applies() {
@@ -227,25 +316,19 @@ func (w *unitApply) show(m *matcher) error {
 		}
 	}
 	var wrong []error
-	for _, c := range m.matches {
-		if c.core == nil || c.core.typ == resource.TypeProject {
-			continue
-		}
+	for _, c := range kept {
 		_, ok, err := now.recs.get(c.core.id)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			wrong = append(wrong, c.target.at(errors.Wrap(
+			wrong = append(wrong, cmp.Or(c.target, c.base).at(errors.Wrap(
 				validate.ErrValidation,
 				"the delete of another record deletes this one too",
 			)))
 		}
 	}
-	if err := errors.Join(wrong...); err != nil {
-		return err
-	}
-	return w.markRunning()
+	return errors.Join(wrong...)
 }
 
 // after returns the file of the record of l in now, and the text beside it.
@@ -275,23 +358,30 @@ func (w *unitApply) after(now *Tree, l *unitLine) (file, beside *string, err err
 	return &text, beside, err
 }
 
-// markRunning marks each line that changes a running task.
+// markRunning marks each line that changes or deletes a running task. Call it before
+// the writes, since a delete takes the task.
 func (w *unitApply) markRunning() error {
 	for _, l := range w.lines {
-		if l.match == nil || l.target == nil || l.Record == nil || !l.applies() {
+		if l.match == nil || l.Record == nil || !l.applies() {
 			continue
 		}
-		tasks, err := w.tasksOf([]resource.ID{*l.Record})
-		if err != nil {
-			return err
-		}
-		running, err := w.cfg.Stopper.Running(w.ctx, w.tx, tasks)
+		running, err := w.runningOf([]resource.ID{*l.Record})
 		if err != nil {
 			return err
 		}
 		l.Running = len(running) > 0
 	}
 	return nil
+}
+
+// runningOf returns the running tasks of ids: each task, and the task of each Arc.
+func (w *unitApply) runningOf(ids []resource.ID) ([]resource.ID, error) {
+	tasks, err := w.tasksOf(ids)
+	if err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	running, err := w.services.Stopper.Running(w.ctx, w.tx, tasks)
+	return idsOf(running, task.ResourceID), err
 }
 
 // finish sorts the lines and returns the result with its token.
@@ -317,7 +407,7 @@ func (w *unitApply) token() (string, error) {
 	for i := range lines {
 		lines[i].After, lines[i].AfterText, lines[i].Running = nil, nil, false
 	}
-	picks := slices.Clone(w.in.Picks)
+	picks := slices.Clone(w.request.Picks)
 	slices.SortStableFunc(picks, func(a, b impact.UnitPick) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
@@ -326,6 +416,7 @@ func (w *unitApply) token() (string, error) {
 		Project *project.Key
 		Commit  string
 		Base    *string
+		Last    string
 		Files   map[string]string
 		Lines   []impact.UnitLine
 		Picks   []impact.UnitPick
@@ -335,6 +426,7 @@ func (w *unitApply) token() (string, error) {
 		Project: w.unit.Project,
 		Commit:  w.unit.Commit,
 		Base:    w.unit.Base,
+		Last:    w.last,
 		Files:   w.unit.Files,
 		Lines:   lines,
 		Picks:   picks,
