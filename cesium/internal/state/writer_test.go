@@ -2370,6 +2370,7 @@ var _ = Describe("Writer", func() {
 					false,
 					"first",
 				))
+				Expect(w.ClaimsAll()).To(BeFalse())
 				_, ok := MustSucceed2(w.Held(5))
 				Expect(ok).To(BeFalse())
 			})
@@ -2378,8 +2379,11 @@ var _ = Describe("Writer", func() {
 			"open segments", func(ctx SpecContext) {
 			first := committed(false, 5)
 			w := next(120, 5)
+			Expect(first.ClaimsAll()).To(BeTrue())
 			Expect(first.MoveTo(ctx, w, []uint32{5})).To(BeTrue())
 			Expect(w.Unclaimed(5)).To(Succeed())
+			Expect(w.ClaimsAll()).To(BeTrue())
+			Expect(first.ClaimsAll()).To(BeFalse())
 			Expect(first.Unclaimed(5)).To(held(
 				5,
 				telem.TimeRange{Start: 120, End: telem.TimeStampMax},

@@ -1965,6 +1965,9 @@ func (w *groupWriter) unclaimed(k channel.Key) error {
 // another writer claims and that the write does not skip, the clock included. It asks
 // skip once for each key that w does not claim.
 func (w *groupWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
+	if w.clockKey == nil && (w.st == nil || w.st.ClaimsAll()) {
+		return nil
+	}
 	w.wanted = w.wanted[:0]
 	for i, k := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {

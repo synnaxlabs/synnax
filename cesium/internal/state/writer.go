@@ -1909,6 +1909,10 @@ func (w *Writer) ClockHeld(first telem.TimeStamp) (held, err error) {
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
 
+// ClaimsAll reports whether Unclaimed returns nil for every key. Call it only between
+// the calls of w.
+func (w *Writer) ClaimsAll() bool { return len(w.unclaimed) == 0 }
+
 // claimFrom gives the idle claims of w the start first, and moves each claim of w that
 // starts after first back to first. It returns the released channel of a delete claim
 // that one of them would reach, or the refusal of a move that reaches the claim of
