@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer/link"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type message struct {
@@ -37,8 +39,11 @@ type received struct {
 
 var _ = Describe("Receiver", func() {
 	const (
-		s  = time.Second
-		ms = time.Millisecond
+		s        = time.Second
+		ms       = time.Millisecond
+		minDelay = time.Second
+		maxHold  = 2 * time.Second
+		maxHeld  = 100
 	)
 	var (
 		messages chan message
@@ -47,13 +52,13 @@ var _ = Describe("Receiver", func() {
 		receiver *link.Receiver[message]
 	)
 	BeforeEach(func() {
-		messages = make(chan message, link.MaxHeld+10)
+		messages = make(chan message, maxHeld+10)
 		echoes = make(chan struct{}, 10)
 		deadline = make(chan time.Time)
 		// An echo request can still run when the next spec replaces the channels.
 		messages, echoes, deadline := messages, echoes, deadline
 		var now time.Duration
-		receiver = link.NewReceiver(link.Config[message]{
+		receiver = MustSucceed(link.NewReceiver(link.Config[message]{
 			Receive: func() (message, error) {
 				m, ok := <-messages
 				if !ok {
@@ -65,10 +70,13 @@ var _ = Describe("Receiver", func() {
 			RequestEcho: func() { echoes <- struct{}{} },
 			Uptime:      func() time.Duration { return now },
 			After: func(d time.Duration) <-chan time.Time {
-				Expect(d).To(Equal(link.MaxHold))
+				Expect(d).To(Equal(maxHold))
 				return deadline
 			},
-		})
+			MinDelay: minDelay,
+			MaxHold:  maxHold,
+			MaxHeld:  maxHeld,
+		}))
 	})
 	// The clocks of the hosts differ by 1000 s, and a message takes 10 ms.
 	const offset = 1000*s + 10*ms
@@ -78,25 +86,36 @@ var _ = Describe("Receiver", func() {
 	expectNext := func(want ...received) {
 		GinkgoHelper()
 		for _, w := range want {
-			m, sent, err := receiver.Receive()
-			Expect(err).ToNot(HaveOccurred())
+			m, sent := MustSucceed2(receiver.Receive())
 			Expect(received{m.id, sent}).To(Equal(w))
 		}
 	}
 	expectEnd := func() {
 		GinkgoHelper()
 		close(messages)
-		_, _, err := receiver.Receive()
-		Expect(err).To(MatchError(io.EOF))
+		Expect(receiver.Receive()).Error().To(MatchError(io.EOF))
 	}
+
+	It("Should refuse a config that misses fields", func() {
+		Expect(link.NewReceiver(link.Config[message]{})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("receive")),
+			MatchError(ContainSubstring("request_echo")),
+			MatchError(ContainSubstring("uptime")),
+			MatchError(ContainSubstring("after")),
+			MatchError(ContainSubstring("min_delay")),
+			MatchError(ContainSubstring("max_hold")),
+			MatchError(ContainSubstring("max_held")),
+		))
+	})
 
 	It("Should ask for nothing while the messages are fast", func() {
 		send(1, 1*s, 0)
-		send(2, 2*s, link.MinDelay-1)
+		send(2, 2*s, minDelay-1)
 		send(3, 3*s, 0)
 		expectNext(
 			received{1, 1*s + offset},
-			received{2, 2*s + offset + link.MinDelay - 1},
+			received{2, 2*s + offset + minDelay - 1},
 			received{3, 3*s + offset},
 		)
 		expectEnd()
@@ -176,19 +195,17 @@ var _ = Describe("Receiver", func() {
 		close(messages)
 		expectNext(received{1, 1*s + offset}, received{2, 14*s + offset})
 		for range 2 {
-			_, _, err := receiver.Receive()
-			Expect(err).To(MatchError(io.EOF))
+			Expect(receiver.Receive()).Error().To(MatchError(io.EOF))
 		}
 	})
 
 	It("Should end a hold when it holds the most messages", func() {
 		send(0, 1*s, 0)
-		for i := range link.MaxHeld {
+		for i := range maxHeld {
 			send(i+1, 2*s, 12*s)
 		}
-		for i := range link.MaxHeld + 1 {
-			m, _, err := receiver.Receive()
-			Expect(err).ToNot(HaveOccurred())
+		for i := range maxHeld + 1 {
+			m, _ := MustSucceed2(receiver.Receive())
 			Expect(m.id).To(Equal(i))
 		}
 	})

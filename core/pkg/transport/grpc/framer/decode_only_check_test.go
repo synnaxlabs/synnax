@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -61,7 +62,8 @@ var _ = Describe("Check: a gRPC writer open with a decode-only codec", func() {
 				srv    = grpc.NewServer()
 				got    = make(chan framer.WriterRequest, 3)
 			)
-			grpcframer.New(t, res, errors.NewCodec()).BindTo(srv)
+			grpcframer.New(t, res, errors.NewCodec(), alamos.Instrumentation{}).
+				BindTo(srv)
 			t.FrameWriter.BindHandler(func(
 				_ context.Context,
 				stream freighter.ServerStream[framer.WriterRequest, framer.WriterResponse],

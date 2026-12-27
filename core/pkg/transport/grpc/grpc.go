@@ -107,7 +107,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	)
 	transports := grpc.CompoundBindableTransport{
 		channel.New(&t, errs),
-		framer.New(&t, layer.Channel, errs),
+		framer.New(&t, layer.Channel, errs, layer.Instrumentation()),
 		connectivity.New(&t, errs),
 		session.New(&t, errs),
 		apikey.New(&t, errs),

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	xtime "github.com/synnaxlabs/x/time"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -363,10 +365,17 @@ func agesOf(fr framer.Frame) (sent int64, ages map[uint32]int64) {
 	return int64(now), ages
 }
 
-type writerServer struct{ *framerWriterServerCore }
+type writerServer struct {
+	*framerWriterServerCore
+	ins alamos.Instrumentation
+}
 
 func (f *writerServer) Exec(server FrameWriterService_ExecServer) error {
-	return f.Handler(server.Context(), newWriterStream(server))
+	stream, err := f.newStream(server)
+	if err != nil {
+		return err
+	}
+	return f.Handler(server.Context(), stream)
 }
 
 // writerStream is the stream of a writer. It moves the sent of each request to the
@@ -374,28 +383,53 @@ func (f *writerServer) Exec(server FrameWriterService_ExecServer) error {
 type writerStream struct {
 	FrameWriterService_ExecServer
 	receiver *link.Receiver[*WriterRequest]
+	// answersEchoes is true once the client told that it answers an echo request.
+	answersEchoes bool
 	// mu guards Send, since an echo request goes out beside the responses.
 	mu sync.Mutex
 }
 
-func newWriterStream(server FrameWriterService_ExecServer) *writerStream {
+func (f *writerServer) newStream(
+	server FrameWriterService_ExecServer,
+) (*writerStream, error) {
 	s := &writerStream{FrameWriterService_ExecServer: server}
-	s.receiver = link.NewReceiver(link.Config[*WriterRequest]{
-		Receive:     server.Recv,
-		RequestEcho: func() { _ = s.Send(&WriterResponse{EchoRequested: true}) },
-		Uptime:      xtime.Uptime,
-		After:       time.After,
+	receiver, err := link.NewReceiver(link.Config[*WriterRequest]{
+		Receive: server.Recv,
+		RequestEcho: func() {
+			err := s.Send(&WriterResponse{EchoRequested: true})
+			// The end of the stream ends its context, and Recv returns the cause.
+			if err != nil && server.Context().Err() == nil {
+				f.ins.L.Warn("failed to request an echo from a writer", zap.Error(err))
+			}
+		},
+		Uptime:   xtime.Uptime,
+		After:    time.After,
+		MinDelay: time.Second,
+		MaxHold:  2 * time.Second,
+		MaxHeld:  4096,
 	})
-	return s
+	s.receiver = receiver
+	return s, err
 }
 
 // Recv returns the next request that is not an echo.
 func (s *writerStream) Recv() (*WriterRequest, error) {
-	req, sent, err := s.receiver.Receive()
+	if s.answersEchoes {
+		req, sent, err := s.receiver.Receive()
+		if err != nil {
+			return nil, err
+		}
+		req.Sent = int64(sent)
+		return req, nil
+	}
+	req, err := s.FrameWriterService_ExecServer.Recv()
 	if err != nil {
 		return nil, err
 	}
-	req.Sent = int64(sent)
+	s.answersEchoes = req.GetConfig().GetAnswersEchoes()
+	if req.Sent != 0 {
+		req.Sent = int64(xtime.Uptime())
+	}
 	return req, nil
 }
 
@@ -433,9 +467,11 @@ func New(
 	t *api.Transport,
 	channelResolver codec.ChannelResolver,
 	errs *errors.Codec,
+	ins alamos.Instrumentation,
 ) fgrpc.BindableTransport {
 	var (
 		ws = &writerServer{
+			ins: ins,
 			framerWriterServerCore: &framerWriterServerCore{
 				CreateTranslators: func() (
 					fgrpc.BackwardTranslator[framer.WriterRequest, *WriterRequest],

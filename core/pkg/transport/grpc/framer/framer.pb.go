@@ -233,7 +233,12 @@ type WriterConfig struct {
 	// also stores and does not stream each sample that is more than 1 s older than the
 	// last one of another control subject on its channel. The response names both in
 	// late.
-	SkipsLate      bool               `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
+	SkipsLate bool `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
+	// answers_echoes is true for a client that answers each echo_requested. The Core sends
+	// echo_requested to no other client, and counts the writes of such a client from their
+	// arrival when they are late on the link. When a client that sets it does not answer,
+	// the Core holds its writes once, for at most 2 s, and then no more until it answers.
+	AnswersEchoes  bool               `protobuf:"varint,16,opt,name=answers_echoes,json=answersEchoes,proto3" json:"answers_echoes,omitempty"`
 	ControlSubject *pb1.WriterSubject `protobuf:"bytes,15,opt,name=control_subject,json=controlSubject,proto3" json:"control_subject,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -349,6 +354,13 @@ func (x *WriterConfig) GetDataTypes() map[uint32]string {
 func (x *WriterConfig) GetSkipsLate() bool {
 	if x != nil {
 		return x.SkipsLate
+	}
+	return false
+}
+
+func (x *WriterConfig) GetAnswersEchoes() bool {
+	if x != nil {
+		return x.AnswersEchoes
 	}
 	return false
 }
@@ -530,7 +542,7 @@ type WriterResponse struct {
 	Unsaved bool `protobuf:"varint,10,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
 	// echo_requested is true for a response that asks the client to send a request with
 	// echo at once. It answers no command. The Core sends it only to a client that sets
-	// sent.
+	// answers_echoes.
 	EchoRequested bool `protobuf:"varint,11,opt,name=echo_requested,json=echoRequested,proto3" json:"echo_requested,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -929,7 +941,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x10\n" +
 	"\x03ack\x18\x04 \x01(\bR\x03ack\x12'\n" +
 	"\x05error\x18\x05 \x01(\v2\x11.errors.PBPayloadR\x05error\x12\x16\n" +
-	"\x06buffer\x18\x06 \x01(\fR\x06buffer\"\xfa\x04\n" +
+	"\x06buffer\x18\x06 \x01(\fR\x06buffer\"\xa1\x05\n" +
 	"\fWriterConfig\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12 \n" +
 	"\vauthorities\x18\x02 \x03(\rR\vauthorities\x12\x14\n" +
@@ -946,7 +958,8 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\n" +
 	"data_types\x18\r \x03(\v2(.grpc.framer.WriterConfig.DataTypesEntryR\tdataTypes\x12\x1d\n" +
 	"\n" +
-	"skips_late\x18\x0e \x01(\bR\tskipsLate\x12D\n" +
+	"skips_late\x18\x0e \x01(\bR\tskipsLate\x12%\n" +
+	"\x0eanswers_echoes\x18\x10 \x01(\bR\ranswersEchoes\x12D\n" +
 	"\x0fcontrol_subject\x18\x0f \x01(\v2\x1b.x.control.pb.WriterSubjectR\x0econtrolSubject\x1a<\n" +
 	"\x0eDataTypesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +

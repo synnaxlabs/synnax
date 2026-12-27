@@ -76,6 +76,11 @@ message WriterConfig {
   // last one of another control subject on its channel. The response names both in
   // late.
   bool skips_late = 14;
+  // answers_echoes is true for a client that answers each echo_requested. The Core sends
+  // echo_requested to no other client, and counts the writes of such a client from their
+  // arrival when they are late on the link. When a client that sets it does not answer,
+  // the Core holds its writes once, for at most 2 s, and then no more until it answers.
+  bool answers_echoes = 16;
   .x.control.pb.WriterSubject control_subject = 15;
 }
 
@@ -126,7 +131,7 @@ message WriterResponse {
   bool unsaved = 10;
   // echo_requested is true for a response that asks the client to send a request with
   // echo at once. It answers no command. The Core sends it only to a client that sets
-  // sent.
+  // answers_echoes.
   bool echo_requested = 11;
 }
 

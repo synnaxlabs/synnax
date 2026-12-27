@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -258,7 +259,8 @@ var _ = Describe("gRPC Framer Transport", func() {
 				pool *Pool
 			)
 			addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
-				grpcframer.New(&t, resolver, api.NewErrorCodec()).BindTo(reg)
+				grpcframer.New(&t, resolver, api.NewErrorCodec(), alamos.Instrumentation{}).
+					BindTo(reg)
 				pool = p
 			})
 			c := MustSucceed(pool.Acquire(addr))
@@ -534,6 +536,10 @@ var _ = Describe("gRPC Framer Transport", func() {
 					}
 				}
 			})
+			open := &grpcframer.WriterRequest{
+				Command: int32(framer.WriterCommandOpen),
+				Config:  &grpcframer.WriterConfig{AnswersEchoes: true},
+			}
 			eventTime := func(requests <-chan framer.WriterRequest) telem.TimeSpan {
 				GinkgoHelper()
 				var req framer.WriterRequest
@@ -544,8 +550,10 @@ var _ = Describe("gRPC Framer Transport", func() {
 			It(
 				"Should ask once for an echo and count the delay",
 				func(ctx SpecContext) {
-					requests, _ := serve(transport.FrameWriter, 4)
+					requests, _ := serve(transport.FrameWriter, 5)
 					stream := MustSucceed(client.Exec(ctx))
+					Expect(stream.Send(open)).To(Succeed())
+					Eventually(requests).Should(Receive())
 					Expect(stream.Send(write(100 * time.Second))).To(Succeed())
 					first := eventTime(requests)
 					for range 3 {
@@ -565,10 +573,25 @@ var _ = Describe("gRPC Framer Transport", func() {
 				},
 			)
 
+			It("Should neither ask nor hold when the client does not answer echoes",
+				func(ctx SpecContext) {
+					requests, _ := serve(transport.FrameWriter, 2)
+					stream := MustSucceed(client.Exec(ctx))
+					Expect(stream.Send(write(100 * time.Second))).To(Succeed())
+					first := eventTime(requests)
+					Expect(stream.Send(write(90 * time.Second))).To(Succeed())
+					// A later uptime can be slightly lower.
+					Expect(eventTime(requests)).
+						To(BeNumerically(">=", first-telem.Second))
+					Expect(stream.Recv()).Error().To(MatchError(io.EOF))
+				})
+
 			It("Should send nothing to a client that does not tell when it sent",
 				func(ctx SpecContext) {
-					requests, _ := serve(transport.FrameWriter, 3)
+					requests, _ := serve(transport.FrameWriter, 4)
 					stream := MustSucceed(client.Exec(ctx))
+					Expect(stream.Send(open)).To(Succeed())
+					Eventually(requests).Should(Receive())
 					for range 3 {
 						Expect(stream.Send(write(0))).To(Succeed())
 						Expect(eventTime(requests)).To(BeZero())

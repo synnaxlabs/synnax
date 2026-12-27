@@ -14,16 +14,7 @@ import (
 	"time"
 
 	xtime "github.com/synnaxlabs/x/time"
-)
-
-const (
-	// MinDelay is the least delay that a Receiver looks into. It does not report a
-	// shorter one.
-	MinDelay = time.Second
-	// MaxHold is the longest time that a Receiver holds a message.
-	MaxHold = 2 * time.Second
-	// MaxHeld is the most messages that a Receiver holds.
-	MaxHeld = 4096
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Message is a message of a stream.
@@ -35,19 +26,51 @@ type Message interface {
 	GetEcho() bool
 }
 
-// Config configures a Receiver. Every field is required.
+// Config configures a Receiver.
 type Config[M Message] struct {
 	// Receive returns the next message of the stream, and blocks until it arrives. It
 	// must return once the stream ends.
+	//
+	// [REQUIRED]
 	Receive func() (M, error)
 	// RequestEcho asks the sender for an echo message with its uptime at once. It runs
-	// beside Receive, and can block. It needs no error, since Receive returns the one
-	// that ended the stream. The Receiver asks again only once an echo arrived.
+	// beside Receive, and can block. The Receiver asks again only once an echo arrived.
+	//
+	// [REQUIRED]
 	RequestEcho func()
 	// Uptime is the uptime of this host.
+	//
+	// [REQUIRED]
 	Uptime func() time.Duration
 	// After returns a channel that gives a value after the duration.
+	//
+	// [REQUIRED]
 	After func(time.Duration) <-chan time.Time
+	// MinDelay is the least delay that the Receiver looks into. It does not report a
+	// shorter one.
+	//
+	// [REQUIRED]
+	MinDelay time.Duration
+	// MaxHold is the longest time that the Receiver holds a message.
+	//
+	// [REQUIRED]
+	MaxHold time.Duration
+	// MaxHeld is the most messages that the Receiver holds.
+	//
+	// [REQUIRED]
+	MaxHeld int
+}
+
+func (c Config[M]) validate() error {
+	v := validate.New()
+	v.NotNil("receive", c.Receive)
+	v.NotNil("request_echo", c.RequestEcho)
+	v.NotNil("uptime", c.Uptime)
+	v.NotNil("after", c.After)
+	v.Positive("min_delay", c.MinDelay)
+	v.Positive("max_hold", c.MaxHold)
+	v.Positive("max_held", c.MaxHeld)
+	return v.Error()
 }
 
 type arrival[M Message] struct {
@@ -66,8 +89,11 @@ type arrival[M Message] struct {
 // message and those after it until an echo arrives. When the sender sent a later
 // message S after this one by its own clock, and it arrived R after this one, this one
 // took at least S-R. A stopped clock only makes S smaller, so the delay is never too
-// high. It is too low when no later message arrives fast before MaxHold, and when a
-// sender that left the last echo request open is late again.
+// high. It is too low when no later message arrives fast before MaxHold.
+//
+// A sender that stops to answer has its messages held once, for MaxHold. After that the
+// Receiver holds none of them, and counts a late one from its arrival, until an echo
+// arrives.
 //
 // A Receiver is not safe for concurrent use.
 type Receiver[M Message] struct {
@@ -81,9 +107,13 @@ type Receiver[M Message] struct {
 	next chan arrival[M]
 }
 
-// NewReceiver returns a Receiver on the stream of cfg.
-func NewReceiver[M Message](cfg Config[M]) *Receiver[M] {
-	return &Receiver[M]{cfg: cfg}
+// NewReceiver returns a Receiver on the stream of cfg. It returns a validation error
+// when cfg misses a field.
+func NewReceiver[M Message](cfg Config[M]) (*Receiver[M], error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return &Receiver[M]{cfg: cfg}, nil
 }
 
 // Receive returns the next message that is not an echo, and the uptime of this host
@@ -100,7 +130,7 @@ func (r *Receiver[M]) Receive() (M, time.Duration, error) {
 		if a.err != nil || a.msg.GetSent() == 0 {
 			return a.msg, 0, a.err
 		}
-		late := r.delay.Observe(time.Duration(a.msg.GetSent()), a.at) >= MinDelay
+		late := r.delay.Observe(time.Duration(a.msg.GetSent()), a.at) >= r.cfg.MinDelay
 		if echo {
 			continue
 		}
@@ -140,8 +170,8 @@ func (r *Receiver[M]) hold(first arrival[M]) {
 	if !r.asked {
 		r.asked = true
 		go r.cfg.RequestEcho()
-		deadline := r.cfg.After(MaxHold)
-		for open := true; open && len(held) < MaxHeld; {
+		deadline := r.cfg.After(r.cfg.MaxHold)
+		for open := true; open && len(held) < r.cfg.MaxHeld; {
 			if r.next == nil {
 				next := make(chan arrival[M], 1)
 				r.next = next

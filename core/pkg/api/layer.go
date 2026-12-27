@@ -656,6 +656,11 @@ type Layer struct {
 // Errors returns the codec that encodes the errors the API sends to clients.
 func (l *Layer) Errors() *errors.Codec { return l.config.Errors }
 
+// Instrumentation returns the instrumentation of the API layer.
+func (l *Layer) Instrumentation() alamos.Instrumentation {
+	return l.config.Instrumentation
+}
+
 // BindTo binds the API layer to the provided Transport implementation.
 func (l *Layer) BindTo(t Transport) {
 	var (

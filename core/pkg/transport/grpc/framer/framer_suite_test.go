@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -58,7 +59,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
-	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	bindable = grpcframer.New(
+		&transport,
+		apiChannelSvc,
+		api.NewErrorCodec(),
+		alamos.Instrumentation{},
+	)
 	conn = Connect(bindable.BindTo)
 })
 

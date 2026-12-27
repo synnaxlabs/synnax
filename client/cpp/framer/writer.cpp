@@ -82,6 +82,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     req.set_command(command(WriterCommand::Open));
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
+    req.mutable_config()->set_answers_echoes(true);
     if (!net_writer->send(req).ok()) net_writer->close_send();
     auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
@@ -274,6 +275,8 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
     std::lock_guard lock(*this->recv_mu);
     while (!this->end_err) {
         auto [res, recv_err] = stream->receive();
+        // The send side is closed, so an echo cannot go out.
+        if (!recv_err && res.echo_requested()) continue;
         if (recv_err)
             this->end_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
                                                                  : recv_err;

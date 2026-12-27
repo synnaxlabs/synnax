@@ -302,6 +302,7 @@ TEST(WriterStream, AnswersEchoRequests) {
     const auto client = time_of_client(script);
     const auto before = x::telem::uptime();
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1}}));
+    EXPECT_TRUE(script->requests[0].config().answers_echoes());
     ASSERT_NIL_P(writer.commit());
     ASSERT_EQ(script->requests.size(), 3);
     writer.wait();
@@ -317,6 +318,19 @@ TEST(WriterStream, AnswersEchoRequests) {
         EXPECT_LE(echo.sent(), (after + slack).nanoseconds());
     }
     ASSERT_NIL(writer.close());
+}
+
+/// @brief it should close with no error when an echo request is still unread.
+TEST(WriterStream, CloseSkipsAnEchoRequest) {
+    grpc::framer::WriterResponse ask;
+    ask.set_echo_requested(true);
+    const auto script = std::make_shared<Script>(
+        Script{.responses = {grpc::framer::WriterResponse(), ask}}
+    );
+    const auto client = time_of_client(script);
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1}}));
+    ASSERT_NIL(writer.close());
+    EXPECT_TRUE(script->responses.empty());
 }
 
 /// @brief it should send the time of each write, and the ages once a series waited.
