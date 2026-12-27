@@ -50,18 +50,16 @@ var _ = Describe("Applier", func() {
 	BeforeEach(func(ctx SpecContext) {
 		c = openCore(ctx)
 		applier = MustSucceed(session.NewApplier(session.ApplierConfig{
-			CopierConfig: session.CopierConfig{
-				ImEx:     c.ImEx,
-				Channel:  c.Channel,
-				Resource: c.Resource,
-				Project:  c.Project,
-				Group:    c.Group,
-				Arc:      c.Arc,
-			},
-			Impact:  c.Impact,
-			Commit:  c.Commit,
-			Rack:    c.Rack,
-			Stopper: c.TaskStopper,
+			ImEx:     c.ImEx,
+			Channel:  c.Channel,
+			Resource: c.Resource,
+			Project:  c.Project,
+			Group:    c.Group,
+			Arc:      c.Arc,
+			Impact:   c.Impact,
+			Commit:   c.Commit,
+			Rack:     c.Rack,
+			Stopper:  c.TaskStopper,
 		}))
 	})
 

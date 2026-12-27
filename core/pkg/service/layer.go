@@ -2060,18 +2060,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		CopierConfig: session.CopierConfig{
-			ImEx:     l.ImEx,
-			Channel:  l.Channel,
-			Resource: l.Resource,
-			Project:  l.Project,
-			Group:    l.Group,
-			Arc:      l.Arc,
-		},
-		Impact:  l.Impact,
-		Commit:  l.Commit,
-		Rack:    l.Rack,
-		Stopper: l.TaskStopper,
+		ImEx:     l.ImEx,
+		Channel:  l.Channel,
+		Resource: l.Resource,
+		Project:  l.Project,
+		Group:    l.Group,
+		Arc:      l.Arc,
+		Impact:   l.Impact,
+		Commit:   l.Commit,
+		Rack:     l.Rack,
+		Stopper:  l.TaskStopper,
 	}); !ok(err, nil) {
 		return nil, err
 	}

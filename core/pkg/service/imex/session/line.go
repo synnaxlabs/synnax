@@ -204,14 +204,14 @@ func needsRack(c *match) (bool, error) {
 
 // folderLine returns the line of the folder id at the path dir.
 func folderLine(dir string, id resource.ID, change impact.UnitChange) *unitLine {
-	return &unitLine{UnitLine: impact.UnitLine{
+	return &unitLine{
 		Path:   dir,
 		Type:   id.Type,
 		Change: change,
 		Side:   impact.UnitSideFiles,
 		Record: &id,
 		Choice: new(impact.UnitChoiceApply),
-	}}
+	}
 }
 
 // show fills in what the lines show of the records after the apply. It returns a
