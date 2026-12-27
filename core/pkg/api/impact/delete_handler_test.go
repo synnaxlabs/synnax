@@ -22,7 +22,6 @@ import (
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -32,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
@@ -53,18 +51,13 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder = openRoutes(db, layer)
 		del = svc.DeleteHandler(binder, apiproject.DeleteRequest.Records)
 	})
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, layer)
-		proj = project.Project{Name: uuid.New().String()}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, uuid.New().String())
 		l = defaults.Fill(log.Log{Project: &proj.Key, Name: "events"})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Log.NewWriter(tx).Create(ctx, &l)
