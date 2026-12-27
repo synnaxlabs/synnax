@@ -137,7 +137,8 @@ var _ = Describe("Part cache", func() {
 		start(c)
 	}
 	BeforeEach(func() {
-		fs, tags, dropped = newOpFS(xfs.NewMem()), nil, nil
+		files = fstestutil.WrapFaultyFS(xfs.NewMem())
+		fs, tags, dropped = newOpFS(files), nil, nil
 		heads = map[uint64][]state.Part{}
 	})
 	switchTo := func(generation uint64, s *state.Snapshot) {
@@ -203,8 +204,7 @@ var _ = Describe("Part cache", func() {
 	for name, makeFS := range fstestutil.FileSystems {
 		Context("Single chunk on "+name, func() {
 			BeforeEach(func() {
-				files = fstestutil.WrapFaultyFS(makeFS())
-				fs = newOpFS(files)
+				fs = newOpFS(makeFS())
 				open(0, noFailure)
 				switchTo(2, wide(2, 1))
 			})
