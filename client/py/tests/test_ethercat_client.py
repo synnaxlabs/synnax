@@ -21,7 +21,9 @@ def _interface() -> str:
 
 def _create_master(client: sy.Synnax, rack: sy.Rack) -> ethercat.master.Master:
     return client.ethercat.masters.create(
-        ethercat.master.Master(rack=rack.key, name="Bus", interface=_interface())
+        ethercat.master.Master(
+            rack=rack.key, name=f"Bus {uuid4()}", interface=_interface()
+        )
     )
 
 
@@ -29,12 +31,12 @@ def _create_slave(
     client: sy.Synnax,
     master: ethercat.master.Master,
     serial: int = 1,
-    name: str = "EL3102",
+    name: str | None = None,
 ) -> ethercat.slave.Slave:
     return client.ethercat.slaves.create(
         ethercat.slave.Slave(
             rack=master.rack,
-            name=name,
+            name=name or f"EL3102 {uuid4()}",
             serial=serial,
             vendor_id=2,
             product_code=203304018,
@@ -70,7 +72,8 @@ class TestEtherCATMasterClient:
     def test_retrieve_order(self, client: sy.Synnax) -> None:
         """Should page through masters by name without regard to case."""
         rack = client.racks.create(name="ethercat_master_rack")
-        names = ["b", "A", "c"]
+        suffix = uuid4()
+        names = [f"b {suffix}", f"A {suffix}", f"c {suffix}"]
         client.ethercat.masters.create(
             [
                 ethercat.master.Master(rack=rack.key, name=n, interface=_interface())
@@ -86,16 +89,17 @@ class TestEtherCATMasterClient:
             pages.append(page)
             after = ethercat.master.Cursor(key=page[-1].key, name=page[-1].name)
         assert [len(p) for p in pages] == [2, 1]
-        assert [m.name for p in pages for m in p] == ["A", "b", "c"]
+        assert [m.name for p in pages for m in p] == sorted(names, key=str.lower)
 
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         master = _create_master(client, rack)
+        name = f"Renamed {uuid4()}"
         client.ethercat.masters.dispatch(
             master.key,
             [
                 ethercat.master.set(
-                    ethercat.master.SetPayload(path=["name"], value="Renamed")
+                    ethercat.master.SetPayload(path=["name"], value=name)
                 ),
                 ethercat.master.set(
                     ethercat.master.SetPayload(path=["network_name"], value="Ethernet")
@@ -103,7 +107,7 @@ class TestEtherCATMasterClient:
             ],
         )
         got = client.ethercat.masters.retrieve(master.key)
-        assert got.name == "Renamed"
+        assert got.name == name
         assert got.network_name == "Ethernet"
         assert got.interface == master.interface
 
@@ -144,7 +148,9 @@ class TestEtherCATSlaveClient:
     def test_retrieve_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should page through slaves by name without regard to case."""
         master = _create_master(client, rack)
-        for serial, name in enumerate(["b", "A", "c"], start=1):
+        suffix = uuid4()
+        names = [f"b {suffix}", f"A {suffix}", f"c {suffix}"]
+        for serial, name in enumerate(names, start=1):
             _create_slave(client, master, serial=serial, name=name)
         order = ethercat.slave.Order(field="name")
         pages: list[list[ethercat.slave.Slave]] = []
@@ -155,7 +161,7 @@ class TestEtherCATSlaveClient:
             pages.append(page)
             after = ethercat.slave.Cursor(key=page[-1].key, name=page[-1].name)
         assert [len(p) for p in pages] == [2, 1]
-        assert [s.name for p in pages for s in p] == ["A", "b", "c"]
+        assert [s.name for p in pages for s in p] == sorted(names, key=str.lower)
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a slave and keep its master."""
@@ -170,16 +176,19 @@ class TestEtherCATSlaveClient:
         """Should apply the actions and keep the other fields."""
         rack = client.racks.create(name="ethercat_slave_rack")
         slave = _create_slave(client, _create_master(client, rack))
+        name = f"Renamed {uuid4()}"
         client.ethercat.slaves.dispatch(
             slave.key,
             [
-                ethercat.slave.set(ethercat.slave.SetPayload(path=["name"], value="R")),
+                ethercat.slave.set(
+                    ethercat.slave.SetPayload(path=["name"], value=name)
+                ),
                 ethercat.slave.set(
                     ethercat.slave.SetPayload(path=["disabled"], value=True)
                 ),
             ],
         )
         got = client.ethercat.slaves.retrieve(slave.key)
-        assert got.name == "R"
+        assert got.name == name
         assert got.disabled
         assert got.serial == slave.serial

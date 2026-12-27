@@ -115,8 +115,7 @@ describe("View.createTab", () => {
         true,
       ),
     );
-    const { key: project } = await client.projects.create({ name: uniqueName("proj") });
-    await restore({ client, project, resource: view.resourceID(saved.key) });
+    await restore({ client, resource: view.resourceID(saved.key) });
     // The restoring client writes through its own cache, so a second client reads it.
     const restored = await createTestClient().views.retrieve({ key: saved.key });
     expect(restored.name).toEqual(saved.name);

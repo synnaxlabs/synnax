@@ -82,8 +82,10 @@ var _ = Describe("Service", func() {
 		}
 		legacyKeys = map[string]string{}
 		for i := range models {
-			legacyKeys[models[i].Name] = uuid.New().String()
-			models[i].Key = legacy.TypedKey(legacyKeys[models[i].Name])
+			model := models[i].Name
+			legacyKeys[model] = uuid.New().String()
+			models[i].Key = legacy.TypedKey(legacyKeys[model])
+			models[i].Name = model + " " + uuid.New().String()
 			models[i].Rack = rackSvc.EmbeddedKey
 			models[i].Serial = rand.Uint32()
 			models[i].Connection = device.ConnectionUSB
@@ -106,7 +108,7 @@ var _ = Describe("Service", func() {
 		}))
 		dev = device.Device{
 			Rack:       rackSvc.EmbeddedKey,
-			Name:       "T7",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,

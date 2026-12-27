@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
@@ -197,7 +198,7 @@ func startPass(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	pace := cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced})
+	pace := cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced})
 	db = openDBOnFS(ctx, fs, append([]cesium.Option{pace}, opts...)...)
 	opened()
 	stop := StartRun(db.Run)
@@ -770,7 +771,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithInstrumentation(ins),
 				cesium.WithIdentity(id),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced}),
 			)
 			if err != nil {
 				return err
@@ -803,53 +804,19 @@ var _ = Describe("Check pass on the pointer log", func() {
 			}
 			return nil
 		}
-		var (
-			mu       sync.Mutex
-			taking   bool
-			images   int
-			failures []string
-		)
-		take := func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !taking {
-				return
-			}
-			image, err := disk.Crash(fault.CrashConfig{
-				RunKey:            uint64(images),
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-			})
-			if err == nil {
-				err = check(image)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
-			}
-			images++
-		}
+		crashFS, startCrashes, stopCrashes := takeCrashes(disk, check)
 		db, closeDB := startPass(
 			ctx,
-			eventFS{FS: disk, onEvent: take},
-			func() {
-				mu.Lock()
-				taking = true
-				mu.Unlock()
-			},
+			crashFS,
+			startCrashes,
 			cesium.WithInstrumentation(ins),
 		)
 		// A failed spec checks no more images while its cleanup closes db.
-		DeferCleanup(func() {
-			mu.Lock()
-			taking = false
-			mu.Unlock()
-		})
+		DeferCleanup(func() { stopCrashes() })
 		// The pass checks a crash image at each of its events before it goes on, so it
 		// takes about half the default wait alone under the race detector.
 		Eventually(counted(logs, roundDone)).WithTimeout(time.Minute).Should(Equal(1))
-		mu.Lock()
-		taking = false
-		mu.Unlock()
+		images, failures := stopCrashes()
 		Expect(dataOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		Expect(images).To(BeNumerically(">", 10))
@@ -963,7 +930,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: unpaced, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())

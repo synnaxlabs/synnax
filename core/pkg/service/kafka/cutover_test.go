@@ -56,7 +56,7 @@ var _ = Describe("DeviceMigration", func() {
 			Location:   "Kafka",
 			Make:       mk,
 			Model:      "Kafka",
-			Name:       "Plant",
+			Name:       "Plant " + uuid.New().String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -95,7 +95,7 @@ var _ = Describe("DeviceMigration", func() {
 	}
 
 	It("Should split and deduplicate the brokers", func(ctx SpecContext) {
-		c := move(ctx, map[string]any{
+		dev := create(ctx, "kafka", map[string]any{
 			"brokers": []any{
 				"a.local:9092",
 				"A.LOCAL:9092",
@@ -106,7 +106,9 @@ var _ = Describe("DeviceMigration", func() {
 				"192.168.001.005:9092",
 			},
 		})
-		Expect(c.Name).To(Equal("Plant"))
+		run(ctx)
+		c := MustSucceed(retrieve(ctx, dev))
+		Expect(c.Name).To(Equal(dev.Name))
 		Expect(c.Rack).To(Equal(rackKey))
 		Expect(c.Brokers).To(Equal([]net.Address{
 			{Host: "a.local", Port: new(uint16(9092))},
@@ -150,7 +152,7 @@ var _ = Describe("DeviceMigration", func() {
 			Where(certificate.MatchKeys(ca.Certificate)).
 			Entry(&cert).
 			Exec(ctx, db)).To(Succeed())
-		Expect(cert.Base().Name).To(HavePrefix("Plant CA"))
+		Expect(cert.Base().Name).To(HavePrefix(c.Name + " CA"))
 	})
 
 	It("Should keep only the certificates of a CA that holds more", func(
