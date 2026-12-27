@@ -865,7 +865,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		) (string, string) {
 			GinkgoHelper()
 			tree := session.NewTree(
-				ctx, layer.ImEx, layer.Channel, layer.Resource, db, nil, p.ResourceID(),
+				ctx, layer.ImEx, layer.Channel, layer.Resource, db, nil,
+				project.ResourceID(p),
 			)
 			files := MustSucceed(tree.Files(t))
 			Expect(files).To(HaveLen(1))
@@ -883,7 +884,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 						Text: text,
 						Tree: true,
 						Options: imex.ImportOptions{
-							Parent: p.ResourceID(), Rack: rk.ResourceID(),
+							Parent: project.ResourceID(p), Rack: rk.ResourceID(),
 						},
 					},
 					impact.ApplyOptions{},
