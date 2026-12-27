@@ -116,9 +116,10 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	}, nil
 }
 
-// Router collects unary, stream, and raw servers and serves them as one
-// http.Handler. Run owns the WebSocket streams and the raw calls, which net/http
-// does not track once a handler hijacks their connection.
+// Router collects unary, stream, and raw servers and serves them as one http.Handler.
+// Run owns the WebSocket streams and the raw calls, which net/http does not track once
+// a
+// handler hijacks their connection.
 type Router struct {
 	cfg   RouterConfig
 	guard lifetime.Guard

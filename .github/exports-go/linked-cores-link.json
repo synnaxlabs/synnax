@@ -1,0 +1,28 @@
+[
+  {
+    "module": "freighter/go",
+    "package": "github.com/synnaxlabs/freighter/http",
+    "name": "RawHandler",
+    "caller": "linked-cores-link"
+  },
+  {
+    "module": "freighter/go",
+    "package": "github.com/synnaxlabs/freighter/http",
+    "name": "RawServer",
+    "caller": "linked-cores-link"
+  },
+  {
+    "module": "freighter/go",
+    "package": "github.com/synnaxlabs/freighter/http",
+    "receiver": "RawServer",
+    "name": "BindHandler",
+    "caller": "linked-cores-link"
+  },
+  {
+    "module": "freighter/go",
+    "package": "github.com/synnaxlabs/freighter/http",
+    "receiver": "Router",
+    "name": "NewRawServer",
+    "caller": "linked-cores-link"
+  }
+]
