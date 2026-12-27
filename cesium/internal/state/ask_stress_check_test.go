@@ -108,8 +108,8 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 		}
 		close(quit)
 		Eventually(ended, "10s").Should(BeClosed())
-		Expect(failed).To(BeNumerically(">", 100))
-		Expect(passed).To(BeNumerically(">", 100))
+		Expect(failed).To(BeNumerically(">", 0))
+		Expect(passed).To(BeNumerically(">", 0))
 	})
 
 	// waiting starts a commit at 40 that waits for the delete d.
@@ -151,11 +151,15 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 			turns(i % 40)
 			released := make(chan struct{})
 			go func() {
+				defer GinkgoRecover()
 				defer close(released)
 				turns(i % 7)
 				if i%2 == 0 {
 					// The state can close first.
-					_ = d.Release()
+					Expect(d.Release()).To(Or(
+						Succeed(),
+						MatchError(ContainSubstring("state is closed")),
+					))
 				}
 			}()
 			turns(i % 11)

@@ -131,3 +131,44 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		Entry("when it has no sample left", int64(10)),
 	)
 })
+
+var _ = Describe("The Seals of SealReclaimable", func() {
+	It("Should come in rising order of segment, one for each emptied segment", func() {
+		const count = 32
+		a := &appended{}
+		h := head(100, 10)
+		keys := []uint32{5}
+		var (
+			cuts []log.Record
+			want []uint64
+		)
+		for i := range uint32(count) {
+			// Segments and keys rise in opposite directions.
+			key, id := 10+i, uint64(50-i)
+			keys = append(keys, key)
+			h.Channels = append(h.Channels, state.NewChannel(key, state.Segment{
+				ID: id, Clock: 5, Version: 1, DataType: 4, Length: 4, TailCRC: 8,
+				Pointers: state.NewPointers(pointer(1, 0, 10, 10, 0, 4, 1)),
+			}))
+			cuts = append(cuts, &log.Tombstone{Key: key, Start: 10, End: 20})
+			want = append(want, uint64(50-count+1)+uint64(i))
+		}
+		s := MustSucceed(state.Open(rewriting(a), h))
+		a.s, a.seq = s, h.Sequence
+		run(s)
+		w := MustSucceed(
+			s.OpenWriter(context.Background(), clockWriter(20, false, keys...)),
+		)
+		Expect(a.durable(cuts)).To(Succeed())
+		Expect(s.Settle()).To(Succeed())
+		Expect(s.Err()).To(Succeed())
+		seals, kept := MustSucceed2(w.SealReclaimable(nil))
+		Expect(kept).To(BeEmpty())
+		got := make([]uint64, 0, len(seals))
+		for _, seal := range seals {
+			got = append(got, seal.Segment)
+		}
+		// The writer that logs the Seals finds each one by a binary search.
+		Expect(got).To(Equal(want))
+	})
+})
