@@ -52,27 +52,36 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
 	}
-	return w.write(ctx, p, func(ctx context.Context, tx gorp.Tx) error {
+	return w.write(ctx, nil, p, func(ctx context.Context, tx gorp.Tx) error {
 		return w.named.Create(ctx, tx, p)
 	})
 }
 
 // replace gives p the key of the stored panel id and writes p in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// rules of Apply. It returns an error wrapping query.ErrNotFound when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, p *Panel) (err error) {
 	if p.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return group.SiblingError(w.write(ctx, p, w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Panel](p.Key)).
+	where := gorp.MatchKeys[Key, *Panel](p.Key)
+	var prev *Panel
+	if err = w.table.NewRetrieve().
+		Where(where).
+		Entry(&prev).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, prev, p, w.table.NewUpdate().
+		Where(where).
 		Change(func(gorp.Context, *Panel) *Panel { return p }).
 		Exec))
 }
 
-// write fills in and checks p, then writes it through store.
+// write fills in and checks p, then writes it through store. prev is the stored panel
+// that p replaces, or nil for a new one.
 func (w Writer) write(
 	ctx context.Context,
-	p *Panel,
+	prev, p *Panel,
 	store func(context.Context, gorp.Tx) error,
 ) error {
 	// Default a freshly-created panel to a single empty leaf so action dispatchers
@@ -89,7 +98,7 @@ func (w Writer) write(
 	if err := checkProject(p); err != nil {
 		return err
 	}
-	if err := w.checkTabs(ctx, nil, p); err != nil {
+	if err := w.checkTabs(ctx, prev, p); err != nil {
 		return err
 	}
 	if err := store(ctx, w.tx); err != nil {

@@ -63,27 +63,37 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+	return w.write(ctx, nil, s, func(ctx context.Context, tx gorp.Tx) error {
 		return w.named.Create(ctx, tx, s)
 	})
 }
 
 // replace gives s the key of the stored schematic id and writes s in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// rules of Apply. It returns an error wrapping query.ErrNotFound when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Schematic](s.Key)).
+	where := gorp.MatchKeys[Key, *Schematic](s.Key)
+	var prev *Schematic
+	if err = w.table.NewRetrieve().
+		Where(where).
+		Entry(&prev).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, prev, s, w.table.NewUpdate().
+		Where(where).
 		Change(func(gorp.Context, *Schematic) *Schematic { return s }).
 		Exec))
 }
 
-// write fills in and checks s, then writes it through store.
+// write fills in and checks s, then writes it through store. prev is the stored
+// schematic
+// that s replaces, or nil for a new one.
 func (w Writer) write(
 	ctx context.Context,
-	s *Schematic,
+	prev, s *Schematic,
 	store func(context.Context, gorp.Tx) error,
 ) error {
 	if err := w.prepare(ctx, s); err != nil {
@@ -95,7 +105,7 @@ func (w Writer) write(
 	if err := w.checkOutlines(*s, nil); err != nil {
 		return err
 	}
-	if err := w.checkPages(ctx, nil, s); err != nil {
+	if err := w.checkPages(ctx, prev, s); err != nil {
 		return err
 	}
 	if err := store(ctx, w.tx); err != nil {
