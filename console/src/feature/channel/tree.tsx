@@ -94,6 +94,10 @@ const B = "channel-tree-item";
 const addressOf = (addresses: string[]): string =>
   addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
 
+// Longer than an analog port, such as "AIN127". The count of several ports is not.
+const isWide = (addresses: readonly string[]): boolean =>
+  addresses.length === 1 && addresses[0].length > 6;
+
 interface PortProps {
   place: Tree.Place;
 }
@@ -110,6 +114,7 @@ const Port = ({ place: { addresses, disabled } }: PortProps): ReactElement => {
     <span
       className={CSS.cls(
         CSS.BE(B, "place"),
+        isWide(addresses) && CSS.BEM(B, "place", "wide"),
         isLong(address) && CSS.BEM(B, "place", "long"),
         disabled && CSS.BEM(B, "place", "disabled"),
       )}

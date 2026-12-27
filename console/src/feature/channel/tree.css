@@ -30,18 +30,21 @@
     }
 }
 
-/* A command has no value, so its name takes that room. A long address keeps its place,
-   which the first value would move. */
-.console-channel-tree-item__place:not(.console-channel-tree-item__place--long)
-    ~ .console-channel-tree-item__value:empty {
+/* A channel with no samples, such as a command, gives that room to its name. */
+.console-channel-tree-item__value.console-channel-value--empty {
     display: none;
 }
 
-/* Ports sit in a column, so the names after them line up. */
+/* Ports sit in a column, so the names after them line up. It holds "AIN127". */
 .console-channel-tree-item__place {
     display: flex;
     flex-shrink: 0;
-    min-width: 7rem;
+    min-width: 7.5rem;
+}
+
+/* Holds "port0/line31". */
+.console-channel-tree-item__place--wide {
+    min-width: 12rem;
 }
 
 /* The name keeps its room, and a long address takes what is left. With less than 12rem
