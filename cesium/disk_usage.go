@@ -17,7 +17,10 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/names"
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -64,13 +67,13 @@ func (db *DB) DiskUsage(
 	keys []ChannelKey,
 	timeRanges ...telem.TimeRange,
 ) (DiskUsage, error) {
-	db.guard.check()
-	if err := waitForRanges(ctx, db.engine, timeRanges); err != nil {
+	db.guard.Check()
+	if err := remove.WaitForRanges(ctx, db.engine, timeRanges); err != nil {
 		return DiskUsage{}, err
 	}
 	// The registered count keeps each old data file until the read has its size.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := db.engine.Register()
+	defer db.engine.Unregister(count)
 	keys = slices.Sorted(slices.Values(lo.Uniq(keys)))
 	counted := timeRanges
 	if len(counted) == 0 {
@@ -78,18 +81,18 @@ func (db *DB) DiskUsage(
 	}
 	c := usageCount{
 		e:        db.engine,
-		split:    newTimeSplit(counted, nil),
+		split:    read.NewTimeSplit(counted, nil),
 		channels: make(map[ChannelKey]*Usage, len(keys)),
-		olds:     map[oldFile]telem.Size{},
+		olds:     map[store.OldFile]telem.Size{},
 		users:    map[ChannelKey]set.Set[ChannelKey]{},
 		unread:   set.New[ChannelKey](),
 	}
-	recorded, others := recordedAmong(db.engine, keys)
-	if err := db.reads.eachRecord(ctx, recorded, c.add, c.miss); err != nil {
+	recorded, others := remove.RecordedAmong(db.engine, keys)
+	if err := db.reads.EachRecord(ctx, recorded, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
-	c.clocks = hiddenAmong(db.engine, slices.Sorted(maps.Keys(c.users)), keys)
-	if err := db.reads.eachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
+	c.clocks = remove.HiddenAmong(db.engine, slices.Sorted(maps.Keys(c.users)), keys)
+	if err := db.reads.EachRecord(ctx, c.clocks, c.add, c.miss); err != nil {
 		return DiskUsage{}, err
 	}
 	c.addOldFiles()
@@ -115,11 +118,11 @@ func (db *DB) addFiles(c *usageCount, keys []ChannelKey) error {
 
 // usageCount adds up the usage of channels, and then of clocks, from their records.
 type usageCount struct {
-	e        *engine
-	split    *timeSplit
+	e        *store.Engine
+	split    *read.TimeSplit
 	channels map[ChannelKey]*Usage
 	// olds holds the size of the samples that are left in each old data file.
-	olds map[oldFile]telem.Size
+	olds map[store.OldFile]telem.Size
 	// users holds the channels whose records name each clock that is not their own.
 	users map[ChannelKey]set.Set[ChannelKey]
 	// clocks holds, in rising order, the clocks with no channel, once the channels are
@@ -142,12 +145,12 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 		c.channels[key] = u
 	}
 	if seg.Pointers.Len() > 0 {
-		u.Stored = unionOf(u.Stored, spanOf(seg.Pointers))
+		u.Stored = unionOf(u.Stored, read.SpanOf(seg.Pointers))
 	}
-	file, live := diskSizes(c.e, key, seg)
-	u.Size += c.split.add(seg.Pointers, live)
+	file, live := read.DiskSizes(c.e, key, seg)
+	u.Size += c.split.Add(seg.Pointers, live)
 	if seg.File != 0 {
-		c.olds[oldFile{key: key, n: seg.File}] += live
+		c.olds[store.OldFile{Key: key, N: seg.File}] += live
 		return
 	}
 	u.Deleted += file - live
@@ -167,13 +170,13 @@ func (c *usageCount) miss(key ChannelKey) {
 // the error of a file whose size it cannot read to the error handler.
 func (c *usageCount) addOldFiles() {
 	for f, live := range c.olds {
-		size, err := oldFileSize(c.e, f)
+		size, err := read.OldFileSize(c.e, f)
 		if err != nil {
-			c.e.errorHandler(err)
-			c.miss(f.key)
+			c.e.ErrorHandler(err)
+			c.miss(f.Key)
 			continue
 		}
-		c.channels[f.key].Deleted += max(size-live, 0)
+		c.channels[f.Key].Deleted += max(size-live, 0)
 	}
 }
 
@@ -190,7 +193,7 @@ func (c *usageCount) usage(keys []ChannelKey, timeRanges []telem.TimeRange) Disk
 		u.Clocks.Stored = unionOf(u.Clocks.Stored, of.Stored)
 	}
 	for _, tr := range timeRanges {
-		u.TimeRanges = append(u.TimeRanges, c.split.in(tr))
+		u.TimeRanges = append(u.TimeRanges, c.split.In(tr))
 	}
 	u.Unread = lo.Filter(keys, func(key ChannelKey, _ int) bool {
 		return c.unread.Contains(key)
@@ -214,11 +217,11 @@ func unionOf(a, b telem.TimeRange) telem.TimeRange {
 // lists the directory of each channel, so its time grows with the number of files. It
 // returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
-	db.guard.check()
-	if db.engine.keys.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return 0, ErrDBClosed
 	}
-	infos, err := db.fs.List("")
+	infos, err := db.opts.FS.List("")
 	if err != nil {
 		return 0, err
 	}
@@ -229,7 +232,7 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 		}
 		_, isKey := names.ParseDir(info.Name())
 		if !info.IsDir() ||
-			!isKey && !strings.Contains(info.Name(), deletedDirInfix) {
+			!isKey && !strings.Contains(info.Name(), store.DeletedDirInfix) {
 			continue
 		}
 		n, err := db.dirSize(info.Name(), func(string) bool { return true })

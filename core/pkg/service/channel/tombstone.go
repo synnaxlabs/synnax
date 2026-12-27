@@ -616,7 +616,7 @@ func created(channels []Channel, written Keys) []Channel {
 // create makes before then does not heal.
 func (s *Service) Heal(ctx context.Context) error {
 	s.healing.Store(true)
-	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var builtins []Channel
 		if err := gorp.BindValues(s.table.NewRetrieve().
 			Where(gorp.MatchKeys[Key, *Channel](s.builtins.Load().keys()...)),

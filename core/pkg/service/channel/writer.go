@@ -706,20 +706,12 @@ func (w Writer) allocateNew(
 	opts createOptions,
 ) (Keys, error) {
 	newIndices := make([]int, 0, len(channels))
-	minimal := make([]channel.Channel, 0, len(channels))
 	for i, ch := range channels {
 		if !ch.Key().Assigned() {
 			newIndices = append(newIndices, i)
-			minimal = append(minimal, ch.Distribution())
 		}
 	}
-	if err := w.allocateAndWrite(
-		ctx,
-		channels,
-		newIndices,
-		minimal,
-		opts,
-	); err != nil {
+	if err := w.allocateAndWrite(ctx, channels, newIndices, opts); err != nil {
 		return nil, err
 	}
 	written := make(Keys, 0, len(newIndices))
@@ -760,7 +752,6 @@ func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
 	newIndices []int,
-	minimal []channel.Channel,
 	opts createOptions,
 ) error {
 	if err := w.refuseTakenNames(ctx, channels, newIndices); err != nil {
@@ -769,19 +760,24 @@ func (w Writer) allocateAndWrite(
 	if err := w.checkLimit(channels, newIndices, opts); err != nil {
 		return err
 	}
-	toCreate := make([]Channel, 0, len(newIndices))
-	var allocated []channel.Channel
-	if len(minimal) != 0 {
-		var err error
-		if allocated, err = w.svc.cfg.Channel.Allocate(ctx, minimal); err != nil {
-			return err
-		}
-		for j, i := range newIndices {
-			channels[i].RawKey = allocated[j].RawKey
-			toCreate = append(toCreate, channels[i])
-		}
+	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	if err != nil {
+		return err
 	}
-
+	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	if err != nil {
+		return err
+	}
+	toCreate := make([]Channel, len(newIndices))
+	for j, i := range newIndices {
+		if channels[i].Free() {
+			channels[i].RawKey, freeKeys = freeKeys[0], freeKeys[1:]
+		} else {
+			channels[i].RawKey, keys = keys[0], keys[1:]
+		}
+		toCreate[j] = channels[i]
+	}
 	externalCreatedKeys := make(Keys, 0, len(toCreate))
 	for _, ch := range toCreate {
 		if opts.limited(ch) {
