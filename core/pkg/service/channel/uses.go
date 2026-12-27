@@ -80,11 +80,9 @@ func (s *Service) Uses(
 	return out, nil
 }
 
-type usedFilters struct{ in, out gorp.Filter[Key, *Channel] }
-
-func newUsedFilters(table *gorp.Table[Key, *Channel]) usedFilters {
+func newUsedFilters(table *gorp.Table[Key, *Channel]) filterPair {
 	read, write := DirectionRead.Tag(), DirectionWrite.Tag()
-	return usedFilters{
+	return filterPair{
 		in:  table.FilterReferenced(true, read, write),
 		out: table.FilterReferenced(false, read, write),
 	}
