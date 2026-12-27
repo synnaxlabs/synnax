@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"hash/crc32"
 	"io"
 	"maps"
@@ -216,12 +215,50 @@ var _ = Describe("Open", func() {
 					},
 				)
 
-				It(
-					"Should skip and report a channel whose metadata names a data "+
-						"channel as its index, delete nothing, and load the rest",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("data_index"))
+				// change breaks the metadata of a root of two channels, and returns the
+				// keys that load and those that Open skips.
+				DescribeTable(
+					"Should skip and report each channel whose metadata does not fit, load "+
+						"the rest, and delete nothing",
+					func(
+						ctx SpecContext,
+						change func(s fs.FS, idx, data cesium.ChannelKey) (
+							loaded, skipped []cesium.ChannelKey,
+						),
+					) {
+						s := MustSucceed(fs.Sub(
+							"skipped_" + strconv.Itoa(int(GenerateChannelKey())),
+						))
 						idx, data := writeOldIndexed(s)
+						loaded, skipped := change(s, idx, data)
+						db, errs := openReporting(ctx, s)
+						stop := StartRun(db.Run)
+						for _, key := range loaded {
+							Expect(openOwn(ctx, db, key)).To(Succeed())
+						}
+						reports := make([]error, len(skipped))
+						expected := make([]types.GomegaMatcher, len(skipped))
+						for i, key := range skipped {
+							Expect(openOwn(ctx, db, key)).To(beSkipped())
+							Expect(errs).To(Receive(&reports[i]))
+							expected[i] = SatisfyAll(
+								beMarked(cesium.ErrMetaInvalid),
+								MatchError(
+									ContainSubstring("channel <%d>: skipped", key),
+								),
+							)
+						}
+						Expect(reports).To(ConsistOf(expected))
+						Expect(errs).ToNot(Receive())
+						stop()
+						Expect(db.Close(ctx)).To(Succeed())
+						for _, key := range skipped {
+							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
+						}
+					},
+					Entry("a channel whose index is a data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
 						next := GenerateChannelKey()
 						Expect(oldlayout.Write(s, oldlayout.Key{
 							Channel: oldlayout.Channel{
@@ -232,154 +269,43 @@ var _ = Describe("Open", func() {
 							},
 						})).To(Succeed())
 						setMeta(s, next, map[string]any{"index": data})
-						db, errs := openReporting(ctx, s)
-						stop := StartRun(db.Run)
-						Expect(openOwn(ctx, db, idx)).To(Succeed())
-						Expect(openOwn(ctx, db, data)).To(Succeed())
-						Expect(openOwn(ctx, db, next)).To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								next,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						stop()
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(next)))).To(BeTrue())
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose index is skipped, "+
-						"and delete nothing",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("skipped_index"))
-						idx, data := writeOldIndexed(s)
-						idxDir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
-						Expect(idxDir.Remove("meta.json")).To(Succeed())
-						db, errs := openReporting(ctx, s)
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(openOwn(ctx, db, key)).To(beSkipped())
-						}
-						var first, second error
-						Expect(errs).To(Receive(&first))
-						Expect(errs).To(Receive(&second))
-						Expect(errs).ToNot(Receive())
-						Expect([]error{first, second}).To(ConsistOf(
-							SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									idx,
-								))),
-							),
-							SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									data,
-								))),
-							),
-						))
-						Expect(db.Close(ctx)).To(Succeed())
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
-						}
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose metadata names it as "+
-						"its own index",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("self_index"))
-						idx, data := writeOldIndexed(s)
+						return []cesium.ChannelKey{idx, data}, []cesium.ChannelKey{next}
+					}),
+					Entry("a data channel whose index is skipped", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+						dir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
+						Expect(dir.Remove("meta.json")).To(Succeed())
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel that is its own index", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
 						setMeta(s, data, map[string]any{"index": data})
-						db, errs := openReporting(ctx, s)
-						stop := StartRun(db.Run)
-						Expect(openOwn(ctx, db, idx)).To(Succeed())
-						Expect(openOwn(ctx, db, data)).To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								data,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						stop()
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
-					},
-				)
-
-				It(
-					"Should skip and report a channel directory whose metadata names "+
-						"another channel, and delete nothing",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("other_meta"))
-						idx, data := writeOldIndexed(s)
+						return []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
+					}),
+					Entry("an index whose directory names its data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"key":       data,
 							"is_index":  false,
 							"index":     idx,
 							"data_type": telem.Int64T,
 						})
-						db, errs := openReporting(ctx, s)
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(openOwn(ctx, db, key)).To(beSkipped())
-						}
-						var first, second error
-						Expect(errs).To(Receive(&first))
-						Expect(errs).To(Receive(&second))
-						Expect(errs).ToNot(Receive())
-						skipped := func(key cesium.ChannelKey) types.GomegaMatcher {
-							return SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									key,
-								))),
-							)
-						}
-						Expect([]error{first, second}).To(ConsistOf(
-							skipped(idx),
-							skipped(data),
-						))
-						Expect(db.Close(ctx)).To(Succeed())
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
-						}
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose index directory "+
-						"holds a virtual channel",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("virtual_index"))
-						idx, data := writeOldIndexed(s)
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel whose index is virtual", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"virtual":   true,
 							"is_index":  false,
 							"index":     0,
 							"data_type": telem.Int64T,
 						})
-						db, errs := openReporting(ctx, s)
-						Expect(openOwn(ctx, db, data)).To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								data,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
-					},
+						return nil, []cesium.ChannelKey{data}
+					}),
 				)
 
 				It(
