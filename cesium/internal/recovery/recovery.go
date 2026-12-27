@@ -54,7 +54,7 @@ type RootConfig struct {
 	LogDeleteReserve int64
 	// FileSize is the size cap of a segment file.
 	FileSize telem.Size
-	// Threshold is rewrite.GCConfig.Threshold.
+	// Threshold is state.Config.Threshold.
 	Threshold float32
 	// Version0Room returns the free space that a copy of an old data file may use. It
 	// is nil without WithVersion0Rewritable.

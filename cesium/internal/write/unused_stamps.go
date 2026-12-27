@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package upgrade
+package write
 
 import (
 	"cmp"
@@ -17,11 +17,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/read"
-	"github.com/synnaxlabs/cesium/internal/recovery"
-	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
-	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -36,7 +33,7 @@ func UnusedStamps(
 	e *store.Engine,
 	clocks []channel.Key,
 ) (map[channel.Key]int64, error) {
-	if err := remove.WaitForRange(ctx, e, telem.TimeRange{}); err != nil {
+	if err := e.WaitForRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	uses, err := stampUses(e, clocks)
@@ -59,10 +56,10 @@ func UnusedStamps(
 // CopyUnusedStamps copies stamps of clock to the key to, as DB.CopyUnusedStamps does.
 func CopyUnusedStamps(
 	ctx context.Context,
-	ws *write.Writers,
+	ws *Writers,
 	clock, to channel.Key,
 ) (int64, error) {
-	if err := remove.WaitForRange(ctx, ws.E, telem.TimeRange{}); err != nil {
+	if err := ws.E.WaitForRange(ctx, telem.TimeRange{}); err != nil {
 		return 0, err
 	}
 	uses, err := stampUses(ws.E, []channel.Key{clock, to})
@@ -92,7 +89,7 @@ func CopyUnusedStamps(
 	if len(runs) == 0 {
 		return 0, nil
 	}
-	w, err := ws.OpenWriter(ctx, write.WriterConfig{
+	w, err := ws.OpenWriter(ctx, WriterConfig{
 		Clock:    to,
 		Channels: []channel.Key{to},
 		Types:    map[channel.Key]telem.DataType{to: telem.TimestampT},
@@ -139,7 +136,7 @@ func stampUses(
 	for _, clock := range clocks {
 		uses[clock] = &stampUse{}
 	}
-	keys := read.LiveKeys(e)
+	keys := e.LiveKeys()
 	// The registered count keeps the parts that failed for mayUse.
 	count := e.Register()
 	defer e.Unregister(count)
@@ -162,11 +159,8 @@ func stampUses(
 		func(p state.Part, chs []*state.Channel) {
 			failed = append(failed, p)
 			for clock, u := range uses {
-				if i, ok := slices.BinarySearch(
-					keys,
-					clock,
-				); ok &&
-					recovery.MayHold(p, chs[i]) {
+				i, ok := slices.BinarySearch(keys, clock)
+				if ok && chs[i].MayHold(p.ID) {
 					u.unread = true
 				}
 			}
@@ -247,7 +241,7 @@ func (u *stampUse) unused() []stampRun {
 // stampCopy writes stamps of clock to the key to.
 type stampCopy struct {
 	e         *store.Engine
-	w         *write.Writer
+	w         *Writer
 	clock, to channel.Key
 	// after is the last stamp that an earlier copy wrote, and the least time with none.
 	after telem.TimeStamp
