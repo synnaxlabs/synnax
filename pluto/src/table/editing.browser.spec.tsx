@@ -284,6 +284,15 @@ describe("Table editing", () => {
       await choose("Select same type");
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b1", "b2", "b3"]);
     });
+
+    it("should leave the keys at the place of a row that it deletes", async () => {
+      const { onSelectionChange } = await setup();
+      await openMenu("b1");
+      await choose("Delete row 1");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b2"]);
+      await userEvent.keyboard("{ArrowDown}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b3"]);
+    });
   });
 
   describe("keys", () => {

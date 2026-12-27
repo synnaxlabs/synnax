@@ -1287,7 +1287,10 @@ describe("Table", () => {
   });
 
   describe("selecting cells", () => {
-    const BINDINGS = { [Table.SELECT_ALL_COMMAND]: ["Mod+A"] };
+    const BINDINGS = {
+      [Table.SELECT_ALL_COMMAND]: ["Mod+A"],
+      [Table.ERASE_COMMAND]: ["Delete"],
+    };
 
     // renderSelectable renders a table of four rows and three columns that keeps its
     // selection. The cell in column b of row 2 has the key b2.
@@ -1457,6 +1460,37 @@ describe("Table", () => {
       await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
       c.press("ArrowDown");
       c.expectSelected("a4");
+    });
+
+    it.each([
+      ["a row", "2", "a3"],
+      ["the last row", "4", "a3"],
+      ["a column", "B", "c1"],
+      ["the last column", "C", "b1"],
+    ])(
+      "should go on from the place of %s that Delete removes",
+      async (_, name, cell) => {
+        const c = await renderSelectable();
+        fireEvent.click(c.getByText(name));
+        c.press("Delete", { code: "Delete" });
+        c.expectSelected(cell);
+      },
+    );
+
+    it("should keep the selection when Delete leaves its cells", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
+      c.expectSelected("b2");
+    });
+
+    it("should select nothing once every cell is deleted", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("a", { code: "KeyA", ctrlKey: true });
+      c.press("Delete", { code: "Delete" });
+      c.expectSelected();
     });
 
     it("should light the corner only while every cell is selected", async () => {
