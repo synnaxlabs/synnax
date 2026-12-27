@@ -14,10 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -156,80 +158,73 @@ var _ = Describe("CompileConsistent", func() {
 		})).Error().To(MatchError("check failed"))
 	})
 
-	It("Should compile again when a resolved channel is renamed before the check", func(
-		ctx SpecContext,
-	) {
-		ch := createChannel(ctx, "checked_rename_ch")
-		var compiles int
-		Expect(resolver.CompileConsistent(ctx, db, func(
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
+	Describe("A channel that changes before the check", func() {
+		// recompiled compiles to the symbol that resolve returns. It calls change in
+		// the first compile, after the resolve, and expects a second one.
+		recompiled := func(
+			ctx context.Context,
+			resolve func(arc.SymbolResolver) (*symbol.Symbol, error),
+			change func(),
 		) (*symbol.Symbol, error) {
-			compiles++
-			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
-				Resolve(ctx, "checked_rename_ch")
-			if compiles == 1 {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						Rename(ctx, ch.Key(), "checked_rename_ch_2", false)
-				})).To(Succeed())
-			}
-			if err != nil {
-				return nil, err
-			}
-			return sym, nil
-		})).Error().To(MatchError(query.ErrNotFound))
-		Expect(compiles).To(Equal(2))
-	})
-
-	It("Should compile again when a channel by key is renamed before the check", func(
-		ctx SpecContext,
-	) {
-		ch := createChannel(ctx, "checked_key_ch")
-		var compiles int
-		sym := MustSucceed(resolver.CompileConsistent(ctx, db, func(
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-		) (*symbol.Symbol, error) {
-			compiles++
-			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
-				ResolveKey(ctx, uint32(ch.Key()))
-			if compiles == 1 {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						Rename(ctx, ch.Key(), "checked_key_ch_2", false)
-				})).To(Succeed())
-			}
+			GinkgoHelper()
+			var compiles int
+			sym, err := resolver.CompileConsistent(ctx, db, func(
+				snap gorp.Snapshot,
+				lookups *resolver.Lookups,
+			) (*symbol.Symbol, error) {
+				compiles++
+				sym, err := resolve(resolver.NewChecked(svc, snap, nil, lookups))
+				if compiles == 1 {
+					change()
+				}
+				return sym, err
+			})
+			Expect(compiles).To(Equal(2))
 			return sym, err
-		}))
-		Expect(sym.Name).To(Equal("checked_key_ch_2"))
-		Expect(compiles).To(Equal(2))
-	})
+		}
+		rename := func(ctx context.Context, k channel.Key, name string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Rename(ctx, k, name, false)
+			})).To(Succeed())
+		}
 
-	It("Should compile again when a missing channel is created before the check", func(
-		ctx SpecContext,
-	) {
-		var (
-			compiles int
-			ch       channel.Channel
-		)
-		sym := MustSucceed(resolver.CompileConsistent(ctx, db, func(
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-		) (*symbol.Symbol, error) {
-			compiles++
-			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
-				Resolve(ctx, "checked_later_ch")
-			if compiles == 1 {
-				ch = createChannel(ctx, "checked_later_ch")
-			}
-			if err != nil {
-				return nil, err
-			}
-			return sym, nil
-		}))
-		Expect(sym.ID).To(Equal(int(ch.Key())))
-		Expect(compiles).To(Equal(2))
+		It("Should compile again when a resolved channel is renamed", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, UniqueChannelName())
+			Expect(recompiled(ctx, func(r arc.SymbolResolver) (*symbol.Symbol, error) {
+				return r.Resolve(ctx, ch.Name)
+			}, func() { rename(ctx, ch.Key(), UniqueChannelName()) })).
+				Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should compile again when a channel by key is renamed", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, UniqueChannelName())
+			name := UniqueChannelName()
+			Expect(recompiled(ctx, func(r arc.SymbolResolver) (*symbol.Symbol, error) {
+				return r.ResolveKey(ctx, uint32(ch.Key()))
+			}, func() { rename(ctx, ch.Key(), name) })).To(HaveField("Name", name))
+		})
+
+		It("Should compile again when a missing channel is created", func(
+			ctx SpecContext,
+		) {
+			var (
+				ch   channel.Channel
+				name = UniqueChannelName()
+			)
+			sym := MustSucceed(recompiled(
+				ctx,
+				func(r arc.SymbolResolver) (*symbol.Symbol, error) {
+					return r.Resolve(ctx, name)
+				},
+				func() { ch = createChannel(ctx, name) },
+			))
+			Expect(sym.ID).To(Equal(int(ch.Key())))
+		})
 	})
 })
 
