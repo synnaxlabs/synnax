@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
@@ -127,10 +128,10 @@ func (r Resolver) NewChecker(
 	return c, nil
 }
 
-// Hash writes to h the payload of each ICD message that reads read, retrieved through
-// snap, so an edit to the format of one changes the hash. A read of a message that its
-// ICD lacks writes only that the message is absent. Hash returns query.ErrNotFound when
-// an ICD of reads does not exist.
+// Hash writes to h the payload of each ICD message that reads read, and what each scale
+// of their bindings does to a reading, retrieved through snap, so an edit to either
+// changes the hash. A read of a message that its ICD lacks writes only that the message
+// is absent. Hash returns query.ErrNotFound when an ICD of reads does not exist.
 func (r Resolver) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -151,6 +152,7 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	var scales []scale.Key
 	for _, rd := range reads {
 		if rd.Framed {
 			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
@@ -162,9 +164,14 @@ func (r Resolver) Hash(
 			if err != nil {
 				return err
 			}
+			for _, b := range rm.Bindings {
+				if b.Scale != nil {
+					scales = append(scales, *b.Scale)
+				}
+			}
 		}
 	}
-	return nil
+	return r.icds.Scales().Hash(ctx, snap, h, scales...)
 }
 
 // HashChannels writes to h the data type of the channel of each binding of reads, read
@@ -597,8 +604,12 @@ func (c Checker) checkBinding(
 			return err
 		}
 	}
+	check := f.check
+	if b.Scale != nil {
+		check = f.checkScaled
+	}
 	if b.DataType != nil {
-		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
+		if err := check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			if err = at(err, "data_type"); err != nil {
 				return err
 			}
@@ -609,7 +620,7 @@ func (c Checker) checkBinding(
 		return nil
 	}
 	target := "channel " + ch.Name + " of data type " + string(ch.DataType)
-	if err := f.check(ch.DataType, target); err != nil {
+	if err := check(ch.DataType, target); err != nil {
 		if err = at(err, "channel"); err != nil {
 			return err
 		}
@@ -620,6 +631,8 @@ func (c Checker) checkBinding(
 // field is the part of a message field that a read checks.
 type field struct {
 	name string
+	// unit is the unit of the decoded value, or empty.
+	unit string
 	kind payload.Kind
 	// defaulted is true for a timestamp field with a constant default, which cannot
 	// give a time. A now default is the time of a send, so a read ignores it.
@@ -665,6 +678,23 @@ func (f field) check(dt telem.DataType, target string) error {
 	return nil
 }
 
+// checkScaled returns a validation error when f, read through the scale of a binding,
+// cannot give samples to target, a channel of data type dt. Such a field decodes into a
+// float, and the scaled value converts to any number.
+func (f field) checkScaled(dt telem.DataType, target string) error {
+	if !codec.Converts(f.kind, telem.Float64T, f.scaled) {
+		return validate.Errorf(
+			"field %s of kind %s cannot take a scale", f.name, f.kind,
+		)
+	}
+	switch k, _ := payload.KindOf(dt); k {
+	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
+		return nil
+	default:
+		return validate.Errorf("field %s with a scale cannot read into %s", f.name, target)
+	}
+}
+
 // fieldsOf returns the fields of p by key. A text field decodes as a float.
 func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	fields := make(map[icd.FieldKey]field)
@@ -678,6 +708,7 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 			}
 			fields[b.Key] = field{
 				name:      b.Name,
+				unit:      b.Units,
 				kind:      f.Type(),
 				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
@@ -690,6 +721,7 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 			b := f.Base()
 			fields[b.Key] = field{
 				name:      b.Name,
+				unit:      b.Units,
 				kind:      payload.Kind(f.Kind()),
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,
@@ -699,7 +731,9 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.TextPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			fields[b.Key] = field{name: b.Name, kind: payload.KindFloat, scale: b.Scale}
+			fields[b.Key] = field{
+				name: b.Name, unit: b.Units, kind: payload.KindFloat, scale: b.Scale,
+			}
 		}
 	default:
 		panic(errors.Newf("read: unknown payload variant %T", v))

@@ -11,6 +11,7 @@ package read
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -100,18 +102,21 @@ func DetachEach[T any](
 	return changed, nil
 }
 
-// CheckBound returns a validation error at the path of the first message of reads that
-// reads no fields, since a task cannot start with one. It reads each ICD through snap,
-// and skips a read of an ICD or a message that does not exist, which the check of the
-// read reports.
-func (r Resolver) CheckBound(
+// CheckStart returns a validation error when a task cannot start with reads: at the path
+// of the first message that reads no fields, or, naming the field, when a field has
+// another unit than the scale of its binding takes. It reads each ICD and scale through
+// snap, and skips a read of an ICD or a message that does not exist, which the check of
+// the read reports.
+func (r Resolver) CheckStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 ) error {
 	keys := lo.FilterMap(reads, func(rd Read, _ int) (icd.Key, bool) {
 		return rd.ICD, slices.ContainsFunc(rd.Messages, func(rm icd.ReadMessage) bool {
-			return len(rm.Bindings) == 0
+			return len(rm.Bindings) == 0 || slices.ContainsFunc(
+				rm.Bindings, func(b icd.ReadBinding) bool { return b.Scale != nil },
+			)
 		})
 	})
 	if len(keys) == 0 {
@@ -124,6 +129,7 @@ func (r Resolver) CheckBound(
 	if err != nil {
 		return err
 	}
+	var scaled []scale.Input
 	for _, rd := range reads {
 		ic, ok := icds[rd.ICD]
 		if !ok {
@@ -131,16 +137,35 @@ func (r Resolver) CheckBound(
 		}
 		for j, rm := range rd.Messages {
 			msg, ok := ic.Message(rm.Message)
-			if !ok || len(rm.Bindings) > 0 {
+			if !ok {
 				continue
 			}
-			return validate.PathedError(
-				unbound(msg),
-				slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
-			)
+			if len(rm.Bindings) == 0 {
+				return validate.PathedError(
+					unbound(msg),
+					slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
+				)
+			}
+			scaled = append(scaled, scaledInputs(msg, rm.Bindings)...)
 		}
 	}
-	return nil
+	return r.icds.Scales().CheckUnits(ctx, snap, scaled)
+}
+
+// scaledInputs returns the fields of msg that bindings bind with a scale.
+func scaledInputs(msg icd.Message, bindings []icd.ReadBinding) []scale.Input {
+	var inputs []scale.Input
+	fields := fieldsOf(msg.Payload)
+	for _, b := range bindings {
+		if f, ok := fields[b.Field]; ok && b.Scale != nil {
+			inputs = append(inputs, scale.Input{
+				Name:  fmt.Sprintf("field %s of message %q", f.name, msg.Name),
+				Unit:  f.unit,
+				Scale: *b.Scale,
+			})
+		}
+	}
+	return inputs
 }
 
 // unbound returns the validation error of a read of msg that binds no fields. It names

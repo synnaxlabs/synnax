@@ -34,13 +34,14 @@ type InlineInput struct {
 	Disable func()
 }
 
-// LiftInline returns a new record for each scale of list and points its input at it.
-// The caller creates the records. A record takes the name of the channel of its input,
-// read through snap, or task, the name of the task, for an input with none. A scale
-// that was not finished gives no value, so LiftInline disables its input, which keeps
-// raw readings out of a channel of scaled values, and logs it through ins. It skips a
-// scale whose input is not in inputs.
-func LiftInline(
+// LiftInline points each input of inputs that list scales at a new record, and returns
+// the write that creates the records, or nil when there are none. A record takes the
+// name of the channel of its input, read through snap, or task, the name of the task,
+// for an input with none. The write numbers a name that is taken. A scale that was not
+// finished gives no value, so LiftInline disables its input, which keeps raw readings
+// out of a channel of scaled values, and logs it through ins. It skips a scale whose
+// input is not in inputs.
+func (s *Service) LiftInline(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	ins alamos.Instrumentation,
@@ -48,7 +49,7 @@ func LiftInline(
 	task string,
 	list *InlineList,
 	inputs []InlineInput,
-) ([]Scale, error) {
+) (func(context.Context, gorp.Tx) error, error) {
 	if list == nil || len(list.Scales) == 0 {
 		return nil, nil
 	}
@@ -77,11 +78,16 @@ func LiftInline(
 			)
 			continue
 		}
-		s := Scale{Key: uuid.New(), Name: name, InputUnit: in.Unit, Curve: *old.Curve}
-		in.Use(s.Key)
-		scales = append(scales, s)
+		sc := Scale{Key: uuid.New(), Name: name, InputUnit: in.Unit, Curve: *old.Curve}
+		in.Use(sc.Key)
+		scales = append(scales, sc)
 	}
-	return scales, nil
+	if len(scales) == 0 {
+		return nil, nil
+	}
+	return func(ctx context.Context, tx gorp.Tx) error {
+		return s.NewWriter(tx).WithRenameIfTaken(true).CreateMany(ctx, scales)
+	}, nil
 }
 
 func channelNames(

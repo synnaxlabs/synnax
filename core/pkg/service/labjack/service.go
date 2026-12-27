@@ -27,6 +27,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -59,10 +60,15 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel checks that the channels of each legacy device still exist.
+	// Channel checks that the channels of each legacy device still exist, and gives the
+	// name of a channel to the record of a scale that a config held for it.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	alamos.Instrumentation
 }
 
@@ -75,6 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -84,7 +91,8 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
-	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -98,8 +106,10 @@ type Service struct {
 	// Write stores labjack_write task configuration records.
 	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores labjack_scan task configuration records.
-	Scan   *config.Service[ScanConfig, *ScanConfig]
-	closer xio.MultiCloser
+	Scan     *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // OpenService opens the LabJack service with the provided configuration. If error is
@@ -110,7 +120,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Devices, err = device.OpenService(ctx, hardware.Config{
@@ -157,21 +167,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.ReadMigration,
 				v3.ReadReconcileMigration,
+				v4.StageScalesMigration,
 				v4.NewReadMigration(func(tx gorp.Tx) v4.Models {
 					return s.models(tx)
 				}),
 				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 				readSamplesMigration,
 			},
-			SetEntryKey: (*ReadConfig).SetKey,
-			PatchEntry:  (*ReadConfig).Patch,
-			HashEntry:   (*ReadConfig).HashContent,
+			SetEntryKey:     (*ReadConfig).SetKey,
+			PatchEntry:      (*ReadConfig).Patch,
+			HashEntry:       (*ReadConfig).HashContent,
+			HashReferences:  s.hashRead,
+			CheckReferences: s.checkReadStart,
+			HashedTables:    scale.HashedTables(),
 			ResolveEntry: func(
 				ctx context.Context,
 				snap gorp.Snapshot,
-				_ string,
+				name string,
 				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
+				create, err := s.liftScales(ctx, snap, cfg.Instrumentation, name, c)
+				if err != nil {
+					return nil, err
+				}
 				model, _, err := s.modelOf(ctx, snap, c.Device)
 				if err != nil {
 					return nil, err
@@ -189,7 +207,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 						"by 1 when there are none",
 				)
 				v.Exec(func() error { return validateRanges(model, *c) })
-				return nil, v.Error()
+				return create, v.Error()
 			},
 			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {

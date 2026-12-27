@@ -406,7 +406,7 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
-	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil {
+	if err := s.reads.CheckStart(ctx, snap, s.readsOf(cfg)); err != nil {
 		return err
 	}
 	if s.readStart != nil {

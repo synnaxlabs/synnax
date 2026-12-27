@@ -19,29 +19,35 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// HashedTables returns the tables of the records that Hash reads.
+// HashedTables returns the tables of the records that Service.Hash reads.
 func HashedTables() []string { return []string{tableName} }
 
 // Hash writes to h the curve and the input unit of each scale with keys, read through
 // snap, so an edit to either changes the hash. The rest of a scale does not change what
-// a task writes. It returns query.ErrNotFound when a scale does not exist.
+// a task writes, so an edit to it does not. For a key that no scale has, it writes only
+// that the scale is absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	h *content.Hash,
-	keys []Key,
+	keys ...Key,
 ) error {
 	scales, err := s.byKey(ctx, snap, keys)
 	if err != nil {
 		return err
 	}
 	for _, key := range keys {
-		b, err := json.Marshal(scales[key].Curve, json.Deterministic(true))
+		sc, ok := scales[key]
+		h.Bool(ok)
+		if !ok {
+			continue
+		}
+		b, err := json.Marshal(sc.Curve, json.Deterministic(true))
 		if err != nil {
 			return err
 		}
 		h.Bytes(b)
-		h.String(scales[key].InputUnit)
+		h.String(sc.InputUnit)
 	}
 	return nil
 }
@@ -58,8 +64,8 @@ type Input struct {
 
 // CheckUnits returns an error wrapping validate.ErrValidation when an input of inputs
 // reads in another unit than its scale, read through snap, takes. An empty unit, and
-// text that is not the name of a unit, pass. It returns query.ErrNotFound when a scale
-// does not exist.
+// text that is not the name of a unit, pass. So does a scale that does not exist, which
+// the reference check of a write reports.
 func (s *Service) CheckUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -72,10 +78,9 @@ func (s *Service) CheckUnits(
 		return err
 	}
 	for _, in := range inputs {
-		sc := scales[in.Scale]
-		if differ(in.Unit, sc.InputUnit) {
+		if sc := scales[in.Scale]; differ(in.Unit, sc.InputUnit) {
 			return validate.Errorf(
-				"%s reads in %s, but scale %q takes %s",
+				"%s reads in %s, but its scale %q takes %s",
 				in.Name, in.Unit, sc.Name, sc.InputUnit,
 			)
 		}
@@ -104,6 +109,7 @@ func (s *Service) byKey(
 	var found []Scale
 	if err := s.NewRetrieve().
 		Where(MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
 		return nil, err

@@ -1354,6 +1354,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Scale:           l.Scale,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1463,6 +1464,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.OPCUA) {
 		return nil, err
 	}
@@ -1473,6 +1475,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1482,6 +1485,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
+		Scale:           l.Scale,
 	}); !ok(err, l.Logix) {
 		return nil, err
 	}
@@ -1492,6 +1496,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1501,6 +1506,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1830,6 +1837,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Sift.PositionMigration(),
+			l.LabJack.ScaleMigration(taskNames(l.Task)),
+			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),

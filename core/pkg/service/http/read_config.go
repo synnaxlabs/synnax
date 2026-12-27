@@ -281,7 +281,7 @@ func (r readResolver) checkReferences(
 	if err = r.writes.Check(ctx, snap, requests, icds, nil, nil); err != nil {
 		return err
 	}
-	if err = r.reads.CheckBound(ctx, snap, reads); err != nil {
+	if err = r.reads.CheckStart(ctx, snap, reads); err != nil {
 		return err
 	}
 	return checkReplies(cfg, icds)

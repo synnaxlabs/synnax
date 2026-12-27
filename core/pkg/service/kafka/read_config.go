@@ -111,7 +111,7 @@ func (r readResolver) checkReferences(
 	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the records of cfg each binding of a field that its

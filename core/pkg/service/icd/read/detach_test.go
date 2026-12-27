@@ -230,7 +230,7 @@ var _ = Describe("CheckBound", func() {
 
 	DescribeTable("Should pass reads that a task can start with",
 		func(ctx SpecContext, rs func() []read.Read) {
-			Expect(resolver.CheckBound(ctx, db, rs())).To(Succeed())
+			Expect(resolver.CheckStart(ctx, db, rs())).To(Succeed())
 		},
 		Entry("each message binds a field", func() []read.Read {
 			return reads(bound(ic.Messages[0]))
@@ -248,7 +248,7 @@ var _ = Describe("CheckBound", func() {
 	DescribeTable("Should return an error at the path of the first message that binds "+
 		"no fields, which names the message",
 		func(ctx SpecContext, m func() icd.Message, expected string) {
-			Expect(resolver.CheckBound(ctx, db, reads(
+			Expect(resolver.CheckStart(ctx, db, reads(
 				bound(ic.Messages[0]),
 				icd.ReadMessage{Message: m().Key},
 				icd.ReadMessage{Message: ic.Messages[0].Key},
