@@ -10,13 +10,13 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { impact } from "@/impact";
 import {
   NotFoundError,
   PlanChangedError,
   TooLargeError,
   ValidationError,
 } from "@/index";
-import type { impact } from "@/impact";
 import { log } from "@/log";
 import type { project } from "@/project";
 import { createTestClient } from "@/testutil";
