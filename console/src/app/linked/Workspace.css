@@ -58,6 +58,8 @@
     }
 }
 
+/* A Core that does not answer has no list, so the other Cores get its space. */
+.console-core-groups__content:has(> .console-core-waiting-group),
 .console-core-groups__content--closed {
     flex: 0 0 auto;
 }
@@ -109,5 +111,5 @@
     z-index: 10;
     border: 1px dashed var(--pluto-warning-z);
     border-radius: 1rem;
-    background: color-mix(in srgb, var(--pluto-gray-l0) 85%, transparent);
+    background: color-mix(in srgb, var(--pluto-gray-l0) 92%, transparent);
 }

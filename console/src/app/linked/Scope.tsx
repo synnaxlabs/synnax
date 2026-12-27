@@ -58,8 +58,10 @@ const nameStatus =
     const { key, name } = spec;
     let named = `${name} on ${on}`;
     if (name == null || name === "") named = on;
-    else if (name === "Connection") named = `Link to ${on}`;
-    return { ...spec, name: named, key: key == null ? undefined : `${core}:${key}` };
+    else if (name === "Connection" || name === on) named = `Link to ${on}`;
+    if (key == null || Session.Linked.isHome(core)) return { ...spec, name: named };
+    // At the end, because notifications find the kind of a status by its prefix.
+    return { ...spec, name: named, key: `${key}:${core}` };
   };
 
 const Published = ({ children }: PropsWithChildren): ReactElement => {

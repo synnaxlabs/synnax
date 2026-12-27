@@ -73,7 +73,10 @@ const paramsOf = (
   stored: StoredToken | undefined,
 ): Synnax.ConnParams | undefined => {
   const { username, password, oidc, token, lastLogin } = core;
-  const reach = Session.Core.reachParamsOf(core);
+  // With several Cores in one window, each error and refusal must name its Core. The
+  // parameters are held per identity, so a rename still keeps the connection.
+  const name = Session.Linked.ENABLED ? core.name : undefined;
+  const reach = { ...Session.Core.reachParamsOf(core), name };
   const params: SynnaxParams =
     oidc == null
       ? {

@@ -53,6 +53,7 @@ const reasonOf = (items: Haul.Item[], from: string, to: string): string => {
 export const ForeignDrag = (): ReactElement | null => {
   const key = Session.Linked.useKey();
   const drag = Haul.useForeignDrag();
+  const controls = Haul.useContext();
   const addStatus = Status.useAdder();
   if (drag?.scope == null) return null;
   const name = Session.Linked.nameOf(key);
@@ -65,6 +66,8 @@ export const ForeignDrag = (): ReactElement | null => {
   const handleDrop = (e: DragEvent) => {
     handleDragOver(e);
     addStatus({ variant: "warning", message, description });
+    // No target takes the drop, so nothing else ends the drag.
+    controls?.end({ x: e.screenX, y: e.screenY });
   };
   return (
     <Flex.Box

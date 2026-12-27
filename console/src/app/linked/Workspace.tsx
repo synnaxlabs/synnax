@@ -21,7 +21,7 @@ import { Group } from "@/app/linked/Groups";
 import { ForeignDrag, LostLink } from "@/app/linked/Notice";
 import { Ready, Scope } from "@/app/linked/Scope";
 import { Switcher } from "@/app/linked/Switcher";
-import { Waiting } from "@/app/linked/Waiting";
+import { Waiting, WaitingGroup } from "@/app/linked/Waiting";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Palette } from "@/app/palette";
@@ -152,7 +152,7 @@ const PanelParts = ({ core, menu, left }: PanelPartsProps): ReactElement => {
     palette: <Palette.Palette />,
     left: (
       <Group>
-        <Ready fallback={<Waiting name={core.name} />}>{left?.content}</Ready>
+        <Ready fallback={<WaitingGroup name={core.name} />}>{left?.content}</Ready>
       </Group>
     ),
     mosaic: <Panels />,
@@ -237,7 +237,7 @@ const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
   const active = Session.Linked.useActive() === core.key;
   const left = useLeftToolbar();
   const others = Session.Linked.CORES.filter(({ key }) => key !== core.key);
-  const waiting = <Waiting name={core.name} />;
+  const waiting = <WaitingGroup name={core.name} />;
   return (
     <Handlers core={core} menu={menu}>
       <Portal.In itemKey={partKey("window", core.key)}>
