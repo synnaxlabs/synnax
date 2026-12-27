@@ -85,8 +85,7 @@ func (p Placement) actions() []channel.Action {
 // Place gives each channel of places its new place in tx, and edits the texts and heals
 // the tombstones as Dispatch does for one channel. It reads and edits each text once,
 // however many channels it names. refused holds a validation error for each channel
-// that
-// cannot take its place. When it holds one, the caller must roll tx back.
+// that cannot take its place. When it holds one, the caller must roll tx back.
 func (s *Service) Place(
 	ctx context.Context,
 	tx gorp.Tx,
