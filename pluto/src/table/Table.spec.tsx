@@ -1479,10 +1479,19 @@ describe("Table", () => {
 
     it("should keep the selection when Delete leaves its cells", async () => {
       const c = await renderSelectable();
-      fireEvent.click(c.getByText("cell b2"));
+      fireEvent.click(c.getByText("cell a2"));
+      c.press("ArrowRight", SHIFT);
       c.press("Delete", { code: "Delete" });
       await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
-      c.expectSelected("b2");
+      c.expectSelected("a2", "b2");
+    });
+
+    it("should keep only the cells that are left when Delete removes some", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b4"));
+      fireEvent.click(c.getByText("2"), CTRL);
+      c.press("Delete", { code: "Delete" });
+      c.expectSelected("b4");
     });
 
     it("should select nothing once every cell is deleted", async () => {

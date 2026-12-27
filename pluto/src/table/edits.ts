@@ -62,14 +62,16 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
     const current = getCurrent();
     return current == null ? [] : layoutOf(current);
   };
-  // An edit that takes every selected cell away selects the one that is now in the
-  // place of the first, so the keys go on from there.
+  // A removal keeps the selected cells that are left. When none is, it selects the cell
+  // now at the place of their top left corner, so the keys go on from there.
   const dispatchRemoval = (actions: table.Action | table.Action[]): void => {
     const { touched } = coverageOf(layout(), selected);
     dispatch(actions);
+    const kept = new Set(cells().map(({ key }) => key));
+    const left = selected.filter((key) => kept.has(key));
+    if (touched.rows.length === 0 || left.length === selected.length) return;
+    if (left.length > 0) return onSelect(left);
     const rows = layout();
-    const isGone = coverageOf(rows, selected).touched.rows.length === 0;
-    if (touched.rows.length === 0 || !isGone) return;
     const row = rows.at(Math.min(touched.rows[0], rows.length - 1));
     const cell = row?.cells.at(Math.min(touched.columns[0], row.cells.length - 1));
     onSelect(cell == null ? [] : [cell]);

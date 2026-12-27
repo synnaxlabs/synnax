@@ -40,8 +40,9 @@ These keys work while a person edits the table.
 - Enter or F2 edits the text of the selected cell. In the text, Enter commits and goes
   down, Shift+Enter goes up, Tab goes right, and Escape brings the old text back.
 - Escape clears the selection, as on a schematic.
-- A delete that takes every selected cell away selects the one that is now in the place
-  of the first, so the keys go on from there.
+- A delete keeps the selected cells that are left. When none is, it selects the cell now
+  at the place of their top left corner, or the nearest one at the end of the table, so
+  the keys go on from there.
 
 ## Cell types and the menu
 
