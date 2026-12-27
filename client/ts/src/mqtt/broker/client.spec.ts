@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -19,6 +19,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -255,7 +256,7 @@ describe("MQTT broker", async () => {
     it("should set and clear the password in both sessions", async () => {
       const b = await create();
       const password = await client.secrets.create({
-        name: "MQTT password",
+        name: `MQTT password ${id.create()}`,
         source: "stored",
         value: "broker-password",
       });
@@ -416,6 +417,13 @@ describe("MQTT broker", async () => {
         key,
         id: mqtt.broker.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a broker into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.mqtt.brokers, key });
     });
   });
 });

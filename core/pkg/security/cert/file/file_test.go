@@ -55,14 +55,14 @@ var _ = Describe("File", func() {
 	var fs xfs.FS
 	BeforeEach(func() { fs = xfs.NewMem() })
 
-	It("Should serve the certificate from disk", func() {
+	It("Should serve the certificate from disk, and the CA after it", func() {
 		testutil.GenerateCerts(fs)
 		src := MustSucceed(file.NewSource(fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
 		))
 		c := MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{}))
-		Expect(c.Certificate).To(HaveLen(1))
+		Expect(c.Certificate).To(HaveLen(2))
 	})
 
 	It("Should serve a certificate after a byte order mark", func() {

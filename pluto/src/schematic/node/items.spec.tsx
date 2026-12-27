@@ -76,6 +76,7 @@ describe("Schematic.Node.itemsOf", () => {
       },
       renderContext: canvasTest.record(),
       telemFactories: [],
+      controlled: true,
     });
     const create = async (name: string): Promise<channel.Key> => {
       const { key } = await client.channels.create({

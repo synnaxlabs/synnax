@@ -185,7 +185,6 @@ class CustomSymbols(ConsoleCase):
         custom_symbol_config = CustomSymbol(
             label="Actuator Test",
             symbol_name=self.actuator_symbol_name,
-            group_name=self.test_group_name,
             command_channel=self.cmd_channel_name,
         )
         created_symbol = schematic.create_symbol(custom_symbol_config)

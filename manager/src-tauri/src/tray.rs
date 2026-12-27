@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, include_image};
 
 use crate::panel::Panel;
 use crate::snapshot::{Condition, Snapshot};
+use crate::watch::Watcher;
 
 const ID: &str = "core";
 
@@ -40,7 +41,7 @@ impl Frame {
             Condition::Running if snapshot.full_disk().is_some() || snapshot.is_setup_left() => {
                 Self::Problem
             }
-            Condition::Running if snapshot.latest.is_some() => Self::Update,
+            Condition::Running if snapshot.offer().is_some() => Self::Update,
             Condition::Running => Self::Plain,
             Condition::Starting | Condition::Stopping | Condition::Updating => Self::Busy(step % 3),
             Condition::Held | Condition::Stopped => Self::Stopped,
@@ -126,7 +127,7 @@ fn tooltip(snapshot: &Snapshot) -> String {
     if snapshot.is_setup_left() {
         return format!("Synnax Core: {title}, and one step of the setup is left");
     }
-    match snapshot.latest {
+    match snapshot.offer() {
         Some(version) if snapshot.condition == Condition::Running => {
             format!("Synnax Core: {title}, and version {version} is out")
         }
@@ -151,6 +152,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
                 if crate::webview::is_missing(app) {
                     return crate::webview::explain(app);
                 }
+                app.state::<Watcher>().check_firewall();
                 app.state::<Panel>().toggle(rect);
             }
         })
@@ -272,6 +274,36 @@ mod tests {
             let mut snapshot = Snapshot::new(condition);
             assert_ne!(Frame::of(&snapshot, 0), Frame::Update);
             snapshot.latest = "0.64.0".parse().ok();
+            assert_eq!(Frame::of(&snapshot, 0), frame);
+            assert_eq!(tooltip(&snapshot), words);
+        }
+    }
+
+    #[test]
+    fn shows_no_release_that_the_core_refuses() {
+        for (refused, latest, frame, words) in [
+            (
+                Some("0.64.0"),
+                "0.64.0",
+                Frame::Plain,
+                "Synnax Core: Running",
+            ),
+            (
+                Some("0.64.0"),
+                "0.65.0",
+                Frame::Update,
+                "Synnax Core: Running, and version 0.65.0 is out",
+            ),
+            (
+                None,
+                "0.64.0",
+                Frame::Update,
+                "Synnax Core: Running, and version 0.64.0 is out",
+            ),
+        ] {
+            let mut snapshot = Snapshot::new(Condition::Running);
+            snapshot.latest = latest.parse().ok();
+            snapshot.refused = refused.and_then(|refused| refused.parse().ok());
             assert_eq!(Frame::of(&snapshot, 0), frame);
             assert_eq!(tooltip(&snapshot), words);
         }

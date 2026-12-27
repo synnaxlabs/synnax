@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Schematic } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
@@ -18,23 +17,12 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Schematic />;
 
-const toList = (key: channel.Key | undefined): channel.Key[] =>
-  key == null || key === 0 ? [] : [key];
-
-/** The channels that a node writes commands to. */
-const controlsOf = (config: schematic.NodeConfig): channel.Key[] => {
-  if (config.variant !== "symbol")
-    return "commandChannel" in config ? toList(config.commandChannel) : [];
-  const states = config.states.flatMap(({ source }) =>
-    source?.type === "channel" ? toList(source.command) : [],
-  );
-  return [...states, ...config.commands.map((c) => c.channel)];
-};
-
 /** What the schematic drives sets it apart from one that only shows values. */
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const { nodes, project } = Schematic.use({ key: resourceKey });
-  const controls = nodes.flatMap(({ config }) => controlsOf(config));
+  const controls = nodes
+    .flatMap(({ config }) => Schematic.Node.commandChannelsOf(config))
+    .filter(primitive.isNonZero);
   const reads = nodes.flatMap(({ config }) => Schematic.Node.channelsOf(config));
   return (
     <Search.Fields

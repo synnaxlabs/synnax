@@ -36,6 +36,7 @@ const TAB = {
   restore: async ({ client, resource }) => {
     await client.icds.create(
       query.requireCorpse(client.icds.watch(resource.key).getCached()),
+      { renameIfTaken: true },
     );
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.

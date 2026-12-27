@@ -284,6 +284,7 @@ var _ = Describe("Authority Analyzer", func() {
 			specCtx SpecContext,
 		) {
 			analyze := func(entry string) (ir.Authorities, *diagnostics.Diagnostics) {
+				GinkgoHelper()
 				ctx := acontext.NewRoot(
 					specCtx,
 					MustSucceed(parser.Parse("authority ("+entry+" 100)\nvalve := 5")),

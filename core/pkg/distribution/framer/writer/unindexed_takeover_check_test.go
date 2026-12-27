@@ -92,7 +92,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 		var fr frame.Frame
 		stamped := make(set.Set[channel.Key])
 		for _, key := range keys {
-			if clock := w.Clocks[key]; !stamped.Contains(clock) {
+			if clock := w.Clocks()[key]; !stamped.Contains(clock) {
 				stamped.Add(clock)
 				fr = fr.Append(clock, telem.NewSeriesSecondsTSV(telem.TimeStamp(at)))
 			}

@@ -164,7 +164,7 @@ class TestRackClient:
         """Should raise a validation error if tasks are attached to the rack"""
         rack = client.racks.create(name="test")
         client.tasks.create(
-            name="test",
+            name=f"test {uuid4()}",
             rack=rack.key,
             type="pagerduty_alert",
             config={"routing_key": str(create_routing_key())},

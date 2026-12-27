@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -568,7 +569,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := &task.Task{
 				Type:   testType,
 				Rack:   new(testRack.Key),
-				Name:   "Test Task",
+				Name:   "Test Task " + uuid.New().String(),
 				Config: config,
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
@@ -634,7 +635,7 @@ var _ = Describe("Task", Ordered, func() {
 					t := &task.Task{
 						Type:   "labjack_read",
 						Rack:   new(testRack.Key),
-						Name:   "LabJack Read",
+						Name:   "LabJack Read " + uuid.New().String(),
 						Config: config,
 					}
 					Expect(w.Create(ctx, t)).To(Succeed())
@@ -1679,7 +1680,11 @@ var _ = Describe("Task", Ordered, func() {
 		It("Should resume strictly past the key", func(ctx SpecContext) {
 			keys := make([]task.Key, 3)
 			for i := range keys {
-				t := &task.Task{Type: testType, Rack: new(testRack.Key), Name: "Paged"}
+				t := &task.Task{
+					Type: testType,
+					Rack: new(testRack.Key),
+					Name: fmt.Sprintf("Paged %d", i),
+				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				keys[i] = t.Key
 			}
@@ -2141,7 +2146,7 @@ var _ = Describe("Task", Ordered, func() {
 				t := &task.Task{
 					Type: testType,
 					Rack: new(r.Key),
-					Name: "Test Task",
+					Name: "Suspect Task",
 					Status: &task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task is running",
@@ -2163,7 +2168,7 @@ var _ = Describe("Task", Ordered, func() {
 						Exec(ctx, db)).To(Succeed())
 					g.Expect(taskStatus.Message).To(Equal("Task stopped responding"))
 					g.Expect(taskStatus.Variant).To(Equal(status.VariantWarning))
-					g.Expect(taskStatus.Name).To(Equal("Test Task"))
+					g.Expect(taskStatus.Name).To(Equal("Suspect Task"))
 					g.Expect(taskStatus.Description).To(Equal(
 						"The Core lost contact with the Driver on suspect rack " +
 							"while the task was running.",
@@ -2317,7 +2322,7 @@ var _ = Describe("Task", Ordered, func() {
 				frozenNow.Store(int64(now))
 				DeferCleanup(func() { frozenNow.Store(0) })
 				r := rack.Rack{Name: "reported rack"}
-				t := &task.Task{Type: testType, Name: "Reported Task"}
+				t := &task.Task{Type: testType, Name: "Task Reported Late"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := rackService.NewWriter(tx).Create(ctx, &r); err != nil {
 						return err
@@ -2636,9 +2641,9 @@ var _ = Describe("SyncConfigs", func() {
 		defer func() { Expect(svc.Close()).To(Succeed()) }()
 		f(svc, watched)
 	}
-	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+	createTask := func(ctx context.Context, t task.Task) task.Task {
 		GinkgoHelper()
-		t := task.Task{Type: watchedType, Name: name, Config: cfg}
+		t.Type = watchedType
 		start(
 			ctx,
 			func(svc *task.Service, _ *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
@@ -2648,6 +2653,10 @@ var _ = Describe("SyncConfigs", func() {
 			},
 		)
 		return t
+	}
+	create := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+		GinkgoHelper()
+		return createTask(ctx, task.Task{Name: "Watched", Config: cfg})
 	}
 	sync := func(ctx context.Context) {
 		GinkgoHelper()
@@ -2703,7 +2712,7 @@ var _ = Describe("SyncConfigs", func() {
 
 	It("Should store the current config hash of each task", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		row := t
 		row.Config, row.Status, row.ConfigHash = nil, nil, "stale"
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&row).Exec(ctx, db)).
@@ -2718,7 +2727,7 @@ var _ = Describe("SyncConfigs", func() {
 		"record, and report the task in a status with no owner", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		before, _ := stored(ctx, t.Key)
 		Expect(before).To(HaveLen(1))
@@ -2743,14 +2752,25 @@ var _ = Describe("SyncConfigs", func() {
 			description string,
 		) {
 			setStatus(ctx, db, stat, device, detachMessage)
-			create(
-				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: db}),
 			)
+			stand3, stand4 := project.Project{Name: "stand_3"},
+				project.Project{Name: "stand_4"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := projects.NewWriter(tx)
+				return errors.Combine(w.Create(ctx, &stand3), w.Create(ctx, &stand4))
+			})).To(Succeed())
+			createTask(ctx, task.Task{
+				Name:    "Pump",
+				Project: &stand3.Key,
+				Config:  msgpack.EncodedJSON{"device": device, "targets": targets},
+			})
 			cfg := msgpack.EncodedJSON{"device": device}
 			if repaired {
 				cfg["targets"] = targets
 			}
-			create(ctx, other, cfg)
+			createTask(ctx, task.Task{Name: other, Project: &stand4.Key, Config: cfg})
 			sync(ctx)
 			Expect(reports(ctx)).To(HaveLen(reported))
 			Expect(reports(ctx)).To(HaveEach(SatisfyAll(
@@ -2785,7 +2805,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		sync(ctx)
 		before, own := reports(ctx), taskStatus(ctx, t)
@@ -2799,7 +2819,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, "a")
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		own := taskStatus(ctx, t)
 		sync(ctx)
@@ -2813,7 +2833,7 @@ var _ = Describe("SyncConfigs", func() {
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		setStatus(ctx, db, stat, device, brokenMessage)
 		Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		sync(ctx)
@@ -2942,7 +2962,7 @@ var _ = Describe("MatchICDs", func() {
 		svc := openService(ctx, config.NewHolders())
 		createICD := func() icd.Key {
 			GinkgoHelper()
-			ic := icd.ICD{Name: "Plant"}
+			ic := icd.ICD{Name: "Plant " + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
@@ -2953,7 +2973,7 @@ var _ = Describe("MatchICDs", func() {
 			t := task.Task{
 				Type: kafka.WriteTaskType,
 				Rack: r,
-				Name: "Setpoints",
+				Name: "Setpoints " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"targets": []any{
 					map[string]any{"key": "plant", "icd": ic.String()},
 				}},
@@ -3002,7 +3022,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			Key:    key,
 			Type:   testType,
 			Rack:   new(testRack.Key),
-			Name:   "Concurrent",
+			Name:   "Concurrent " + key.String(),
 			Config: msgpack.EncodedJSON{"routing_key": routingKey(i)},
 		}
 	}

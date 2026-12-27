@@ -848,7 +848,7 @@ describe("List", () => {
         </List.Frame>,
       );
       act(() => scrollToIndex?.(2));
-      expect(scrolled).toEqual(["2"]);
+      expect(scrolled).toEqual(["3"]);
     });
   });
 

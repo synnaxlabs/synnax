@@ -371,10 +371,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics_3", 9: "pt"}),
 			))
-			to, ok := rename.Rename("Metrics")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("Metrics"))
 			Expect(to).To(Equal("Metrics_3"))
-			_, ok = rename.Rename("pt")
+			_, ok := rename.Rename("pt")
 			Expect(ok).To(BeFalse())
 		})
 
@@ -397,11 +396,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "cafe_2", 7: "café"}),
 			))
-			to, ok := rename.Rename("cafe\u0301")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("cafe\u0301"))
 			Expect(to).To(Equal("cafe_2"))
-			to, ok = rename.Rename("café")
-			Expect(ok).To(BeTrue())
+			to = MustBeOK(rename.Rename("café"))
 			Expect(to).To(Equal("café"))
 		})
 

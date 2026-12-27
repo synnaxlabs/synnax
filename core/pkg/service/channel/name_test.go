@@ -56,19 +56,6 @@ var _ = Describe("Unique names", Ordered, func() {
 	virtual := func(name string) channel.Channel {
 		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 	}
-	// storeName writes name to the channel with key k past the writer, as a Core that
-	// ran with the old flag could store a duplicate.
-	storeName := func(ctx SpecContext, k channel.Key, name string) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
-			To(Succeed())
-	}
 	createAgain := func(ctx SpecContext, ch *channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, ch, channel.RetrieveIfNameExists())
@@ -453,8 +440,8 @@ var _ = Describe("Unique names", Ordered, func() {
 		a, b := virtual(UniqueChannelName()), virtual(UniqueChannelName())
 		Expect(create(ctx, &a)).To(Succeed())
 		Expect(create(ctx, &b)).To(Succeed())
-		storeName(ctx, a.Key(), "dup_flag")
-		storeName(ctx, b.Key(), "dup_flag")
+		storeName(ctx, db, svc, a.Key(), "dup_flag")
+		storeName(ctx, db, svc, b.Key(), "dup_flag")
 		Expect(move(ctx, b.Key(), &folder.Key)).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag_2")).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag")).To(Succeed())

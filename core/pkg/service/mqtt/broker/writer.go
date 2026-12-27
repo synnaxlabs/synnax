@@ -16,13 +16,18 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
+
+// Integration is the name that a rack lists in its integrations when it runs MQTT.
+const Integration = "mqtt"
 
 // Writer creates, updates, and deletes MQTT brokers in the transaction given to
 // Service.NewWriter.
@@ -49,10 +54,20 @@ func (w Writer) prepare(ctx context.Context, b Broker) error {
 	if err := b.ValidateWrite(); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, b); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		b.Rack,
+		Integration,
+	); err != nil {
 		return err
 	}
-	return w.checkClientCertificate(ctx, b)
+	t, ok := b.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 func (w Writer) setStatus(ctx context.Context, b Broker) error {

@@ -41,15 +41,3 @@ func (e *Entry) Patch(c patch.Cursor) error {
 
 // PatchKey returns the key that paths name the value by in a list.
 func (e *Entry) PatchKey() string { return e.Key }
-
-// Patch applies the path action at c, which is not done, to the value.
-func (e *Enumeration) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "name":
-		return patch.Value(&e.Name, c.Next())
-	case "entries":
-		return patch.List(&e.Entries, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}

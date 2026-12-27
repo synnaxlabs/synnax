@@ -31,7 +31,7 @@ func (s *Service) Cumulative(
 	outputs channel.Keys,
 ) (set.Set[channel.Key], error) {
 	var (
-		analyzer = s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
+		analyzer = s.newAnalyzer(snap, resolver.ByReader(s.channels, snap), nil)
 		visited  = set.New(outputs...)
 		found    channel.Keys
 		readers  = make(map[channel.Key]channel.Keys)
@@ -43,7 +43,7 @@ func (s *Service) Cumulative(
 		}
 		next = nil
 		for key, c := range calcs {
-			result, err := analyze(ctx, analyzer, c)
+			result, err := s.analyze(ctx, snap, analyzer, c)
 			if err != nil {
 				return nil, err
 			}

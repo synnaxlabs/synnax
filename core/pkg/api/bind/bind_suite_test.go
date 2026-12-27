@@ -20,6 +20,7 @@ import (
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
+	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -57,6 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			apicertificate.OwnedTables()...,
 		),
 		OwnedPlaces: apipanel.OwnedPlaces(),
+		Carriers:    apiproject.Carriers(),
 		Mirrors:     channel.MirrorTables(),
 		Compound:    apicalculation.CompoundTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),

@@ -11,6 +11,7 @@ package metrics_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
@@ -190,11 +192,60 @@ var _ = Describe("Folder after a user change", func() {
 				HaveField("Message", "Renamed channel"),
 				HaveField(
 					"Description",
-					ContainSubstring(`renamed channel "Metrics" to "Metrics_2"`),
+					ContainSubstring("The Core needs the name Metrics for its metrics "+
+						"folder, so the channel Metrics is now Metrics_2."),
 				),
 			)))
 		},
 	)
+
+	It("Should open when projects made after a rename of the folder hold the name "+
+		"Metrics", func(ctx SpecContext) {
+		f := folder(ctx)
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		stand3 := project.Project{Key: uuid.New(), Name: "Stand 3"}
+		stand4 := project.Project{Key: uuid.New(), Name: "Stand 4"}
+		held := group.Group{
+			Name:   "Metrics",
+			Scope:  resource.TypeChannel,
+			Parent: new(stand3.ResourceID()),
+		}
+		ch := channel.Channel{
+			Name:     "Metrics",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Project:  &stand4.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := gorp.WrapWriter[project.Key, *project.Project](tx)
+			if err := w.Set(ctx, &stand3, &stand4); err != nil {
+				return err
+			}
+			gw := groups.NewWriter(tx)
+			if err := gw.Rename(ctx, f.Key, "Host metrics"); err != nil {
+				return err
+			}
+			if err := gw.Create(ctx, &held); err != nil {
+				return err
+			}
+			return channels.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+		Expect(topLevel(ctx)).To(HaveLen(1))
+		var g group.Group
+		Expect(groups.NewRetrieve().
+			Where(group.MatchKeys(held.Key)).
+			Entry(&g).
+			Exec(ctx, db)).To(Succeed())
+		Expect(g.Name).To(Equal("Metrics_2"))
+		Expect(g.Parent).To(HaveValue(Equal(stand3.ResourceID())))
+		Expect(channels.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		Expect(ch.Name).To(Equal("Metrics_2"))
+		Expect(ch.Project).To(HaveValue(Equal(stand4.Key)))
+	})
 
 	It("Should store no key of the folder", func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

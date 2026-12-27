@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -115,7 +116,7 @@ func DescribeService[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]](
 			sp.svc = open(ctx, sp.s)
 			sp.ic = icd.ICD{Name: "Pump"}
 			gomega.Expect(sp.s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return sp.s.ICD.NewWriter(tx).Create(ctx, &sp.ic)
+				return icdtestutil.Create(ctx, tx, sp.s.ICD, &sp.ic)
 			})).To(gomega.Succeed())
 		})
 		sp.itStores()

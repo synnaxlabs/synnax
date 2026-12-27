@@ -27,6 +27,7 @@ const createStreamedClient = async (send: Mock) => {
       file: new HTTPClient({ endpoint, codec: binary.JSON_CODEC }),
       retrieveChannels: async () => [],
       retrieveTopLevel: async () => [],
+      lookUpProject: async () => "",
     }),
     unary,
     labels: new label.Client({ unary, cache }),

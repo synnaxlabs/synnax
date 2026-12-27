@@ -122,8 +122,7 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 		f := MustSucceed(image.Open(log.Name(2), os.O_RDWR))
 		b := make([]byte, MustSucceed(f.Stat()).Size())
 		MustSucceed(f.ReadAt(b, 0))
-		logDB, ok := log.HeaderDB(b)
-		Expect(ok).To(BeTrue())
+		logDB := MustBeOK(log.HeaderDB(b))
 		var entryOffsets []int64
 		for off := int64(log.FramesStart); off < int64(len(b)); {
 			fr, err := log.DecodeFrame(b[off:], logDB, 2, uint64(off))

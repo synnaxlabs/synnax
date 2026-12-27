@@ -10,6 +10,8 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -340,6 +343,44 @@ var _ = Describe("Built-in channels", func() {
 			),
 		)
 
+		It("Should rename a folder of the name at the top of each project", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			// The projects do not exist, so the spec stores each folder with no check.
+			store := func(p uuid.UUID, name string) group.Key {
+				GinkgoHelper()
+				g := group.Group{
+					Key:   uuid.New(),
+					Name:  name,
+					Scope: resource.TypeChannel,
+					Parent: &resource.ID{
+						Type: resource.TypeProject, Key: p.String(),
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+				})).To(Succeed())
+				return g.Key
+			}
+			stand3, stand4 := uuid.New(), uuid.New()
+			first, second := store(stand3, ch.Name), store(stand4, ch.Name)
+			store(stand4, ch.Name+"_2")
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(retrieveFolder(ctx, first).Name).To(Equal(ch.Name + "_2"))
+			Expect(retrieveFolder(ctx, second).Name).To(Equal(ch.Name + "_3"))
+			var warnings []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](ch.Name+"_2", ch.Name+"_3")).
+				Entries(&warnings).
+				Exec(ctx, db)).To(Succeed())
+			Expect(warnings).To(ConsistOf(
+				HaveField("Name", ch.Name+"_2"),
+				HaveField("Name", ch.Name+"_3"),
+			))
+		})
+
 		It("Should leave a folder of the name inside another folder", func(
 			ctx SpecContext,
 		) {
@@ -353,6 +394,110 @@ var _ = Describe("Built-in channels", func() {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
 		})
+	})
+
+	Describe("A name that a project holds", func() {
+		var stand3, stand4 project.Project
+		BeforeEach(func(ctx SpecContext) {
+			stand3 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+			stand4 = project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+			MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+			for _, p := range []*project.Project{&stand3, &stand4} {
+				Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, p)).
+					To(Succeed())
+			}
+		})
+		// hold creates a channel named name at the top of stand3, a folder of that name
+		// at the top of stand4, and a channel of the first suffix in stand4.
+		hold := func(ctx SpecContext, name string) (channel.Channel, group.Group) {
+			GinkgoHelper()
+			ch := command()
+			ch.Name, ch.Project = name, &stand3.Key
+			create(ctx, &ch)
+			g := group.Group{
+				Name:   name,
+				Scope:  resource.TypeChannel,
+				Parent: new(stand4.ResourceID()),
+			}
+			createFolder(ctx, &g)
+			taken := command()
+			taken.Name, taken.Project = name+"_2", &stand4.Key
+			create(ctx, &taken)
+			return ch, g
+		}
+		expectRenamed := func(
+			ctx SpecContext,
+			ch channel.Channel,
+			g group.Group,
+			need string,
+		) {
+			GinkgoHelper()
+			var moved channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&moved).
+				Exec(ctx, db)).To(Succeed())
+			Expect(moved.Name).To(Equal(ch.Name + "_2"))
+			Expect(moved.Project).To(HaveValue(Equal(stand3.Key)))
+			var folder group.Group
+			Expect(groupSvc.NewRetrieve().
+				Where(group.MatchKeys(g.Key)).
+				Entry(&folder).
+				Exec(ctx, db)).To(Succeed())
+			Expect(folder.Name).To(Equal(g.Name + "_3"))
+			Expect(folder.Parent).To(HaveValue(Equal(stand4.ResourceID())))
+			var warnings []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](ch.Name+"_2", ch.Name+"_3")).
+				Entries(&warnings).
+				Exec(ctx, db)).To(Succeed())
+			because := ContainSubstring(
+				"The Core needs the name " + ch.Name + " for " + need + ",",
+			)
+			Expect(warnings).To(ConsistOf(
+				And(
+					HaveField("Name", ch.Name+"_2"),
+					HaveField("Message", "Renamed channel"),
+					HaveField("Description", because),
+				),
+				And(
+					HaveField("Name", ch.Name+"_3"),
+					HaveField("Message", "Renamed folder"),
+					HaveField("Description", because),
+				),
+			))
+		}
+
+		It("Should give a new built-in channel the name and rename each holder in its "+
+			"project", func(ctx SpecContext) {
+			ch := command()
+			held, folder := hold(ctx, ch.Name)
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(ch.Key()).ToNot(Equal(held.Key()))
+			Expect(ch.Project).To(BeNil())
+			expectRenamed(ctx, held, folder, "a built-in channel")
+		})
+
+		It("Should free the name for another need", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			held, folder := hold(ctx, name)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Vacate(ctx, name, "its metrics folder")
+			})).To(Succeed())
+			expectRenamed(ctx, held, folder, "its metrics folder")
+			createFolder(ctx, &group.Group{Name: name, Scope: resource.TypeChannel})
+		})
+	})
+
+	It("Should refuse to free a name that a built-in channel holds", func(
+		ctx SpecContext,
+	) {
+		ch := command()
+		Expect(declare(ctx, &ch)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Vacate(ctx, ch.Name, "its metrics folder")
+		})).To(MatchError(`built-in channel "` + ch.Name + `" holds the name`))
+		Expect(retrieve(ctx, ch.Name)).To(HaveLen(1))
 	})
 
 	It("Should let a renamed user channel be deleted", func(ctx SpecContext) {

@@ -19,12 +19,13 @@ import {
   type Where,
 } from "@/color/types.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Named, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Named, Where, "groups" | "grouped" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Named,
@@ -59,6 +60,8 @@ const inputsShape = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the named colors in a palette, or in no palette when false. */
   grouped: z.boolean().exactOptional(),
+  /** projects matches the named colors in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -91,11 +94,20 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...options,
     })
     .transform((input) =>
-      filter.split(input, ["and", "or", "not", "key", "name", "groups", "grouped"]),
+      filter.split(input, [
+        "and",
+        "or",
+        "not",
+        "key",
+        "name",
+        "groups",
+        "grouped",
+        "projects",
+      ]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "group"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "group", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Named): Cursor => ({ key: record.key }),

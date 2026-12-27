@@ -17,7 +17,7 @@ use std::time::Duration;
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Answer, Content, Input, Refusal, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, on_or_off, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
@@ -131,6 +131,13 @@ fn line(change: Change, held: bool) -> String {
         Change::Stop => "stop".to_owned(),
         Change::Restart => "restart".to_owned(),
         Change::SetPort { port } => format!("set port {port}"),
+        Change::SetEncryption { on } => format!("set encryption {}", on_or_off(on)),
+        Change::SetOtherComputers { on } => {
+            format!("set other-computers {}", on_or_off(on))
+        }
+        Change::SetConsoleUpdates { on } => {
+            format!("set console-updates {}", on_or_off(on))
+        }
         Change::Log => "log".to_owned(),
         Change::SupportFile => "support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -141,6 +148,7 @@ fn line(change: Change, held: bool) -> String {
         }
         Change::ResumeUpdate => "update-resume".to_owned(),
         Change::CancelUpdate => "update-cancel".to_owned(),
+        Change::RetryUpdate => "update-retry".to_owned(),
         Change::GoBack => "undo".to_owned(),
         Change::Setup => "setup".to_owned(),
         Change::Uninstall => "uninstall".to_owned(),
@@ -159,8 +167,12 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::Stop
         | Change::Restart
         | Change::SetPort { .. }
+        | Change::SetEncryption { .. }
+        | Change::SetOtherComputers { .. }
+        | Change::SetConsoleUpdates { .. }
         | Change::Log
         | Change::SupportFile
+        | Change::RetryUpdate
         | Change::Setup
         | Change::Uninstall => Some(ANSWER_TIMEOUT),
         Change::Update { .. }
@@ -218,6 +230,11 @@ pub fn is_file_vault_on() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// The firewall of macOS needs no rule for a signed program.
+pub fn is_firewall_open() -> Option<bool> {
+    None
+}
+
 /// Opens an address or a file in the program that the user has for it.
 pub fn show(target: &OsStr) -> std::io::Result<()> {
     let status = Command::new("/usr/bin/open").arg(target).status()?;
@@ -236,6 +253,7 @@ mod tests {
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["macos"];
+        assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["socket"], SOCKET);
         assert_eq!(contract["right"], RIGHT);
         let mut lines: Vec<_> = changes()

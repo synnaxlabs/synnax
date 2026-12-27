@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 import synnax.channel.payload as channel
 from freighter import FileTransport
+from synnax import project as project_
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import UnexpectedError
 from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
@@ -59,6 +60,7 @@ class Reader:
         *,
         reduction: Reduction | None = None,
         untimed: bool = False,
+        project: project_.Lookup | None = None,
     ) -> Frame:
         """Reads every sample the given channels hold within tr.
 
@@ -70,10 +72,12 @@ class Reader:
             keeping every sample.
         :param untimed: reads the samples with no time, as a caller that returns one
             bare series needs them.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         :returns: the samples as a frame.
         """
         adapter = ReadFrameAdapter(
-            self._retriever,
+            self._retriever.in_project(project),
             reduction=reduction,
         )
         adapter.update(channels)
@@ -99,6 +103,7 @@ class Reader:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into a CSV file.
 
@@ -116,8 +121,10 @@ class Reader:
         :param dest: the path of the CSV file to write. It must end in .csv.
         :param reduction: keeps every factor-th sample of each channel. Defaults to
             keeping every sample.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         """
-        self._read_file(tr, channels, dest, reduction)
+        self._read_file(tr, channels, dest, reduction, project)
 
     def read_tdms(
         self,
@@ -126,6 +133,7 @@ class Reader:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """Reads every sample the given channels hold within tr into an NI TDMS file.
 
@@ -141,8 +149,10 @@ class Reader:
         :param dest: the path of the TDMS file to write. It must end in .tdms.
         :param reduction: keeps every factor-th sample of each channel. Defaults to
             keeping every sample.
+        :param project: the project to read each channel name in, by key or by name.
+            Without it, a name that several projects hold fails.
         """
-        self._read_file(tr, channels, dest, reduction)
+        self._read_file(tr, channels, dest, reduction, project)
 
     def _read_file(
         self,
@@ -150,8 +160,9 @@ class Reader:
         channels: channel.Params,
         dest: FilePath,
         reduction: StrideReduction | None,
+        project: project_.Lookup | None,
     ) -> None:
-        adapter = ReadFrameAdapter(self._retriever)
+        adapter = ReadFrameAdapter(self._retriever.in_project(project))
         adapter.update(channels)
         req = _Request(
             keys=adapter.keys,

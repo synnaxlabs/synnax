@@ -54,6 +54,18 @@ pub enum Change {
     SetPort {
         port: u16,
     },
+    /// Makes other computers use TLS, or ends that.
+    SetEncryption {
+        on: bool,
+    },
+    /// Lets other computers connect, through Windows Firewall too, or ends that.
+    SetOtherComputers {
+        on: bool,
+    },
+    /// Lets the Console update the Core, or ends that.
+    SetConsoleUpdates {
+        on: bool,
+    },
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.
@@ -68,6 +80,8 @@ pub enum Change {
     /// Installs the update that waits now.
     ResumeUpdate,
     CancelUpdate,
+    /// Lets the Core install the version that failed again.
+    RetryUpdate,
     /// Undoes the last update.
     GoBack,
     /// Sets the first password. The password itself is never a part of a change, because
@@ -111,6 +125,10 @@ pub struct Snapshot {
     /// The last update, as the updater wrote it. None when the pages need not show it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<Value>,
+    /// The version that the Core refuses until an administrator allows it again, also
+    /// once the person dismissed the update that failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Version>,
     /// The newest release, when it is newer than the Core.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latest: Option<Version>,
@@ -120,6 +138,10 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub icon_hidden: bool,
+    /// Whether Windows Firewall has the rules of the Core, which let in other computers.
+    /// None on macOS, and when Windows does not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_open: Option<bool>,
     /// Whether FileVault holds the start of this Mac until a person logs in.
     pub file_vault: bool,
 }
@@ -134,12 +156,19 @@ impl Snapshot {
             hold: None,
             request: None,
             update: None,
+            refused: None,
             latest: None,
             check: None,
             file: None,
             icon_hidden: false,
+            firewall_open: None,
             file_vault: false,
         }
+    }
+
+    /// Returns the certificate that other computers must trust, in PEM.
+    pub fn certificate(&self) -> Option<&str> {
+        self.state.as_ref()?["ca"]["certificate"].as_str()
     }
 
     /// Returns the data folder of a Core that works but saves nothing, because the disk
@@ -150,6 +179,11 @@ impl Snapshot {
             return None;
         }
         state["data"].as_str()
+    }
+
+    /// Returns the newest release, unless the Core went back from it and refuses it now.
+    pub fn offer(&self) -> Option<Version> {
+        self.latest.filter(|latest| self.refused != Some(*latest))
     }
 
     /// Returns whether a Core that works still has the password that it made itself.
@@ -172,17 +206,14 @@ pub enum Phase {
     Failed,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-struct Cause {
-    #[serde(rename = "type")]
-    kind: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Address {
     pub host: String,
     pub port: u16,
     pub secure: bool,
+    /// Whether a program on this computer can also connect without TLS.
+    #[serde(default)]
+    pub plain_loopback: bool,
 }
 
 /// The parts of `core.json` that the tool itself reads.
@@ -202,7 +233,7 @@ pub struct Report {
     #[serde(default)]
     pub addresses: Vec<Address>,
     #[serde(default)]
-    cause: Option<Cause>,
+    cause: Option<Value>,
 }
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
@@ -214,6 +245,11 @@ fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
 }
 
 impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
+
     /// What a Core that starts does. A Core that starts again after a failure keeps the
     /// cause of that failure, so it does not change between the two again and again.
     fn start(&self) -> Condition {
@@ -229,14 +265,8 @@ impl Report {
         match (self.phase, &self.cause) {
             (Phase::Stopping | Phase::Stopped, _) => Condition::Stopped,
             (Phase::Running, _) | (Phase::Starting, None) => Condition::Crashed,
-            (Phase::Starting, Some(_)) => Condition::Failed,
-            // The last step of a start is the one of the Driver, so this Core served.
-            (Phase::Failed, Some(cause))
-                if self.step == "driver" && cause.kind != "driver_unavailable" =>
-            {
-                Condition::Crashed
-            }
-            (Phase::Failed, _) => Condition::Failed,
+            (Phase::Failed, _) if self.step == "serve" => Condition::Crashed,
+            (Phase::Starting, Some(_)) | (Phase::Failed, _) => Condition::Failed,
         }
     }
 }
@@ -452,6 +482,17 @@ mod tests {
 
     use super::*;
 
+    /// Reads a file that the specs of the Core check too.
+    macro_rules! sample {
+        ($name:literal) => {
+            serde_json::from_str::<Value>(include_str!(concat!(
+                "../../../core/testdata/manager/",
+                $name
+            )))
+            .unwrap()
+        };
+    }
+
     fn report(phase: &str, step: &str, cause: Option<&str>) -> Report {
         Report::deserialize(json!({
             "phase": phase,
@@ -483,17 +524,13 @@ mod tests {
         for (phase, step, cause, want) in [
             ("starting", "data", None, Condition::Crashed),
             ("starting", "port", Some("port_in_use"), Condition::Failed),
-            ("running", "driver", None, Condition::Crashed),
-            ("stopping", "driver", None, Condition::Stopped),
-            ("stopped", "driver", None, Condition::Stopped),
+            ("running", "serve", None, Condition::Crashed),
+            ("stopping", "serve", None, Condition::Stopped),
+            ("stopped", "serve", None, Condition::Stopped),
             ("failed", "port", Some("port_in_use"), Condition::Failed),
-            (
-                "failed",
-                "driver",
-                Some("driver_unavailable"),
-                Condition::Failed,
-            ),
-            ("failed", "driver", Some("disk_full"), Condition::Crashed),
+            // A Driver that does not start in time.
+            ("failed", "driver", Some("other"), Condition::Failed),
+            ("failed", "serve", Some("disk_full"), Condition::Crashed),
         ] {
             let report = report(phase, step, cause);
             for (held, want) in [(false, want), (true, Condition::Held)] {
@@ -521,7 +558,7 @@ mod tests {
 
     #[test]
     fn drops_the_report_of_an_older_process() {
-        let old = report("running", "driver", None);
+        let old = report("running", "serve", None);
         assert_eq!(
             judge(Some(&old), false, Service::Starting, false),
             (Condition::Starting, false)
@@ -640,35 +677,67 @@ mod tests {
         );
     }
 
-    /// The specs of the Core check that it writes this file and the one of the update.
+    #[test]
+    fn shows_the_same_updates_as_the_core() {
+        let sample = sample!("updates_shown.json");
+        let cases = sample["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut value = update("running", "stop").value;
+            for key in ["to", "phase", "error"] {
+                value[key] = case[key].clone();
+            }
+            let update = Update::deserialize(&value).unwrap();
+            let live = case["live"].as_bool().unwrap();
+            let (_, shown) = UpdateFile { value, update }.judge(live, sample["core"].as_str());
+            let shown = shown.unwrap_or_default();
+            for key in ["phase", "error"] {
+                assert_eq!(shown[key], case["shown"][key], "{}", case["name"]);
+            }
+        }
+    }
+
     #[test]
     fn reads_what_the_core_writes() {
-        let state: Value =
-            serde_json::from_str(include_str!("../../../core/testdata/manager/state.json"))
-                .unwrap();
+        let state = sample!("state.json");
         let report = Report::deserialize(&state).unwrap();
         assert_eq!(report.phase, Phase::Running);
         assert_eq!(report.process, 412);
         #[cfg(target_os = "macos")]
         assert_eq!(report.started, 1_766_500_000_123_000_000);
-        assert_eq!(report.addresses[0].host, "test-cell-2");
+        assert_eq!(report.addresses[0].host, "localhost");
         assert_eq!(report.addresses[0].port, 9090);
-        assert!(!report.addresses[0].secure);
+        assert!(report.addresses[0].secure);
+        assert!(report.addresses[0].plain_loopback);
         let mut snapshot = Snapshot::new(Condition::Running);
-        snapshot.state = Some(state);
+        assert_eq!(snapshot.certificate(), None);
+        let certificate = state["ca"]["certificate"].as_str().unwrap();
+        assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        snapshot.state = Some(state.clone());
+        assert_eq!(snapshot.certificate(), Some(certificate));
         assert_eq!(
             snapshot.full_disk(),
             Some("/Library/Application Support/synnax-core/data")
         );
 
-        let update: Value =
-            serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
-                .unwrap();
-        let update = Update::deserialize(&update).unwrap();
+        let update = Update::deserialize(&sample!("update.json")).unwrap();
         assert_eq!(update.updater(), Some((512, 1_766_500_000_123_000_000)));
         assert_eq!(update.updated, 1_766_500_360_000_000_000);
         assert_eq!(update.to.as_deref(), Some("0.64.0"));
         assert!(update.is_on());
+    }
+
+    #[test]
+    fn reads_why_a_core_failed_and_what_its_setup_needs() {
+        let state = sample!("state_failed.json");
+        let report = Report::deserialize(&state).unwrap();
+        // A start that has a cause is one after a failure.
+        assert_eq!(report.start(), Condition::Failed);
+        assert_eq!(report.end(), Condition::Failed);
+        let mut snapshot = Snapshot::new(Condition::Running);
+        assert!(!snapshot.is_setup_left());
+        snapshot.state = Some(state);
+        assert!(snapshot.is_setup_left());
     }
 
     #[test]

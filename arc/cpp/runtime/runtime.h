@@ -61,7 +61,7 @@ struct Output {
 struct Config {
     program::Program program;
     x::breaker::Config breaker;
-    std::function<std::pair<std::vector<state::ChannelDigest>, x::errors::Error>(
+    std::function<std::pair<std::vector<stl::channels::Digest>, x::errors::Error>(
         const std::vector<types::ChannelKey> &
     )>
         retrieve_channels;
@@ -130,6 +130,7 @@ class Runtime {
     std::thread run_thread;
     std::shared_ptr<wasm::Module> mod;
     std::shared_ptr<state::State> state;
+    std::shared_ptr<stl::channels::State> channels;
     std::unique_ptr<scheduler::Scheduler> scheduler;
     std::unique_ptr<loop::Loop> loop;
     /// @brief receives each cycle's stamp so the `now` WASM binding, which guest
@@ -146,9 +147,17 @@ class Runtime {
     stl::time::Reporter report;
     std::function<bool()> exited;
 
+    /// @brief moves what the cycle at now wrote into out.
+    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    x::telem::Timestamp flush(x::telem::Frame &out, const x::telem::Timestamp now) {
+        const auto highest = this->channels->flush_writes(out, now);
+        this->state->clear_transients();
+        return highest;
+    }
+
     /// @brief warns of each channel whose samples now lose their fraction.
     void report_truncations() {
-        for (const auto &t: this->state->take_truncations())
+        for (const auto &t: this->channels->take_truncations())
             this->report(
                 "Channel data type changed",
                 "The " + t.channel + " now holds " + t.from.name() +
@@ -160,7 +169,7 @@ class Runtime {
 
     /// @brief warns of each channel whose samples now lost their times.
     void report_skips() {
-        for (const auto &skip: this->state->take_skips())
+        for (const auto &skip: this->channels->take_skips())
             this->report(SKIPPED_SAMPLES, skipped_samples("The automation", skip));
     }
 
@@ -177,6 +186,7 @@ public:
         const Config &cfg,
         std::shared_ptr<wasm::Module> mod,
         std::shared_ptr<state::State> state,
+        std::shared_ptr<stl::channels::State> channels,
         std::unique_ptr<scheduler::Scheduler> scheduler,
         std::unique_ptr<loop::Loop> loop,
         std::shared_ptr<stl::time::Module> time_module,
@@ -187,6 +197,7 @@ public:
         breaker(cfg.breaker),
         mod(std::move(mod)),
         state(std::move(state)),
+        channels(std::move(channels)),
         scheduler(std::move(scheduler)),
         loop(std::move(loop)),
         time_module(std::move(time_module)),
@@ -240,8 +251,8 @@ public:
                 // A due timer fires on any cycle, so steady input cannot starve it.
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
-                this->state->ingest(frame);
-                this->state->join_series();
+                this->channels->ingest(frame);
+                this->channels->join_series();
                 this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
@@ -253,7 +264,7 @@ public:
                 if (this->mod != nullptr) this->mod->reset_loop_budget();
                 const auto reserved = this->scheduler->next(cycle);
                 this->clock.advance(reserved);
-                this->state->set_reserved(reserved);
+                this->channels->set_reserved(reserved);
                 // The node that ran out reported the error, so the runtime only stops.
                 if (this->mod != nullptr && this->mod->loop_budget_used()) {
                     this->inputs.close();
@@ -262,7 +273,8 @@ public:
                 deadline = this->scheduler->next_deadline();
                 Output out;
                 out.authority_changes = this->state->flush_authority_changes();
-                this->clock.advance(this->state->flush_into(out.frame, cycle.now));
+                this->channels->clear_reads(cycle.now);
+                this->clock.advance(this->flush(out.frame, cycle.now));
                 this->report_skips();
                 if ((!out.frame.empty() || !out.authority_changes.empty()) &&
                     (!this->outputs.push(std::move(out)))) {
@@ -318,6 +330,7 @@ public:
         this->run_thread.join();
         this->inputs.close();
         this->outputs.close();
+        (*this->channels).reset();
         this->state->reset();
         (*this->scheduler).reset();
         return true;
@@ -346,19 +359,19 @@ public:
         const std::span<const std::size_t> by_clock,
         std::vector<std::size_t> &used
     ) const {
-        return this->state->use_times(times, by_clock, used);
+        return this->channels->use_times(times, by_clock, used);
     }
 
     /// @brief returns and clears the channels whose samples lost their times, at most
     /// one for each channel until a stop. Call it only on a runtime that is not
     /// started.
     [[nodiscard]] std::vector<stl::channels::Skip> take_skips() {
-        return this->state->take_skips();
+        return this->channels->take_skips();
     }
 
     /// @brief keeps the times of frame for samples that come later, with no cycle. Call
     /// it only on a runtime that is not started.
-    void hold(const x::telem::Frame &frame) { this->state->hold(frame); }
+    void hold(const x::telem::Frame &frame) { this->channels->hold(frame); }
 
     /// @brief runs the program on frame on the caller's thread, one cycle after
     /// another until each series of frame had its cycle and a cycle writes nothing.
@@ -368,12 +381,12 @@ public:
     /// @param frame the input. Its series move into the runtime.
     /// @returns the frame that the program wrote.
     x::telem::Frame compute(const x::telem::Frame &frame) {
-        this->state->ingest(frame);
+        this->channels->ingest(frame);
         this->mod->resume();
         x::telem::Frame out;
         // A cycle takes one series of each input, and one that writes nothing can still
         // have taken samples that wait for another input.
-        const auto least = this->state->most_added();
+        const auto least = this->channels->most_added();
         for (std::uint64_t cycles = 1;; cycles++) {
             const node::Cycle cycle{
                 .now = this->clock.now(),
@@ -387,13 +400,14 @@ public:
             this->clock.advance(this->scheduler->next(cycle));
             if (this->mod->loop_budget_used()) {
                 x::telem::Frame discarded;
-                this->state->flush_into(discarded, cycle.now);
+                this->channels->clear_reads(cycle.now);
+                this->flush(discarded, cycle.now);
                 return {};
             }
             const auto size = out.size();
-            this->clock.advance(this->state->flush_writes(out, cycle.now));
+            this->clock.advance(this->flush(out, cycle.now));
             if (out.size() == size && cycles >= least) {
-                this->state->clear_reads(cycle.now);
+                this->channels->clear_reads(cycle.now);
                 return out;
             }
         }
@@ -458,28 +472,15 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     auto groups = stl::channels::create_groups(
         digests,
         writes,
-        state::merged_groups(cfg.program)
+        stl::channels::merged_groups(cfg.program)
     );
-    auto time_groups = groups;
     auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
 
     auto var_st = std::make_shared<stl::stateful::Variables>();
 
-    state::Config state_cfg{
-        .ir = static_cast<const ir::IR &>(cfg.program),
-        .channels = digests,
-        .groups = std::move(groups),
-    };
-    auto [state, open_err] = state::State::open(
-        state_cfg,
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        error_handler
-    );
+    auto [state, open_err] = state::State::open(cfg.program, str_st, series_st, var_st);
     if (open_err) return {nullptr, open_err};
 
     auto time_module = std::make_shared<stl::time::Module>(
@@ -516,6 +517,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .program = cfg.program,
         .modules = stl_modules,
         .strings = str_st,
+        .channels = channel_st,
         .loop_budget = cfg.loop_budget,
         .batch_capacity = cfg.batch_capacity,
         .inputs_joined = cfg.inputs_joined,
@@ -554,6 +556,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         cfg,
         std::move(mod),
         state,
+        channel_st,
         std::move(sched),
         std::move(loop),
         time_module,
@@ -561,7 +564,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         std::vector(writes.begin(), writes.end()),
         std::move(error_handler)
     );
-    rt->time_groups = std::move(time_groups);
+    rt->time_groups = std::move(groups);
     rt->data_types = std::move(data_types);
     return {rt, x::errors::NIL};
 }

@@ -2,11 +2,26 @@
   "version": "0.63.0",
   "data": "/Library/Application Support/synnax-core/data",
   "phase": "running",
-  "step": "driver",
+  "step": "serve",
   "process": 412,
   "started": "1766500000123000000",
   "updated": "1766500360000000000",
-  "addresses": [{ "host": "test-cell-2", "port": 9090, "secure": false }],
+  "addresses": [
+    {
+      "host": "localhost",
+      "network_host": "test-cell-2",
+      "port": 9090,
+      "secure": true,
+      "loopback": false,
+      "plain_loopback": true
+    }
+  ],
+  "ca": {
+    "certificate": "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+    "fingerprint": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "starts": "1766000000000000000",
+    "expires": "2397220000000000000"
+  },
   "activities": [
     {
       "type": "task",
@@ -15,5 +30,6 @@
       "auto_start": true
     }
   ],
-  "disk_full": true
+  "disk_full": true,
+  "console_updates": true
 }

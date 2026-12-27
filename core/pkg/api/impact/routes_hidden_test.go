@@ -296,11 +296,10 @@ var _ = Describe(
 				top, g, live, dead, u := setUp(ctx, name, name)
 				// An apply with no token returns no entries to check. A token names no
 				// subject, so the service's plan gives one.
-				planned := MustSucceed(layer.Tree.PlanMove(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
+					layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -317,11 +316,10 @@ var _ = Describe(
 				name := UniqueChannelName()
 				top, g, live, dead, u := setUp(ctx, name, UniqueChannelName())
 				// The plan route refuses a move into g, whose path passes top.
-				planned := MustSucceed(layer.Tree.PlanMove(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
+					layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -362,11 +360,10 @@ var _ = Describe(
 					AuthedCtx(ctx, u),
 					apiimpact.PlanRequest{Change: change},
 				)).Error().To(refused(top.Key.String(), top.Name))
-				planned := MustSucceed(layer.Tree.PlanRename(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					live.Key(),
-					name,
+					layer.Tree.Rename(live.Key(), name),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -440,23 +437,28 @@ var _ = Describe(
 				switch v := c.Variant.(type) {
 				case apiimpact.RenameChannelChange:
 					p = MustSucceed(
-						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.Rename(v.Channel, v.Name), nil, opts,
+						),
 					)
 				case apiimpact.MoveChannelsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.Move(v.Channels, v.Group), nil, opts,
+						),
 					)
 				case apiimpact.RenameGroupChange:
 					p = MustSucceed(
-						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.RenameGroup(v.Group, v.Name), nil, opts,
+						),
 					)
 				case apiimpact.MoveGroupsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMoveGroups(
+						layer.Tree.Plan(
 							ctx,
 							db,
-							v.Groups,
-							v.Parent,
+							layer.Tree.MoveGroups(v.Groups, v.Parent),
 							nil,
 							opts,
 						),
