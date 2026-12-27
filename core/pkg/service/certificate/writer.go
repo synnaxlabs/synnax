@@ -12,6 +12,7 @@ package certificate
 import (
 	"context"
 	"crypto/x509"
+	"regexp"
 	"slices"
 	"strings"
 	"uuid"
@@ -264,6 +265,9 @@ func readStored(c StoredCertificate) (StoredCertificate, *x509.Certificate, erro
 // the given name. A create numbers the name when another secret holds it.
 func keyName(certificate string) string { return certificate + " private key" }
 
+// numberSuffix matches what follows keyName in the name of a secret that a create made.
+var numberSuffix = regexp.MustCompile(`^( \(\d+\))?$`)
+
 // ownsKey reports whether the secret of the private key of c, which has or had name,
 // goes with c: it has the name that Create gave it, and no other record uses it. A
 // person can name one secret in the files of two certificates.
@@ -283,7 +287,7 @@ func (w Writer) ownsKey(
 		return false, err
 	}
 	number, ok := strings.CutPrefix(key.Base().Name, keyName(name))
-	if !ok || number != "" && !strings.HasPrefix(number, " (") {
+	if !ok || !numberSuffix.MatchString(number) {
 		return false, nil
 	}
 	uses, err := w.secrets.Uses(ctx, w.tx, *c.PrivateKey)

@@ -99,7 +99,7 @@ var _ = Describe("ImEx", func() {
 	}
 	stored := func(name, pem string) certificate.StoredCertificate {
 		return certificate.StoredCertificate{
-			Base: certificate.Base{Name: name}, Pem: pem,
+			Name: name, Pem: pem,
 		}
 	}
 
@@ -149,9 +149,7 @@ var _ = Describe("ImEx", func() {
 			ctx SpecContext,
 		) {
 			c := create(ctx, certificate.FileCertificate{
-				Base: certificate.Base{
-					Name: "Plant",
-				},
+				Name: "Plant",
 				Path: "plant.pem",
 				Rack: otherRack,
 			}, "")
@@ -269,7 +267,7 @@ var _ = Describe("ImEx", func() {
 		DescribeTable("Should keep the rack of a file certificate",
 			func(ctx SpecContext, path string, details any) {
 				c := create(ctx, certificate.FileCertificate{
-					Base:    certificate.Base{Name: "Plant"},
+					Name:    "Plant",
 					Path:    "plant.pem",
 					Rack:    otherRack,
 					Details: &certificate.Details{Subject: "CN=plant"},
@@ -347,6 +345,9 @@ var _ = Describe("ImEx", func() {
 			Entry("with a name that starts like that name",
 				"Plant private keys", "Plant private keys",
 				[]string{"Plant private keys"}),
+			Entry("with that name and a note in parentheses",
+				"Plant private key (backup)", "Plant private key (backup)",
+				[]string{"Plant private key (backup)"}),
 		)
 
 		It("Should stay while another certificate uses it", func(ctx SpecContext) {

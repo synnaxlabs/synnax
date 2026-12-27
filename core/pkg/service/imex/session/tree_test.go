@@ -11,6 +11,7 @@ package session_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -384,6 +385,36 @@ var _ = Describe("Tree files", func() {
 				HaveKeyWithValue("address", BeNumerically("==", 2)),
 				HaveKeyWithValue("channel", BeNumerically("==", own.Key())),
 			)))
+		})
+
+		It("Should make a new task in the project of its folder", func(
+			ctx SpecContext,
+		) {
+			format := MustSucceed(l.ImEx.Format(imex.Envelope{Type: "modbus_read"}))
+			file := func(name string) session.File {
+				return fileIn(nil, fmt.Sprintf(
+					`{"version":%d,"type":"modbus_read","name":%q}`,
+					format.Version, name,
+				))
+			}
+			// A project and Global cannot hold tasks with one name.
+			inProject, global := file("Read valves"), file("Read pumps")
+			global.Options.Parent = resource.ID{}
+			projectOf := func(f session.File) *project.Key {
+				GinkgoHelper()
+				id := MustSucceed(apply(ctx, f, "")).Records[0]
+				// The second apply finds the task that the first one made.
+				Expect(MustSucceed(apply(ctx, f, "")).Records).
+					To(Equal([]resource.ID{id}))
+				var got task.Task
+				Expect(l.Task.NewRetrieve().
+					Where(task.MatchKeys(MustSucceed(resource.ParseUUIDKey(id)))).
+					Entry(&got).
+					Exec(ctx, db)).To(Succeed())
+				return got.Project
+			}
+			Expect(projectOf(inProject)).To(Equal(&proj.Key))
+			Expect(projectOf(global)).To(BeNil())
 		})
 
 		It("Should find the secret that a task file names", func(ctx SpecContext) {

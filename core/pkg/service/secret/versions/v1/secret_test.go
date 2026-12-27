@@ -53,7 +53,7 @@ var _ = Describe("Secret", func() {
 		}
 		It("Should hold the source and no value of a stored secret", func() {
 			stored.Variant = v1.StoredSecret{
-				Base: v1.Base{Key: key, Name: "Password"}, Value: []byte("hunter2"),
+				Key: key, Name: "Password", Value: []byte("hunter2"),
 			}
 			Expect(body(stored)).To(MatchJSON(`{"source":"stored","key":"` +
 				key.String() + `","name":"Password","updated":"0"}`))
