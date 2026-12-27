@@ -72,6 +72,8 @@ var (
 	imexSvc     *imex.Service
 	taskSvc     *task.Service
 	arcSvc      *arc.Service
+	rackSvc     *rack.Service
+	statusSvc   *status.Service
 	testRack    rack.Rack
 	icdSvc      *icd.Service
 	projectSvc  *project.Service
@@ -100,7 +102,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
 	roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
@@ -109,7 +111,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
-	rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+	rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
 		Status:     statusSvc,
 		HostKey:    node.Identity.HostKey,
@@ -198,8 +200,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Panel:    panelSvc,
 		ImEx:     imexSvc,
 		Channel:  channelSvc,
+		Arc:      arcSvc,
+		Rack:     rackSvc,
+		Status:   statusSvc,
 		DB:       db,
 	}))
+	Expect(imexSvc.RegisterImportExporter(colorSvc)).To(Succeed())
+	Expect(imexSvc.RegisterImportExporter(panelSvc)).To(Succeed())
 })
 
 // textOf returns the text of the text-mode Arc b, failing the spec otherwise.

@@ -24,6 +24,9 @@ var _ = Describe("Config", func() {
 			Panel:    panelSvc,
 			ImEx:     imexSvc,
 			Channel:  channelSvc,
+			Arc:      arcSvc,
+			Rack:     rackSvc,
+			Status:   statusSvc,
 			DB:       db,
 		}
 	}
@@ -64,6 +67,13 @@ var _ = Describe("Config", func() {
 			"channel",
 			func(c *bundle.Config) { c.Channel = nil },
 			"channel: must be non-nil",
+		),
+		Entry("arc", func(c *bundle.Config) { c.Arc = nil }, "arc: must be non-nil"),
+		Entry("rack", func(c *bundle.Config) { c.Rack = nil }, "rack: must be non-nil"),
+		Entry(
+			"status",
+			func(c *bundle.Config) { c.Status = nil },
+			"status: must be non-nil",
 		),
 		Entry("db", func(c *bundle.Config) { c.DB = nil }, "db: must be non-nil"),
 	)

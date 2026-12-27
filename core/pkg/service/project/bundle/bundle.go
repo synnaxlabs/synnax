@@ -19,8 +19,10 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -28,7 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -67,10 +71,26 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Arc stores the Arc directories of an imported project.
+	//
+	// [REQUIRED]
+	Arc *arc.Service
+	// Rack holds the racks that the task of an imported Arc can go to.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
+	// Status stores what an import could not match.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// DB holds the channels that Decode resolves paths against, in one snapshot.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
+	alamos.Instrumentation
 }
 
 var _ config.Config[Config] = Config{}
@@ -83,7 +103,11 @@ func (c Config) Override(other Config) Config {
 	c.Panel = override.Nil(c.Panel, other.Panel)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Arc = override.Nil(c.Arc, other.Arc)
+	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
@@ -96,12 +120,18 @@ func (c Config) Validate() error {
 	v.NotNil("panel", c.Panel)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("arc", c.Arc)
+	v.NotNil("rack", c.Rack)
+	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
 // Service exports and imports project bundles.
-type Service struct{ cfg Config }
+type Service struct {
+	cfg    Config
+	copier *session.Copier
+}
 
 // NewService returns a Service built from the configs, each overriding the one before.
 func NewService(cfgs ...Config) (*Service, error) {
@@ -109,7 +139,18 @@ func NewService(cfgs ...Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	copier, err := session.NewCopier(session.CopierConfig{
+		ImEx:     cfg.ImEx,
+		Channel:  cfg.Channel,
+		Resource: cfg.Resource,
+		Project:  cfg.Project,
+		Group:    cfg.Group,
+		Arc:      cfg.Arc,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Service{cfg: cfg, copier: copier}, nil
 }
 
 const (
@@ -505,6 +546,10 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	// tree is the tree of a project, and nil for the other formats.
+	tree *session.ProjectFiles
+	// readable reports whether the importer can retrieve a record.
+	readable func(resource.ID) bool
 	// allows is the imex.ImportOptions.Allows of the import of each member.
 	allows func(access.Action, resource.ID) bool
 }
@@ -520,12 +565,13 @@ type legacyMember struct {
 
 // Decode reads the bundle in files and migrates each member, except panels, to its
 // current shape. The manifest, or the extension-stripped filename, names the project. A
-// root LAYOUT.json with no manifest is the legacy (version 0) format. A channel path
-// resolves only through the groups and channels that readable allows. Invalid bundles
-// return validation errors naming the offending file, and paths that match no such
-// channel return one validation error that lists every such path. Decode migrates the
-// members and resolves every channel path against one snapshot of the DB, which waits
-// for each open transaction and holds off each new one until Decode returns, so a
+// root LAYOUT.json with no manifest is the legacy (version 0) format. A synnax.json at
+// the root is a tree of one project, whose links Import resolves. A channel path of a
+// bundle resolves only through the groups and channels that readable allows. Invalid
+// bundles return validation errors naming the offending file, and paths that match no
+// such channel return one validation error that lists every such path. Decode migrates
+// the members and resolves every channel path against one snapshot of the DB, which
+// waits for each open transaction and holds off each new one until Decode returns, so a
 // caller runs Decode before its own transaction. Decode stops between members once ctx
 // ends, and returns the error of ctx. The Import of the bundle takes allows as the
 // imex.ImportOptions.Allows of each member.
@@ -540,7 +586,7 @@ func (s *Service) Decode(
 	if err != nil {
 		return Bundle{}, err
 	}
-	b.allows = allows
+	b.readable, b.allows = readable, allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
@@ -552,6 +598,9 @@ func (s *Service) Decode(
 // read reads the manifest or the legacy layout of the bundle in files, and the envelope
 // of each member, with no read of the DB.
 func (s *Service) read(files zip.Files, file string) (Bundle, error) {
+	if _, ok := files[imex.FormatFilename]; ok {
+		return s.readTree(files)
+	}
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
 	if !ok {
@@ -636,12 +685,18 @@ func (s *Service) decodeMembers(
 // Import creates a fresh project from b on tx: directories become groups, members
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
-// gets a free one.
+// gets a free one. A tree also makes the tasks, the Arcs, and each shared item that
+// this
+// Core lacks. The tasks of its Arcs go to the only rack. Import stores a status that
+// lists each link of a tree that it left empty.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
+	if b.tree != nil {
+		return s.importTree(ctx, tx, b)
+	}
 	if b.layout != nil {
 		return s.importLegacy(ctx, tx, b)
 	}

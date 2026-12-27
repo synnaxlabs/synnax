@@ -1782,7 +1782,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Panel:    l.Panel,
 		ImEx:     l.ImEx,
 		Channel:  l.Channel,
+		Arc:      l.Arc,
+		Rack:     l.Rack,
+		Status:   l.Status,
 		DB:       cfg.Distribution.DB,
+
+		Instrumentation: cfg.Child("bundle"),
 	}); !ok(err, nil) {
 		return nil, err
 	}
