@@ -49,12 +49,6 @@ var Links = []imex.Link{
 		Union:    "rows.*.cells.*.config.variant",
 		Variants: []string{"readout", "select"},
 	},
-	{
-		Path:     "rows.*.cells.*.config.staleness_color.key",
-		Type:     "color",
-		Union:    "rows.*.cells.*.config.staleness_color.type",
-		Variants: []string{"named"},
-	},
 	{Path: "rows.*.cells.*.config.sparkline.channels.*", Type: "channel"},
 	{
 		Path:     "rows.*.cells.*.config.command_channel",
