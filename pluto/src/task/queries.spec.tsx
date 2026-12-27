@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { deep, id, map } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -445,7 +446,7 @@ describe("queries", () => {
     const createScanner = async () => {
       const rack = await client.racks.create({ name: "grantedRack" });
       const { key } = await rack.createTask({
-        name: "scanner",
+        name: uniqueName("scanner"),
         type: TYPE,
         config: {},
       });
