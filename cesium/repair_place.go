@@ -327,7 +327,7 @@ func (rp *repairer) search(
 			}
 		}
 	}
-	ch, ok, err := readChannel(rp.fs, rp.o.metaCodec, rp.r.db, o.key)
+	ch, ok, err := readChannel(rp.fs, rp.cfg.metaCodec, rp.r.db, o.key)
 	if err != nil {
 		return placement{}, "", err
 	}

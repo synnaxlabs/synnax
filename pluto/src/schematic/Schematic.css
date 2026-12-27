@@ -367,6 +367,16 @@
     }
 }
 
+/* WebKit paints the area around everything that moved in a drawing layer, so the lines
+   and each drawing that moves get their own. It paints every layer again at each step of
+   opening, so the layers wait until the schematic has opened. Chromium gains nothing
+   from them and draws softer walls. */
+@supports (font: -apple-system-body) {
+    .pluto-diagram--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+        will-change: transform;
+    }
+}
+
 /* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
 .pluto-schematic__node--faded {
     filter: var(--pluto-lens-filter);

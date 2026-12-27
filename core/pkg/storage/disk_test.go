@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -32,21 +33,33 @@ import (
 // that a storage layer raises and clears.
 type spaceFS struct {
 	vfs.FS
-	mu      sync.Mutex
-	free    telem.Size
-	total   telem.Size
-	err     error
+	mu    sync.Mutex
+	free  telem.Size
+	total telem.Size
+	err   error
+	// reads counts the readings for the directory of the telemetry. Pebble reads the
+	// space for its own.
+	reads   int
 	raised  []error
 	cleared []error
 }
 
-func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+func (f *spaceFS) GetDiskUsage(dir string) (vfs.DiskUsage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if filepath.Base(dir) == "cesium" {
+		f.reads++
+	}
 	return vfs.DiskUsage{
 		AvailBytes: uint64(f.free),
 		TotalBytes: uint64(f.total),
 	}, f.err
+}
+
+func (f *spaceFS) readings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
 }
 
 func (f *spaceFS) set(free telem.Size, err error) {

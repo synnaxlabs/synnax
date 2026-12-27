@@ -55,7 +55,7 @@ var _ = Describe("Project", func() {
 		GinkgoHelper()
 		h := chassis.Chassis{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -67,7 +67,7 @@ var _ = Describe("Project", func() {
 	newDevice := func(in *chassis.Key, p *project.Key) device.Device {
 		return device.Device{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",

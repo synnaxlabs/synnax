@@ -159,13 +159,13 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, arcKey(id)))
 		Expect(ok).To(BeTrue())
-		return src
+		return src.Source
 	}
 	expression := func(ctx SpecContext, k calculation.Key) string {
 		GinkgoHelper()
 		src, ok := MustSucceed2(layer.Calculation.ReadText(ctx, db, k))
 		Expect(ok).To(BeTrue())
-		return src
+		return src.Source
 	}
 	// fn returns the text of an Arc function that returns body.
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }

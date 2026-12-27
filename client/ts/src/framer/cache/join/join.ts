@@ -121,7 +121,7 @@ export class Joins {
     const m = this.members.get(ch);
     if (m != null) m.refs++;
     else if (clock != null) this.enlist(ch, clock).refs++;
-    else this.unclocked.set(ch, (this.unclocked.get(ch) ?? 0) + 1);
+    else map.increment(this.unclocked, ch);
   }
 
   /**

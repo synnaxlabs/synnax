@@ -33,6 +33,13 @@ type Pointer struct {
 	Samples uint32
 }
 
+// Holds reports whether a sample of p is at the alignment a.
+func (p Pointer) Holds(a telem.Alignment) bool {
+	return a.DomainIndex() == p.Alignment.DomainIndex() &&
+		a.SampleIndex() >= p.Alignment.SampleIndex() &&
+		a.SampleIndex()-p.Alignment.SampleIndex() < p.Samples
+}
+
 // StartAfter returns the start of the time range of p when prev is the pointer before
 // it in time order: the stamp after prev when p goes on with the samples of prev, and
 // First otherwise.

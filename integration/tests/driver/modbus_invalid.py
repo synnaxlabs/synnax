@@ -127,7 +127,8 @@ class ModbusInvalidConfig(SimulatorCase):
         narrow = ModbusSim.create_server(self.client, rack.key)
         narrow.name = "Modbus Two Register Requests"
         narrow.request_policy = sy.modbus.server.RequestPolicy(max_read_registers=2)
-        self.track_test_modbus_servers([self.client.modbus.servers.create(narrow).key])
+        created = self.client.modbus.servers.create(narrow, rename_if_taken=True)
+        self.track_test_modbus_servers([created.key])
         task = sy.modbus.ReadTask(
             name="Modbus Wide String Test",
             device=narrow.key,

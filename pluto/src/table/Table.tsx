@@ -118,7 +118,7 @@ export interface TableProps
 }
 
 export const Table = ({
-  selected = [],
+  selected: given = [],
   onSelectionChange,
   editable = false,
   showIndicators = true,
@@ -141,6 +141,10 @@ export const Table = ({
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
   const total = totalOf(sizes);
+  // The caller can still hold cells that are gone. An undo brings them back selected,
+  // unless the person clears the selection first.
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  const selected = given.filter((key) => present.has(key));
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
@@ -296,7 +300,7 @@ export const Table = ({
   };
   const handleBlankClick = ({ target, currentTarget }: React.MouseEvent) => {
     if (!editable || target !== currentTarget || target !== pressedRef.current) return;
-    if (selected.length > 0) selection.select([]);
+    if (given.length > 0) selection.select([]);
   };
 
   return (
@@ -311,7 +315,7 @@ export const Table = ({
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
           <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
           <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selection.selectAll} />
-          {selected.length > 0 && (
+          {given.length > 0 && (
             <Shortcut.Handler
               command={CLEAR_SELECTION_COMMAND}
               onRun={() => selection.select([])}

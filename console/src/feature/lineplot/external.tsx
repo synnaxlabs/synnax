@@ -52,6 +52,8 @@ const TAB = {
       { renameIfTaken: true },
     );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.linePlots.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
   gestures: ({ state, key }) =>
