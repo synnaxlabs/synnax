@@ -99,6 +99,10 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Should(Equal([]cesium.ChannelKey{index}))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
 		Expect(fr.Get(index).Len()).To(Equal(int64(4)))
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+		Expect(stored(mustOpenDBOnFS(ctx, image, opts...))).
+			To(Equal([]cesium.ChannelKey{index}))
 	},
 		Entry("on the pointer log"),
 	)

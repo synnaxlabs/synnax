@@ -15,19 +15,30 @@
         stroke-width: 0;
     }
 
+    /* The box turns with its ports. Each press area turns back, since its clip follows
+       the side that the port faces on the screen. */
     &.lyra--location-top {
         transform: rotate(-90deg);
+
+        .react-flow__handle::before {
+            transform: rotate(90deg);
+        }
     }
 
     &.lyra--location-bottom {
         transform: rotate(90deg);
+
+        .react-flow__handle::before {
+            transform: rotate(-90deg);
+        }
     }
 
     &.lyra--location-left {
         transform: rotate(180deg);
 
         .lyra-text,
-        .lyra-icon {
+        .lyra-icon,
+        .react-flow__handle::before {
             transform: rotate(180deg);
         }
     }

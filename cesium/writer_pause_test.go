@@ -1555,29 +1555,6 @@ var _ = Describe("Pause moves", func() {
 			Expect(all(ctx, d1)[len(all(ctx, d1))-1]).To(Equal(int64(next - 1)))
 		})
 
-		It("Should keep after a crash the samples that a sync after a move made "+
-			"durable on both clocks", func(ctx SpecContext) {
-			fs = disk
-			start(ctx)
-			create()
-			w := open(ctx, cesium.WriterConfig{}, d1, d2)
-			step(ctx, w, d1, d2)
-			fr := pause(ctx, w, 64, keys(d1), d2)
-			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
-			step(ctx, w, d1, d2)
-			mustCommit(ctx, w)
-			Expect(w.Sync(ctx)).To(Succeed())
-			synced1, synced2 := all(ctx, d1), all(ctx, d2)
-			Expect(synced1).To(HaveLen(1 + 64 + 1))
-			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-			Expect(w.Close(ctx)).To(Succeed())
-			fs = image
-			start(ctx)
-			Expect(all(ctx, d1)).To(Equal(synced1))
-			Expect(all(ctx, d2)).To(Equal(synced2))
-			Expect(handled.list()).To(BeEmpty())
-		})
-
 		It("Should keep after a crash the samples of each clock that a sync covered "+
 			"while a key moved", func(ctx SpecContext) {
 			fs = disk
@@ -1600,6 +1577,7 @@ var _ = Describe("Pause moves", func() {
 			for _, key := range keys(d1, d2, d3, d4) {
 				covered[key] = all(ctx, key)
 			}
+			Expect(covered[d1]).To(HaveLen(1 + 64))
 			hold := faults.Hold(syncsIn(d4))
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()

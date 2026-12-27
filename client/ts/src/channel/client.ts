@@ -71,7 +71,6 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
-import { binding } from "@/inspector/binding";
 import type { node } from "@/node";
 import type { project } from "@/project";
 import { query, selection } from "@/query";
@@ -922,15 +921,15 @@ export class Client extends query.Retriever<
     return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
   }
 
-  [binding.selection](key: Key, changed: () => void) {
-    const where = { key: { eq: key } };
-    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
-    const negative = { where: { ...where, used: { eq: false } } };
-    return {
-      read: async (used: boolean): Promise<Payload | undefined> =>
-        (await this.execRetrieve(used ? positive : negative)).records[0],
-      close: this.uses.trigger.attach(positive, changed, () => []),
-    };
+  /**
+   * Refetches the uses that tasks hold, whose points can change while their links to
+   * channels stay.
+   * @internal
+   */
+  refreshTaskUses(tasks: ReadonlySet<string>): void {
+    this.uses.refresh((uses) =>
+      uses.some(({ id }) => id.type === "task" && tasks.has(id.key)),
+    );
   }
 
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */

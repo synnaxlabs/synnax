@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { stopPropagation } from "@synnaxlabs/lyra/util";
 import type { location } from "@synnaxlabs/x";
 import { Handle as RFHandle, type HandleProps as RFHandleProps } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -45,7 +44,6 @@ export const Handle = ({
       position={swap(smart(location, orientation), !swapPos)}
       {...rest}
       type="source"
-      onClick={stopPropagation}
       className={CSS.cls(
         CSS.B("handle"),
         CSS.BE("handle", rest.id),

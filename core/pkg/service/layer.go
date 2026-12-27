@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -339,6 +340,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -444,6 +447,8 @@ type Layer struct {
 	Arc *arc.Service
 	// TaskHolders names the tables whose records stand for a task.
 	TaskHolders *taskconfig.Holders
+	// TaskPoints finds where a task uses each of its channels.
+	TaskPoints taskconfig.PointsFunc
 	// Metrics is used for collecting host machine metrics and publishing them over
 	// channels
 	Metrics *metrics.Service
@@ -745,8 +750,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
-		Framer:          cfg.Distribution.Framer,
-		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -1258,6 +1261,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Commit) {
 		return nil, err
 	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1628,6 +1637,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	l.TaskPoints = taskConfigs.Points
 	if l.Task, err = task.OpenService(ctx, task.ServiceConfig{
 		Instrumentation: cfg.Child("task"),
 		DB:              cfg.Distribution.DB,
@@ -1814,13 +1824,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
-				Status:   l.Status,
-				Name:     holderName(l.Resource, l.TaskHolders),
-				RecordOf: l.TaskHolders.RecordOf,
-				Uses:     timeUses,
-				Views:    channelViews,
-				Stream:   streamedChannels,
-				Unlist:   unlistStreamed(l.Sift.Stream),
+				Status:       l.Status,
+				Framer:       cfg.Distribution.Framer,
+				ErrorHandler: cfg.ErrorHandler,
+				Name:         holderName(l.Resource, l.TaskHolders),
+				RecordOf:     l.TaskHolders.RecordOf,
+				Uses:         timeUses,
+				Views:        channelViews,
+				Stream:       streamedChannels,
+				Unlist:       unlistStreamed(l.Sift.Stream),
 			}),
 			indexRetirement{
 				storage:      cfg.Storage.TS,
@@ -1856,6 +1868,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// A chassis keeps a name that a module of it has too.
+				l.NI.Devices,
+				l.NI.Chassis,
 			),
 		),
 	}); !ok(err, nil) {
@@ -1878,6 +1893,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {
