@@ -12,7 +12,11 @@ import type { Pick } from "@/impact/client";
 import type { Effect } from "@/impact/types.gen";
 import { resource } from "@/resource";
 
-/** Returns the wire form of picks. Throws when two of them name one record. */
+/**
+ * Returns the wire form of picks. Throws when two of them name one record.
+ *
+ * @internal
+ */
 export const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   const byRecord: Record<string, Effect> = {};
   for (const { record, effect } of picks) {

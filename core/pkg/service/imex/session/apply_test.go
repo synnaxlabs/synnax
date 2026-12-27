@@ -58,6 +58,7 @@ func (c core) applier() *session.Applier {
 		Project:  c.Project,
 		Group:    c.Group,
 		Arc:      c.Arc,
+		Task:     c.Task,
 		Impact:   c.Impact,
 		Commit:   c.Commit,
 		Rack:     c.Rack,

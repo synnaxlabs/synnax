@@ -12,18 +12,7 @@ import { binary, zip } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { sizeChecked, ValidationError } from "@/errors";
-import type { impact } from "@/impact";
-import { wirePicks } from "@/impact/picks";
-import {
-  treeExportRequestZ,
-  treeSchemaResponseZ,
-  unitApplyParamsZ,
-  unitFindRequestZ,
-  unitFindResponseZ,
-  type UnitPick,
-  unitPlanParamsZ,
-  unitPlanZ,
-} from "@/impact/types.gen";
+import { impact } from "@/impact";
 import type { project } from "@/project";
 
 /** The text of files, by their paths from the root of a tree. */
@@ -63,7 +52,7 @@ export interface Base {
 /** The picks of {@link Client.plan}. */
 export interface PlanOptions {
   /** picks are the picks for the lines of the plan, at most one for each path. */
-  picks?: UnitPick[];
+  picks?: impact.UnitPick[];
   /** holderPicks are the picks for the records that hold a deleted one. */
   holderPicks?: impact.Pick[];
 }
@@ -119,7 +108,7 @@ export class Client {
     return await this.cfg.file.download(
       "/impact/tree/export",
       { projects, global },
-      treeExportRequestZ,
+      impact.treeExportRequestZ,
       { encoding: "ZIP" },
     );
   }
@@ -134,7 +123,7 @@ export class Client {
       "/impact/tree/schema",
       undefined,
       z.void(),
-      treeSchemaResponseZ,
+      impact.treeSchemaResponseZ,
     );
     return text;
   }
@@ -145,12 +134,14 @@ export class Client {
    * tell the project, the response has none, and its candidates are the projects that
    * the files most likely belong to.
    */
-  async find(req: z.input<typeof unitFindRequestZ>): Promise<impact.UnitFindResponse> {
+  async find(
+    req: z.input<typeof impact.unitFindRequestZ>,
+  ): Promise<impact.UnitFindResponse> {
     return await this.cfg.unary.send(
       "/impact/unit/find",
       req,
-      unitFindRequestZ,
-      unitFindResponseZ,
+      impact.unitFindRequestZ,
+      impact.unitFindResponseZ,
     );
   }
 
@@ -162,8 +153,8 @@ export class Client {
    * retrieve.
    */
   async plan(unit: Unit, options: PlanOptions = {}): Promise<impact.UnitPlan> {
-    const params = unitPlanParamsZ.parse(toParams(unit, options));
-    return await this.send("/impact/unit/plan", unit, params, unitPlanParamsZ);
+    const params = impact.unitPlanParamsZ.parse(toParams(unit, options));
+    return await this.send("/impact/unit/plan", unit, params, impact.unitPlanParamsZ);
   }
 
   /**
@@ -178,8 +169,8 @@ export class Client {
     unit: Unit,
     { token, ...options }: ApplyOptions = {},
   ): Promise<impact.UnitPlan> {
-    const params = unitApplyParamsZ.parse({ ...toParams(unit, options), token });
-    return await this.send("/impact/unit/apply", unit, params, unitApplyParamsZ);
+    const params = impact.unitApplyParamsZ.parse({ ...toParams(unit, options), token });
+    return await this.send("/impact/unit/apply", unit, params, impact.unitApplyParamsZ);
   }
 
   private async send(
@@ -203,7 +194,7 @@ export class Client {
     const body = await new Response(archive).blob();
     return await sizeChecked(
       async () =>
-        await this.cfg.file.upload(target, body, { encoding: "ZIP" }, unitPlanZ),
+        await this.cfg.file.upload(target, body, { encoding: "ZIP" }, impact.unitPlanZ),
       "file",
     );
   }
@@ -212,7 +203,7 @@ export class Client {
 const toParams = (
   { path, project, commit, base }: Unit,
   { picks = [], holderPicks }: PlanOptions,
-): z.input<typeof unitPlanParamsZ> => {
+): z.input<typeof impact.unitPlanParamsZ> => {
   const paths = new Set<string>();
   for (const { path } of picks) {
     if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);
@@ -224,6 +215,6 @@ const toParams = (
     commit,
     baseCommit: base?.commit,
     picks,
-    holderPicks: wirePicks(holderPicks),
+    holderPicks: impact.wirePicks(holderPicks),
   };
 };

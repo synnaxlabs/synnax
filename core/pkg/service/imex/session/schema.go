@@ -76,18 +76,50 @@ func Schema(registry *imex.Service) (jsonschema.Schema, error) {
 // schemaBuilder adds the schemas of files to root, which holds the ones of the records.
 type schemaBuilder struct{ root *jsonschema.Schema }
 
-// file returns the schema of a file of a tree whose type is typ.
+// file returns the schema of a file of a tree whose type is typ. A record that is a
+// union has one schema for each of its variants.
 func (b *schemaBuilder) file(
 	typ string,
 	format imex.Format,
 ) (*jsonschema.Schema, error) {
 	def, ok := b.root.Defs[format.Definition]
-	if !ok || def.Properties == nil || def.AllOf != nil {
-		return nil, errors.Newf("%q is no schema of one record", format.Definition)
+	if !ok {
+		return nil, errors.Newf("there is no schema %q", format.Definition)
 	}
+	if def.AllOf == nil {
+		return b.record(typ, format, def)
+	}
+	union := *def
+	union.AllOf = make([]*jsonschema.Schema, 0, len(def.AllOf))
+	for _, arm := range def.AllOf {
+		name, _ := arm.Then.DefName()
+		variant, err := b.record(typ, format, b.root.Defs[name])
+		if err != nil {
+			return nil, err
+		}
+		name = "file." + name
+		b.root.Defs[name] = variant
+		union.AllOf = append(union.AllOf, &jsonschema.Schema{
+			If: arm.If, Then: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
+		})
+	}
+	return &union, nil
+}
+
+// record returns the schema of a file of a tree that holds a record of the schema def.
+func (b *schemaBuilder) record(
+	typ string,
+	format imex.Format,
+	def *jsonschema.Schema,
+) (*jsonschema.Schema, error) {
 	rec := *def
-	rec.Properties = maps.Clone(def.Properties)
 	rec.Required = slices.Clone(def.Required)
+	rec.Properties = make(map[string]*jsonschema.Schema, len(def.Properties))
+	for name, field := range def.Properties {
+		if !slices.Contains(format.Absent, name) {
+			rec.Properties[name] = field
+		}
+	}
 	maps.Copy(rec.Properties, format.Added)
 	if _, ok := rec.Properties[nameField]; !ok {
 		rec.Properties[nameField] = text()

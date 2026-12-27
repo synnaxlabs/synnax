@@ -15,7 +15,7 @@ import {
   PlanChangedError,
   TooLargeError,
   ValidationError,
-} from "@/errors";
+} from "@/index";
 import { log } from "@/log";
 import type { project } from "@/project";
 import { createTestClient } from "@/testutil";

@@ -52,6 +52,7 @@ func (*Service) Format(typ string) imex.Format {
 		Type:       resource.TypeArc,
 		Version:    versions.Latest,
 		Definition: versions.DefinitionOf(typ),
+		Absent:     []string{"directory", "reads", "writes"},
 		Links:      versions.Links,
 		Text:       textFile,
 	}

@@ -2071,6 +2071,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Project:  l.Project,
 		Group:    l.Group,
 		Arc:      l.Arc,
+		Task:     l.Task,
 		Impact:   l.Impact,
 		Commit:   l.Commit,
 		Rack:     l.Rack,
