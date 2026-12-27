@@ -435,7 +435,7 @@ var _ = Describe("Channels", func() {
 		GinkgoHelper()
 		p := bus.Bus{
 			Rack:    rackKey,
-			Name:    "Engine bus",
+			Name:    "Engine bus " + uuid.New().String(),
 			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
 			Bitrate: 500000,
 			Reads: map[string]bus.ReadChannels{

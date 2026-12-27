@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
 import {
   createTestClient,
@@ -20,7 +20,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -36,7 +36,7 @@ describe("RTSP camera", async () => {
     name: "rtsp-camera-test",
     integrations: ["rtsp"],
   });
-  const create = async (name = "Test Stand"): Promise<rtsp.camera.Camera> =>
+  const create = async (name = uniqueName("Test Stand")): Promise<rtsp.camera.Camera> =>
     await client.rtsp.cameras.create({
       rack: rack.key,
       name,
@@ -54,11 +54,12 @@ describe("RTSP camera", async () => {
     });
 
     it("should create several cameras", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const cameras = await client.rtsp.cameras.create([
-        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
-        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
+        { rack: rack.key, name: a, address: { host: "a.example.com" } },
+        { rack: rack.key, name: b, address: { host: "b.example.com" } },
       ]);
-      expect(cameras.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(cameras.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for a rack that does not run RTSP", async () => {
@@ -227,10 +228,11 @@ describe("RTSP camera", async () => {
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const c = await create();
       await client.rtsp.cameras.dispatch(
         c.key,
-        rtsp.camera.set({ path: ["name"], value: "Renamed" }),
+        rtsp.camera.set({ path: ["name"], value: name }),
       );
       await client.rtsp.cameras.dispatch(
         c.key,
@@ -240,7 +242,7 @@ describe("RTSP camera", async () => {
         }),
       );
       const retrieved = await client.rtsp.cameras.retrieve({ key: c.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.address).toEqual(c.address);
     });
@@ -298,7 +300,7 @@ describe("RTSP camera", async () => {
       );
       expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual(reads);
       await expect(client.channels.delete(main.key)).rejects.toThrow(
-        "because rtsp_camera Test Stand uses it as its reads.channel",
+        `because rtsp_camera ${c.name} uses it as its reads.channel`,
       );
     });
 
@@ -323,16 +325,17 @@ describe("RTSP camera", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const c = await create();
       await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       await client.rtsp.cameras.dispatch(
         c.key,
-        rtsp.camera.set({ path: ["name"], value: "Remote" }),
+        rtsp.camera.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(async () => (await other.rtsp.cameras.retrieve({ key: c.key })).name)
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -426,16 +429,16 @@ describe("RTSP camera", async () => {
     it("should rename a camera in a subscribed search", async () => {
       const name = token();
       const c = await create(name);
-      const types: resource.Type[] = ["rtsp_camera"];
-      const list = await subscribeSearch(client, { searchTerm: name, types });
-      await client.rtsp.cameras.dispatch(
-        c.key,
-        rtsp.camera.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        rtsp.camera.resourceID(c.key),
+        name,
+        async (to) =>
+          await client.rtsp.cameras.dispatch(
+            c.key,
+            rtsp.camera.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(rtsp.camera.resourceID(c.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
     });
   });
 

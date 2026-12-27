@@ -163,10 +163,10 @@ func (rp *repairer) writeLost(ctx context.Context) error {
 	if err := rp.setAsideParts(); err != nil {
 		return err
 	}
-	if err := rp.r.create(rp.o); err != nil {
+	if err := rp.r.create(rp.cfg); err != nil {
 		return err
 	}
-	if err := rp.r.commit(rp.o, &state.Snapshot{}); err != nil {
+	if err := rp.r.commit(rp.cfg, &state.Snapshot{}); err != nil {
 		return err
 	}
 	rp.rep.Repaired, rp.rep.Generation = true, 1

@@ -107,7 +107,7 @@ const TaskMenu = ({
   const sendCommand = useCommand();
   const handleDelete = useDelete();
   const { update: setDataSaving } = DataSaving.useSet();
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.useResource();
   // A click on empty space, or tasks that still load, leave nothing to act on.
@@ -172,9 +172,7 @@ const TaskMenu = ({
       {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
-          onClick={() =>
-            openTab({ variant: "resource", resource: task.resourceID(single.key) })
-          }
+          onClick={() => openResource({ id: task.resourceID(single.key) })}
         >
           <Icon.Edit />
           Edit configuration

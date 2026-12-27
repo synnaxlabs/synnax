@@ -41,7 +41,7 @@ var _ = Describe("Late samples", func() {
 		groups []channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		valves, groups = make(channel.Keys, 0, 3), make([]channel.Keys, 0, 3)
 		for range 3 {
 			valve := channel.Key(db.createStored(ctx, telem.Uint8T))

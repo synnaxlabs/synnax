@@ -30,6 +30,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Socket]
+	named      group.NamedTable[Key, *Socket]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -37,6 +38,13 @@ type Writer struct {
 // it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a socket whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -79,9 +87,10 @@ func validateSocket(s Socket) error {
 
 // Create stores s and writes a disabled status when it has none, since nothing monitors
 // a UDP socket. An existing status takes the name and rack of s. A socket with a nil
-// key gets a new one. It returns a validation error when s is invalid, its local side
-// does not validate, or its rack does not exist. After the transaction commits, Create
-// broadcasts a create action that carries the stored socket.
+// key gets a new one. It returns a validation error when s is invalid, its name is
+// taken, its local side does not validate, or its rack does not exist. After the
+// transaction commits, Create broadcasts a create action that carries the stored
+// socket.
 func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if err := validateSocket(*s); err != nil {
 		return err
@@ -92,7 +101,7 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -107,7 +116,8 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 // action edits only its path, so concurrent actions on other paths survive. A rename or
 // rack move updates the status. Apply returns an error wrapping query.ErrNotFound when
 // no socket is stored under key, and a validation error when an action is a create or
-// fails, or the result is invalid or its local side does not validate.
+// fails, or the result is invalid, has a taken name, or has a local side that does not
+// validate.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -138,7 +148,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

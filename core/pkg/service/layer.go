@@ -747,8 +747,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
-		Framer:          cfg.Distribution.Framer,
-		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -1817,13 +1815,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
-				Status:   l.Status,
-				Name:     holderName(l.Resource, l.TaskHolders),
-				RecordOf: l.TaskHolders.RecordOf,
-				Uses:     timeUses,
-				Views:    channelViews,
-				Stream:   streamedChannels,
-				Unlist:   unlistStreamed(l.Sift.Stream),
+				Status:       l.Status,
+				Framer:       cfg.Distribution.Framer,
+				ErrorHandler: cfg.ErrorHandler,
+				Name:         holderName(l.Resource, l.TaskHolders),
+				RecordOf:     l.TaskHolders.RecordOf,
+				Uses:         timeUses,
+				Views:        channelViews,
+				Stream:       streamedChannels,
+				Unlist:       unlistStreamed(l.Sift.Stream),
 			}),
 			indexRetirement{
 				storage:      cfg.Storage.TS,
@@ -1859,6 +1859,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// A chassis keeps a name that a module of it has too.
+				l.NI.Devices,
+				l.NI.Chassis,
 			),
 		),
 	}); !ok(err, nil) {
@@ -1881,6 +1884,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {

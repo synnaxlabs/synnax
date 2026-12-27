@@ -69,7 +69,9 @@ Environment struct {
     name      string       {
         @doc value         "is a human-readable name for the environment."
         @filter
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -107,6 +109,7 @@ Environment struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

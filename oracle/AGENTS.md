@@ -501,10 +501,22 @@ or the project with no group, `@index sibling project` is the project, and a mar
 no value is the whole Core. The name of a global record is also taken in each project.
 `@index exempt <field>` beside it leaves out each record whose `field` is set, such as
 the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
-`field` has the value. One mark can name several fields. Go gets an index and a `named`
-method that returns a `group.NamedTable`: the writer of the service creates records
-through it, and its service adds `NumberDuplicateNames` to the list in
-`core/pkg/service/layer.go`.
+`field` has the value. One mark can name several fields. `@index space "<name>"` beside
+it shares the names with every type that has the same space: the device types share
+`"device"`, so an NI device and an OPC UA server in one project cannot have one name. Go
+gets an index and a `named` method that returns a `group.NamedTable`: the writer of the
+service creates records through it, and its service adds `NumberDuplicateNames` to the
+list in `core/pkg/service/layer.go`.
+
+## Owners of records
+
+`@ref owner` on a record's `project` field, or on the field that names the record it
+belongs to, such as `Calculation.output`, says that the target owns the record. Gorp
+follows owners up to a record that has none, and refuses a `kind use` link to a record
+of another owner. A record type can have one owner field: one key, directly on the
+record, with `kind place`. Give each new record type that belongs to a project the mark.
+A `kind use` link needs no mark. A table whose records can use those of any owner sets
+`LinksAnyOwner` in Go, as ranges do.
 
 ## Rules
 

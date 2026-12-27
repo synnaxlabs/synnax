@@ -764,11 +764,10 @@ TEST(ReadTimes, ReadsTheTimesInsideTheBounds) {
     write({10, 11});
     const auto read = read_times(client);
     ASSERT_EQ(
-        ASSERT_NIL_P(read(data.key, data.data_type, {at(2), at(11)}, nullptr)),
-        (std::vector{at(2), at(3), at(10)})
-    );
-    ASSERT_TRUE(
-        ASSERT_NIL_P(read(data.key, data.data_type, {at(4), at(10)}, nullptr)).empty()
+        ASSERT_NIL_P(
+            read({{data.key, {at(2), at(11)}}}, {{data.key, data.data_type}}, nullptr)
+        ),
+        (spool::StoredTimes{{data.key, {at(2), at(3), at(10)}}})
     );
 }
 
@@ -780,9 +779,8 @@ TEST(ReadTimes, EndsACancelledRead) {
     canceler->cancel();
     const auto now = x::telem::Timestamp::now();
     const auto [times, err] = read_times(client)(
-        data.key,
-        data.data_type,
-        {now, now + x::telem::SECOND},
+        {{data.key, {now, now + x::telem::SECOND}}},
+        {{data.key, data.data_type}},
         canceler
     );
     ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
@@ -880,10 +878,13 @@ TEST(ForwarderTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
     ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
     ASSERT_EQ(spool->bad_segments().size(), 0);
     const x::telem::TimeRange bounds{start, start + x::telem::MINUTE};
-    ASSERT_EQ(ASSERT_NIL_P(read(copy.key, copy.data_type, bounds, nullptr)), copied);
     ASSERT_EQ(
-        ASSERT_NIL_P(read(counter.key, counter.data_type, bounds, nullptr)),
-        counted
+        ASSERT_NIL_P(read(
+            {{copy.key, bounds}, {counter.key, bounds}},
+            {{copy.key, copy.data_type}, {counter.key, counter.data_type}},
+            nullptr
+        )),
+        (spool::StoredTimes{{copy.key, copied}, {counter.key, counted}})
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }

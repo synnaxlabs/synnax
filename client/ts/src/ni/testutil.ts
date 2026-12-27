@@ -47,7 +47,8 @@ export const describeListOrder = (resource: (client: Synnax) => Ordered): void =
       const client = createTestClient();
       await client.connect();
       await waitForStreamLive(client.connection);
-      const rack = await client.racks.create({ name: `where-order-${id.create()}` });
+      const prefix = id.create();
+      const rack = await client.racks.create({ name: `where-order-${prefix}` });
       const list = resource(client).watch({
         where: { key: { in: records.map(({ key }) => key) } },
         order,
@@ -58,7 +59,7 @@ export const describeListOrder = (resource: (client: Synnax) => Ordered): void =
         await resource(client).create(
           records.map(({ key, name }) => ({
             key,
-            name,
+            name: `${prefix}${name}`,
             rack: rack.key,
             resourceName: "r",
             model: "m",
@@ -89,7 +90,7 @@ export const describeListOrder = (resource: (client: Synnax) => Ordered): void =
       expect(
         await orderOf({ field: "name", descending: true }, [
           { key: a, name: "a" },
-          { key: b, name: "a" },
+          { key: b, name: "A" },
           { key: c, name: "b" },
         ]),
       ).toEqual([c, b, a]);

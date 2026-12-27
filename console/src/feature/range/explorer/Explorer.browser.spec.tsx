@@ -55,7 +55,6 @@ import {
   renderLazy,
   resolveFocusedTab,
   selectRange,
-  selectTestProject,
   type TestStore,
   uniqueToken,
 } from "@/testutil";
@@ -601,7 +600,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range", async () => {
       const rng = await createRange(uniqueName("open"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Open"));
       const tab = await resolveFocusedTab(store, client);
@@ -722,7 +720,6 @@ describe("range/explorer/Explorer", () => {
     it("should open a new line plot of the range on Plot", async () => {
       const rng = await createRange(uniqueName("plotted"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -744,7 +741,6 @@ describe("range/explorer/Explorer", () => {
       const shown = await createRange(uniqueName("shown"));
       const added = await createRange(uniqueName("added"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(shown);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -862,7 +858,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range on a plain click", async () => {
       const rng = await createRange(uniqueName("click"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       fireEvent.click(await findItem(rng.name));
       const tab = await resolveFocusedTab(store, client);
@@ -878,7 +873,6 @@ describe("range/explorer/Explorer", () => {
     ])("should select the range without opening it on a %s click", async (_, key) => {
       const rng = await createRange(uniqueName("modifier"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       const before = focusedTabs(store);
       fireEvent.click(await findItem(rng.name), key);
@@ -889,7 +883,6 @@ describe("range/explorer/Explorer", () => {
     it("should select the range without opening it on a click of its checkbox", async () => {
       const rng = await createRange(uniqueName("checkbox"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       await findItem(rng.name);
       const before = focusedTabs(store);
