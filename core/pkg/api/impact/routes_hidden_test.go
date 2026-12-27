@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -32,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -50,17 +48,11 @@ var _ = Describe(
 			apply freighter.UnaryHandler[apiimpact.ApplyRequest, apiimpact.Response]
 		)
 		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			layer = MustOpenContext(svclayer.Open(ctx, node))
+			layer, db = openLayer(ctx)
 			svc, binder := openRoutes(db, layer)
 			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
-			proj = project.Project{Name: "refusals"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			proj = createProject(ctx, db, layer, "refusals")
 			*r = records{db: db, layer: layer, proj: proj.Key}
 		})
 
