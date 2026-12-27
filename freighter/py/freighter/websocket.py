@@ -481,7 +481,26 @@ class SyncWebsocketStream(Stream[RQ, RS]):
 
     @override
     def received(self) -> bool:
-        return self._internal.recv_bufsize > 0
+        # Takes in the messages that already arrived, so that a keep-alive or a part of
+        # a message does not count as a response.
+        while (
+            not self._inbox
+            and self._recv_closed is None
+            and self._server_closed is None
+        ):
+            try:
+                data = self._internal.recv(0)
+            except TimeoutError:
+                break
+            except ConnectionClosed as e:
+                self._recv_closed = e
+                break
+            try:
+                _hold(self._inbox, self._liveness, data)
+            except ReceiveOverflow as e:
+                self._fail(e)
+                raise
+        return bool(self._inbox)
 
     def receive_open_ack(self) -> None:
         """Waits for the server to ack the open. Closes the connection on failure."""
