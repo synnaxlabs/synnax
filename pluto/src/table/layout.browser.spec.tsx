@@ -303,6 +303,20 @@ describe("Table layout", () => {
         "bottom-right",
       ]);
     });
+
+    it("should keep the selection when a drag in text under edit ends there", async () => {
+      const { onSelectionChange, blank } = await renderSelected();
+      await userEvent.dblClick(page.getByText("top left"));
+      await expect.poll(() => document.activeElement?.textContent).toBe("top left");
+      onSelectionChange.mockClear();
+      const clicked = vi.fn();
+      window.addEventListener("click", clicked, { once: true });
+      await userEvent.dragAndDrop(page.getByText("top left"), blank, {
+        targetPosition: { x: 10, y: 10 },
+      });
+      await expect.poll(() => clicked).toHaveBeenCalled();
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("a drag across cells", () => {
