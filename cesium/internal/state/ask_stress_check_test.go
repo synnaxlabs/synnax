@@ -55,7 +55,7 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 					return
 				default:
 				}
-				d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+				d := MustSucceed(beginDelete(s, []uint32{5}, s.Drops(), 50, 80))
 				turns(i % 9)
 				Expect(d.Release()).To(Succeed())
 				turns(i % 5)
@@ -117,7 +117,7 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 		w *state.Writer, d *state.Delete, committed chan error,
 	) {
 		GinkgoHelper()
-		d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 35, 45))
+		d = MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 35, 45))
 		w = MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 			Clock: 5, Start: 300,
