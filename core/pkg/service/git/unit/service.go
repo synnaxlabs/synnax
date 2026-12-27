@@ -36,12 +36,10 @@ const (
 	// SetChannelName is the name of the channel that says that the units changed.
 	SetChannelName = "sy_git_unit_set"
 	// listKey is the sample of that channel. It holds no unit, so a reader retrieves
-	// the
-	// list again through its access check.
+	// the list again through its access check.
 	listKey = "units"
 	// projectsFolder is the folder of the tree that holds the folder of each project.
-	// The
-	// rest of the tree is the Global tier.
+	// The rest of the tree is the Global tier.
 	projectsFolder = "projects"
 )
 
@@ -99,6 +97,7 @@ type Service struct {
 	// stale holds a value when a fact changed that the units come from.
 	stale chan struct{}
 	stop  []observe.Disconnect
+	// mu guards units.
 	mu    sync.RWMutex
 	units []Unit
 }
@@ -158,7 +157,8 @@ func (s *Service) Close() error {
 func (s *Service) Observe() observe.Observable[string] { return s.changes }
 
 // Retrieve returns each unit that has applied a commit, as of the last fetch. It
-// returns none when the Core follows no branch, or did not fetch it yet.
+// returns none when the Core follows no branch, did not fetch it yet, or failed to read
+// it, which the log says.
 func (s *Service) Retrieve() []Unit {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

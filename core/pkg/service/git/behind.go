@@ -48,7 +48,7 @@ type Distance struct {
 // first parent of each commit, so the changes of a merged branch count as one.
 //
 // It returns an error wrapping query.ErrNotFound when the repository does not hold
-// head. A Folder whose commit it does not hold is not Held.
+// head. A Folder whose commit or files it does not hold is not Held.
 func (r Reader) Behind(
 	ctx context.Context,
 	head Hash,
@@ -80,7 +80,11 @@ func (r Reader) Behind(
 			return nil, err
 		}
 		s.commit = c.Hash
-		if s.want, err = h.root(c).version(f); err != nil {
+		s.want, err = h.root(c).version(f)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			// A fetch stores a commit before its files, and it can stop in between.
+			continue
+		} else if err != nil {
 			return nil, err
 		}
 		if !s.want.IsZero() {
@@ -91,30 +95,10 @@ func (r Reader) Behind(
 	if err != nil {
 		return nil, err
 	}
-	if len(open) == 0 {
-		return distances, nil
-	}
-	// The first parents never held the files of the rest. The branch can still hold the
-	// commit through a merge that also changed the folder, and the changes then count
-	// from where the two histories meet.
-	branch, err := h.ancestors(tip.Hash)
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range open {
-		if !branch.Contains(s.commit) {
-			continue
-		}
-		own, err := h.ancestors(s.commit)
-		if err != nil {
+	if len(open) > 0 {
+		if err = h.findMerged(line, open); err != nil {
 			return nil, err
 		}
-		changes := len(s.changed)
-		if fork := slices.IndexFunc(line, own.Contains); fork >= 0 {
-			changes, _ = slices.BinarySearch(s.changed, fork)
-		}
-		s.distance.Held = true
-		s.distance.Changes = max(changes, 1)
 	}
 	return distances, nil
 }
@@ -187,6 +171,32 @@ func (h history) walk(
 			}
 		}
 	}
+}
+
+// findMerged answers each of open whose commit the branch holds only through a merge
+// that also changed the folder. The changes count from where the two histories meet.
+// line holds the first parents of the branch, from its head.
+func (h history) findMerged(line []plumbing.Hash, open []*search) error {
+	branch, err := h.ancestors(line[0])
+	if err != nil {
+		return err
+	}
+	for _, s := range open {
+		if !branch.Contains(s.commit) {
+			continue
+		}
+		own, err := h.ancestors(s.commit)
+		if err != nil {
+			return err
+		}
+		changes := len(s.changed)
+		if fork := slices.IndexFunc(line, own.Contains); fork >= 0 {
+			changes, _ = slices.BinarySearch(s.changed, fork)
+		}
+		s.distance.Held = true
+		s.distance.Changes = max(changes, 1)
+	}
+	return nil
 }
 
 // ancestors returns hash and each commit that it reaches over any parent.

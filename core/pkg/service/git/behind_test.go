@@ -266,7 +266,24 @@ var _ = Describe("Behind", func() {
 			Error().To(MatchError(query.ErrNotFound))
 	})
 
-	DescribeTable("Should fail on an object that is gone",
+	DescribeTable("Should not find the files of a commit that a fetch stored in part",
+		func(ctx SpecContext, storeRoot func(ctx context.Context) git.Hash) {
+			held := storeCommit(ctx, storeRoot(ctx), "Change the stand")
+			Expect(behind(ctx, storeMerge(ctx, stand("1")), git.Folder{
+				Commit: held, Path: "projects/bf_03",
+			})).To(Equal([]git.Distance{{Exists: true}}))
+		},
+		Entry("without its root", func(context.Context) git.Hash {
+			return "2175161a62710248f09740f07840553b47c89acf"
+		}),
+		Entry("without a folder", func(ctx context.Context) git.Hash {
+			return storeTree(ctx, [3]string{
+				"40000", "projects", "2175161a62710248f09740f07840553b47c89acf",
+			})
+		}),
+	)
+
+	DescribeTable("Should fail on an object of the branch that is gone",
 		func(ctx SpecContext, damage func(ctx context.Context) git.Hash, text string) {
 			held := storeMerge(ctx, stand("1"))
 			Expect(behind(ctx, damage(ctx), git.Folder{

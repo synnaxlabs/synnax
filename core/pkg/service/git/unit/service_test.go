@@ -12,6 +12,7 @@ package unit_test
 import (
 	"context"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -54,8 +55,10 @@ var _ = Describe("Service", func() {
 	Describe("Retrieve", func() {
 		It("Should return each unit that has applied a commit", func(ctx SpecContext) {
 			e.follow(ctx, "")
-			current, behind, missing, off, never := e.project(ctx), e.project(ctx),
-				e.project(ctx), e.project(ctx), e.project(ctx)
+			current, behind, missing, off := e.project(ctx), e.project(ctx),
+				e.project(ctx), e.project(ctx)
+			// A project that never applied a commit is no unit.
+			e.project(ctx)
 			first := e.push(ctx, "main", "", files{
 				"channels/a.json":       "1",
 				"projects/bf_03/a.json": "1",
@@ -79,15 +82,13 @@ var _ = Describe("Service", func() {
 			e.apply(
 				ctx, off, "2175161a62710248f09740f07840553b47c89acf", "projects/bf_06",
 			)
-			units := e.open(ctx).Retrieve()
-			Expect(units).To(ConsistOf(
+			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(current, unit.CurrentState{}),
 				unitOf(behind, unit.BehindState{Commits: 2}),
 				unitOf(missing, unit.MissingState{}),
 				unitOf(off, unit.OffBranchState{}),
 			))
-			Expect(units).ToNot(ContainElement(HaveField("Project", Equal(never))))
 		})
 
 		It("Should read the folder of the remote", func(ctx SpecContext) {
@@ -149,8 +150,7 @@ var _ = Describe("Service", func() {
 			p     *project.Key
 			first string
 			svc   *unit.Service
-			// changes counts the notifications, and each one says that the units
-			// changed.
+			// changes receives each notification.
 			changes chan string
 		)
 		BeforeEach(func(ctx SpecContext) {
@@ -168,7 +168,7 @@ var _ = Describe("Service", func() {
 		expectUnits := func(units ...unit.Unit) {
 			GinkgoHelper()
 			Eventually(changes).Should(Receive(Equal("units")))
-			Expect(svc.Retrieve()).To(Equal(units))
+			Expect(svc.Retrieve()).To(ConsistOf(units))
 		}
 
 		It("Should follow a fetch, and then an apply", func(ctx SpecContext) {
@@ -180,11 +180,10 @@ var _ = Describe("Service", func() {
 
 		It("Should follow the first apply of a unit", func(ctx SpecContext) {
 			e.apply(ctx, nil, first, "")
-			Eventually(changes).Should(Receive())
-			Expect(svc.Retrieve()).To(ConsistOf(
+			expectUnits(
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(p, unit.CurrentState{}),
-			))
+			)
 		})
 
 		It("Should follow a new branch of the remote", func(ctx SpecContext) {
@@ -211,6 +210,17 @@ var _ = Describe("Service", func() {
 				return e.remote.NewWriter(tx).Delete(ctx, r.Key)
 			})
 			expectUnits()
+		})
+
+		It("Should drop every unit until it can read the branch again", func(
+			ctx SpecContext,
+		) {
+			broken := e.pushTree(ctx, "main", first, plumbing.NewHash(
+				"2175161a62710248f09740f07840553b47c89acf",
+			))
+			expectUnits()
+			e.push(ctx, "main", broken, files{a: "1"})
+			expectUnits(unitOf(p, unit.CurrentState{}))
 		})
 
 		It("Should stay silent when no unit changed", func(ctx SpecContext) {

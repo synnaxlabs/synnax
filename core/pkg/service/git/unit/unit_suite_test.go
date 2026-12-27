@@ -34,12 +34,14 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestUnit(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Git Unit Suite", SuiteConfig())
 }
 
@@ -80,6 +82,13 @@ func openEnv(ctx context.Context) *env {
 		Certificate: certs,
 		Rack:        secrettestutil.CoreRack,
 	}))
+	e.storeToken(ctx, secrets)
+	return e
+}
+
+// storeToken stores the token that the remote of follow names.
+func (e *env) storeToken(ctx context.Context, secrets *secret.Service) {
+	GinkgoHelper()
 	token := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: "Git token"},
 	}}
@@ -87,7 +96,6 @@ func openEnv(ctx context.Context) *env {
 		return secrets.NewWriter(tx).Create(ctx, &token, []byte("token"))
 	})
 	e.token = token.Base().Key
-	return e
 }
 
 func (e *env) config() unit.ServiceConfig {
@@ -140,6 +148,19 @@ func (e *env) push(
 	GinkgoHelper()
 	var objects []plumbing.EncodedObject
 	tree := newTree(files, &objects)
+	return e.pushTree(ctx, branch, from, tree, objects...)
+}
+
+// pushTree pushes a commit of tree as push does. It stores only objects with it, so the
+// commit lacks its files when they do not hold tree.
+func (e *env) pushTree(
+	ctx context.Context,
+	branch string,
+	from git.Hash,
+	tree plumbing.Hash,
+	objects ...plumbing.EncodedObject,
+) git.Hash {
+	GinkgoHelper()
 	who := object.Signature{Name: "Ana Ruiz", When: time.Unix(1_767_225_600, 0).UTC()}
 	c := object.Commit{
 		Author: who, Committer: who, Message: "Change the stand", TreeHash: tree,
