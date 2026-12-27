@@ -553,6 +553,7 @@ const renderSchematic = async (
     },
     renderContext: recorder,
     telemFactories,
+    controlled: control == null,
   });
   const Undo = (): ReactElement => {
     const { undo } = Schematic.useUndo();
@@ -729,7 +730,8 @@ const renderSchematic = async (
       // agitator draws only its mount.
       const nozzles = variant === "tank" ? Object.keys(n.config.nozzles ?? {}) : [];
       const { spec } = n.config as { spec?: schematic.symbol.Ref };
-      const mounted = spec?.type === "builtin" && Schematic.Node.mounted(spec.name);
+      const mounted =
+        spec != null && Schematic.Node.definitionOf(spec)?.mounted === true;
       if (variant === Schematic.Node.GroupBox.VARIANT || variant === "line")
         query(`.react-flow__node[data-id="${n.key}"]`);
       else

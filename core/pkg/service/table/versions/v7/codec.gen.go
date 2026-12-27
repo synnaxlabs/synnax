@@ -196,14 +196,6 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		if v.StalenessColor != nil {
-			w.Bool(true)
-			if err := v.StalenessColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
 		if err := v.Sparkline.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -301,19 +293,6 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Location = &hv
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.StalenessColor = &hv
 			}
 		}
 		if err = v.Sparkline.DecodeOrc(r); err != nil {

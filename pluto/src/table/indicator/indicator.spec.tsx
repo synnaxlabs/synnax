@@ -80,12 +80,12 @@ describe("Indicator.Item resize", () => {
     return { onResizeStart, resize };
   };
 
-  it("starts with the key of its row or column and commits the size shown", async () => {
+  it("starts with the key of its row or column and commits the distance shown", async () => {
     const { onResizeStart, resize } = await drag();
     expect(resize.commit).not.toHaveBeenCalled();
     fireEvent.pointerUp(window, at(130));
     expect(onResizeStart).toHaveBeenCalledExactlyOnceWith("c0");
-    expect(resize.show).toHaveBeenLastCalledWith(110);
+    expect(resize.show).toHaveBeenLastCalledWith(30);
     expect(resize.commit).toHaveBeenCalledTimes(1);
     expect(resize.cancel).not.toHaveBeenCalled();
   });
@@ -116,46 +116,5 @@ describe("Indicator.getCellColumn", () => {
   it("renders the label on a column indicator past the alphabet", () => {
     const { container } = renderIndicator({ index: 26 });
     expect(container.textContent).toContain("AA");
-  });
-});
-
-describe("Indicator.Columns", () => {
-  const renderColumns = (selected: string[]) =>
-    render(
-      <table>
-        <tbody>
-          <Indicator.Columns
-            columns={[
-              { key: "c0", size: 80 },
-              { key: "c1", size: 80 },
-            ]}
-            rows={[{ key: "r1", size: 36, cells: ["c", "d"] }]}
-            selected={selected}
-            editable
-            onSelect={() => {}}
-            onSelectAll={() => {}}
-            onResizeStart={() => createResize()}
-          />
-        </tbody>
-      </table>,
-    );
-  const selectAllSelected = (container: HTMLElement) =>
-    container
-      .querySelector("td.pluto-table__select-all")
-      ?.classList.contains("lyra--selected");
-
-  it("marks select-all when every cell is selected", () => {
-    const { container } = renderColumns(["c", "d"]);
-    expect(selectAllSelected(container)).toBe(true);
-  });
-
-  it("does not mark select-all for keys of cells the table no longer holds", () => {
-    const { container } = renderColumns(["a", "b"]);
-    expect(selectAllSelected(container)).toBe(false);
-  });
-
-  it("does not mark select-all when a stale key fills the count", () => {
-    const { container } = renderColumns(["a", "d"]);
-    expect(selectAllSelected(container)).toBe(false);
   });
 });

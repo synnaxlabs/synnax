@@ -12,7 +12,7 @@ import { array, type destructor, record, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { MultipleFoundError, NotFoundError, sizeChecked } from "@/errors";
+import { NotFoundError, sizeChecked } from "@/errors";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
 import {
@@ -62,7 +62,11 @@ export const lookupZ = z.union([z.string(), projectZ]);
  */
 export type Lookup = z.input<typeof lookupZ>;
 
-const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  projects: projectZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
@@ -71,32 +75,38 @@ const importParamsZ = z
   .object({
     filename: z.string().min(1).optional(),
     fileName: z.string().min(1).optional(),
+    renameIfTaken: z.boolean().optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
     error: "required",
     path: ["filename"],
   })
-  .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
+  .transform(({ filename, fileName, ...rest }) => ({
+    ...rest,
+    filename: filename ?? fileName,
+  }));
 
 const createResZ = z.object({ projects: projectZ.array() });
 const importResZ = z.object({ project: projectZ });
 const emptyResZ = z.object({});
 
 /** Options for a project import call. */
-export type ImportOptions =
-  | {
-      /**
-       * The name of the uploaded archive or picked directory. Its extension-stripped
-       * form names the project when the bundle carries no name.
-       */
-      filename: string;
-      fileName?: never;
-    }
-  | {
-      /** @deprecated Use `filename`. The next minor release removes it. */
-      fileName: string;
-      filename?: never;
-    };
+export type ImportOptions = query.NameOptions &
+  (
+    | {
+        /**
+         * The name of the uploaded archive or picked directory. Its extension-stripped
+         * form names the project when the bundle carries no name.
+         */
+        filename: string;
+        fileName?: never;
+      }
+    | {
+        /** @deprecated Use `filename`. The next minor release removes it. */
+        fileName: string;
+        filename?: never;
+      }
+  );
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -143,14 +153,14 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     this.dispatcher = dispatcher;
   }
 
-  async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;
+  async create(project: New, opts?: query.CreateOptions<Project[]>): Promise<Project>;
   async create(
     projects: New[],
-    opts?: query.WriteOptions<Project[]>,
+    opts?: query.CreateOptions<Project[]>,
   ): Promise<Project[]>;
   async create(
     projects: New | New[],
-    opts: query.WriteOptions<Project[]> = {},
+    opts: query.CreateOptions<Project[]> = {},
   ): Promise<Project | Project[]> {
     const isMany = Array.isArray(projects);
     const optimistic = array
@@ -168,7 +178,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
           commit: async () =>
             await this.cfg.unary.send(
               "/project/create",
-              { projects: optimistic, dispatchKey },
+              { projects: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),
@@ -182,18 +192,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * @returns the key of the project that lookup names. A key returns as it is, with no
    * check that a project has it.
    * @throws {NotFoundError} if no project has the name.
-   * @throws {MultipleFoundError} if several projects have the name. The error gives the
-   * key of each.
    */
   async lookUpKey(lookup: Lookup): Promise<Key> {
     if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
     if (keyZ.safeParse(lookup).success) return lookup;
     const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
-    if (found.length > 1)
-      throw new MultipleFoundError(
-        `multiple projects named ${lookup}: ${found.map(({ key }) => key).join(", ")}. Use a key to get one of them.`,
-      );
     return found[0].key;
   }
 

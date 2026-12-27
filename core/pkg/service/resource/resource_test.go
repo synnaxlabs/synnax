@@ -18,6 +18,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = DescribeTable("Noun", func(t resource.Type, noun string) {
+	Expect(resource.Noun(t)).To(Equal(noun))
+},
+	Entry("an ICD", resource.TypeICD, "ICD"),
+	Entry("a line plot", resource.TypeLineplot, "line plot"),
+	Entry("a type of one word", resource.TypeLog, "log"),
+	Entry("a type with an underscore", resource.Type("a_b"), "a b"),
+)
+
 var _ = Describe("ID", func() {
 	Describe("ParseUUIDKey", func() {
 		It("Should parse the key of an ID as a UUID", func() {

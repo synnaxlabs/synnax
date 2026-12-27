@@ -946,7 +946,7 @@ class TestControllerAcquireFailure:
         role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="control",
+                name=f"control {random_name()}",
                 objects=[
                     cmd.resource_id,
                     sy.resource.ID(type="framer", key=str(cmd.key)),

@@ -62,7 +62,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		node = testutil.NewNode(ctx)
 		db = node.DB
 		l = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Stand"}
+		proj = project.Project{Name: "Fridge"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())

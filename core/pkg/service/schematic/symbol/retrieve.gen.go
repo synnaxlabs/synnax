@@ -47,6 +47,7 @@ type indexes struct {
 	dataLooksFillValueKey   *gorp.KeyReference[Key, *Symbol, color.Key]
 	dataLooksStrokeValueKey *gorp.KeyReference[Key, *Symbol, color.Key]
 	search                  *gorp.SearchIndex[Key, *Symbol]
+	sibling                 *gorp.UniqueIndex[Key, *Symbol, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -368,6 +369,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Symbol records.
+func siblingOf(e *Symbol) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Symbol],
+) group.NamedTable[Key, *Symbol] {
+	return group.NamedTable[Key, *Symbol]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Symbol, name string) { e.Name = name },
 	}
 }
 
@@ -377,6 +404,7 @@ func (i indexes) all() []gorp.Index[Key, *Symbol] {
 	return []gorp.Index[Key, *Symbol]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

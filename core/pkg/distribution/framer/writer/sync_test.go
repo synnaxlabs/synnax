@@ -58,7 +58,7 @@ var _ = Describe("Background sync", func() {
 		stored := func(ctx context.Context) int64 {
 			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenDBOnFS(ctx, image)
 			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).
 				Get(data).Len()
 		}
@@ -85,7 +85,7 @@ var _ = Describe("Background sync", func() {
 		stored := func(ctx context.Context) int64 {
 			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenDBOnFS(ctx, image)
 			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).
 				Get(data).Len()
 		}

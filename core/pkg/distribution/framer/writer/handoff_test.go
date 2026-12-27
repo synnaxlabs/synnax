@@ -482,7 +482,7 @@ var _ = Describe("Writes across a handoff", func() {
 	It("Should make durable at its close the samples of the last holder of a channel "+
 		"that a commit refused before a handoff", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenLogDBOnFS(ctx, fsys)
+		db := mustOpenDBOnFS(ctx, fsys)
 		keys := newKey()
 		create(ctx, db, keys)
 		last := MustSucceed(open(ctx, db, "last", 1, keys))
@@ -495,7 +495,7 @@ var _ = Describe("Writes across a handoff", func() {
 		Expect(last.Close()).To(Succeed())
 		image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
 		Expect(next.Close()).To(Succeed())
-		reopened := mustOpenLogDBOnFS(ctx, image)
+		reopened := mustOpenDBOnFS(ctx, image)
 		Expect(storedValues(ctx, reopened, keys[0])).To(Equal([]int64{10, 11, 12, 13}))
 	})
 
@@ -508,7 +508,7 @@ var _ = Describe("Writes across a handoff", func() {
 			written int,
 		) {
 			fsys := MustSucceed(fault.New(fault.Config{}))
-			db := mustOpenLogDBOnFS(ctx, fsys)
+			db := mustOpenDBOnFS(ctx, fsys)
 			keys := channel.Keys{channel.Key(side), channel.Key(data)}
 			create(ctx, db, keys)
 			holder := DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys)))
@@ -524,7 +524,7 @@ var _ = Describe("Writes across a handoff", func() {
 			MustSucceed(taker.Write(frameOf(taker, keys[len(keys)-written:], 11, 11)))
 			MustSucceed2(holder.Commit())
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenDBOnFS(ctx, image)
 			Expect(storedValues(ctx, reopened, keys[0])).To(Equal([]int64{10}))
 			Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10}))
 			// A move of the other channel to the taker and back would start a new
@@ -550,7 +550,7 @@ var _ = Describe("Writes across a handoff", func() {
 		"Should refuse a commit over stored data of the session that takes a key, and "+
 			"store every sample of the first holder once the key comes back to it",
 		func(ctx SpecContext, at telem.TimeStamp, values ...int64) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			keys := channel.Keys{channel.Key(data)}
 			clock := MustSucceed(newClockKeys(ctx, 1))[0]
 			create(ctx, db, keys)

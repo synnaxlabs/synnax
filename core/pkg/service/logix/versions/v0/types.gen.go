@@ -20,10 +20,48 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	controller "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
-	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+// DataType is a data type that a tag can read into or take commands from.
+type DataType string
+
+const (
+	// DataTypeFloat64 is a 64-bit float.
+	DataTypeFloat64 DataType = "float64"
+	// DataTypeFloat32 is a 32-bit float.
+	DataTypeFloat32 DataType = "float32"
+	// DataTypeInt64 is a signed 64-bit integer.
+	DataTypeInt64 DataType = "int64"
+	// DataTypeInt32 is a signed 32-bit integer.
+	DataTypeInt32 DataType = "int32"
+	// DataTypeInt16 is a signed 16-bit integer.
+	DataTypeInt16 DataType = "int16"
+	// DataTypeInt8 is a signed 8-bit integer.
+	DataTypeInt8 DataType = "int8"
+	// DataTypeUint64 is an unsigned 64-bit integer.
+	DataTypeUint64 DataType = "uint64"
+	// DataTypeUint32 is an unsigned 32-bit integer.
+	DataTypeUint32 DataType = "uint32"
+	// DataTypeUint16 is an unsigned 16-bit integer.
+	DataTypeUint16 DataType = "uint16"
+	// DataTypeUint8 is an unsigned 8-bit integer.
+	DataTypeUint8 DataType = "uint8"
+	// DataTypeBoolean is a boolean in 8 bits.
+	DataTypeBoolean DataType = "boolean"
+)
+
+// IsValid reports whether d is one of the defined DataType
+// values.
+func (d DataType) IsValid() bool {
+	switch d {
+	case DataTypeFloat64, DataTypeFloat32, DataTypeInt64, DataTypeInt32, DataTypeInt16, DataTypeInt8, DataTypeUint64, DataTypeUint32, DataTypeUint16, DataTypeUint8, DataTypeBoolean:
+		return true
+	default:
+		return false
+	}
+}
 
 // BaseChannel carries the fields every Logix channel shares.
 type BaseChannel struct {
@@ -37,13 +75,14 @@ type BaseChannel struct {
 	// Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go in
 	// brackets, and a bit number comes last, as in Flags.4.
 	Tag string `json:"tag" msgpack:"tag"`
-	// DataType is the data type of the Synnax channel.
-	DataType telem.NumericDataType `json:"data_type" msgpack:"data_type"`
+	// DataType is the data type of the channel that a deploy creates for the tag. A
+	// channel that exists keeps its own.
+	DataType DataType `json:"data_type" msgpack:"data_type"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (b *BaseChannel) SetDefaults() {
-	b.DataType = telem.NumericDataTypeFloat32
+	b.DataType = DataTypeFloat32
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

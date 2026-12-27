@@ -51,6 +51,17 @@ func samplesAt(
 	return frame.NewUnary(keys[0], telem.NewSeriesV(int64(second)))
 }
 
+// writeBeside writes fr through w in a goroutine, and returns the channel that gets
+// whether w had control.
+func writeBeside(w *writer.Writer, fr frame.Frame) <-chan bool {
+	authorized := make(chan bool, 1)
+	go func() {
+		defer GinkgoRecover()
+		authorized <- MustSucceed(w.Write(fr))
+	}()
+	return authorized
+}
+
 var _ = Describe("The relay of a write in flight while its channel is taken", func() {
 	// limit is how long a goroutine can take to reach the place where it waits.
 	const limit = 10 * time.Second
@@ -100,16 +111,6 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		}()
 		return opened
 	}
-	// write writes fr through w in a goroutine, and returns the channel that gets
-	// whether w had control.
-	write := func(w *writer.Writer, fr frame.Frame) <-chan bool {
-		authorized := make(chan bool, 1)
-		go func() {
-			defer GinkgoRecover()
-			authorized <- MustSucceed(w.Write(fr))
-		}()
-		return authorized
-	}
 	// relayed returns the series of key that went to the relay, in order.
 	relayed := func(key channel.Key) []telem.Series {
 		GinkgoHelper()
@@ -150,9 +151,8 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		create func(channel.Key) cesiumtestutil.Channel
 		// hold holds the write of the old holder.
 		hold func(channel.Key) (held <-chan struct{}, release func())
-		// takeWaits is true when the take waits for the held write. Storage writes
-		// under
-		// the lock of the channel, and the relay sends outside it.
+		// takeWaits is true when the take waits for the held write. A storage write
+		// holds the lock of the channel, and a send to the relay does not.
 		takeWaits bool
 		// raises is true when the new holder is open from the start, and raises its
 		// authority. It opens above the old holder when false.
@@ -163,8 +163,9 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 		// stored is what a read sees once both closed.
 		stored []int64
 	}
-	DescribeTable("Should relay it before the writes of the session that takes the "+
-		"channel, which wait for it",
+	DescribeTable(
+		"Should relay it before the writes of the session that takes the "+
+			"channel, which wait for it",
 		func(ctx SpecContext, t takeover) {
 			key := channel.NewKey(1, 1)
 			Expect(db.CreateChannel(ctx, t.create(key))).To(Succeed())
@@ -180,7 +181,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			}
 			Expect(low.Write(samplesAt(low, 10, key))).To(BeTrue())
 			held, release := t.hold(key)
-			lowWrote := write(low, samplesAt(low, 11, key))
+			lowWrote := writeBeside(low, samplesAt(low, 11, key))
 			Eventually(ctx, held).Should(BeClosed())
 			if t.raises {
 				Expect(high.SetAuthority(writer.Config{
@@ -198,7 +199,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 				}
 				Eventually(ctx, opened).Should(Receive(&high))
 			}
-			highWrote := write(high, samplesAt(high, 12, key))
+			highWrote := writeBeside(high, samplesAt(high, 12, key))
 			if !t.takeWaits {
 				Eventually(waitingWrites, limit).Should(Equal(1))
 				Expect(lowWrote).ToNot(Receive(), "the hold did not catch the write")
@@ -214,7 +215,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			Expect(high.Close()).To(Succeed())
 			series := relayed(key)
 			Expect(valuesOf(series)).To(Equal([]int64{10, 11, 12}))
-			// Both samples of low are on one clock, so the later one lies after.
+			// The second sample of low lies after its first one.
 			Expect(series[1].Alignment).To(BeNumerically(">", series[0].Alignment))
 			Expect(db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(key))).
 				To(Equal(t.stored))
@@ -232,12 +233,16 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			create: storedChannel, hold: atRelay, autoCommits: true, raises: true,
 			stored: []int64{10, 11, 12},
 		}, SpecTimeout(30*time.Second)),
-		Entry("a leased virtual channel, while the relay holds the write", takeover{
-			create: func(key channel.Key) cesiumtestutil.Channel {
-				return virtualChannel(cesium.ChannelKey(key))
+		Entry(
+			"a leased virtual channel, by an open, while the relay holds the write",
+			takeover{
+				create: func(key channel.Key) cesiumtestutil.Channel {
+					return virtualChannel(cesium.ChannelKey(key))
+				},
+				hold: atRelay, autoCommits: true, stored: []int64{},
 			},
-			hold: atRelay, autoCommits: true, stored: []int64{},
-		}, SpecTimeout(30*time.Second)),
+			SpecTimeout(30*time.Second),
+		),
 	)
 
 	It(
@@ -263,25 +268,21 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 				}
 				return cfg
 			}
-			stored := func() []int64 {
-				GinkgoHelper()
-				return db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))
-			}
 			first := open(ctx, config("first", 100, 10*telem.SecondTS, y))
 			held, release := atRelay(y)
-			firstWrote := write(first, samplesAt(first, 10, y))
+			firstWrote := writeBeside(first, samplesAt(first, 10, y))
 			Eventually(ctx, held).Should(BeClosed())
 			var second, third *writer.Writer
 			Eventually(ctx, openBeside(
 				ctx, config("second", 150, 11*telem.SecondTS, x, y), release,
 			)).Should(Receive(&second))
 			// second writes x, and waits for the relay of first before it writes y.
-			secondWrote := write(second, samplesAt(second, 11, x, y))
+			secondWrote := writeBeside(second, samplesAt(second, 11, x, y))
 			Eventually(waitingWrites, limit).Should(Equal(1))
 			Eventually(ctx, openBeside(
 				ctx, config("third", 250, 12*telem.SecondTS, x), release,
 			)).Should(Receive(&third))
-			thirdWrote := write(third, samplesAt(third, 12, x))
+			thirdWrote := writeBeside(third, samplesAt(third, 12, x))
 			Eventually(waitingWrites, limit).Should(Equal(2))
 			release()
 			// second had x when it stored its sample, so its write is authorized.
@@ -291,12 +292,15 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			for _, w := range []*writer.Writer{first, second, third} {
 				Expect(w.Close()).To(Succeed())
 			}
-			Expect(stored()).To(Equal([]int64{11, 12}))
+			Expect(db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))).
+				To(Equal([]int64{11, 12}))
 			Expect(valuesOf(relayed(x))).To(Equal([]int64{11, 12}))
 		},
 		SpecTimeout(30*time.Second),
 	)
+})
 
+var _ = Describe("The relay of a node that stops", func() {
 	It("Should not block the writes of a stored channel once the relay stops", func(
 		ctx SpecContext,
 	) {
@@ -406,16 +410,6 @@ var _ = Describe("The relay of an auto commit session", func() {
 			Sync:                     new(true),
 		}))
 	}
-	// write writes fr through w in a goroutine, and returns the channel that gets
-	// whether w had control.
-	write := func(w *writer.Writer, fr frame.Frame) <-chan bool {
-		authorized := make(chan bool, 1)
-		go func() {
-			defer GinkgoRecover()
-			authorized <- MustSucceed(w.Write(fr))
-		}()
-		return authorized
-	}
 	// clockAt returns a frame of src for w with a sample at each of seconds.
 	clockAt := func(w *writer.Writer, seconds ...telem.TimeStamp) frame.Frame {
 		GinkgoHelper()
@@ -492,7 +486,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		r.onSend(func() {
 			defer GinkgoRecover()
 			visible = stamps(ctx)
-			Eventually(ctx, write(
+			Eventually(ctx, writeBeside(
 				d,
 				valuesAt(d, data, []telem.TimeStamp{10, 11, 12}, 1, 2, 3),
 			)).Should(Receive(BeTrue()))
@@ -614,7 +608,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			r.onSend(func() {
 				defer GinkgoRecover()
 				takeControl(b)
-				bWrites = write(b, clockAt(b, 13))
+				bWrites = writeBeside(b, clockAt(b, 13))
 				Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
 				cancel()
 			})
@@ -643,7 +637,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 				defer GinkgoRecover()
 				takeControl(b)
 				fr := clockAt(b, 13, 14)
-				bWrites = write(
+				bWrites = writeBeside(
 					b,
 					fr.Append(channel.Key(v), telem.NewSeriesV[int64](7)),
 				)
@@ -652,7 +646,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 				// until b drops v. b drops it while it waits for the relay of holder,
 				// which this hook holds until h writes.
 				h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
-				Eventually(ctx, write(
+				Eventually(ctx, writeBeside(
 					h,
 					frame.NewUnary(channel.Key(v), telem.NewSeriesV[int64](8)),
 				)).Should(Receive(BeTrue()))
@@ -717,7 +711,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		r.onSend(func() {
 			defer GinkgoRecover()
 			takeControl(b)
-			started <- write(b, clockAt(b, 1_000_000))
+			started <- writeBeside(b, clockAt(b, 1_000_000))
 		})
 		var bWrites <-chan bool
 		Eventually(ctx, started).Should(Receive(&bWrites))
@@ -807,7 +801,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			var aWrites <-chan bool
 			r.onSend(func() {
 				defer GinkgoRecover()
-				aWrites = write(a, multi(a, 11, []cesium.ChannelKey{ax, bx, ay}))
+				aWrites = writeBeside(a, multi(a, 11, []cesium.ChannelKey{ax, bx, ay}))
 				// The handoff of ay from b would commit the write of b in flight, so a
 				// waits for the relay of b.
 				Consistently(aWrites, 200*time.Millisecond).ShouldNot(Receive())
@@ -815,7 +809,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			// Each session lacks the channel that the other took, so its writes refuse
 			// it.
 			Expect(b.Write(multi(b, 11, []cesium.ChannelKey{by, ay}))).To(BeFalse())
-			bWrites := write(b, multi(b, 12, []cesium.ChannelKey{by, ay, bx}))
+			bWrites := writeBeside(b, multi(b, 12, []cesium.ChannelKey{by, ay, bx}))
 			Eventually(aWrites, 5*time.Second).Should(Receive(BeFalse()))
 			Eventually(bWrites, 5*time.Second).Should(Receive(BeFalse()))
 			Expect(a.Close()).To(Succeed())

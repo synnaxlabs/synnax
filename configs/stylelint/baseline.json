@@ -133,7 +133,6 @@
     ],
     "pluto/src/schematic/node/general/select/select.css": ["lyra-input"],
     "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
-    "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],
     "pluto/src/vis/legend/Container.css": ["lyra-text"],
     "pluto/src/vis/properties/Tabs.css": [

@@ -466,8 +466,7 @@ type Cluster struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the cluster sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the cluster. Absent when the cluster is
-	// Core-wide.
+	// Project is the project that holds the cluster. Absent when the cluster is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

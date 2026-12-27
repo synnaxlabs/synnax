@@ -82,13 +82,12 @@ type place struct {
 func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 	GinkgoHelper()
 	s := &storeSpec{
-		disk:   MustSucceed(fault.New(fault.Config{})),
-		clock:  timetestutil.NewClock(time.Unix(0, 0)),
-		opened: make(map[string]*writer.Writer),
-		silent: make(set.Set[string]),
-		timed:  make(set.Set[string]),
-		doomed: make(set.Set[string]),
-
+		disk:     MustSucceed(fault.New(fault.Config{})),
+		clock:    timetestutil.NewClock(time.Unix(0, 0)),
+		opened:   make(map[string]*writer.Writer),
+		silent:   make(set.Set[string]),
+		timed:    make(set.Set[string]),
+		doomed:   make(set.Set[string]),
 		streamed: make(map[channel.Key][]place),
 	}
 	s.gates = Intercept(s.disk)
@@ -494,8 +493,8 @@ func spanStep(
 
 // expectPlaced expects fr, a frame that name streamed, to hold the samples of key at
 // seconds, whose values are the seconds, beside one series of their times. They lie at
-// alignments of their clock that no earlier frame of key had, and in a domain of the
-// clock where no other writer streamed key.
+// alignments that no earlier frame of key had, and in a domain that no other clock of
+// key has.
 func (s *storeSpec) expectPlaced(
 	name string,
 	fr frame.Frame,
@@ -514,7 +513,7 @@ func (s *storeSpec) expectPlaced(
 	Expect(times).To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))))
 	Expect(times[0].AlignmentBounds()).To(Equal(p.bounds))
 	for _, q := range s.streamed[key] {
-		if p.clock == q.clock && p.writer != q.writer {
+		if p.clock != q.clock {
 			Expect(p.bounds.Lower.DomainIndex()).
 				ToNot(Equal(q.bounds.Lower.DomainIndex()), "%v and %v", p, q)
 		}
@@ -629,7 +628,7 @@ func advanceStep(span telem.TimeSpan) storeStep {
 // timesStep writes a sample to keyA at each of seconds, which can fall, and commits.
 func timesStep(name string, seconds ...telem.TimeStamp) storeStep {
 	return storeStep{
-		text: "write " + name,
+		text: "write and commit " + name,
 		call: func(_ context.Context, s *storeSpec) {
 			GinkgoHelper()
 			w := s.opened[name]
@@ -1118,8 +1117,22 @@ var _ = Describe("Session", func() {
 				commitStep("w", after(12), true).holds("A 11", "B 10 11 12"))
 		})
 
+	It("Should name the clock in each series that a writer that only streams relays",
+		func(ctx SpecContext) {
+			// Storage names the clocks of a writer with no time groups.
+			w := s.open(ctx, streamsOnly(from(controlConfig("s", 5, groupAA...), 10)))
+			Expect(w.Write(pairs(w, groupAA, 10))).To(BeTrue())
+			fr := receive(ctx, s.db.writes.Outlet()).Frame
+			clock := w.Clocks()[keyA]
+			for _, key := range (channel.Keys{keyA, keyA2, clock}) {
+				Expect(fr.Get(key).Series).To(HaveLen(1))
+				Expect(fr.Get(key).Series[0].Clock).To(Equal(uint32(clock)))
+			}
+		})
+
 	DescribeTable(
-		"Should fail a write, store nothing of it, and close with its error, when",
+		"Should fail a write, store and stream nothing of it, and close with its "+
+			"error, when",
 		func(
 			ctx SpecContext,
 			mode writer.Mode,
@@ -1137,6 +1150,7 @@ var _ = Describe("Session", func() {
 			// Error also expects the write to answer false.
 			Expect(w.Write(frameOf(w))).Error().To(failure)
 			Expect(s.visible(ctx)).To(BeEmpty())
+			Expect(s.db.writes.Outlet()).ToNot(Receive())
 			Expect(w.Close()).To(failure)
 			Expect(s.visible(ctx)).To(BeEmpty())
 		},

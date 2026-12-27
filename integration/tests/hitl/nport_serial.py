@@ -30,18 +30,21 @@ _TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
 class NPortSerialLoopback(HardwareCase):
-    """Sends each setpoint as a line such as "SET,12.5" on COM1 through a write task,
-    and checks through a read task on the same port that the line comes back with its
-    value, and that nothing else comes back."""
+    """Checks that the Driver finds COM1. Then sends each setpoint as a line such as
+    "SET,12.5" on COM1 through a write task, and checks through a read task on the same
+    port that the line comes back with its value, and that nothing else comes back."""
 
     @classmethod
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.NPORT}
 
     def run(self) -> None:
+        rack = self.client.racks.retrieve_embedded_rack()
+        found = [p.path for p in self.client.serial.list_ports(rack.key)]
+        assert PORT in found, f"The Driver did not find {PORT}, only {found}"
         device = self.client.serial.ports.create(
             serial.port.Port(
-                rack=self.client.racks.retrieve_embedded_rack().key,
+                rack=rack.key,
                 name="HITL NPort Port 1",
                 path=PORT,
                 line=serial.port.Line(),
