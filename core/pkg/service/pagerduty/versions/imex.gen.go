@@ -29,10 +29,11 @@ const Latest = v2.Version
 // TaskConfigLadder decodes TaskConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var TaskConfigLadder = imex.Ladder[TaskConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Omit:   []string{"alerts.*.status"},
-	Decode: decodeTaskConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "pagerduty.TaskConfig",
+	Omit:       []string{"alerts.*.status"},
+	Decode:     decodeTaskConfig,
 }
 
 func decodeTaskConfig(

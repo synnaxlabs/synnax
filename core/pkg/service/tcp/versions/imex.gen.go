@@ -28,8 +28,9 @@ const Latest = v0.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "tcp_server"},
 		{Path: "entries.*.icd", Type: "icd"},
@@ -66,8 +67,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "tcp.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "tcp_server"},
 		{Path: "targets.*.icd", Type: "icd"},

@@ -1,0 +1,249 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	_ "embed"
+	"encoding/json/v2"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
+)
+
+// recordSchemas is the JSON Schema document that Oracle writes for the records of the
+// files (imex.Format.Definition).
+//
+//go:embed records.schema.gen.json
+var recordSchemas []byte
+
+const (
+	versionField = "version"
+	typeField    = "type"
+	nameField    = "name"
+	formatField  = "format"
+)
+
+// Schema returns one JSON Schema for every JSON file of a tree, in the form that an
+// export writes today for the types of registry. The type in a file picks the schema of
+// the file. Schema accepts no version but the one of today, and no field that a file
+// does not hold.
+func Schema(registry *imex.Service) (jsonschema.Schema, error) {
+	var root jsonschema.Schema
+	if err := json.Unmarshal(recordSchemas, &root); err != nil {
+		return jsonschema.Schema{}, err
+	}
+	root.Title, root.Description = "Synnax tree file", ""
+	root.Types = jsonschema.Types{jsonschema.TypeObject}
+	b := schemaBuilder{root: &root}
+	formats := registry.Formats()
+	for _, typ := range slices.Sorted(maps.Keys(formats)) {
+		format := formats[typ]
+		if format.Definition == "" {
+			continue
+		}
+		file, err := b.file(typ, format)
+		if err != nil {
+			return jsonschema.Schema{}, errors.Wrap(err, typ)
+		}
+		if err = b.add(typ, file); err != nil {
+			return jsonschema.Schema{}, err
+		}
+	}
+	proj := object(map[string]*jsonschema.Schema{nameField: text()}, nameField)
+	if err := errors.Join(
+		b.setHeaders(proj, string(resource.TypeProject), projectversions.Latest),
+		b.add(string(resource.TypeProject), proj),
+		b.addTypeless(),
+	); err != nil {
+		return jsonschema.Schema{}, err
+	}
+	return root, nil
+}
+
+// schemaBuilder adds the schemas of files to root, which holds the ones of the records.
+type schemaBuilder struct{ root *jsonschema.Schema }
+
+// file returns the schema of a file of a tree whose type is typ.
+func (b *schemaBuilder) file(
+	typ string,
+	format imex.Format,
+) (*jsonschema.Schema, error) {
+	def, ok := b.root.Defs[format.Definition]
+	if !ok || def.Properties == nil || def.AllOf != nil {
+		return nil, errors.Newf("%q is no schema of one record", format.Definition)
+	}
+	rec := *def
+	rec.Properties = maps.Clone(def.Properties)
+	rec.Required = slices.Clone(def.Required)
+	maps.Copy(rec.Properties, format.Added)
+	if _, ok := rec.Properties[nameField]; !ok {
+		rec.Properties[nameField] = text()
+	}
+	require(&rec, nameField)
+	if len(format.Builtins) > 0 {
+		builtin := &jsonschema.Schema{
+			Description: "builtin is the name that the built-in record ships with.",
+		}
+		for _, name := range slices.Sorted(maps.Keys(format.Builtins)) {
+			value, err := jsonschema.Value(name)
+			if err != nil {
+				return nil, err
+			}
+			builtin.Enum = append(builtin.Enum, value)
+		}
+		rec.Properties[imex.BuiltinField] = builtin
+	}
+	if format.Text != (imex.TextFile{}) {
+		if err := b.dropText(&rec, format.Text); err != nil {
+			return nil, err
+		}
+	}
+	if format.List == "" {
+		return &rec, b.setHeaders(&rec, typ, format.Version)
+	}
+	name := format.Definition + ".entry"
+	b.root.Defs[name] = &rec
+	list := object(map[string]*jsonschema.Schema{format.List: {
+		Types: jsonschema.Types{jsonschema.TypeArray},
+		Items: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
+	}}, format.List)
+	return list, b.setHeaders(list, typ, format.Version)
+}
+
+// dropText takes the field that t keeps in a file of its own out of the schema of rec.
+func (b *schemaBuilder) dropText(rec *jsonschema.Schema, t imex.TextFile) error {
+	steps := strings.Split(t.Path, ".")
+	holder := rec
+	for _, step := range steps[:len(steps)-1] {
+		field, ok := holder.Properties[step]
+		if !ok {
+			return errors.Newf("the schema holds no text at %s", t.Path)
+		}
+		name, ok := field.DefName()
+		if !ok {
+			holder = field
+			continue
+		}
+		if holder = b.root.Defs[name]; holder.AllOf != nil {
+			holder = b.root.Defs[name+"."+t.Variant]
+		}
+	}
+	delete(holder.Properties, steps[len(steps)-1])
+	return nil
+}
+
+// setHeaders gives file the version and the type that a file starts with.
+func (*schemaBuilder) setHeaders(
+	file *jsonschema.Schema,
+	typ string,
+	version imex.Version,
+) error {
+	v, err := jsonschema.Value(version)
+	if err != nil {
+		return err
+	}
+	t, err := jsonschema.Value(typ)
+	if err != nil {
+		return err
+	}
+	file.Properties[versionField] = &jsonschema.Schema{
+		Description: "version is the version of the form of the file.", Const: v,
+	}
+	file.Properties[typeField] = &jsonschema.Schema{
+		Description: "type is the type of the record.", Const: t,
+	}
+	require(file, versionField, typeField)
+	return nil
+}
+
+// add makes root use the schema file for each file whose type is typ.
+func (b *schemaBuilder) add(typ string, file *jsonschema.Schema) error {
+	value, err := jsonschema.Value(typ)
+	if err != nil {
+		return err
+	}
+	name := "file." + typ
+	b.root.Defs[name] = file
+	if b.root.Properties == nil {
+		b.root.Properties = map[string]*jsonschema.Schema{typeField: {}}
+	}
+	types := b.root.Properties[typeField]
+	types.Enum = append(types.Enum, value)
+	b.root.AllOf = append(b.root.AllOf, &jsonschema.Schema{
+		If: &jsonschema.Schema{
+			Properties: map[string]*jsonschema.Schema{typeField: {Const: value}},
+			Required:   []string{typeField},
+		},
+		Then: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
+	})
+	return nil
+}
+
+// addTypeless adds the schemas of the two files that hold no type: the one at the root
+// of a tree, and the one with the name of a folder.
+func (b *schemaBuilder) addTypeless() error {
+	header, err := imex.TreeFormat()
+	if err != nil {
+		return err
+	}
+	format, err := jsonschema.Value(header)
+	if err != nil {
+		return err
+	}
+	never := &jsonschema.Schema{Never: true}
+	b.root.AllOf = append(b.root.AllOf, &jsonschema.Schema{
+		If: &jsonschema.Schema{
+			Properties: map[string]*jsonschema.Schema{typeField: never},
+			Required:   []string{formatField},
+		},
+		Then: &jsonschema.Schema{Const: format},
+	}, &jsonschema.Schema{
+		If: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
+			typeField: never, formatField: never,
+		}},
+		Then: object(map[string]*jsonschema.Schema{nameField: text()}, nameField),
+	})
+	return nil
+}
+
+// object returns the schema of an object with only the fields of properties.
+func object(
+	properties map[string]*jsonschema.Schema,
+	required ...string,
+) *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Types:                jsonschema.Types{jsonschema.TypeObject},
+		Properties:           properties,
+		Required:             required,
+		AdditionalProperties: &jsonschema.Schema{Never: true},
+	}
+}
+
+// text returns the schema of a text that is not empty.
+func text() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Types: jsonschema.Types{jsonschema.TypeString}, MinLength: new(int64(1)),
+	}
+}
+
+// require makes each of fields a required field of s.
+func require(s *jsonschema.Schema, fields ...string) {
+	for _, f := range fields {
+		if !slices.Contains(s.Required, f) {
+			s.Required = append(s.Required, f)
+		}
+	}
+}

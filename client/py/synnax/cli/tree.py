@@ -11,6 +11,7 @@ import argparse
 import difflib
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from synnax import Synnax, impact, tree
 from synnax.cli.prompt import Prompt
@@ -56,6 +57,20 @@ def add_commands(
         help="Delete each file whose record the Core does not have.",
     )
     export.set_defaults(run=_with_client(run_export))
+    schema = commands.add_parser(
+        "schema",
+        allow_abbrev=False,
+        help="Write a JSON Schema, with which an editor checks the files.",
+        description=(
+            "Writes one JSON Schema for every JSON file of a tree. An editor that uses "
+            "it completes the fields of a file, and marks a wrong one. Write it again "
+            "after each update of the Core."
+        ),
+    )
+    schema.add_argument(
+        "file", help="The file to write, such as .vscode/synnax.schema.json."
+    )
+    schema.set_defaults(run=_with_client(run_schema))
     plan = commands.add_parser(
         "plan",
         allow_abbrev=False,
@@ -200,6 +215,15 @@ def run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool
             prompt.info(f"  {path}")
         if not args.prune:
             prompt.info("To delete them, export again with --prune.")
+    return True
+
+
+def run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+    """Writes the JSON Schema of the files of a tree to args.file."""
+    file = Path(args.file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(client.tree.schema(), encoding="utf-8", newline="\n")
+    prompt.info(f"Wrote the schema to {file}.")
     return True
 
 

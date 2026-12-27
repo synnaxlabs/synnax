@@ -26,6 +26,7 @@ import (
 	gopb "github.com/synnaxlabs/oracle/plugin/go/pb"
 	goquery "github.com/synnaxlabs/oracle/plugin/go/query"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
+	"github.com/synnaxlabs/oracle/plugin/jsonschema"
 	pbtypes "github.com/synnaxlabs/oracle/plugin/pb/types"
 	pyactions "github.com/synnaxlabs/oracle/plugin/py/actions"
 	pytypes "github.com/synnaxlabs/oracle/plugin/py/types"
@@ -64,6 +65,7 @@ func buildPluginRegistry() (*plugin.Registry, error) {
 		gopatch.New(gopatch.DefaultOptions()),
 		goimex.New(goimex.DefaultOptions()),
 		goentry.New(goentry.DefaultOptions()),
+		jsonschema.New(jsonschema.DefaultOptions()),
 		tsactions.New(tsactions.DefaultOptions()),
 		tsfilter.New(tsfilter.DefaultOptions()),
 		tsgroup.New(tsgroup.DefaultOptions()),

@@ -202,6 +202,15 @@ export interface TreeExportRequestZ extends TreeExportRequestZSchema {}
  */
 export const treeExportRequestZ: TreeExportRequestZ = treeExportRequestZSchema;
 export interface TreeExportRequest extends z.infer<typeof treeExportRequestZ> {}
+const treeSchemaResponseZSchema = z.object({
+  /** text is the text of the JSON Schema. */
+  text: z.string(),
+});
+type TreeSchemaResponseZSchema = typeof treeSchemaResponseZSchema;
+export interface TreeSchemaResponseZ extends TreeSchemaResponseZSchema {}
+/** TreeSchemaResponse holds one JSON Schema for every JSON file of a tree. */
+export const treeSchemaResponseZ: TreeSchemaResponseZ = treeSchemaResponseZSchema;
+export interface TreeSchemaResponse extends z.infer<typeof treeSchemaResponseZ> {}
 const unitFindRequestZSchema = z.object({
   /** path is the folder of the unit in the tree, or empty for the Global tier. */
   path: z.string(),

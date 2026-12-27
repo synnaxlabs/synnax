@@ -17,5 +17,7 @@ Three commands put the configuration of a Core in Git and bring it back.
   in one transaction. It never restarts a running task: you deploy it when the stand is
   ready.
 
-Scripts do the same with `client.tree` in the Python and TypeScript clients. The files
-do not hold channels, devices, or secret values yet.
+An editor can check the files as you type, with the JSON Schema that `sy schema` writes.
+Scripts do the same work with `client.tree` in the Python and TypeScript clients. The
+files do not hold channels, devices, or secret values yet. See
+[configuration in Git](/reference/client/git).

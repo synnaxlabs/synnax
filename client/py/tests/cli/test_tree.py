@@ -70,6 +70,16 @@ class TestTree:
         assert f"  {file}\n" in out
         assert not (rig.root / file).exists()
 
+    def test_schema(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should write the schema of the files to a file in a new folder."""
+        file = rig.root / ".vscode" / "synnax.schema.json"
+        assert sy_command(monkeypatch, "schema", file) == (
+            0,
+            f"Wrote the schema to {file}.\n",
+            "",
+        )
+        assert file.read_text(encoding="utf-8") == rig.client.tree.schema()
+
     def test_export_unknown_project(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -1,0 +1,162 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"encoding/json/v2"
+	"path"
+	"strconv"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Schema", Ordered, func() {
+	ShouldNotLeakGoroutines()
+	var (
+		c      core
+		schema *jsonschema.Schema
+	)
+	BeforeAll(func(ctx SpecContext) {
+		c = openCore(ctx)
+		text := MustSucceed(json.Marshal(MustSucceed(session.Schema(c.ImEx))))
+		compiler := jsonschema.NewCompiler()
+		Expect(compiler.AddResource("tree.json", MustSucceed(
+			jsonschema.UnmarshalJSON(strings.NewReader(string(text))),
+		))).To(Succeed())
+		schema = MustSucceed(compiler.Compile("tree.json"))
+	})
+	// check returns what the schema finds wrong in text, the content of a file.
+	check := func(text string) error {
+		GinkgoHelper()
+		return schema.Validate(MustSucceed(
+			jsonschema.UnmarshalJSON(strings.NewReader(text)),
+		))
+	}
+	// record returns the file of a record of today of the file type typ, with fields.
+	record := func(typ, fields string) string {
+		GinkgoHelper()
+		version := strconv.Itoa(int(c.ImEx.Formats()[typ].Version))
+		if fields != "" {
+			fields = "," + fields
+		}
+		return `{"version":` + version + `,"type":"` + typ + `"` + fields + `}`
+	}
+
+	It("Should accept each file that an export writes", func(ctx SpecContext) {
+		c.applyTree(ctx, "testdata/format_1")
+		files, _ := MustSucceed2(c.applier().Export(
+			ctx, c.db, session.Units{}, func(resource.ID) bool { return true },
+		))
+		written := lo.PickBy(texts(files), func(at, _ string) bool {
+			return path.Ext(at) == ".json"
+		})
+		// The tree holds a file of each type.
+		Expect(len(written)).To(BeNumerically(">", 30))
+		wrong := make(map[string]string)
+		for at, text := range written {
+			if err := check(text); err != nil {
+				wrong[at] = err.Error()
+			}
+		}
+		Expect(wrong).To(BeEmpty())
+	})
+
+	It("Should hold each type but the ones that no tree holds", func() {
+		formats := c.ImEx.Formats()
+		without := lo.PickBy(formats, func(_ string, f imex.Format) bool {
+			return f.Definition == ""
+		})
+		Expect(lo.Keys(without)).To(ConsistOf("arc"))
+		// A project has no Importer.
+		Expect(MustSucceed(session.Schema(c.ImEx)).Properties["type"].Enum).
+			To(HaveLen(len(formats) - len(without) + 1))
+	})
+
+	DescribeTable("Should accept", func(typ, fields string) {
+		Expect(check(record(typ, fields))).To(Succeed())
+	},
+		Entry("a file with only what it must hold", "log", `"name":"Events"`),
+		Entry("a channel that names none", "log",
+			`"name":"Events","channels":[{"channel":0}]`),
+		Entry("a variant of a list", "modbus_read",
+			`"name":"Read","channels":[{"type":"coil","key":"a","address":1}]`),
+		Entry("a built-in record", "enumeration", `"name":"Pump","builtin":"Pump"`),
+		Entry("an Arc with a task", "arc-automation",
+			`"name":"a","source":{"mode":"text"},"task":{"auto_start":true}`),
+	)
+
+	DescribeTable(
+		"Should refuse",
+		func(typ, fields, message string) {
+			Expect(check(record(typ, fields))).To(MatchError(ContainSubstring(message)))
+		},
+		Entry(
+			"a record with no name",
+			"log",
+			`"channels":[]`,
+			"missing property 'name'",
+		),
+		Entry("a field that no file holds", "log", `"name":"Events","chanels":[]`,
+			"additional properties 'chanels' not allowed"),
+		Entry("the key of the record", "log", `"name":"Events","key":"a"`,
+			"additional properties 'key' not allowed"),
+		Entry("a value of the wrong type", "log", `"name":"Events","channels":{}`,
+			"at '/channels'"),
+		Entry("a member that an enum lacks", "log",
+			`"name":"Events","timestamp_precision":"many"`,
+			"at '/timestamp_precision'"),
+		Entry("a field of another variant", "modbus_read",
+			`"name":"Read","channels":[{"type":"coil","key":"a","queue":1}]`,
+			"at '/channels/0'"),
+		Entry("a built-in record that no Core has", "enumeration",
+			`"name":"Pump","builtin":"Sump"`, "at '/builtin'"),
+		Entry("the text of an Arc", "arc-automation",
+			`"name":"a","source":{"mode":"text","text":{"raw":"a -> b"}}`,
+			"additional properties 'raw' not allowed"),
+		Entry("the task of an Arc module", "arc-module",
+			`"name":"a","source":{"mode":"text"},"task":{}`,
+			"additional properties 'task' not allowed"),
+		Entry("a list entry with a version", "color",
+			`"colors":[{"version":1,"name":"Red","light":"#ff0000"}]`,
+			"at '/colors/0'"),
+	)
+
+	DescribeTable("Should accept a file that holds no record", func(text string) {
+		Expect(check(text)).To(Succeed())
+	},
+		Entry("the format of the tree", `{"format":1}`),
+		Entry("the name of a folder", `{"name":"Feed A/B"}`),
+		Entry("a project", `{"version":4,"type":"project","name":"Stand 3"}`),
+	)
+
+	DescribeTable("Should refuse a file", func(text, message string) {
+		Expect(check(text)).To(MatchError(ContainSubstring(message)))
+	},
+		Entry("with a format that no export writes today", `{"format":2}`,
+			"value must be"),
+		Entry("with no field", `{}`, "missing property 'name'"),
+		Entry("of a folder with another field", `{"name":"Feed","color":"red"}`,
+			"additional properties 'color' not allowed"),
+		Entry("of a project of another version",
+			`{"version":3,"type":"project","name":"Stand 3"}`, "at '/version'"),
+		Entry("of a record of another version",
+			`{"version":1,"type":"log","name":"Events"}`, "at '/version'"),
+		Entry("of a type that no tree holds", `{"version":1,"type":"range"}`,
+			"at '/type'"),
+	)
+})

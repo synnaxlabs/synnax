@@ -50,6 +50,10 @@ export const CLIENT_NAV: Nav.PageNavNode = {
       name: "Delete data",
     },
     {
+      href: "/reference/client/git",
+      name: "Configuration in Git",
+    },
+    {
       href: "/reference/client/examples",
       name: "Examples",
     },

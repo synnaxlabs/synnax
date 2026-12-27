@@ -221,6 +221,16 @@ class TreeExportRequest(BaseModel):
     global_: bool = Field(default=False, alias="global")
 
 
+class TreeSchemaResponse(BaseModel):
+    """Holds one JSON Schema for every JSON file of a tree.
+
+    Attributes:
+        text: Is the text of the JSON Schema.
+    """
+
+    text: str
+
+
 class UnitFindRequest(BaseModel):
     """Asks which project the files of a unit belong to.
 

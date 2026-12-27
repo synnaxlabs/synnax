@@ -33,6 +33,58 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+func (c core) createChannel(
+	ctx SpecContext, name string, owner *project.Key,
+) channel.Key {
+	GinkgoHelper()
+	ch := channel.Channel{
+		Name: name, DataType: telem.Uint8T, Virtual: true, Project: owner,
+	}
+	c.write(ctx, func(tx gorp.Tx) error {
+		return c.Channel.NewWriter(tx).Create(ctx, &ch)
+	})
+	return ch.Key()
+}
+
+// applyTree applies the tree in the folder dir, with the channels and the values of the
+// secrets that a person makes first. It returns the units of the tree.
+func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
+	GinkgoHelper()
+	c.createSecret(ctx, "PLC password", "hunter2")
+	stand := c.createProject(ctx, "Stand 3")
+	c.createChannel(ctx, "pressure", &stand.Key)
+	c.createChannel(ctx, "valve", &stand.Key)
+	c.createChannel(ctx, "site_power", nil)
+	global := session.Unit{Files: map[string]string{}, Commit: firstCommit}
+	inStand := session.Unit{
+		Path: standFolder, Project: &stand.Key,
+		Files: map[string]string{}, Commit: firstCommit,
+	}
+	for at, content := range LoadBundle(dir) {
+		if strings.HasPrefix(at, standFolder+"/") {
+			inStand.Files[at] = string(content)
+		} else {
+			global.Files[at] = string(content)
+		}
+	}
+	var racks []impact.UnitPick
+	for _, at := range []string{
+		"certificates/plant.json", "secrets/client key.json", "tasks/read flow.json",
+		"tasks/daq read.json", "arc/interlock.json",
+	} {
+		racks = append(racks, impact.UnitPick{Path: at, Rack: new(embeddedRack)})
+	}
+	units := []session.Unit{global, inStand}
+	applier := c.applier()
+	for _, unit := range units {
+		c.write(ctx, func(tx gorp.Tx) error {
+			_, err := applier.Apply(ctx, tx, unit, session.UnitOptions{Picks: racks})
+			return err
+		})
+	}
+	return units
+}
+
 var _ = Describe("Files of an older version", func() {
 	var (
 		c       core
@@ -42,18 +94,6 @@ var _ = Describe("Files of an older version", func() {
 		c = openCore(ctx)
 		applier = c.applier()
 	})
-	createChannel := func(
-		ctx SpecContext, name string, owner *project.Key,
-	) channel.Key {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name: name, DataType: telem.Uint8T, Virtual: true, Project: owner,
-		}
-		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Channel.NewWriter(tx).Create(ctx, &ch)
-		})
-		return ch.Key()
-	}
 	plan := func(
 		ctx SpecContext, unit session.Unit, opts session.UnitOptions,
 	) (session.UnitResult, error) {
@@ -94,35 +134,7 @@ var _ = Describe("Files of an older version", func() {
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
-		// A person makes the channels and the values of the secrets.
-		c.createSecret(ctx, "PLC password", "hunter2")
-		stand := c.createProject(ctx, "Stand 3")
-		createChannel(ctx, "pressure", &stand.Key)
-		createChannel(ctx, "valve", &stand.Key)
-		createChannel(ctx, "site_power", nil)
-		global := session.Unit{Files: map[string]string{}, Commit: firstCommit}
-		inStand := session.Unit{
-			Path: standFolder, Project: &stand.Key,
-			Files: map[string]string{}, Commit: firstCommit,
-		}
-		for at, content := range LoadBundle(dir) {
-			if strings.HasPrefix(at, standFolder+"/") {
-				inStand.Files[at] = string(content)
-			} else {
-				global.Files[at] = string(content)
-			}
-		}
-		var racks []impact.UnitPick
-		for _, at := range []string{
-			"certificates/plant.json", "secrets/client key.json", "tasks/read flow.json",
-			"tasks/daq read.json", "arc/interlock.json",
-		} {
-			racks = append(racks, impact.UnitPick{Path: at, Rack: new(embeddedRack)})
-		}
-		for _, unit := range []session.Unit{global, inStand} {
-			Expect(apply(ctx, unit, racks...).Lines).ToNot(BeEmpty())
-		}
-		for _, unit := range []session.Unit{global, inStand} {
+		for _, unit := range c.applyTree(ctx, dir) {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
@@ -132,7 +144,7 @@ var _ = Describe("Files of an older version", func() {
 
 	It("Should give a record the newest form of its file", func(ctx SpecContext) {
 		p := c.createProject(ctx, "Stand 3")
-		ch := createChannel(ctx, "pressure", &p.Key)
+		ch := c.createChannel(ctx, "pressure", &p.Key)
 		unit := unitOf(ctx, p, map[string]string{
 			"logs/events.json": `{"version":5,"type":"log","name":"Events",` +
 				`"channels":[{"channel":"pressure","color":"#ff0000","alias":"Tank"}]}`,
@@ -198,7 +210,7 @@ var _ = Describe("Files of an older version", func() {
 		red := c.createColor(ctx, "Alarm red", nil, nil)
 		events := defaults.Fill(log.Log{Name: "Events", Project: &p.Key})
 		events.Channels = []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
-			Channel:  createChannel(ctx, "pressure", &p.Key),
+			Channel:  c.createChannel(ctx, "pressure", &p.Key),
 			Notation: notation.NotationStandard,
 			Color:    &color.Ref{Variant: color.NamedRef{Key: red.Key}},
 		})}

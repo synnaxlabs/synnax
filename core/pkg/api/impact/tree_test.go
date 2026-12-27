@@ -10,6 +10,7 @@
 package impact_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -143,5 +145,21 @@ var _ = Describe("ExportTree", func() {
 		Expect(export(ctx, u, apiimpact.TreeExportRequest{
 			Projects: []project.Key{uuid.New()},
 		})).Error().To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("TreeSchema", func() {
+	It("Should return the text of the schema that the session package makes", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		svc, _ := openRoutes(node.DB, layer)
+		res := MustSucceed(svc.TreeSchema(ctx, struct{}{}))
+		Expect(res.Text).To(SatisfyAll(
+			HavePrefix("{\n  \"$schema\": "), HaveSuffix("\n}\n"),
+		))
+		want := MustSucceed(json.Marshal(MustSucceed(session.Schema(layer.ImEx))))
+		Expect(res.Text).To(MatchJSON(want))
 	})
 })

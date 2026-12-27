@@ -251,6 +251,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/impact/tree/export",
 			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
+		ImpactTreeSchema: unary[struct{}, apiimpact.TreeSchemaResponse](
+			router,
+			"/api/v1/impact/tree/schema",
+		),
 		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
 			router,
 			"/api/v1/impact/unit/find",
