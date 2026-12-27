@@ -277,6 +277,16 @@ func (b bench) etherCAT(
 		Serial:      1,
 		VendorID:    2,
 		ProductCode: 0x0C1E3052,
+		PDOs: slave.PDOs{
+			Inputs: []slave.InputEntry{{
+				Name: "Value", Index: 0x6000, SubIndex: 0x11,
+				BitLength: 16, DataType: telem.Int16T, PDOIndex: 0x1A00,
+			}},
+			Outputs: []slave.OutputEntry{{
+				Name: "Output", Index: 0x7000, SubIndex: 0x11,
+				BitLength: 16, DataType: telem.Int16T, PDOIndex: 0x1600,
+			}},
+		},
 	}
 	set(&s)
 	b.write(ctx, func(tx gorp.Tx) error {
@@ -288,7 +298,7 @@ func (b bench) etherCAT(
 	})
 	for i, ch := range channels {
 		ch["key"], ch["device"] = string(rune('a'+i)), s.Key.String()
-		ch["type"], ch["index"], ch["sub_index"] = "entry", 0x6000, 0x11
+		ch["type"], ch["sub_index"] = "entry", 0x11
 	}
 	return msgpack.EncodedJSON{"channels": lo.ToAnySlice(channels)}
 }
@@ -310,8 +320,9 @@ func (b bench) etherCATRead(ctx SpecContext) msgpack.EncodedJSON {
 				Channel:  b.flow,
 			},
 		}
-	}, map[string]any{"channel": b.speed}, map[string]any{
+	}, map[string]any{"channel": b.speed, "index": 0x6000}, map[string]any{
 		"channel": b.flow,
+		"index":   0x6000,
 		"scale":   map[string]any{"type": "linear", "slope": 2, "offset": 1},
 	})
 }
@@ -320,9 +331,11 @@ func (b bench) etherCATWrite(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
 	return b.etherCAT(ctx, func(s *slave.Slave) {
 		s.WriteBindings = []slave.WriteBinding{{
-			Index: 0x6000, SubIndex: 0x11, Command: b.speed, State: &b.flow,
+			Index: 0x7000, SubIndex: 0x11, Command: b.speed, State: &b.flow,
 		}}
-	}, map[string]any{"cmd_channel": b.speed, "state_channel": b.flow})
+	}, map[string]any{
+		"cmd_channel": b.speed, "state_channel": b.flow, "index": 0x7000,
+	})
 }
 
 func (b bench) modbus(ctx SpecContext, set func(*modbus.Server)) modbus.Key {
@@ -349,7 +362,9 @@ func (b bench) modbusRead(ctx SpecContext) msgpack.EncodedJSON {
 			Location: modbus.Location{Variant: modbus.HoldingRegisterLocation{
 				Address: 7,
 				Value: modbus.Value{Variant: modbus.WholeValue{
-					Number: modbus.Number{DataType: "float32", SwapWords: true},
+					Number: modbus.Number{
+						DataType: "float32", WordsSwapped: new(true),
+					},
 				}},
 			}},
 		}}

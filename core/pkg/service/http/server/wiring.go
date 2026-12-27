@@ -24,11 +24,8 @@ func requestText(method http.Method, path string, query []http.QueryParam) strin
 	text := string(method) + " " + normalizePath(path)
 	separator := "?"
 	for _, q := range normalizeQuery(query) {
-		text += separator + url.QueryEscape(
-			q.Parameter,
-		) + "=" + url.QueryEscape(
-			q.Value,
-		)
+		parameter, value := url.QueryEscape(q.Parameter), url.QueryEscape(q.Value)
+		text += separator + parameter + "=" + value
 		separator = "&"
 	}
 	return text
@@ -72,18 +69,12 @@ func (s *Service) Places(
 	places := make(wiring.Places)
 	for _, b := range srv.Reads {
 		r := b.Request
-		places.Add(
-			ReadPlace(r.Method, string(r.Path), r.Query, string(b.Pointer)),
-			b.Channel,
-		)
+		places.Add(ReadPlace(r.Method, r.Path, r.Query, b.Pointer), b.Channel)
 	}
 	for _, b := range srv.Writes {
 		if b.Field != nil {
 			r := b.Request
-			places.Add(
-				WritePlace(r.Method, string(r.Path), r.Query, *b.Field),
-				b.Channel,
-			)
+			places.Add(WritePlace(r.Method, r.Path, r.Query, *b.Field), b.Channel)
 		}
 	}
 	return places, nil
