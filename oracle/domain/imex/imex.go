@@ -52,8 +52,7 @@ func Omits(f resolution.Field) bool {
 }
 
 // Encoded reports whether the JSON of a stored record holds f. The codec or the JSON
-// can
-// omit a field, and then no file holds it.
+// can omit a field, and then no file holds it.
 func Encoded(f resolution.Field) bool {
 	codec, _ := argOf(f.Domains, "marshal")
 	wire, _ := argOf(f.Domains, "wire")
