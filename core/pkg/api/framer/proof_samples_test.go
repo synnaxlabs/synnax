@@ -753,13 +753,14 @@ var _ = Describe("Proof 3: samples", func() {
 		}
 		w := MustSucceed(openAPIWriter(ctx, apiSvc, writer(in.Key())))
 		w.write(stamps...)
-		MustSucceed(w.commit())
+		note, ok := w.commit()
+		Expect(ok).To(BeTrue(), note)
 		Expect(w.end()).To(Succeed())
 		for _, seconds := range []int64{1, 10, 60, 300} {
 			for range 3 {
 				before, start := cpuTime(), time.Now()
 				samples := readAll(ctx, outs, telem.TimeStamp(1000*telem.SecondTS).
-					SpanRange(telem.TimeSpan(seconds)*telem.Second))
+					Range(telem.TimeStamp((1000+seconds)*int64(telem.SecondTS))))
 				GinkgoWriter.Printf(
 					"RESULT %v s of data in one read: %v of CPU, %v, length %d\n",
 					seconds, cpuTime()-before, time.Since(start), samples,
