@@ -36,7 +36,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
 	case "startup_parameters":
-		return patch.Value(&rc.StartupParameters, c.Next())
+		return patch.List(&rc.StartupParameters, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -57,6 +57,23 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 		rc.StartupParameters[i0].HashContent(h)
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ssp *SlaveStartupParameters) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&ssp.Key, c.Next())
+	case "device":
+		return patch.OptionalValue(&ssp.Device, c.Next())
+	case "parameters":
+		return patch.Value(&ssp.Parameters, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (ssp *SlaveStartupParameters) PatchKey() string { return ssp.Key }
 
 // HashContent writes the content of the value to h, without its keys.
 func (ssp *SlaveStartupParameters) HashContent(h *content.Hash) {
