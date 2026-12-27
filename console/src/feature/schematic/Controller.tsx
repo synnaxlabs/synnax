@@ -19,7 +19,7 @@ export interface ControllerProps extends PropsWithChildren {}
 export const Controller = ({ children }: ControllerProps): ReactElement => {
   const key = Schematic.useKey();
   const authority = Session.Schematic.useSelectAuthority();
-  const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
+  const { editing } = Session.Schematic.useSelectEditable();
   const name = Schematic.useName();
   const dispatch = Session.useDispatch();
   const { colors } = Session.Schematic.useSelectLegend();
@@ -30,7 +30,7 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
       name={name}
       source={schematic.resourceID(key)}
       authority={authority}
-      editable={isCurrentlyEditable}
+      editable={editing}
       onStatusChange={handleStatusChange}
     >
       <Schematic.Control.Provider colors={colors}>

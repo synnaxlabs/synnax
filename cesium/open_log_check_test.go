@@ -15,7 +15,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -227,10 +226,10 @@ var _ = Describe("Pointer log open check", func() {
 		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
-		end := &atomic.Int64{}
-		db, closeDB := MustSucceed2(
-			openLog(ctx, noNextLogFS{FS: disk, end: end}, small),
-		)
+		full := Intercept(disk)
+		failEach(full, createsLog2, errNoLog2)
+		end := syncedEnd(full)
+		db, closeDB := MustSucceed2(openLog(ctx, full, small))
 		// The open fills log 1 with zeros.
 		end.Store(0)
 		Expect(

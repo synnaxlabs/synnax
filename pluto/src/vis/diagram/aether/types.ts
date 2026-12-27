@@ -7,32 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, type location, xy } from "@synnaxlabs/x";
+import { id, type location, type xy } from "@synnaxlabs/x";
 import type * as rf from "@xyflow/react";
-import * as z from "zod";
 
-export const handleZ = z.object({
-  node: z.string(),
-  param: z.string(),
-});
-export type Handle = z.infer<typeof handleZ>;
+export interface Handle {
+  node: string;
+  param: string;
+}
 
-export const edgeZ = z.object({
-  key: z.string(),
-  source: handleZ,
-  target: handleZ,
-  selectable: z.boolean().optional(),
-});
-export type Edge = z.infer<typeof edgeZ>;
+export interface Edge {
+  key: string;
+  source: Handle;
+  target: Handle;
+  selectable?: boolean;
+}
 
-export const nodeZ = z.object({
-  key: z.string(),
-  position: xy.xyZ,
-  zIndex: z.number().optional(),
-  draggable: z.boolean().optional(),
-  selectable: z.boolean().optional(),
-});
-export type Node = z.infer<typeof nodeZ>;
+export interface Node {
+  key: string;
+  position: xy.XY;
+  zIndex?: number;
+  draggable?: boolean;
+  selectable?: boolean;
+}
 
 /** The least zoom a person can reach. */
 export const MIN_ZOOM = 0.25;
@@ -109,12 +105,6 @@ export interface EdgeEndpoint {
   position: xy.XY;
   orientation: location.Outer;
 }
-
-export const createEndpoint = (
-  x: number,
-  y: number,
-  orientation: location.Outer,
-): EdgeEndpoint => ({ position: { x, y }, orientation });
 
 export const createEdgeFromConnection = (connection: rf.Connection): Edge => ({
   key: id.create(),

@@ -522,8 +522,7 @@ export const retargetMoves = ({
       )
     )
       chain.push(assembly);
-    const junction =
-      member != null && Node.isConfig(member.config) && Node.isJunction(member.config);
+    const junction = Node.isJunction(member?.config);
     const picked = chain.filter(
       (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );

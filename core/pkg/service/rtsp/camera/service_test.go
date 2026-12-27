@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 		var c camera.Camera
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Test Stand Camera"
+		c.Name = "Test Stand Camera " + uuid.New().String()
 		c.Address = net.Address{Host: "camera.example.com"}
 		return c
 	}

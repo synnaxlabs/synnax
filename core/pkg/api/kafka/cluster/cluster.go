@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Clusters are the clusters to store. A nil key mints a new one.
 		Clusters []cluster.Cluster `json:"clusters" msgpack:"clusters"`
+		// RenameIfTaken gives a cluster whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created clusters with their keys.
 	CreateResponse struct {
@@ -127,14 +130,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Cluster.NewWriter(tx)
+	w := s.cfg.Cluster.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Clusters {
 		req.Clusters[i].Status = nil
 		if err := w.Create(ctx, &req.Clusters[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Clusters: req.Clusters}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one cluster.

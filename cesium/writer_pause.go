@@ -483,7 +483,7 @@ func (w *Writer) openPauses(
 		opens = append(opens, logGroup{cfg: state.WriterConfig{Clock: g.clock}})
 	}
 	errs := make([]error, len(sets))
-	if err := w.db.pickClocks(ctx, opens); err != nil {
+	if err := w.writers.pickClocks(ctx, opens); err != nil {
 		for i := range errs {
 			errs[i] = err
 		}
@@ -540,7 +540,7 @@ func (w *Writer) openPause(
 	opens []logGroup,
 	i int,
 ) error {
-	if err := w.db.openGroup(ctx, opens, i); err != nil {
+	if err := w.writers.openGroup(ctx, opens, i); err != nil {
 		return err
 	}
 	p := opens[i].w

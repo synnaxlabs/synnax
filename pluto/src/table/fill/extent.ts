@@ -53,7 +53,7 @@ export const extentAt = (
   const { direction, own, before, after } = distanceOf(x) > distanceOf(y) ? x : y;
   const all = sizes[direction];
   if (before > after) {
-    const count = reach([...all.slice(0, start[direction])].reverse(), before);
+    const count = reach(all.slice(0, start[direction]).reverse(), before);
     return { direction, count: -Math.min(count, start[direction]) };
   }
   const rest = all.slice(end[direction] + 1);

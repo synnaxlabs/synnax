@@ -106,6 +106,7 @@ Log struct {
         @doc value     "is the project that holds the log."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

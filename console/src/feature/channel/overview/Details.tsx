@@ -21,12 +21,6 @@ import { RecordPage } from "@/platform/record-page";
 
 const VALUE_CLASS = CSS.BE("record-page", "field-value");
 
-/** @returns why the data type of the channel cannot change, or null when it can. */
-const dataTypeLock = (payload: channel.Payload): string | null => {
-  if (payload.calculated) return "The calculation sets the data type.";
-  return null;
-};
-
 /** @returns what the user must know about a change of the data type of the channel. */
 const retypeNote = ({ virtual }: channel.Payload): string => {
   const running =
@@ -41,7 +35,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const [picked, setPicked] = useState<string | null>(null);
   // A failed change keeps the pick, so the user can try again.
   const { update, variant } = PChannel.useEdit({ afterSuccess: () => setPicked(null) });
-  const lock = dataTypeLock(ch.payload);
+  const lock = ch.payload.calculated ? "The calculation sets the data type." : null;
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload) : lock;
   return (

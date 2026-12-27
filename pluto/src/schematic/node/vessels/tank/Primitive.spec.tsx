@@ -323,7 +323,7 @@ describe("Tank.spec.Node supports", () => {
       p.getAttribute("d"),
     );
     expect(plates).toContain(
-      "M-7,215H5A1,1 0 0 1 6,216V217A1,1 0 0 1 5,218H-7A1,1 0 0 1 -8,217V216A1,1 0 0 1 -7,215Z",
+      "M-7 215H5A1 1 0 0 1 6 216V217A1 1 0 0 1 5 218H-7A1 1 0 0 1 -8 217V216A1 1 0 0 1 -7 215Z",
     );
   });
 
