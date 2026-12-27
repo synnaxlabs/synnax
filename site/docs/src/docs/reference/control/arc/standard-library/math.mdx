@@ -95,7 +95,8 @@ Gives the rate of change of the trigger, in units per second.
 - Runs -> on each new trigger. The first value, and a value with a timestamp that is not
   later than the one before it, give 0. It starts again when its stage starts.
 
-`derivative` has no parameters.
+A timestamp or time span trigger gives nanoseconds per second. `derivative` has no
+parameters.
 
 ```arc channels="tank_pt, tank_pt_rate"
 import math

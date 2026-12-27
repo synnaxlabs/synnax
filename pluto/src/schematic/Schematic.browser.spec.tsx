@@ -121,6 +121,7 @@ const renderSchematic = async (
     additionalRegistry: { ...diagram.REGISTRY, ...registry },
     renderContext: canvasTest.record(),
     telemFactories: [],
+    controlled: true,
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
@@ -1336,7 +1337,7 @@ describe("Schematic", () => {
     "should give a part with a click pointer events %s edit mode",
     async (_, editable, pointerEvents) => {
       const symbol = await client.schematics.symbols.create({
-        name: "Lamp",
+        name: `Lamp ${id.create()}`,
         data: {
           drawing: {
             type: "svg",

@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { GroupBox } from "@/schematic/node/groupBox";
+import { rect } from "@/schematic/rect";
 
 /** Wall is the wall of a container, as lines see it. */
 export interface Wall {
@@ -58,30 +59,6 @@ const ON = 0.01;
  * twice as deep as one that runs square to it. */
 const SLANT = 0.5;
 
-interface Bounds {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
-const boundsOf = (a: xy.XY, b: xy.XY, grow: number): Bounds => ({
-  x0: Math.min(a.x, b.x) - grow,
-  y0: Math.min(a.y, b.y) - grow,
-  x1: Math.max(a.x, b.x) + grow,
-  y1: Math.max(a.y, b.y) + grow,
-});
-
-const join = (a: Bounds, b: Bounds): Bounds => ({
-  x0: Math.min(a.x0, b.x0),
-  y0: Math.min(a.y0, b.y0),
-  x1: Math.max(a.x1, b.x1),
-  y1: Math.max(a.y1, b.y1),
-});
-
-const overlaps = (a: Bounds, b: Bounds): boolean =>
-  a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
-
 /** CHUNK is how many segments of a ring share one box, so a test skips whole stretches
  * of a long ring, such as the trace of a custom outline. */
 const CHUNK = 16;
@@ -90,12 +67,12 @@ const CHUNK = 16;
 interface Chunk {
   from: number;
   to: number;
-  bounds: Bounds;
+  bounds: rect.Rect;
 }
 
 /** Prepared is a wall with the bounds of its rings and the chunks of each ring. */
 interface Prepared extends Keyed {
-  bounds: Bounds;
+  bounds: rect.Rect;
   chunks: Chunk[][];
 }
 
@@ -103,9 +80,12 @@ const chunksOf = ({ points }: GroupBox.Ring): Chunk[] => {
   const chunks: Chunk[] = [];
   for (let from = 0; from < points.length; from += CHUNK) {
     const to = Math.min(from + CHUNK, points.length);
-    let bounds = boundsOf(points[from], points[(from + 1) % points.length], ON);
-    for (let j = from + 1; j < to; j++)
-      bounds = join(bounds, boundsOf(points[j], points[(j + 1) % points.length], ON));
+    // The last segment ends at the first point past the chunk, or closes the ring.
+    const end = to % points.length;
+    const bounds = rect.join(
+      rect.bounds(points, ON, from, to),
+      rect.bounds(points, ON, end, end + 1),
+    );
     chunks.push({ from, to, bounds });
   }
   return chunks;
@@ -115,7 +95,7 @@ const prepare = (wall: Keyed): Prepared[] => {
   const chunks = wall.rings.map(chunksOf);
   const all = chunks.flat();
   if (all.length === 0) return [];
-  return [{ ...wall, chunks, bounds: all.map((c) => c.bounds).reduce(join) }];
+  return [{ ...wall, chunks, bounds: all.map((c) => c.bounds).reduce(rect.join) }];
 };
 
 /** Hit is where a line meets a ring: s counts the line's segments, so the point lies
@@ -184,8 +164,8 @@ const directionAt = (points: xy.XY[], s: number, past: boolean): xy.XY => {
 
 const distance = (a: xy.XY, b: xy.XY): number => Math.hypot(b.x - a.x, b.y - a.y);
 
-const holds = (b: Bounds, p: xy.XY): boolean =>
-  p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+const holds = (r: rect.Rect, p: xy.XY): boolean =>
+  p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
 
 /** onRing returns whether p lies within ON of a segment of a ring of wall. */
 const onRing = (p: xy.XY, wall: Prepared): boolean =>
@@ -213,7 +193,7 @@ const inside = (p: xy.XY, wall: Prepared, r: number): boolean => {
   const { points } = wall.rings[r];
   let within = false;
   for (const { from, to, bounds } of wall.chunks[r]) {
-    if (bounds.y0 > p.y || bounds.y1 < p.y || bounds.x1 < p.x) continue;
+    if (bounds.top > p.y || bounds.bottom < p.y || bounds.right < p.x) continue;
     for (let j = from; j < to; j++) {
       const a = points[j];
       const b = points[(j + 1) % points.length];
@@ -249,11 +229,11 @@ const passes = (
   const hits: Hit[] = [];
   for (let i = 0; i + 1 < points.length; i++) {
     const [a, b] = [points[i], points[i + 1]];
-    const span = boundsOf(a, b, ON);
-    if (!overlaps(span, wall.bounds)) continue;
+    const span = rect.bounds(points, ON, i, i + 2);
+    if (!rect.overlaps(span, wall.bounds)) continue;
     wall.rings.forEach(({ points: ring }, r) => {
       for (const { from, to, bounds } of wall.chunks[r]) {
-        if (!overlaps(span, bounds)) continue;
+        if (!rect.overlaps(span, bounds)) continue;
         for (let j = from; j < to; j++)
           meet(a, b, i, ring[j], ring[(j + 1) % ring.length], r, j, hits);
       }
@@ -347,12 +327,10 @@ export const cross = (runs: Run[], walls: Keyed[]): Map<string, Crossing[]> => {
   for (const run of runs) {
     const points = clean(run.points);
     if (points.length < 2) continue;
-    let bounds = boundsOf(points[0], points[1], 0);
-    for (let i = 2; i < points.length; i++)
-      bounds = join(bounds, boundsOf(points[i - 1], points[i], 0));
+    const bounds = rect.bounds(points);
     const own: Found[] = [];
     for (const wall of marked) {
-      if (!overlaps(bounds, wall.bounds)) continue;
+      if (!rect.overlaps(bounds, wall.bounds)) continue;
       const mark = GroupBox.markOf(wall.kind, run.wire);
       if (mark == null) continue;
       passes(points, wall, ({ s, ring: r, seg }, leaving) => {

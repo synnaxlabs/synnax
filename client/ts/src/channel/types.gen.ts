@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { group } from "@/group";
 import { node } from "@/node";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const keyZ = z.uint32().or(
@@ -249,11 +250,17 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
   /**
+   * project is the project to read each path of the where in, and each name of a strict
+   * where: from the top of the project and of the Global tier. An absent project reads
+   * them in every project. A project that does not exist fails as not found.
+   */
+  project: project.keyZ.optional(),
+  /**
    * strict looks up each key, name, and path of the where as the Core does: a name is
    * the channel of that name at the top level, and a missing one fails as not found. A
    * strict where holds only key, name, and path matches, at the top level or as the
    * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit.
+   * limit. A name or path at which several projects hold a channel fails.
    */
   strict: z.boolean().optional(),
 });

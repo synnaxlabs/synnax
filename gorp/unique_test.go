@@ -95,6 +95,7 @@ func expectClash(err error, holder gorp.Target, name string) {
 		Space:  uniqueSpaceName,
 		Holder: holder,
 		Value:  uniqueSibling{Name: name},
+		Held:   uniqueSibling{Name: name},
 	}))
 }
 
@@ -608,23 +609,26 @@ var _ = Describe("UniqueIndex", func() {
 				To(Succeed())
 		})
 
-		It("Should return the holder of a value in any table of the space", func(
+		It("Should return the clash with the holder in any table of the space", func(
 			ctx SpecContext,
 		) {
 			tx := db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
-			holder, found := MustSucceed2(
+			clash, found := MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "a"}),
 			)
 			Expect(found).To(BeTrue())
-			Expect(holder).To(Equal(gorp.NewTarget("folder", "a")))
-			holder, found = MustSucceed2(
+			expectClash(clash, gorp.NewTarget("folder", "a"), "a")
+			clash, found = MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Parent: "a", Name: "pt"}),
 			)
 			Expect(found).To(BeTrue())
-			Expect(holder).To(Equal(itemTarget(1)))
-			_, found = MustSucceed2(itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}))
+			Expect(clash.Holder).To(Equal(itemTarget(1)))
+			clash, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}),
+			)
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 		})
 
 		It("Should see a value that the transaction staged in another table", func(
@@ -634,18 +638,19 @@ var _ = Describe("UniqueIndex", func() {
 			Expect(
 				createFolder(ctx, tx, &uniqueFolder{Key: "b", Name: "staged"}),
 			).To(Succeed())
-			holder, found := MustSucceed2(
+			clash, found := MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeTrue())
-			Expect(holder).To(Equal(gorp.NewTarget("folder", "b")))
+			expectClash(clash, gorp.NewTarget("folder", "b"), "staged")
 			Expect(tx.Close()).To(Succeed())
 			tx = db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
-			_, found = MustSucceed2(
+			clash, found = MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 		})
 
 		It("Should allocate nothing for a value that no entry holds", func(
@@ -655,14 +660,16 @@ var _ = Describe("UniqueIndex", func() {
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			missing := uniqueSibling{Name: "missing"}
 			var (
+				clash gorp.UniqueError
 				found bool
 				err   error
 			)
 			allocs := testing.AllocsPerRun(100, func() {
-				_, found, err = itemIndex.Taken(ctx, tx, missing)
+				clash, found, err = itemIndex.Taken(ctx, tx, missing)
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 			Expect(allocs).To(BeZero())
 		})
 	})

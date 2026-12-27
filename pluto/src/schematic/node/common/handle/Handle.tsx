@@ -9,22 +9,16 @@
 
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import type { location } from "@synnaxlabs/x";
-import {
-  Handle as RFHandle,
-  type HandleProps as RFHandleProps,
-  type Position as RFPosition,
-  useNodeId,
-} from "@xyflow/react";
+import { Handle as RFHandle, type HandleProps as RFHandleProps } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { useOccupied } from "@/schematic/node/common/handle/occupied";
+import { useOccupiedContext } from "@/schematic/node/common/handle/occupied";
 import { adjust, smart, swap } from "@/schematic/node/common/handle/position";
 
 export interface HandleProps extends Omit<RFHandleProps, "type" | "position"> {
   orientation: location.Outer;
   location: location.Outer;
-  position?: RFPosition;
   preventAutoAdjust?: boolean;
   swap?: boolean;
   left: number;
@@ -44,8 +38,7 @@ export const Handle = ({
 }: HandleProps): ReactElement => {
   const adjusted = adjust(top, left, orientation, preventAutoAdjust);
   const mergedStyle = { left: `${adjusted.left}%`, top: `${adjusted.top}%`, ...style };
-  const node = useNodeId();
-  const occupied = useOccupied(node, rest.id);
+  const occupied = useOccupiedContext().has(rest.id);
   return (
     <RFHandle
       position={swap(smart(location, orientation), !swapPos)}

@@ -9,6 +9,7 @@
 
 import "@/panel/Panel.css";
 
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
@@ -35,13 +36,13 @@ const Update = (): ReactElement | null => {
       <Status.Summary
         level="small"
         variant="error"
-        message={Core.describeUpdateFailure(update)}
+        message={installation.describeUpdateFailure(update)}
         center={false}
         overflow="fade"
       />
     );
   if (condition !== "updating" || update == null) return null;
-  const { value, label } = Core.measureUpdate(update);
+  const { value, label } = installation.measureUpdate(update);
   return (
     <Flex.Box y gap="medium" className={CSS.BE("panel", "progress")}>
       <Progress.Progress value={value} aria-label={label} />
@@ -195,8 +196,16 @@ const Actions = (): ReactElement | null => {
 
 /** What a click on the icon opens: the state of the Core, and what to do with it. */
 export const Panel = (): ReactElement => {
-  const { change, check, closePanel, hideIcon, openConsole, openWindow, resizePanel } =
-    Native.useBridge();
+  const {
+    platform,
+    change,
+    check,
+    closePanel,
+    hideIcon,
+    openConsole,
+    openWindow,
+    resizePanel,
+  } = Native.useBridge();
   const core = Native.useCore();
   const { title } = Core.describe(core);
   const { condition, state, latest, update } = core;
@@ -234,7 +243,7 @@ export const Panel = (): ReactElement => {
       role="menu"
       tabIndex={-1}
       aria-label={`Synnax Core: ${title}`}
-      className={CSS.B("panel")}
+      className={CSS.cls(CSS.B("panel"), CSS.BM("panel", platform))}
       onKeyDown={handleKeyDown}
     >
       <Header />
@@ -265,15 +274,13 @@ export const Panel = (): ReactElement => {
                 onClick={() => change({ type: "cancel_update" })}
               >
                 <Icon.Time />
-                Cancel update to {update?.to}…
-                <Text.Text
-                  el="span"
-                  level="small"
-                  color={9}
-                  className={CSS.BE("panel", "end")}
-                >
-                  Waiting
-                </Text.Text>
+                Cancel update to {update?.to}
+                <span className={CSS.BE("panel", "end")}>
+                  <Text.Text el="span" level="small" color={9}>
+                    Waiting
+                  </Text.Text>
+                  <Change.Lock />
+                </span>
               </Menu.Item>
             ) : (
               Core.canAsk("update", core) && (

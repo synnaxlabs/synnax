@@ -11,21 +11,19 @@ package environment
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Integration is the name that a rack lists in its integrations when it runs Sift.
@@ -138,10 +136,20 @@ func (w Writer) prepare(ctx context.Context, e Environment) error {
 	if err := e.Validate(); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, e); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		e.Rack,
+		Integration,
+	); err != nil {
 		return err
 	}
-	return w.checkTLS(ctx, e)
+	t, ok := e.Transport.Variant.(TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 // setStatus writes the status of e with the name and rack of e. The status is pending
@@ -180,52 +188,6 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Environment](keys...)).
 		Exec(ctx, w.tx)
-}
-
-func (w Writer) checkRack(ctx context.Context, e Environment) error {
-	var r rack.Rack
-	err := w.racks.NewRetrieve().
-		Where(rack.MatchKeys(e.Rack)).
-		Entry(&r).
-		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: rack %d does not exist",
-			e.Rack,
-		)
-	}
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(r.Integrations, Integration) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: %s does not run the %s integration",
-			r.Name,
-			Integration,
-		)
-	}
-	return nil
-}
-
-func (w Writer) checkTLS(ctx context.Context, e Environment) error {
-	t, ok := e.Transport.Variant.(TLSTransport)
-	if !ok {
-		return nil
-	}
-	err := tls.Validate(ctx, w.tx, w.certs, t.TLS)
-	if errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"transport.client_certificate: certificate %s does not exist",
-			*t.ClientCertificate,
-		)
-	}
-	if errors.Is(err, validate.ErrValidation) {
-		return validate.PathedError(err, "transport")
-	}
-	return err
 }
 
 // leaveGroup broadcasts that the record with key left its group. It carries no

@@ -60,6 +60,8 @@ export const TYPES = [
   "websocket_server",
   "rtsp_camera",
   "video",
+  "logix_controller",
+  "commit",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

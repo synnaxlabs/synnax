@@ -16,6 +16,11 @@ from synnax import calculation
 from x.testutil import assert_eventually, untyped
 
 
+def _calculated(client: sy.Synnax, key: int) -> bool:
+    """Returns whether the Core finds the channel among the calculated ones."""
+    return len(client.channels.retrieve(key=[key], calculated=True)) == 1
+
+
 def _virtual(client: sy.Synnax) -> sy.Channel:
     return client.channels.create(
         name=f"calc_{uuid4().hex[:8]}", data_type=sy.DataType.FLOAT32, virtual=True
@@ -27,11 +32,20 @@ class TestCalculationClient:
     """Tests for the calculation client."""
 
     def test_create_from_kwargs(self, client: sy.Synnax) -> None:
-        """Should create a calculation from an output and an expression."""
-        out = _virtual(client)
-        created = client.calculations.create(output=out.key, expression="return 2")
+        """Should create a calculation from an output and an expression, and count the
+        output as calculated and still virtual."""
+        src, out = _virtual(client), _virtual(client)
+        assert not _calculated(client, out.key)
+        created = client.calculations.create(
+            output=out.key, expression=f"return {src.name} * 2"
+        )
         assert created.output == out.key
         assert client.calculations.retrieve(key=created.key) == created
+        assert _calculated(client, out.key)
+        assert client.channels.retrieve(out.key).calculated
+        for virtual in (True, False):
+            found = client.channels.retrieve(key=[out.key], virtual=virtual)
+            assert [ch.key for ch in found] == ([out.key] if virtual else [])
 
     def test_create_from_record(self, client: sy.Synnax) -> None:
         """Should create a calculation from one record."""
@@ -151,6 +165,17 @@ class TestCalculationClient:
         assert output.virtual
         assert output.data_type == sy.DataType.FLOAT64
 
+    def test_create_with_taken_name(self, client: sy.Synnax) -> None:
+        """Should refuse a new output named like a channel, and leave the channel."""
+        taken = _virtual(client)
+        with pytest.raises(sy.ValidationError, match="already exists"):
+            client.calculations.create(name=taken.name, expression="return 2")
+        named = client.channels.retrieve(name=taken.name)
+        assert named.key == taken.key
+        assert named.virtual
+        assert not named.calculated
+        assert not _calculated(client, taken.key)
+
     def test_create_with_name_and_group(self, client: sy.Synnax) -> None:
         """Should make the output in the given group."""
         group = client.groups.create(f"calc_{uuid4().hex[:8]}", scope="channel")
@@ -177,20 +202,30 @@ class TestCalculationClient:
             )
 
     def test_create_rejects_output_and_name(self, client: sy.Synnax) -> None:
-        """Should reject a keyword create that names an output and a name."""
+        """Should reject a keyword create that names an output and a name, and make no
+        channel."""
         out = _virtual(client)
-        with pytest.raises(sy.ValidationError, match="name"):
+        name = f"calc_{uuid4().hex[:8]}"
+        with pytest.raises(
+            sy.ValidationError,
+            match="only a calculation that names no output makes one",
+        ):
             untyped(client.calculations.create)(
-                output=out.key, name="doubled", expression="return 2"
+                output=out.key, name=name, expression="return 2"
             )
+        assert not _calculated(client, out.key)
+        assert client.channels.retrieve(name=[name]) == []
 
     def test_create_on_stored_output(self, client: sy.Synnax) -> None:
         """Should refuse an output that stores its samples."""
         stored = client.channels.create(
             name=f"stored_{uuid4().hex[:8]}", data_type=sy.DataType.FLOAT32
         )
-        with pytest.raises(sy.ValidationError, match="stores its samples"):
+        with pytest.raises(
+            sy.ValidationError, match="stores its samples, so no calculation writes it"
+        ):
             client.calculations.create(output=stored.key, expression="return 2")
+        assert not _calculated(client, stored.key)
 
     def test_create_on_missing_output(self, client: sy.Synnax) -> None:
         """Should raise a not found error for an output that does not exist."""

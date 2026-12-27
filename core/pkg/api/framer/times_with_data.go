@@ -45,7 +45,7 @@ func (s *Service) TimesWithData(
 	req TimesWithDataRequest,
 ) (TimesWithDataResponse, error) {
 	keys := channel.Keys{req.Key}
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.enforceRetrieve(
 			ctx,
 			snap,
@@ -55,13 +55,13 @@ func (s *Service) TimesWithData(
 			return err
 		}
 		var ch channel.Channel
-		if err := s.channel.NewRetrieve().
+		if err := s.cfg.Channel.NewRetrieve().
 			Entry(&ch).
 			Where(channel.MatchKeys(keys...)).
 			Exec(ctx, snap); err != nil {
 			return err
 		}
-		calculated, err := s.calculation.Outputs(ctx, snap, keys...)
+		calculated, err := s.cfg.Calculation.Outputs(ctx, snap, keys...)
 		if err != nil || len(calculated) == 0 {
 			return err
 		}
@@ -75,7 +75,7 @@ func (s *Service) TimesWithData(
 	}); err != nil {
 		return TimesWithDataResponse{}, err
 	}
-	ranges, err := s.channel.TimesWithData(ctx, req.Key, req.Bounds)
+	ranges, err := s.cfg.Channel.TimesWithData(ctx, req.Key, req.Bounds)
 	if err != nil {
 		return TimesWithDataResponse{}, err
 	}

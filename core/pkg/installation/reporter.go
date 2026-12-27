@@ -163,6 +163,7 @@ func (r *Reporter) Step(step Step) {
 func (r *Reporter) Running(addresses []Address) {
 	r.update(func(s *State) {
 		s.Phase = PhaseRunning
+		s.Step = StepServe
 		s.Addresses = addresses
 		s.Cause = nil
 	})
@@ -229,6 +230,20 @@ func (r *Reporter) Authority(ca Authority) {
 // Setup reports the first setup that is left, or that nothing is left when left is nil.
 func (r *Reporter) Setup(left *Setup) {
 	r.update(func(s *State) { s.Setup = left })
+}
+
+// ConsoleUpdates reports whether an administrator can update the Core from the Console.
+// It writes nothing when that is the same as before.
+func (r *Reporter) ConsoleUpdates(on bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	same := r.mu.state.ConsoleUpdates == on
+	r.mu.Unlock()
+	if !same {
+		r.update(func(s *State) { s.ConsoleUpdates = on })
+	}
 }
 
 // Stopping reports that the Core stops.

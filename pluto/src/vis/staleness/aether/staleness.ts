@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { color, type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, type destructor, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -111,13 +112,10 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   private interval?: ReturnType<typeof setInterval>;
   // The interval the running timer was started with. Null until the first sweep starts.
   private sweepInterval: TimeSpan | null = null;
-  // Ages samples with the measured clock skew removed.
-  private now: () => TimeStamp = () => TimeStamp.now();
+  private client: Synnax | null = null;
 
   override afterUpdate(ctx: aether.Context): void {
-    const connection = synnax.use(ctx)?.connection;
-    this.now = () =>
-      TimeStamp.now().sub(connection?.status.details.clockSkew ?? TimeSpan.ZERO);
+    this.client = synnax.use(ctx);
     this.updateSweepInterval();
     ctx.set(CONTEXT_KEY, this, false);
   }
@@ -143,7 +141,8 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;
         }
-        const elapsed = end == null ? 0n : this.now().valueOf() - end.valueOf();
+        const elapsed =
+          end == null ? 0n : synnax.now(this.client).valueOf() - end.valueOf();
         const age = Math.max(0, new TimeSpan(elapsed).milliseconds);
         const first = entry.lastReceived == null;
         entry.lastReceived = performance.now() - age;

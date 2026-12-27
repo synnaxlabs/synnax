@@ -60,15 +60,6 @@ var _ = Describe("Links", Ordered, func() {
 		alsoSecret channel.Channel
 		deleted    channel.Key
 	)
-	folder := func(tx gorp.Tx, ctx SpecContext, name string, parent *group.Key) group.Key {
-		GinkgoHelper()
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		return g.Key
-	}
 	create := func(tx gorp.Tx, ctx SpecContext, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -89,16 +80,20 @@ var _ = Describe("Links", Ordered, func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		stand, sensors = UniqueChannelName(), UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			standKey := folder(tx, ctx, stand, nil)
-			sensorsKey := folder(tx, ctx, sensors, &standKey)
+			standKey := createFolder(ctx, tx, groupSvc, stand, nil)
+			sensorsKey := createFolder(ctx, tx, groupSvc, sensors, &standKey)
 			hush = UniqueChannelName()
-			secret = folder(tx, ctx, hush, &standKey)
-			accented = create(tx, ctx, new(folder(tx, ctx, "Caf\u00e9", nil)))
+			secret = createFolder(ctx, tx, groupSvc, hush, &standKey)
+			accented = create(
+				tx,
+				ctx,
+				new(createFolder(ctx, tx, groupSvc, "Caf\u00e9", nil)),
+			)
 			root = create(tx, ctx, nil)
 			top = create(tx, ctx, &standKey)
 			nested = create(tx, ctx, &sensorsKey)
 			beside = create(tx, ctx, &sensorsKey)
-			twin = create(tx, ctx, new(folder(tx, ctx, sensors, nil)))
+			twin = create(tx, ctx, new(createFolder(ctx, tx, groupSvc, sensors, nil)))
 			hidden = create(tx, ctx, nil)
 			inSecret = create(tx, ctx, &secret)
 			alsoSecret = create(tx, ctx, &secret)
@@ -448,8 +443,6 @@ var _ = Describe("Links", Ordered, func() {
 			func(ctx SpecContext) {
 				snap := &countingSnapshot{Snapshot: db}
 				r := svc.NewLinkReader(ctx, snap, readable)
-				read(r, `{"channel": "`+root.Name+`"}`)
-				atTop := snap.reads
 				inSensors := stand + "." + sensors + "."
 				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
 				snap.reads = 0
@@ -457,7 +450,8 @@ var _ = Describe("Links", Ordered, func() {
 					"`+stand+"."+top.Name+`",
 					"`+inSensors+beside.Name+`"
 				]}`).List).To(Equal([]channel.Key{top.Key(), beside.Key()}))
-				Expect(snap.reads).To(Equal(2 * atTop))
+				// One read for each channel, and none for a folder.
+				Expect(snap.reads).To(Equal(2))
 				Expect(r.Err()).To(Succeed())
 			})
 

@@ -10,6 +10,7 @@
 package state
 
 import (
+	"context"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -124,20 +125,15 @@ func (s *State) checkCheck(seg *segEntry, r *log.Check) error {
 // segment.
 func (s *State) Check(r *log.Check) error {
 	req := &checkRequest{r: r, done: make(chan error, 1)}
-	for {
-		if err := s.preloaded(&req.pre, func() error {
+	return s.retry(context.Background(), func() (<-chan struct{}, error) {
+		err := s.preloaded(&req.pre, func() error {
 			if err := s.enqueue(req); err != nil {
 				return err
 			}
 			return wait(s, req.done)
-		}); err != nil || req.released == nil {
-			return err
-		}
-		select {
-		case <-req.released:
-		case <-s.exit:
-		}
-	}
+		})
+		return req.released, err
+	})
 }
 
 // endCheck ends the Check in flight with err when records, an entry that the log made

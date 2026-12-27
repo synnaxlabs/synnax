@@ -59,21 +59,14 @@ export const ArrangeContent = ({ children }: PropsWithChildren): ReactElement =>
   </Tabs.Content>
 );
 
-const TelemForm = () => {
-  const t = Theming.use();
-  return (
-    <>
-      <Readout.SourceSections draftName="Readout" />
-      <Form.Section title="Staleness">
-        <Color.Field
-          path={path.stalenessColor}
-          fallback={Staleness.resolveColor(undefined, t)}
-        />
-        <Staleness.TimeoutField />
-      </Form.Section>
-    </>
-  );
-};
+const TelemForm = () => (
+  <>
+    <Readout.SourceSections draftName="Readout" />
+    <Form.Section title="Staleness">
+      <Staleness.TimeoutField />
+    </Form.Section>
+  </>
+);
 
 const MIN_TIME_SPAN = TimeSpan.seconds(1);
 const MAX_TIME_SPAN = TimeSpan.hours(1);

@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -398,6 +400,44 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			create(ctx, dead.Name, other)
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
+
+		It("Should leave the tombstone of a path in a project", func(ctx SpecContext) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: db},
+			))
+			stand3 := project.Project{Name: "stand_3"}
+			g := group.Group{
+				Key:   uuid.New(),
+				Name:  UniqueChannelName(),
+				Scope: resource.TypeChannel,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := projects.NewWriter(tx).Create(ctx, &stand3); err != nil {
+					return err
+				}
+				// The Writer takes no channel folder at the top of a project, so the
+				// spec stores the folder with no check.
+				g.Parent = new(project.ResourceID(stand3.Key))
+				return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+			})).To(Succeed())
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			live := channel.Channel{
+				Name: dead.Name, DataType: telem.Float32T, Virtual: true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.MoveTombstones(
+					ctx, map[group.Key]*group.Key{g.Key: nil},
+				); err != nil {
+					return err
+				}
+				return w.Create(ctx, &live)
+			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 		})

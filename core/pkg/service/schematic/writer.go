@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -30,6 +31,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
+	named      group.NamedTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -44,10 +46,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a schematic whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given schematic, assigning a new key when s.Key is zero. The
 // schematic must belong to a project. A schematic in a group belongs to the project
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
-// schematic with s.Key exists.
+// schematic with s.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.prepare(ctx, s); err != nil {
 		return err
@@ -73,23 +82,14 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		}
 		s.Project = proj
 	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if err := validateKeys(*s); err != nil {
-		return err
-	}
-	if err := validateNozzles(*s); err != nil {
-		return err
-	}
-	if err := validateParents(*s); err != nil {
+	if err := validateDocument(*s); err != nil {
 		return err
 	}
 	return project.CheckMember(s.Project)
 }
 
 func (w Writer) insert(ctx context.Context, s *Schematic) error {
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -181,16 +181,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err := next.Validate(); err != nil {
-				return nil, err
-			}
-			if err := validateKeys(next); err != nil {
-				return nil, err
-			}
-			if err := validateNozzles(next); err != nil {
-				return nil, err
-			}
-			if err := validateParents(next); err != nil {
+			if err := validateDocument(next); err != nil {
 				return nil, err
 			}
 			if err := w.checkBindings(ctx, next, only); err != nil {
@@ -201,10 +192,24 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateDocument returns an error when s breaks a rule that needs no other record.
+func validateDocument(s Schematic) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(s); err != nil {
+		return err
+	}
+	if err := validateNozzles(s); err != nil {
+		return err
+	}
+	return validateParents(s)
 }
 
 // validateKeys returns an error wrapping validate.ErrValidation when a node or edge of

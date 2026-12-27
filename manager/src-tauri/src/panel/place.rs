@@ -48,11 +48,14 @@ pub fn place(icon: Area, screen: Area, height: f64) -> Area {
         .max(screen.x + MARGIN);
     let above = icon.y - screen.y;
     let below = screen.bottom() - icon.bottom();
-    let height = height.min(above.max(below) - GAP - MARGIN);
-    let y = if below > above {
-        icon.bottom() + GAP
+    let (y, height) = if below > above {
+        let top = icon.bottom() + GAP;
+        (top, height.min(screen.bottom() - MARGIN - top))
     } else {
-        (icon.y - GAP).min(screen.bottom() - MARGIN) - height
+        // An icon in a taskbar is below the screen without that taskbar.
+        let bottom = (icon.y - GAP).min(screen.bottom() - MARGIN);
+        let height = height.min(bottom - screen.y - MARGIN);
+        (bottom - height, height)
     };
     Area {
         x,
@@ -130,6 +133,16 @@ mod tests {
     fn shrinks_to_the_height_of_the_screen() {
         let panel = place(icon(900.0, 0.0), SCREEN, 2000.0);
         assert_eq!(panel.bottom(), 892.0);
+    }
+
+    #[test]
+    fn shrinks_to_the_screen_above_an_icon_in_the_taskbar() {
+        let work = Area {
+            height: 852.0,
+            ..SCREEN
+        };
+        let panel = place(icon(900.0, 864.0), work, 2000.0);
+        assert_eq!((panel.y, panel.bottom()), (8.0, 844.0));
     }
 
     #[test]

@@ -133,7 +133,7 @@ var _ = Describe("Core", func() {
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(And(
 					HaveField("Phase", installation.PhaseRunning),
-					HaveField("Step", installation.StepDriver),
+					HaveField("Step", installation.StepServe),
 					HaveField("Activities", BeEmpty()),
 					HaveField("Addresses", ConsistOf(And(
 						HaveField("Host", "127.0.0.1"),
@@ -145,6 +145,32 @@ var _ = Describe("Core", func() {
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
+		}, SpecTimeout(startTimeout+time.Minute))
+
+		It("Should name the computer in an address that others connect to", func(
+			ctx SpecContext,
+		) {
+			viper.Set(listener.FlagListen, []any{
+				map[string]any{"address": "localhost:0"},
+				map[string]any{"address": "127.0.0.1:0", "loopback": true},
+			})
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			name := MustSucceed(os.Hostname())
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(HaveField("Addresses", HaveExactElements(
+					And(
+						HaveField("Host", "localhost"),
+						HaveField("NetworkHost", HaveValue(Equal(name))),
+					),
+					And(
+						HaveField("Host", "127.0.0.1"),
+						HaveField("NetworkHost", BeNil()),
+					),
+				)))
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 		}, SpecTimeout(startTimeout+time.Minute))
 
 		Describe("The certificate authority", func() {

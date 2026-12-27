@@ -20,6 +20,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -411,6 +412,13 @@ describe("HTTP server", async () => {
         key,
         id: http.server.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.http.servers, key });
     });
   });
 });

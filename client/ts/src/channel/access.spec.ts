@@ -131,7 +131,7 @@ describe("channel", () => {
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "modbus_read",
         config: {
           device: device.key,
@@ -194,7 +194,7 @@ describe("channel", () => {
       // Lets the caller open the change stream and retrieve every channel.
       const grant = async () =>
         await client.access.policies.create({
-          name: "stream",
+          name: `stream ${id.create()}`,
           role: r.key,
           objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
           actions: ["retrieve"],

@@ -130,6 +130,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Slaves) {
 		return nil, err
 	}
+	s.Masters.OnProjectSet(s.Slaves.FollowMaster)
 	slaves := slavesOf(s.Slaves)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{

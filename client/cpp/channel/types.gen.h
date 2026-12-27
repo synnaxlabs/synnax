@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/cpp/node/types.gen.h"
+#include "client/cpp/project/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/control/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -242,11 +243,17 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief project is the project to read each path of the where in, and each name
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
+    std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit.
+    /// order, cursor, or limit. A name or path at which several projects hold a channel
+    /// fails.
     bool strict = false;
 };
 
@@ -265,11 +272,17 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief project is the project to read each path of the where in, and each name
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
+    std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit.
+    /// order, cursor, or limit. A name or path at which several projects hold a channel
+    /// fails.
     bool strict = false;
 
     /// @brief returns a request for the records that where selects.
@@ -281,6 +294,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_path = options.include_path,
+            .project = options.project,
             .strict = options.strict,
         };
     }

@@ -1193,6 +1193,45 @@ log-file-max-size: 50
 		)
 	})
 
+	Describe("CertsDir", func() {
+		It("Should return no directory when there is no service", func() {
+			Expect(service.CertsDir()).To(BeEmpty())
+		})
+
+		It("Should return the directory in the config file of the service", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			Expect(os.WriteFile(path, []byte("certs-dir: /mnt/certs\n"), 0o600)).
+				To(Succeed())
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+path,
+			)
+			Expect(service.CertsDir()).To(Equal("/mnt/certs"))
+		})
+
+		It("Should return the directory in the command of the service", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--certs-dir=certs",
+			)
+			Expect(service.CertsDir()).To(Equal("/var/lib/synnax/certs"))
+		})
+
+		It("Should fail when it cannot read the config file", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+filepath.Join(GinkgoT().TempDir(), "config.yaml"),
+			)
+			Expect(service.CertsDir()).Error().To(MatchError(fs.ErrNotExist))
+		})
+	})
+
 	Describe("FormatStatus", func() {
 		format := func(info service.StatusInfo) string {
 			cmd := &cobra.Command{}

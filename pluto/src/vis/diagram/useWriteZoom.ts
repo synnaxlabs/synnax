@@ -46,11 +46,12 @@ const clear = ({ style }: HTMLElement): void => {
 /**
  * @returns a function that gives the zoom to the CSS of the diagram. A write to the
  * root makes the browser compute the style of every item again, so during a zoom only
- * the live elements get each step. The root gets the last one.
+ * the live elements get each step. The root gets the last one, at once when `last` says
+ * that no step follows.
  */
 export const useWriteZoom = (
   rootRef: RefObject<HTMLElement | null>,
-): ((zoom: number) => void) => {
+): ((zoom: number, last: boolean) => void) => {
   const written = useRef<{ root: HTMLElement; zoom: number } | null>(null);
   const live = useRef(new Set<HTMLElement>());
   const settle = useDebouncedCallback(
@@ -62,7 +63,7 @@ export const useWriteZoom = (
     SETTLE,
     [],
   );
-  return (zoom) => {
+  return (zoom, last) => {
     const root = rootRef.current;
     if (root == null) return;
     const prev = written.current;
@@ -75,5 +76,6 @@ export const useWriteZoom = (
       live.current.add(el);
     });
     settle(root, zoom);
+    if (last) settle.flush();
   };
 };

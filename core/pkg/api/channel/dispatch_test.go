@@ -19,7 +19,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -43,9 +42,7 @@ var _ = Describe("Dispatch text", func() {
 
 	updater := func(ctx SpecContext, objects ...resource.ID) user.User {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: UniqueChannelName()},
-		))
+		u := CreateUser(ctx, db, layer)
 		grantOn(ctx, u.ResourceID(), []access.Action{access.ActionUpdate}, objects...)
 		return u
 	}
@@ -77,12 +74,7 @@ var _ = Describe("Dispatch text", func() {
 			u := updater(ctx, channel.ResourceID(ch.Key()))
 			match := Denied(u, access.ActionUpdate, a.ResourceID())
 			if retrievable {
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					a.ResourceID(),
-				)
+				GrantRetrieve(ctx, db, layer, u, a.ResourceID())
 			} else {
 				match = SatisfyAll(
 					MatchError(access.ErrDenied),
@@ -117,17 +109,8 @@ var _ = Describe("Dispatch text", func() {
 		"Should refuse a channel that the subject cannot update as it refuses a key "+
 			"that names no channel, before it prepares the text",
 		func(ctx SpecContext, acts func() []channel.Action) {
-			ch := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: UniqueChannelName()},
-			))
+			ch := createChannel(ctx, telem.Float32T)
+			u := CreateUser(ctx, db, layer)
 			missing := channel.Key(1 << 30)
 			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 				Key:     ch.Key(),
@@ -156,14 +139,7 @@ var _ = Describe("Dispatch text", func() {
 
 	It("Should refuse a move to a folder that does not exist with the error of the "+
 		"group field", func(ctx SpecContext) {
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createChannel(ctx, telem.Float32T)
 		missing := uuid.New()
 		u := updater(ctx, channel.ResourceID(ch.Key()))
 		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{

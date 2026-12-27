@@ -18,6 +18,19 @@
         enable_currentUserHome="false"
         enable_localSystem="true"
     />
+    <!-- Under the list of steps. Each picture sets its own size in points. -->
+    <background
+        file="logo.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
+    <background-darkAqua
+        file="logo_dark.png"
+        mime-type="image/png"
+        alignment="bottomleft"
+        scaling="none"
+    />
     <welcome file="welcome.html" mime-type="text/html" />
     <conclusion file="conclusion.html" mime-type="text/html" />
     <volume-check>

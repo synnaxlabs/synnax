@@ -88,7 +88,8 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 // migrateValue lifts a v6 value cell to a readout. A staleness timeout in seconds
 // becomes a span of at least 1 second, and one that is not a positive number becomes 5
 // seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
-// through 17. The readout gets a hidden sparkline with the default settings.
+// through 17. The staleness color goes, since a stale readout shows a badge. The
+// readout gets a hidden sparkline with the default settings.
 func migrateValue(
 	ctx context.Context,
 	old v6.ValueCellConfig,
@@ -107,7 +108,6 @@ func migrateValue(
 		Redline:          redline,
 		TextColor:        fixed(old.TextColor),
 		Level:            old.Level,
-		StalenessColor:   fixed(old.StalenessColor),
 	}
 	r.Sparkline.SetDefaults()
 	return r, nil
