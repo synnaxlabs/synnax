@@ -629,11 +629,16 @@ const Records: FC<RecordsProps> = ({
         : uuid.create();
     const requests: batch.Request[] = [];
     if (enumerations.length > 0)
-      requests.push(client.enumerations.createRequest(enumerations));
+      requests.push(
+        client.enumerations.createRequest(enumerations, { renameIfTaken: true }),
+      );
     if (created != null) {
       const messages = homeless.map(({ message }) => message);
       requests.push(
-        client.icds.createRequest({ key: created, name: device.name, messages }),
+        client.icds.createRequest(
+          { key: created, name: device.name, messages },
+          { renameIfTaken: true },
+        ),
       );
     }
     for (const holder of holders) {

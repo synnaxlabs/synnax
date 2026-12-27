@@ -78,16 +78,32 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
+	command, err := newCommandTag(node, cfg, sparkplugType, channels)
+	if err != nil {
+		return publishedTag{}, sparkplug.Tag{}, err
+	}
+	t.command = command
+	return t, declared, nil
+}
+
+// newCommandTag returns the tag that writes the command channel of cfg, whose Sparkplug
+// B type is dataType, or nil when cfg has none.
+func newCommandTag(
+	node sparkplug.NodeID,
+	cfg EdgeTag,
+	dataType sparkplug.DataType,
+	channels map[channel.Key]channel.Channel,
+) (*readTag, error) {
 	// The variant set is closed. An unknown variant keeps the zero key, which no
 	// channel has, so the lookup below rejects it.
 	var cmdKey channel.Key
 	switch c := cfg.Command.Variant.(type) {
 	case nil, NoneEdgeCommand:
-		return t, declared, nil
+		return nil, nil
 	case ChannelEdgeCommand:
 		cmdKey = c.Channel
 	case CreateEdgeCommand:
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s does not exist. Create it, then set its key",
 			cfg.Name, c.Name,
@@ -95,7 +111,7 @@ func newPublishedTag(
 	}
 	cmd, ok := channels[cmdKey]
 	if !ok {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
@@ -106,16 +122,15 @@ func newPublishedTag(
 		virtual:  cmd.Virtual,
 		dataType: cmd.DataType,
 	}
-	if !sparkplug.Compatible(command.dataType, sparkplugType) {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+	if !sparkplug.Compatible(command.dataType, dataType) {
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
 			cfg.Name, cmd.Name, command.dataType,
-			sparkplugType,
+			dataType,
 		)
 	}
-	t.command = &command
-	return t, declared, nil
+	return &command, nil
 }
 
 // validateTagName checks that name is set and that Sparkplug B does not reserve it.

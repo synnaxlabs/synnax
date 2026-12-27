@@ -82,6 +82,7 @@ asname
 assetsv
 asyncua
 authenticode
+authorised
 authtestutil
 authv
 autocapture
@@ -237,6 +238,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 differencer
 distchannel
@@ -255,8 +257,12 @@ dpanic
 dprinter
 drawout
 driftv
+dsamples
 dsymutil
 dtestutil
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -406,7 +412,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -632,6 +640,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
@@ -741,6 +750,7 @@ securitycert
 sedosaur
 seldon
 selectables
+sels
 selsrc
 servercapabilities
 serverpb
@@ -845,6 +855,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom

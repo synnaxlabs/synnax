@@ -158,6 +158,10 @@ type importParams struct {
 	Parent string `json:"parent"`
 	// Group is the group to put the imported resource in, or nil for none.
 	Group *group.Key `json:"group"`
+	// RenameIfTaken gives the imported resource the first free number, such as
+	// "Overview (1)", when its name is taken. Without it, a taken name fails the
+	// import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // parseImportOptions decodes the required "params" request param — a JSON object
@@ -186,7 +190,11 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
+	opts := imex.ImportOptions{
+		Filename:      filename,
+		Group:         params.Group,
+		RenameIfTaken: params.RenameIfTaken,
+	}
 	if params.Parent == "" {
 		return opts, nil
 	}

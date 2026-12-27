@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     symbols: list[Symbol]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -71,23 +72,41 @@ class Client:
         self._file_transport = file_transport
 
     @overload
-    def create(self, symbols: Symbol) -> Symbol: ...
+    def create(
+        self,
+        symbols: Symbol,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Symbol: ...
 
     @overload
-    def create(self, symbols: list[Symbol]) -> list[Symbol]: ...
+    def create(
+        self,
+        symbols: list[Symbol],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Symbol]: ...
 
-    def create(self, symbols: Symbol | list[Symbol]) -> Symbol | list[Symbol]:
+    def create(
+        self,
+        symbols: Symbol | list[Symbol],
+        *,
+        rename_if_taken: bool = False,
+    ) -> Symbol | list[Symbol]:
         """Creates one or more symbols. A symbol's ``group`` places it, in the project
         of that group. A symbol with no group sits in none.
 
         :param symbols: A single symbol or a list of them.
+        :param rename_if_taken: Whether a symbol whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created symbol, or a list of created symbols when ``symbols`` is
             a list.
         """
         is_single = not isinstance(symbols, list)
         res = self._client.send(
             "/schematic/symbol/create",
-            _CreateRequest(symbols=normalize(symbols)),
+            _CreateRequest(symbols=normalize(symbols), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.symbols[0] if is_single else res.symbols

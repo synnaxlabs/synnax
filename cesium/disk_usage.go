@@ -216,7 +216,7 @@ func unionOf(a, b telem.TimeRange) telem.TimeRange {
 // length, and the part of it that its samples use. For a segment in an old data file,
 // both leave out what other segments use of that file.
 func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.Size) {
-	com := e.committed(key, seg)
+	com := e.files.committed(key, seg)
 	file, live = telem.Size(com.FileOffset(com.Length)), seg.Pointers.Size()
 	switch {
 	case live == 0:
@@ -233,7 +233,7 @@ func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.
 // oldFileSize returns the size of the old data file f.
 func (e *engine) oldFileSize(f oldFile) (telem.Size, error) {
 	name := names.Data(f.key, 0, f.n)
-	info, err := e.dataFS(f.n).Stat(name)
+	info, err := e.files.data(f.n).Stat(name)
 	if err != nil {
 		return 0, errors.Wrapf(err, "failed to read the size of old data file %s", name)
 	}
