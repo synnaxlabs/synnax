@@ -30,6 +30,7 @@ import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { join } from "@/framer/cache/join";
 import { Neighbor, type Sample } from "@/framer/cache/plot/neighbor";
+import { type Held, Tiles } from "@/framer/cache/plot/tiles";
 import type { reader as cacheReader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
@@ -56,18 +57,6 @@ export interface Props {
   /** Retry behavior for failed reads. */
   breaker?: breaker.Config;
 }
-
-interface Held extends cacheTile.Result {
-  spec: cacheTile.Spec;
-  // The cached tile, when the read cached one.
-  block?: cacheBlock.Block;
-  // True once a history change named the tile. It draws until it reads again.
-  stale: boolean;
-}
-
-// Why a tile does not read again: its read runs, it failed and waits out the breaker,
-// or a definitive failure stopped it.
-type ReadState = "reading" | "waiting" | "rejected";
 
 interface Memo {
   snapshot: Snapshot;
@@ -147,9 +136,7 @@ export class Plot {
   // rejection holds the failure of the last tile a definitive failure stopped.
   private rejection: status.Status | null = null;
   private live: Live | null = null;
-  private readonly held = new Map<string, Held>();
-  // reads holds the tiles that do not read again for now.
-  private readonly reads = new Map<string, ReadState>();
+  private readonly tiles: Tiles;
   private readonly stopInvalidations: destructor.Destructor;
   // boundary is where tiles end and raw samples begin. It trails rawFrom until the
   // tiles that replace the samples before it land, so no span goes blank.
@@ -170,7 +157,6 @@ export class Plot {
   private closed = false;
   private readonly notifier = new sync.Notifier();
   private readonly breaker: breaker.Breaker;
-  private readonly tileBreaker: breaker.Breaker;
   private readonly statuses = {
     loading: status.create(LOADING),
     success: status.create(SUCCESS),
@@ -197,9 +183,7 @@ export class Plot {
     private readonly notify: () => void,
   ) {
     this.breaker = createBreaker(this.notifier, props.breaker);
-    this.tileBreaker = createBreaker(this.notifier, props.breaker);
-    const neighbor = {
-      key,
+    const hooks = {
       breaker: props.breaker,
       landed: () => {
         this.readFailure = null;
@@ -211,13 +195,13 @@ export class Plot {
       },
       retry: () => this.changed(),
     };
+    this.tiles = new Tiles({ ...hooks, reader: props.tiles, store: props.store });
+    const neighbor = { ...hooks, key };
     this.before = new Neighbor({ ...neighbor, read: props.readLatest, newest: true });
     this.after = new Neighbor({ ...neighbor, read: props.readEarliest, newest: false });
     this.stopInvalidations = props.store.onInvalidate((ch, tr) => {
       if (ch != null && ch !== this.key) return;
-      this.held.forEach((h) => {
-        if (grid.tileRange(h.spec).overlapsWith(tr)) h.stale = true;
-      });
+      this.tiles.invalidate(tr);
       this.before.invalidate(tr);
       this.after.invalidate(tr);
       if (this.streaming && this.resolved) void this.readStored();
@@ -259,7 +243,7 @@ export class Plot {
       limit.aggregation !== prev.aggregation ||
       limit.extremesKept !== prev.extremesKept
     ) {
-      this.clearReads("rejected");
+      this.tiles.reset();
       this.rejection = null;
       this.before.reset();
       this.after.reset();
@@ -335,21 +319,28 @@ export class Plot {
     const extremesKept = this.limit.extremesKept === true;
     const next = this.advance(view, home, extremesKept);
     const targets = this.targets(view, home, extremesKept);
-    targets.forEach((spec) => this.request(spec));
-    const near = this.near(targets, home);
     const settling = this.limit.settling === true;
+    this.tiles.request(targets, settling);
+    const near = this.near(targets, home);
     this.before.update(near.before, settling);
     this.after.update(near.after, settling);
-    const tiles = this.select(targets, home);
+    // A held tile that reaches past tilesEnd covers raw samples the window still draws.
+    const rawRange = this.rawRange(home);
+    const drawEnd = rawRange.start.before(rawRange.end)
+      ? this.tilesEnd(this.boundary)
+      : undefined;
+    const tiles = this.tiles.choose(targets, drawEnd);
     const drawn = this.drawn(near, targets, tiles);
     const { raw, tail, filling } = this.rawEdge(home, fillingBlocks);
-    this.prune(targets, tiles, next, home, extremesKept);
+    this.tiles.prune(
+      [...tiles.map((t) => t.spec), ...targets, ...next],
+      this.targets(home, home, extremesKept),
+    );
     const tailSeries = tail.map((h) => h.series);
     const tiled = drawn.flatMap((d) => d.series);
     const series = [...tiled, ...raw, ...tailSeries];
     this.pin(home);
-    const loaded = targets.every((spec) => this.held.has(cacheTile.requestKey(spec)));
-    if (this.loading && !filling && loaded) this.loading = false;
+    if (this.loading && !filling && this.tiles.has(targets)) this.loading = false;
     const leading = this.props.store.open(this.key)?.buffer?.leadingBuffer;
     const growing = leading == null ? -1 : raw.indexOf(leading);
     const times = this.times(drawn, raw, tail);
@@ -459,7 +450,7 @@ export class Plot {
     this.after.close();
     this.props.store.repin(this.pins, new Set());
     this.pins.clear();
-    this.held.clear();
+    this.tiles.close();
     this.raw = [];
     this.endLive();
   }
@@ -779,152 +770,28 @@ export class Plot {
   }
 
   // Moves the boundary to the newest rawFrom it reached whose tiles arrived, so a
-  // floor that moves faster than its tiles land still moves it. Returns the keys of the
-  // tiles of each newer rawFrom.
-  private advance(view: TimeRange, home: TimeRange, extremesKept: boolean): string[] {
+  // floor that moves faster than its tiles land still moves it. Returns the tiles of
+  // each newer rawFrom.
+  private advance(
+    view: TimeRange,
+    home: TimeRange,
+    extremesKept: boolean,
+  ): cacheTile.Spec[] {
     const rawFrom = this.rawFrom(home);
     if (rawFrom.after(this.steps.at(-1) ?? this.boundary)) this.steps.push(rawFrom);
     this.steps = this.steps.filter((step) => step.after(this.boundary));
-    const keys: string[] = [];
+    const specs: cacheTile.Spec[] = [];
     for (let i = this.steps.length - 1; i >= 0; i--) {
       const next = this.targets(view, home, extremesKept, this.steps[i]);
-      const stepKeys = next.map((spec) => cacheTile.requestKey(spec));
-      if (stepKeys.every((k) => this.held.has(k))) {
+      if (this.tiles.has(next)) {
         this.boundary = this.steps[i];
         this.steps = this.steps.slice(i + 1);
         break;
       }
-      next.forEach((spec) => this.request(spec));
-      keys.push(...stepKeys);
+      this.tiles.request(next, this.limit.settling === true);
+      specs.push(...next);
     }
-    return keys;
-  }
-
-  // Returns the held tile at the position: the target, then one of the aggregation,
-  // then one of another.
-  private find(
-    p: grid.Position,
-    preferred: Map<string, string>,
-    aggregation: Aggregation,
-    tiles: Iterable<Held> = this.held.values(),
-  ): Held | undefined {
-    const want = preferred.get(grid.positionKey(p));
-    if (want != null) {
-      const exact = this.held.get(want);
-      if (exact != null) return exact;
-    }
-    let other: Held | undefined;
-    for (const tile of tiles) {
-      if (tile.spec.level !== p.level || tile.spec.tile !== p.tile) continue;
-      if (tile.spec.aggregation === aggregation) return tile;
-      other ??= tile;
-    }
-    return other;
-  }
-
-  // Chooses the held tiles that draw the targets, standing in for the missing ones.
-  private select(targets: cacheTile.Spec[], home: TimeRange): Held[] {
-    if (targets.length === 0) return [];
-    const preferred = new Map(
-      targets.map((t) => [grid.positionKey(t), cacheTile.requestKey(t)]),
-    );
-    // A held tile that reaches past tilesEnd covers raw samples the window still draws.
-    const raw = this.rawRange(home);
-    const end = raw.start.before(raw.end) ? this.tilesEnd(this.boundary) : null;
-    const drawable = [...this.held.values()].filter(
-      ({ spec }) => end == null || !grid.tileRange(spec).end.after(end),
-    );
-    return grid
-      .choose(
-        targets,
-        drawable.map((t) => t.spec),
-      )
-      .map((p) => this.find(p, preferred, targets[0].aggregation, drawable)!);
-  }
-
-  // Releases the tiles the window no longer draws. The tiles of the window keep, and so
-  // do the tiles that stand in for targets until they arrive.
-  private prune(
-    targets: cacheTile.Spec[],
-    chosen: Held[],
-    next: string[],
-    home: TimeRange,
-    extremesKept: boolean,
-  ): void {
-    const keep = new Set([
-      ...chosen.map((t) => cacheTile.requestKey(t.spec)),
-      ...targets.map((t) => cacheTile.requestKey(t)),
-      ...next,
-      ...this.homeKeys(home, extremesKept),
-    ]);
-    for (const key of this.held.keys()) if (!keep.has(key)) this.held.delete(key);
-  }
-
-  // Returns the keys of the window's tiles and of the held tiles standing in for them.
-  private homeKeys(home: TimeRange, extremesKept: boolean): string[] {
-    const targets = this.targets(home, home, extremesKept);
-    const preferred = new Map(
-      targets.map((t) => [grid.positionKey(t), cacheTile.requestKey(t)]),
-    );
-    return [
-      ...preferred.values(),
-      ...targets.flatMap((t) => {
-        const found = this.find(t, preferred, t.aggregation);
-        return found == null ? [] : [cacheTile.requestKey(found.spec)];
-      }),
-    ];
-  }
-
-  // A failed tile waits out the breaker before a later value call requests it again. A
-  // definitive rejection stops it until the channel restarts.
-  private request(spec: cacheTile.Spec): void {
-    const key = cacheTile.requestKey(spec);
-    if (
-      this.limit.settling === true ||
-      this.held.get(key)?.stale === false ||
-      this.reads.has(key)
-    )
-      return;
-    const { tiles, store } = this.props;
-    this.reads.set(key, "reading");
-    tiles
-      .read(spec)
-      .then((result) => {
-        if (this.closed) return;
-        this.reads.delete(key);
-        const block = cacheTile.isCut(spec)
-          ? undefined
-          : store.get(cacheTile.storeKey(spec));
-        this.held.set(key, { spec, ...result, block, stale: false });
-        this.tileBreaker.reset();
-        this.readFailure = null;
-        this.changed();
-      })
-      .catch((e: unknown) => {
-        if (this.closed) return;
-        const waiting = this.anyRead("waiting");
-        this.reads.set(key, isDefinitive(e) ? "rejected" : "waiting");
-        this.fail(e);
-        if (isDefinitive(e)) this.rejection = this.readFailure;
-        else if (!waiting) void this.retryTiles();
-      });
-  }
-
-  private anyRead(state: ReadState): boolean {
-    for (const s of this.reads.values()) if (s === state) return true;
-    return false;
-  }
-
-  private clearReads(state: ReadState): void {
-    this.reads.forEach((s, key) => {
-      if (s === state) this.reads.delete(key);
-    });
-  }
-
-  private async retryTiles(): Promise<void> {
-    if (!(await this.tileBreaker.wait()) || this.closed) return;
-    this.clearReads("waiting");
-    this.changed();
+    return specs;
   }
 
   // Returns the last raw block of the raw range tr: the block of now, or of the newest
@@ -1067,10 +934,7 @@ export class Plot {
 
   // Pins the tiles and raw blocks the snapshot serves, and unpins the rest.
   private pin(home: TimeRange): void {
-    const next = new Set<cacheBlock.Block>();
-    this.held.forEach(({ block }) => {
-      if (block != null) next.add(block);
-    });
+    const next = new Set<cacheBlock.Block>(this.tiles.blocks());
     const raw = this.rawRange(home);
     if (raw.start.before(raw.end)) {
       const { store } = this.props;
@@ -1126,7 +990,7 @@ export class Plot {
     if (worst != null && worst.variant !== "success") return worst;
     const loading =
       this.loading ||
-      this.anyRead("reading") ||
+      this.tiles.pending ||
       this.before.pending ||
       this.after.pending ||
       (this.streaming && this.newest.end === undefined);
