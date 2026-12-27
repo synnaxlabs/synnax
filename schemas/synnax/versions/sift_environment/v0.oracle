@@ -85,6 +85,7 @@ Environment struct {
 
     @doc value     "is a Sift environment that a rack sends data to."
     @go entry      "sift_environment"
+    @go imex
     @go marshal
     @go migrate
     @resource type "sift_environment"

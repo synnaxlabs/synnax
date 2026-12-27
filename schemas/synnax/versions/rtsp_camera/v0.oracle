@@ -44,6 +44,7 @@ Auth union on type {
 Read struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the camera."
+        @go imex   omit
     }
     path    string      {
         @doc value """
@@ -118,6 +119,7 @@ Camera struct {
 
     @doc value     "is an RTSP camera that a rack connects to."
     @go entry      "rtsp_camera"
+    @go imex
     @go marshal
     @go migrate
     @resource type "rtsp_camera"

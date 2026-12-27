@@ -38,4 +38,6 @@ Chassis struct extends v0.Chassis {
             is the project that holds the chassis. Absent when the chassis is global.
         """
     }
+
+    @go imex
 }

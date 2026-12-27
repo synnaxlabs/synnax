@@ -43,6 +43,7 @@ Chassis struct {
             is the serial number of the chassis. Empty on simulated hardware.
         """
         @filter
+        @go imex      omit
         @index lookup
         @patch
     }
@@ -51,12 +52,14 @@ Chassis struct {
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
         @filter
+        @go imex      omit
         @index lookup
         @patch
     }
     model         string       {
         @doc value "is the product name of the chassis."
         @filter
+        @go imex   omit
         @patch
     }
     status        Status?      {
@@ -104,6 +107,7 @@ Chassis struct {
     @create
     @doc value     "is an NI chassis that holds device modules."
     @go entry      "ni_chassis"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ni_chassis"

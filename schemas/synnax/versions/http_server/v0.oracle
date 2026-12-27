@@ -123,6 +123,7 @@ ReadRequest struct {
 Read struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the server."
+        @go imex   omit
     }
     request ReadRequest     {
         @doc value "is the request whose responses hold the value."
@@ -141,6 +142,7 @@ Read struct {
 Write struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the server."
+        @go imex   omit
     }
     request Request       {
         @doc value "is the request that commands send."
@@ -238,6 +240,7 @@ Server struct {
 
     @doc value     "is an HTTP server that a rack's Driver connects to."
     @go entry      "http_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "http_server"

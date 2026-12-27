@@ -21,6 +21,7 @@ Key = uuid {
 Read struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
+        @go imex   omit
     }
     tag     string      {
         @doc value """
@@ -39,6 +40,7 @@ Read struct {
 Write struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
+        @go imex   omit
     }
     tag     string      {
         @doc value """
@@ -120,6 +122,7 @@ Controller struct {
         connects to over EtherNet/IP.
     """
     @go entry      "logix_controller"
+    @go imex
     @go marshal
     @go migrate
     @resource type "logix_controller"

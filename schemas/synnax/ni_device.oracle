@@ -48,6 +48,7 @@ Device struct {
             is the serial number of the device. Absent on simulated hardware.
         """
         @filter
+        @go imex      omit
         @index unique
         @patch
     }
@@ -56,6 +57,7 @@ Device struct {
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
         @filter
+        @go imex           omit
         @index lookup
         @patch
         @validate required
@@ -66,12 +68,14 @@ Device struct {
             every scan, so it follows a rename.
         """
         @filter
+        @go imex      omit
         @index lookup
         @patch
     }
     model          string                             {
         @doc value         "is the product name of the device."
         @filter
+        @go imex           omit
         @patch
         @validate required
     }
@@ -88,6 +92,7 @@ Device struct {
             is what the Driver read from DAQmx about the device. Absent until the Driver
             reads it.
         """
+        @go imex   omit
         @patch
     }
     identifier     string?                            {
@@ -164,6 +169,7 @@ Device struct {
     @create
     @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."
     @go entry      "ni_device"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ni_device"

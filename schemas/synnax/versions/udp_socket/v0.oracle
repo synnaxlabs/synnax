@@ -106,6 +106,7 @@ Socket struct {
 
     @doc value     "is a UDP socket that a rack's Driver opens."
     @go entry      "udp_socket"
+    @go imex
     @go marshal
     @go migrate
     @resource type "udp_socket"

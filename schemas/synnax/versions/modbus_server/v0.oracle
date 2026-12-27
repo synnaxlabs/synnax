@@ -292,6 +292,7 @@ WriteLocation union on table extends BaseLocation {
 Read struct {
     key      string = create {
         @doc value "uniquely identifies the binding within the server."
+        @go imex   omit
     }
     location Location    {
         @doc value "is the value that the channel holds."
@@ -307,6 +308,7 @@ Read struct {
 Write struct {
     key      string = create {
         @doc value "uniquely identifies the binding within the server."
+        @go imex   omit
     }
     location WriteLocation {
         @doc value "is the value that the channel commands."
@@ -411,6 +413,7 @@ Server struct {
 
     @doc value     "is a Modbus server that a rack's Driver connects to."
     @go entry      "modbus_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "modbus_server"

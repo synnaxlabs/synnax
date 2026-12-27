@@ -250,6 +250,7 @@ Bus struct {
     @create
     @doc value     "is a CAN bus that a rack's Driver reaches through a CAN adapter."
     @go entry      "can_bus"
+    @go imex
     @go marshal
     @go migrate
     @resource type "can_bus"

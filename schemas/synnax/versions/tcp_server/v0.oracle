@@ -100,6 +100,7 @@ Server struct {
 
     @doc value     "is a TCP server that a rack's Driver connects to."
     @go entry      "tcp_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "tcp_server"

@@ -150,6 +150,7 @@ Cluster struct {
 
     @doc value     "is a Kafka cluster that a rack connects to."
     @go entry      "kafka_cluster"
+    @go imex
     @go marshal
     @go migrate
     @resource type "kafka_cluster"
