@@ -401,8 +401,8 @@ var _ = Describe("PlainLoopback", func() {
 				peerTransport{secure: secure},
 			}}
 			bc := server.BranchContext{
-				Security: server.SecurityConfig{Insecure: new(false)},
-				Plain:    plain,
+				Security:    server.SecurityConfig{Insecure: new(false)},
+				NoHandshake: plain,
 			}
 			branch.Init(bc)
 			lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))

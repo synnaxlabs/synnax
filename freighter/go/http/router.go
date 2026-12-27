@@ -127,7 +127,7 @@ type Router struct {
 	// ended closes when Run returns, so that a stream that opens after it fails.
 	ended chan struct{}
 	// transports holds every server registered with the router, and patterns the
-	// method and path of each.
+	// pattern of each.
 	transports []freighter.Transport
 	patterns   []string
 	mux        *http.ServeMux
@@ -221,8 +221,8 @@ func (r *Router) serveStream(
 	return nil
 }
 
-// Report implements freighter.Transport. Its "routes" entry lists the method and path
-// of each route, in registration order.
+// Report implements freighter.Transport. Its "routes" entry lists the pattern of each
+// route in registration order. The pattern of a raw server can have no method.
 func (r *Router) Report() alamos.Report {
 	return alamos.Report{"routes": slices.Clone(r.patterns)}
 }

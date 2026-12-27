@@ -23,8 +23,10 @@ import (
 const RawProtocol = "raw"
 
 // RawHandler reads a request and writes the response itself. The context of r is the
-// freighter.Context of the call. It ends when the client goes away, and when the router
-// stops, so a handler that hijacks its connection must watch it.
+// freighter.Context of the call. It ends when the router stops, and when the client
+// goes away. After a hijack, net/http no longer sees that the client went away, so the
+// handler must watch the context and its connection. It also closes the connection: Run
+// waits only for the handler.
 //
 // The client gets an error that the handler returns before it writes in the form of an
 // error of a unary call. An error after that cuts the response off, so that the client

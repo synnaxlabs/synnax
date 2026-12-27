@@ -108,8 +108,9 @@ type Config struct {
 	// Connections gives the Server connections that reached this computer some other
 	// way than through a Listener. The Server trusts one no more than a connection that
 	// it accepted itself. When the Server uses TLS, it closes one that TLSConn of
-	// freighter/http finds no TLS under. The Server closes Connections, whose Close
-	// must end each connection that it gave and make Accept return net.ErrClosed.
+	// freighter/http finds no TLS under. Close of the Server closes Connections, whose
+	// Close must end each connection that it gave and make Accept return net.ErrClosed.
+	// When Serve fails, the caller closes Connections.
 	//
 	// [OPTIONAL]
 	Connections net.Listener
@@ -443,7 +444,7 @@ func (s *Server) startBranches(
 		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
-	bc.Plain = kind == connKindTaken
+	bc.NoHandshake = kind == connKindNoHandshake
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]
