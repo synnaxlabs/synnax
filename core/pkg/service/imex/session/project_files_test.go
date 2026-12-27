@@ -747,11 +747,12 @@ var _ = Describe("Project files", func() {
 			bench := schematicIn(ctx, c, "Bench", &lab.Key)
 			moved := schematicIn(ctx, c, "Overview", &lab.Key, pageOf(bench))
 			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Schematic.NewWriter(tx).Apply(
+				_, err := c.Schematic.NewWriter(tx).Apply(
 					ctx, moved.Key, schematic.NewSetAction(schematic.SetPayload{
 						Path: []string{"project"}, Value: proj.Key,
 					}),
 				)
+				return err
 			})
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypeSchematic)
 			Expect(files).To(HaveLen(1))
