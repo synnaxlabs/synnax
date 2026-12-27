@@ -171,11 +171,11 @@ var _ = Describe("Storage", func() {
 
 		It("Should give a new channel no key of a deleted index that kept data uses",
 			func(ctx SpecContext) {
-				// The index has the higher key, so the key of the data channel alone
-				// does
-				// not protect it.
-				data := distchannel.NewKey(node.Identity.HostKey, 60_000)
-				index := distchannel.NewKey(node.Identity.HostKey, 60_001)
+				// New keys start above the keys of the host, so only a key of another
+				// node can clash. The index has the higher key, so the key of the data
+				// channel alone does not protect it.
+				data := distchannel.NewKey(node.Identity.HostKey+2, 60_000)
+				index := distchannel.NewKey(node.Identity.HostKey+2, 60_001)
 				writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
 				// The data channel names index, so Cesium keeps its files and lists it
 				// as deleted.
