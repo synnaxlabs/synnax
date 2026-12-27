@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { location, uuid, xy } from "@synnaxlabs/x";
+import { location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -644,6 +644,72 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect(ends((await s.stored()).edges)).toEqual(["s:2>b:1"]),
       );
+    });
+  });
+
+  describe("valve that a click would open", () => {
+    const VALVE = `.react-flow__node[data-id="s"]`;
+
+    /** render draws a shut valve on a local value, with a pipe on its first port. */
+    const render = async (
+      config: Partial<schematic.SymbolNodeConfig> = {},
+      node: Partial<NewNode> = {},
+    ): Promise<Rendered> =>
+      await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          {
+            key: "s",
+            position: { x: 400, y: 100 },
+            ...node,
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              orientation: "left",
+              states: [{ key: "active", source: { type: "local", value: 0 } }],
+              ...config,
+            },
+          },
+        ],
+        [pipe("p", ["a", "2"], ["s", "1"])],
+      );
+
+    /** expectShut checks that the valve is as shut as it was before act. */
+    const expectShut = async (s: Rendered, act: () => Promise<void>): Promise<void> => {
+      const fill = (): string =>
+        getComputedStyle(query(`${VALVE} .pluto-valve__body`)).fill;
+      const before = fill();
+      await act();
+      await step("pointermove", { x: 700, y: 450 }, 0);
+      expect(fill()).toBe(before);
+      const { nodes } = await s.stored();
+      expect(nodes.find(({ key }) => key === "s")?.config).toMatchObject({
+        states: [{ key: "active", source: { type: "local", value: 0 } }],
+      });
+    };
+
+    it.each([
+      { name: "a free port", param: "2" },
+      { name: "a port in use", param: "1" },
+    ])("should stay shut on a click on $name", async ({ param }) => {
+      const s = await render();
+      await expectShut(s, async () => await tap(port("s", param)));
+      expect(selectedKeys()).toEqual(["s"]);
+    });
+
+    it("should stay shut on a click on a port while it is locked", async () => {
+      const s = await render({}, { locked: true });
+      await expectShut(s, async () => await tap(port("s", "2")));
+      expect(selectedKeys()).toEqual([]);
+    });
+
+    it("should stay shut on a press held on a port", async () => {
+      const s = await render({ onClickDelay: 50 });
+      await expectShut(s, async () => {
+        await step("pointerdown", port("s", "2"), 1);
+        await act(async () => await sleep.sleep(TimeSpan.milliseconds(150)));
+        await step("pointerup", port("s", "2"), 0);
+      });
     });
   });
 
