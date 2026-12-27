@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
@@ -32,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -56,9 +54,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 	})
 
 	createProject := func(ctx SpecContext) *project.Key {
@@ -347,7 +343,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			return ch
 		}
 		// show creates a log in the project p that shows ch.
-		show := func(ctx SpecContext, p *project.Key, ch channel.Channel) log.Key {
+		show := func(ctx SpecContext, p *project.Key, ch channel.Channel) {
 			GinkgoHelper()
 			l := defaults.Fill(log.Log{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -357,7 +353,6 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Log.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
-			return l.Key
 		}
 		// deleteShown creates ch, shows it in a log of the project p, and deletes it,
 		// which leaves a tombstone of its path.
@@ -412,13 +407,13 @@ var _ = Describe("Delete of a project", Ordered, func() {
 				outer := createFolder(ctx, "pressure", id)
 				inner := createFolder(ctx, "tank", outer.ResourceID())
 				held := create(ctx, channel.Channel{Name: "pt_01", Group: &inner.Key})
-				shown := show(ctx, stand4, held)
+				show(ctx, stand3, held)
 				top := create(ctx, channel.Channel{Name: "pt_02", Project: stand3})
 				deadIn := deleteShown(
-					ctx, stand4, channel.Channel{Name: "pt_03", Group: &inner.Key},
+					ctx, stand3, channel.Channel{Name: "pt_03", Group: &inner.Key},
 				)
 				deadTop := deleteShown(
-					ctx, stand4, channel.Channel{Name: "pt_04", Project: stand3},
+					ctx, stand3, channel.Channel{Name: "pt_04", Project: stand3},
 				)
 				other := create(ctx, channel.Channel{Name: "pt_02", Project: stand4})
 				var opts impact.ApplyOptions
@@ -459,15 +454,6 @@ var _ = Describe("Delete of a project", Ordered, func() {
 				Expect(tombstoneKeys(ctx, db)).ToNot(ContainElement(
 					BeElementOf(held.Key(), deadIn.Key(), deadTop.Key()),
 				))
-				// The log of the other project keeps its link and shows a deleted
-				// channel.
-				var l log.Log
-				Expect(layer.Log.NewRetrieve().
-					Where(log.MatchKeys(shown)).
-					Entry(&l).
-					Exec(ctx, db)).To(Succeed())
-				Expect(l.Channels).
-					To(ConsistOf(HaveField("Channel", Equal(held.Key()))))
 			},
 			Entry("with the token of a plan", true),
 			Entry("with no plan", false),

@@ -26,7 +26,13 @@ from synnax.calculation.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x import filter
 from x.lists import normalize
 
@@ -76,16 +82,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     calculations: list[Calculation]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -304,7 +300,9 @@ class Client:
             calculation reads after the actions, directly or through another
             calculation.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/calculation/dispatch", req, Empty)
 
     def set_expression(self, key: Key, expression: str) -> None:
@@ -328,5 +326,5 @@ class Client:
 
         :param keys: A single key or a list of keys to delete.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/calculation/delete", req, Empty)

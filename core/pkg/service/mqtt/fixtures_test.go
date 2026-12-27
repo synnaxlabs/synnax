@@ -238,7 +238,7 @@ func createBroker(
 	edits ...func(*mqttbroker.Broker),
 ) mqttbroker.Broker {
 	GinkgoHelper()
-	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker"}
+	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker " + uuid.New().String()}
 	b.SetDefaults()
 	b.Address.Host = "127.0.0.1"
 	if port != 0 {

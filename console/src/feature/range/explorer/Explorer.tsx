@@ -272,8 +272,14 @@ const Internal = (): ReactElement => {
           }
         />
       </Tree.DropProvider>
+      <DeselectDeleted />
     </View.Form>
   );
+};
+
+const DeselectDeleted = (): null => {
+  Ranger.useDeleteSynchronizer(View.useDeselect());
+  return null;
 };
 
 export const Explorer: Panel.Content = () => (

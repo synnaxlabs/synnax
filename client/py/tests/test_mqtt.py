@@ -468,13 +468,12 @@ class TestMQTTBrokerClient:
         self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
     ) -> None:
         """Should apply a set action to a stored broker."""
+        name = f"Renamed {uuid4()}"
         client.mqtt.brokers.dispatch(
             mqtt_broker.key,
-            sy.mqtt.broker.set(
-                sy.mqtt.broker.SetPayload(path=["name"], value="Renamed")
-            ),
+            sy.mqtt.broker.set(sy.mqtt.broker.SetPayload(path=["name"], value=name)),
         )
-        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == "Renamed"
+        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == name
 
     def test_dispatch_to_a_missing_broker(self, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a broker that does not exist."""
@@ -511,7 +510,7 @@ class TestMQTTTaskRack:
         dev = client.mqtt.brokers.create(
             sy.mqtt.broker.Broker(
                 rack=rack.key,
-                name="Rack Test Broker",
+                name=f"Rack Test Broker {uuid4()}",
                 address=net.Address(host="127.0.0.1"),
             )
         )

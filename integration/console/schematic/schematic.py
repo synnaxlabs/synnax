@@ -29,6 +29,7 @@ from console.schematic.symbol import (
     disable_editing,
     edit_toggle,
     enable_editing,
+    open_properties_form_tab,
 )
 from x.control import Authority
 from x.spatial import OuterLocation
@@ -128,10 +129,7 @@ class Schematic(ConsolePage):
 
         :param tab: The key of the tab, such as "arrange", "style", or "label".
         """
-        # The toolbar has its own Control tab, which renders before the form's.
-        locator = self.page.locator(f"[data-tab-key='{tab}']").last
-        locator.wait_for(state="visible", timeout=5000)
-        click_past(locator)
+        open_properties_form_tab(self.page, tab)
 
     def _open_toolbar_tab(self, name: str) -> None:
         """Open a tab of the toolbar from the toolbar's own tab bar, because the symbols

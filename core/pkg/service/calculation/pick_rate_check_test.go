@@ -38,9 +38,8 @@ var _ = Describe("Pick rate checks", func() {
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
-			Framer:  node.Framer,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
 	})
 
 	start := 10 * telem.SecondTS

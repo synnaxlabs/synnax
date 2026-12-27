@@ -121,7 +121,6 @@ var _ = Describe("Calculator", Ordered, func() {
 				calculation.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
-					Framer:  node.Framer,
 				},
 			)),
 		}
@@ -2859,6 +2858,33 @@ var _ = Describe("Calculator", Ordered, func() {
 		BeforeEach(func() {
 			graph = calculator.Config{TimeKeys: new(calculator.TimeKeys)}
 		})
+
+		It("Should fail to open on a clock whose key is the time key of another", func(
+			ctx SpecContext,
+		) {
+			clocks := newClocks(1)
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}}
+			calc, _ := open(ctx, clocks, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+			})
+			mod := calc.Module()
+			mod.Clock = clocks[0]
+			MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}, graph))
+			// The first time key of a graph is the largest key below those of a node.
+			mod.Clock, mod.Primary = 1<<20-1, 0
+			// The second open fails only if the first did not free the key.
+			for range 2 {
+				Expect(calculator.Open(ctx, calculator.Config{Module: mod}, graph)).
+					Error().
+					To(MatchError(ContainSubstring("time key 1048575 is in use")))
+			}
+		})
+
 		It(
 			"Should aggregate ReadFrom keys from all calculators",
 			func(ctx SpecContext) {

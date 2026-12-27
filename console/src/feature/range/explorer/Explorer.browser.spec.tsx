@@ -55,7 +55,6 @@ import {
   renderLazy,
   resolveFocusedTab,
   selectRange,
-  selectTestProject,
   type TestStore,
   uniqueToken,
 } from "@/testutil";
@@ -610,7 +609,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range", async () => {
       const rng = await createRange(uniqueName("open"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Open"));
       const tab = await resolveFocusedTab(store, client);
@@ -728,10 +726,61 @@ describe("range/explorer/Explorer", () => {
       );
     });
 
+    it("should take a deleted range out of the selection", async () => {
+      const token = uniqueToken();
+      const kept = await createRange(`${token} kept`);
+      const gone = await createRange(`${token} gone`);
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(kept.name, token);
+      await findSearchedItem(gone.name, token);
+      fireEvent.click(checkboxOf(kept.name));
+      fireEvent.click(checkboxOf(gone.name));
+      await screen.findByText("2 selected");
+      await client.ranges.delete(gone.key);
+      await screen.findByText("1 selected");
+      expect(checkboxOf(kept.name).checked).toBe(true);
+    });
+
+    it("should act on a selected range that is scrolled out of the list", async () => {
+      const writeText = stubClipboardWriteText();
+      const token = uniqueToken();
+      // Ended long ago, so the ranges never crowd those that specs in parallel read.
+      const start = TimeStamp.now().sub(TimeSpan.days(365));
+      const ranges = await client.ranges.create(
+        Array.from({ length: 60 }, (_, i) => ({
+          name: `${token} ${i}`,
+          timeRange: new TimeRange(
+            start.add(TimeSpan.seconds(i)),
+            start.add(TimeSpan.hours(1)),
+          ),
+        })),
+      );
+      onTestFinished(async () => await client.ranges.delete(ranges.map((r) => r.key)));
+      const [newest, oldest] = [ranges[59].name, ranges[0].name];
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(newest, token);
+      fireEvent.click(checkboxOf(newest));
+      const list = screen.getByRole("list", { name: "Ranges" });
+      await waitFor(() => {
+        list.scrollTop = list.scrollHeight;
+        itemOf(oldest);
+      });
+      expect(screen.queryByRole("listitem", { name: newest })).toBeNull();
+      fireEvent.click(checkboxOf(oldest));
+      await screen.findByText("2 selected");
+      await openContextMenu(() => itemOf(oldest));
+      const copy = await openSubmenu("Copy");
+      fireEvent.click(within(copy).getByRole("menuitem", { name: "Names" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${newest}\n${oldest}`),
+      );
+    });
+
     it("should open a new line plot of the range on Plot", async () => {
       const rng = await createRange(uniqueName("plotted"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(rng);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -753,7 +802,6 @@ describe("range/explorer/Explorer", () => {
       const shown = await createRange(uniqueName("shown"));
       const added = await createRange(uniqueName("added"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await openMenuOf(shown);
       fireEvent.click(await menuItem("Plot"));
       const tab = await resolveFocusedTab(
@@ -871,7 +919,6 @@ describe("range/explorer/Explorer", () => {
     it("should open the overview of the range on a plain click", async () => {
       const rng = await createRange(uniqueName("click"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       fireEvent.click(await findItem(rng.name));
       const tab = await resolveFocusedTab(store, client);
@@ -887,7 +934,6 @@ describe("range/explorer/Explorer", () => {
     ])("should select the range without opening it on a %s click", async (_, key) => {
       const rng = await createRange(uniqueName("modifier"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       const before = focusedTabs(store);
       fireEvent.click(await findItem(rng.name), key);
@@ -898,7 +944,6 @@ describe("range/explorer/Explorer", () => {
     it("should select the range without opening it on a click of its checkbox", async () => {
       const rng = await createRange(uniqueName("checkbox"));
       const store = await renderExplorer();
-      await selectTestProject(store, client);
       await search(rng.name);
       await findItem(rng.name);
       const before = focusedTabs(store);

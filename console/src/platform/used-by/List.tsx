@@ -238,7 +238,7 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
 };
 
 /** Groups already resolved uses without starting another resource lookup. */
-export const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
+const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
   <>
     {groupResolved(rows).map(({ title, items }) => (
       <Section key={title ?? ""} title={title} count={items.length}>

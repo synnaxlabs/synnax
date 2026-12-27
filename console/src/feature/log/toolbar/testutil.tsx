@@ -63,6 +63,7 @@ export const renderLog = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientLog.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   // The toolbar suspends on channel fetches; a tree that suspends inside a sync

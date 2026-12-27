@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import { type actions, schematic } from "@synnaxlabs/client";
+import { xy } from "@synnaxlabs/x";
+import { useRef } from "react";
 
 import { Copy } from "@/schematic/copy";
 import { Group } from "@/schematic/group";
-import { useRead, useSingleDispatch } from "@/schematic/queries";
+import { useDispatch, useRead, useSingleDispatch } from "@/schematic/queries";
+import { Scope } from "@/schematic/scope";
 import type { Select } from "@/schematic/select";
 import type { Diagram } from "@/vis/diagram";
 
@@ -19,6 +22,14 @@ import type { Diagram } from "@/vis/diagram";
 interface Dragged {
   id: string;
   measured?: { width?: number; height?: number };
+}
+
+/** Drag is held open until it ends, however long it pauses, so that its moves undo in
+ * one step. */
+interface Drag {
+  tx: actions.Transaction<schematic.Action>;
+  /** from is where the nodes of an ⌥-drag started, or null when it leaves no copy. */
+  from: ReadonlyMap<string, xy.XY> | null;
 }
 
 export interface UseDragParams extends Omit<Copy.UseDuplicateParams, "selected"> {
@@ -39,12 +50,41 @@ export interface UseDragReturn
 
 /** useDrag moves what a person drags on the canvas, each drag as one undo step. */
 export const useDrag = ({ selection, ...params }: UseDragParams): UseDragReturn => {
+  const key = Scope.use();
   const read = useRead();
   const dispatch = useSingleDispatch();
-  const { duplicate, onDragStart, onDragStop } = Copy.useDuplicate({
+  const { beginTransaction } = useDispatch();
+  const { duplicate, copyForDrag } = Copy.useDuplicate({
     ...params,
     selected: selection.ref,
   });
+  const dragRef = useRef<Drag | null>(null);
+
+  const start = (dragged: readonly Dragged[], copy: boolean): void => {
+    const s = read();
+    if (s == null) return;
+    const tx = beginTransaction({ key });
+    const keys = dragged.map((n) => n.id);
+    const copied = copy ? copyForDrag(s, keys) : null;
+    if (copied != null) tx.add(copied.actions);
+    dragRef.current = { tx, from: copied?.from ?? null };
+  };
+
+  // An ⌥-drag that moved nothing leaves no copy.
+  const stop = (): void => {
+    const drag = dragRef.current;
+    if (drag == null) return;
+    dragRef.current = null;
+    const { tx, from } = drag;
+    const still =
+      from != null &&
+      read()?.nodes.some((n) => {
+        const at = from.get(n.key);
+        return at != null && !xy.equals(at, n.position);
+      }) !== true;
+    if (still) tx.abort();
+    else void tx.commit({ gathers: true });
+  };
 
   // A drag on a member moves what it belongs to, and a group box refits to its members.
   // The retarget reads the selection and the focused group, which the dispatch
@@ -79,16 +119,16 @@ export const useDrag = ({ selection, ...params }: UseDragParams): UseDragReturn 
       },
     });
     if (actions.length > 0) dispatch(actions);
-    onDragStop();
+    stop();
   };
 
   return {
     duplicate,
     onMove,
-    onNodeDragStart: (e, _, dragged) => onDragStart(dragged, { copy: e.altKey }),
+    onNodeDragStart: (e, _, dragged) => start(dragged, e.altKey),
     onNodeDragStop: (_, __, dragged) => settle(dragged),
     // A drag of the selection box is one undo step too, and ⌥ does not copy it.
-    onSelectionDragStart: (_, dragged) => onDragStart(dragged, { copy: false }),
+    onSelectionDragStart: (_, dragged) => start(dragged, false),
     onSelectionDragStop: (_, dragged) => settle(dragged),
   };
 };
