@@ -182,7 +182,7 @@ var _ = Describe("Migration chain", func() {
 			Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 		}
 		Expect(svc.NewEnforcer(db).Enforce(ctx, req)).To(Succeed())
-		req.Subject = rck.ResourceID()
+		req.Subject = rbactestutil.Subject(rck.ResourceID())
 		Expect(svc.NewEnforcer(db).Enforce(ctx, req)).To(Succeed())
 	})
 })

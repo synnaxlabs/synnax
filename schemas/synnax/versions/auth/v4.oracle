@@ -21,12 +21,12 @@ Permission struct {
         @doc value "are what the session may do to each of them."
     }
 
-    @doc value "lets a session act on every record of some types."
+    @doc value  "lets a session act on every record of some types."
     @go marshal
 }
 
 Scope struct {
-    name        string {
+    name        string       {
         @doc value           "names who uses the session, for control and for logs."
         @validate max_length 256
         @validate required
@@ -38,7 +38,7 @@ Scope struct {
         """
     }
 
-    @doc value """
+    @doc value  """
         narrows a session to less than its subject may do. A narrowed session is not its
         subject: it owns none of the subject's records, reads and changes no password,
         API key, or session, and changes no user, role, or policy.
