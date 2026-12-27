@@ -24,8 +24,6 @@ import (
 )
 
 var _ = Describe("Reader", func() {
-	const missing = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"
-
 	Describe("Head", func() {
 		It("Should return the last commit of a branch", func(ctx SpecContext) {
 			first := commit(
@@ -75,19 +73,24 @@ var _ = Describe("Reader", func() {
 			}))
 		})
 
+		// The git binary made the hash of the commit that each entry makes.
+		const stored = "e9758865e1daecbd45103271ed65b8c5e23c7f2f"
+
 		DescribeTable("Should not find a hash that names no stored commit",
 			func(ctx SpecContext, hash string) {
-				commit(ctx, "main", git.Change{Files: map[string]string{"a.json": "1"}})
+				Expect(commit(
+					ctx, "main", git.Change{Files: map[string]string{"a.json": "1"}},
+				)).To(Equal(stored))
 				Expect(tryRetrieve(ctx, hash)).Error().
 					To(MatchError(query.ErrNotFound))
 				Expect(tryFiles(ctx, hash, "")).Error().
 					To(MatchError(query.ErrNotFound))
 			},
-			Entry("of no object", missing),
+			Entry("of no object", "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"),
 			// The hash of a file with the content "1".
 			Entry("of a file", "56a6051ca2b02b04ef92d5150c9ef600403cb1de"),
-			Entry("cut short", missing[:7]),
-			Entry("of SHA-256", strings.Repeat("a", 64)),
+			Entry("cut short", stored[:7]),
+			Entry("as long as SHA-256", stored+strings.Repeat("0", 24)),
 			Entry("with no text", ""),
 		)
 	})
@@ -180,8 +183,10 @@ var _ = Describe("Reader", func() {
 					"100644", "b.json", file,
 				}),
 			}), "Leave the folder")
-			Expect(tryFiles(ctx, hash, "")).Error().
-				To(MatchError(validate.ErrValidation))
+			Expect(tryFiles(ctx, hash, "")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`".." is not a valid path`)),
+			))
 		})
 
 		It("Should keep an old commit as it was", func(ctx SpecContext) {

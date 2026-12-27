@@ -23,10 +23,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Author is who made a commit.
+// Author is who made a commit. A commit leaves out control characters and angle
+// brackets, because a line break or a bracket ends a field in Git.
 type Author struct {
-	// Name is the name that Git shows. A commit leaves out its line breaks and angle
-	// brackets, which Git uses as separators.
+	// Name is the name that Git shows.
 	Name string
 	// Email is the email address, which can be empty.
 	Email string
@@ -47,7 +47,7 @@ type Commit struct {
 	Time telem.TimeStamp
 }
 
-// Reader reads the repository in one transaction or snapshot.
+// Reader reads the branches, commits, and files of the repository.
 type Reader struct {
 	tables
 	snap gorp.Snapshot

@@ -18,7 +18,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 )
+
+// maxObjectSize is the most bytes that the codec of Gorp reads back in one field. It
+// writes a longer field with no error.
+const maxObjectSize = 10_000_000
 
 // store is the object store that go-git reads and writes in one transaction or
 // snapshot.
@@ -46,6 +51,11 @@ func (s store) SetEncodedObject(o plumbing.EncodedObject) (plumbing.Hash, error)
 	hash := o.Hash()
 	if s.tx == nil {
 		return plumbing.ZeroHash, errUnsupported
+	}
+	if o.Size() > maxObjectSize {
+		return plumbing.ZeroHash, validate.Errorf(
+			"%d bytes is over the limit of 10 MB", o.Size(),
+		)
 	}
 	if err := s.HasEncodedObject(hash); !errors.Is(err, plumbing.ErrObjectNotFound) {
 		return hash, err

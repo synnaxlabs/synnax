@@ -73,8 +73,7 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the repository in the configured DB, which is empty at first. Close
-// it after use.
+// OpenService opens the repository in the configured DB. Close it after use.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
 	if err != nil {
@@ -103,16 +102,14 @@ func (s *Service) Close() error { return s.closer.Close() }
 
 // NewReader returns a Reader of the repository as snap holds it. For reads by hash
 // alone, pass the DB: an object never changes, and a snapshot stops each write to the
-// DB
-// until it ends.
+// DB until it ends.
 func (s *Service) NewReader(snap gorp.Snapshot) Reader {
 	return Reader{snap: snap, tables: s.tables}
 }
 
 // NewWriter returns a Writer that runs on tx. Transactions run one at a time, so no
 // other writer moves a branch until tx ends. Never pass the DB: each write would then
-// be
-// a transaction of its own, and two commits at once could lose one.
+// be a transaction of its own, and two commits at once could lose one.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{Reader: s.NewReader(tx), tx: tx, clock: s.clock}
 }
