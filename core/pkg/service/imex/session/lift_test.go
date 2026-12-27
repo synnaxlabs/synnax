@@ -321,7 +321,7 @@ var _ = Describe("Files of an older version", func() {
 			Expect(MustSucceed(plan(ctx, again, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		},
-			Entry("a symbol", resource.TypeSymbol, "symbols/two states.json",
+			Entry("a symbol", resource.TypeSchematicSymbol, "symbols/two states.json",
 				"schematic/symbol/versions/testdata/import_v3.json"),
 			Entry("a line plot", resource.TypeLineplot,
 				standFolder+"/lineplots/zeros.json",

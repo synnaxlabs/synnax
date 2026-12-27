@@ -298,8 +298,11 @@ var _ = Describe("ImEx", func() {
 				"name": "double",
 				"data_type": "float32",
 				"expression": "return missing * 2"
-			}`), imex.ImportOptions{Retrievable: readAll})).Error().
-				To(WithTransform(pathOf, Equal([]string{"expression"})))
+			}`), imex.ImportOptions{Retrievable: readAll})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("missing")),
+				WithTransform(pathOf, Equal([]string{"expression"})),
+			))
 		})
 
 		DescribeTable("Should suggest only a channel that the importer can retrieve",
