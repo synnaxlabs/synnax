@@ -180,9 +180,9 @@ confluencetestutil
 controllerpb
 copyrightignore
 coverprofile
+cpath
 cppjson
 cppnaming
-cpath
 cppprimitives
 cpptypes
 cpufreq
