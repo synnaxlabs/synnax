@@ -236,10 +236,10 @@ func (s *streamer) forward(ctx context.Context) error {
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
 	}
 	for {
+		var err error
 		// Checking missed here, not only in the select, sends a marker right after
 		// the frames due before it.
 		if lost || len(s.missed) > 0 {
-			var err error
 			if lost, err = s.sendMissed(received, send); err != nil {
 				return err
 			}
@@ -256,43 +256,38 @@ func (s *streamer) forward(ctx context.Context) error {
 			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			applied++
 			if req.AckRequested {
-				if err := send(Response{Ack: true}); err != nil {
-					return err
-				}
+				err = send(Response{Ack: true})
 			}
 		case r, ok := <-s.responses:
 			if !ok {
 				// The select can take the closed responses before a pending signal.
-				if len(s.missed) > 0 {
-					if _, err := s.sendMissed(received, send); err != nil {
-						return err
-					}
+				if _, err = s.sendMissed(received, send); err != nil {
+					return err
 				}
 				return s.err
 			}
 			received++
-			// A frame buffered before a key update can hold channels the streamer no
-			// longer wants, and samples of an added channel whose clocks it was not
-			// owed when the relay buffered the frame. So it gets the keys that both
-			// sets hold.
-			keys := s.keys.keys
-			if r.accepted != s.keys {
-				keys = keys.Difference(keys.Difference(r.accepted.keys))
-			}
-			kept := dropRepeats(&r, keys, s.keys.untimed)
-			filtered := kept.KeepTimed(keys, s.keys.untimed, r.owed)
-			if filtered.Empty() {
-				continue
-			}
-			if err := send(Response{
-				Frame:   filtered,
-				Group:   r.Group,
-				Aligned: r.Aligned,
-			}); err != nil {
-				return err
+			if fr := s.filter(r); !fr.Empty() {
+				err = send(Response{Frame: fr, Group: r.Group, Aligned: r.Aligned})
 			}
 		}
+		if err != nil {
+			return err
+		}
 	}
+}
+
+// filter returns the frame of r with only the series that the streamer wants.
+func (s *streamer) filter(r Response) frame.Frame {
+	// A frame buffered before a key update can hold channels the streamer no longer
+	// wants, and samples of an added channel whose clocks it was not owed when the
+	// relay buffered the frame. So it gets the keys that both sets hold.
+	keys := s.keys.keys
+	if r.accepted != s.keys {
+		keys = keys.Difference(keys.Difference(r.accepted.keys))
+	}
+	return dropRepeats(&r, keys, s.keys.untimed).
+		KeepTimed(keys, s.keys.untimed, r.owed)
 }
 
 // dropRepeats returns the frame of r without the series of each clock of r.Repeats that

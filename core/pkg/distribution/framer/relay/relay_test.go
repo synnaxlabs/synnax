@@ -303,7 +303,7 @@ var _ = Describe("Relay", func() {
 			second = channel.NewKey(node.KeyFree, 2)
 			third  = channel.NewKey(node.KeyFree, 3)
 		)
-		open := func(r *relay.Relay, buffer int, key channel.Key) (
+		open := func(r *relay.Relay, key channel.Key) (
 			confluence.Inlet[relay.Request],
 			confluence.Outlet[relay.Response],
 			signal.Context,
@@ -314,7 +314,7 @@ var _ = Describe("Relay", func() {
 				SendOpenAck: new(true),
 			}))
 			sCtx, cancel := signal.Isolated()
-			req, res := confluencetestutil.Attach(s, buffer)
+			req, res := confluencetestutil.Attach(s, 10)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			DeferCleanup(func() {
 				req.Close()
@@ -341,10 +341,10 @@ var _ = Describe("Relay", func() {
 			writes := confluence.NewStream[relay.Response](1)
 			r := MustSucceed(relay.Open(relay.Config{Writes: writes}))
 			StartRun(r.Run)
-			req, early, _ := open(r, 10, first)
+			req, early, _ := open(r, first)
 			write(writes, first)
 			expect(early, first)
-			_, late, _ := open(r, 10, second)
+			_, late, _ := open(r, second)
 			write(writes, second)
 			expect(late, second)
 			req.Inlet() <- relay.Request{Keys: channel.Keys{third}, AckRequested: true}
@@ -362,8 +362,8 @@ var _ = Describe("Relay", func() {
 				StreamerBufferSize: 1,
 			}))
 			StartRun(r.Run)
-			req, ended, sCtx := open(r, 10, first)
-			_, live, _ := open(r, 10, first)
+			req, ended, sCtx := open(r, first)
+			_, live, _ := open(r, first)
 			req.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 			Eventually(ended.Outlet()).Should(BeClosed())
@@ -381,12 +381,12 @@ var _ = Describe("Relay", func() {
 				RestartInterval: telem.Millisecond,
 			}))
 			StartRun(r.Run)
-			_, _, sCtx := open(r, 10, first)
+			_, _, sCtx := open(r, first)
 			writes.panics.Store(true)
 			write(writes.Stream, second)
 			Expect(sCtx.Wait()).
 				To(MatchError(ContainSubstring("relay dropped the streamer")))
-			_, res, _ := open(r, 10, first)
+			_, res, _ := open(r, first)
 			write(writes.Stream, first)
 			expect(res, first)
 		})
