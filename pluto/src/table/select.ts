@@ -34,8 +34,8 @@ interface Ends {
   head: string;
 }
 
-// cornerOf returns the position of the top left cell of a block, or null when one of its
-// ends is not in the table.
+// cornerOf returns the position of the top left cell of a block, or null when one of
+// its ends is not in the table.
 const cornerOf = (rows: RowLayout[], { anchor, head }: Ends): xy.XY | null => {
   const a = findCellPosition(rows, anchor);
   const b = findCellPosition(rows, head);
@@ -122,7 +122,7 @@ export const useSelect = ({
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
-  // Where the block was, for when an edit, an undo, or another person removes its cells.
+  // Where the block was, for when an edit, an undo, or another person removes it.
   const cornerRef = useRef<xy.XY | null>(null);
   const pressedRef = useRef("");
 
@@ -235,8 +235,8 @@ export const useSelect = ({
       ?.querySelector(`td[id="${cell}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-  // The cell now at the place of a block whose cells are gone, or the nearest one at the
-  // end of the table.
+  // The cell now at the place of a block that is gone, or the nearest one at the end of
+  // the table.
   const removedAt = (): string | undefined => {
     const rows = rowsRef.current;
     const at = cornerRef.current;

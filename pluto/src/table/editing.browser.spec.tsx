@@ -37,6 +37,7 @@ const BINDINGS = {
   [Table.BOLD_COMMAND]: ["Mod+B"],
   [Table.EDIT_TEXT_COMMAND]: ["Enter", "F2"],
   [Table.CLEAR_SELECTION_COMMAND]: ["Escape"],
+  [Table.ERASE_COMMAND]: ["Delete"],
   [Table.SELECT_VARIANT_COMMAND]: ["Mod+Alt+A"],
 };
 
