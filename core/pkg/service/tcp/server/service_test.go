@@ -410,7 +410,7 @@ var _ = Describe("Channels", func() {
 		GinkgoHelper()
 		s := server.Server{
 			Rack:    rackKey,
-			Name:    "PLC",
+			Name:    "PLC " + uuid.New().String(),
 			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 			Reads: map[string]server.ReadChannels{
 				"entry#message": {

@@ -63,8 +63,8 @@ type Writer struct {
 	groups []*logWriter
 	// due is the channel of SyncDue.
 	due chan struct{}
-	// db is the DB of the writer, where a pause move picks a clock.
-	db *DB
+	// writers is the owner of the writer, where a pause move picks a clock.
+	writers *writers
 }
 
 // writerLock is the lock of one Writer.
@@ -364,7 +364,7 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
-		if err := g.place(w.db); err != nil {
+		if err := g.place(); err != nil {
 			return err
 		}
 	}

@@ -100,7 +100,7 @@ export interface ArrangeTabProps extends TabProps, Schematic.Arrange.Targets {
 // What the gaps depend on: the name of each symbol, which its label draws, and its
 // offset from the first symbol. A drag of the whole selection changes neither.
 const useGapInputs = Schematic.Scope.bindHook(
-  Schematic.createSelector<[string, xy.XY][], Schematic.NodesParams>(
+  Schematic.createSelector<[string, xy.XY][], Schematic.KeysParams>(
     ({ nodes }, { keys }) => {
       const picked = nodes.filter(({ key }) => keys.includes(key));
       return picked.map(({ name, position }) => [

@@ -168,7 +168,7 @@ export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =
 export const useSelectViewportMode = createSelector(selectViewportMode);
 
 export interface UseSelectEditableReturn {
-  isCurrentlyEditable: boolean;
+  editing: boolean;
   canEdit: boolean;
 }
 
@@ -178,6 +178,6 @@ export const useSelectEditable = (args?: {
   const key = Schematic.useKey(args?.key);
   const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
   const editable = useSelectEditableBase(args);
-  const isCurrentlyEditable = hasUpdatePermission && editable;
-  return { canEdit: hasUpdatePermission, isCurrentlyEditable };
+  const editing = hasUpdatePermission && editable;
+  return { canEdit: hasUpdatePermission, editing };
 };

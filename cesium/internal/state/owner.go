@@ -540,6 +540,13 @@ func (s *State) Channel(key uint32) *Channel {
 	return ch.pub.Load()
 }
 
+// HasSegments reports whether key has a segment in the state, or a live record in a
+// part. A key that the state holds can have neither.
+func (s *State) HasSegments(key uint32) bool {
+	ch := s.Channel(key)
+	return ch != nil && (ch.Oldest != 0 || ch.Len() > 0)
+}
+
 // Keys returns the keys that the state holds, in no order, as Channel sees them.
 func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 

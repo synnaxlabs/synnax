@@ -22,7 +22,7 @@ import {
   commitFieldInput,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
@@ -66,7 +66,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     pressSubmit();
@@ -96,6 +99,16 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
     expect(stored.address).toEqual(server.address);
+  });
+
+  it("should suggest a certificate name for a server with no name", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Server trust");
+    fireEvent.click(getSwitchInput("Client certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await screen.findByText("New certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "HTTP server client certificate");
   });
 
   it("should hide the TLS fields over plain text", async () => {
@@ -141,6 +154,17 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
     expect(stored.address.host).toBe("gateway.example.com");
+  });
+
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
   });
 
   it("should show the default port of the transport", async () => {
@@ -259,7 +283,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     fireEvent.click(screen.getByText("Basic"));

@@ -56,6 +56,7 @@ Named struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
     position string?      {
         @doc value """

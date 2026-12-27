@@ -774,8 +774,8 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 					ContainSubstring("(*engine).partAfter"),
 					ContainSubstring("(*logWriter).commitRanges"),
 				),
-				ContainSubstring("(*DB).readLogChannels"),
-				ContainSubstring("(*engine).isClock"),
+				ContainSubstring("cesium.readLogChannels"),
+				ContainSubstring("cesium.isClock"),
 			)), "%s goes on", plan.kind,
 		)
 	}

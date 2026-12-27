@@ -91,7 +91,7 @@ func createServer(
 	srv := server.Server{
 		Key:  key,
 		Rack: rk,
-		Name: "Pump PLC",
+		Name: uuid.New().String(),
 		Connection: server.Connection{Variant: server.TCPConnection{
 			Timeout: telem.Second,
 			Address: net.Address{Host: "localhost"},
