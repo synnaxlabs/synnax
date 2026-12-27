@@ -348,14 +348,10 @@ var _ = Describe("Tree", func() {
 			Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
 				HaveField("Message", starting),
 				HaveField("Description", SatisfyAll(
-					ContainSubstring("
-- `projects/stand 3/tasks/spare.json`
-
-"+
+					ContainSubstring("\n- `projects/stand 3/tasks/spare.json`\n\n"+
 						"Auto start is off on the tasks below"),
 					HaveSuffix(
-						"
-- `projects/stand 3/tasks/read.json`, on LabJack device `T7`",
+						"\n- `projects/stand 3/tasks/read.json`, on LabJack device `T7`",
 					),
 				)),
 			)))
