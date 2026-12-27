@@ -188,7 +188,10 @@ func (s store) readFile(hash plumbing.Hash) (string, error) {
 		return "", errors.Wrapf(err, "read file %s", hash)
 	}
 	content, err := read(o)
-	return string(content), err
+	if err != nil {
+		return "", err
+	}
+	return string(content), nil
 }
 
 func (s store) tree(hash plumbing.Hash) (*object.Tree, error) {
