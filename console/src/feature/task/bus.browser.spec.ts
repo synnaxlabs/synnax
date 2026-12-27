@@ -131,7 +131,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
   ) => {
     const draft = await client.tasks.create(
       {
-        name: "read task",
+        name: uniqueName("read task"),
         type: READ_TYPE,
         config: READ_SCHEMAS.config.parse({ device, entries }),
       },
@@ -257,7 +257,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     const dev = await createDevice(client);
     const draft = await client.tasks.create(
       {
-        name: "write task",
+        name: uniqueName("write task"),
         type: WRITE_TYPE,
         config: WRITE_SCHEMAS.config.parse({ device: dev.key, targets }),
       },

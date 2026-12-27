@@ -45,6 +45,10 @@
 - Rejected: full-height backplates as Windows 11 draws them. At 46 px they take too much
   space, at 36 px they are taller than wide, and short ones that hang from the top edge
   move the glyphs off the bar's center line.
+- A window with nothing of its own in the top bar, such as the one of the Core
+  management tool, keeps the title bar of Windows, in the color of its background. A
+  panel with no title bar lets Windows draw its border and corners. A page that rounds
+  its own corners shows the white of the window behind them.
 
 ## Toolbar search
 

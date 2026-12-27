@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     logs: list[Log]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -49,13 +50,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Log: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Log: ...
 
     @overload
-    def create(self, logs: Log) -> Log: ...
+    def create(
+        self,
+        logs: Log,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Log: ...
 
     @overload
-    def create(self, logs: list[Log]) -> list[Log]: ...
+    def create(
+        self,
+        logs: list[Log],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Log]: ...
 
     def create(
         self,
@@ -63,6 +80,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Log | list[Log]:
         """Create one or more logs.
 
@@ -72,13 +90,16 @@ class Client:
         :param name: The name of the log to create when ``logs`` is omitted.
         :param project: The key of the project that holds the log when ``logs`` is
             omitted.
+        :param rename_if_taken: Whether a log whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created log, or a list of created logs when ``logs`` is a list.
         :raises ValidationError: If a log does not belong to a project.
         """
         is_single = not isinstance(logs, list)
         if logs is None:
             logs = Log(name=name, project=project)
-        req = _CreateRequest(logs=normalize(logs))
+        req = _CreateRequest(logs=normalize(logs), rename_if_taken=rename_if_taken)
         res = self._client.send("/log/create", req, _CreateResponse)
         return res.logs[0] if is_single else res.logs
 
