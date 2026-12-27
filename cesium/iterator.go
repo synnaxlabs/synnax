@@ -535,20 +535,11 @@ func (i *Iterator) readInChunks(
 			// The chunk ends on each clock that the channels have now.
 			i.view.load()
 		}
-		n := i.share()
-		end := last
 		clear(probed)
-		for j, u := range i.internal {
-			if u.View().End >= ends[j] {
-				continue
-			}
-			chunkEnd, err := i.probe(ctx, j, n, probed)
-			if err != nil {
-				return false, err
-			}
-			end = min(end, chunkEnd)
+		var end telem.TimeStamp
+		if end, err = i.chunkEnd(ctx, ends, last, probed); err != nil {
+			return false, err
 		}
-		end = i.cutToBytes(ctx, ends, end)
 		var (
 			chunk  Frame
 			stamps frameStamps
@@ -581,6 +572,29 @@ func (i *Iterator) readInChunks(
 			return ok, nil
 		}
 	}
+}
+
+// chunkEnd returns the end of the next chunk, at most last, at which the chunk keeps to
+// chunkSize and chunkBytes. ends holds the end of the range of each iterator, and
+// probed the clocks that the call probes, none at the start.
+func (i *Iterator) chunkEnd(
+	ctx context.Context,
+	ends []telem.TimeStamp,
+	last telem.TimeStamp,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	n, end := i.share(), last
+	for j, u := range i.internal {
+		if u.View().End >= ends[j] {
+			continue
+		}
+		clockEnd, err := i.probe(ctx, j, n, probed)
+		if err != nil {
+			return 0, err
+		}
+		end = min(end, clockEnd)
+	}
+	return i.cutToBytes(ctx, ends, end), nil
 }
 
 // share returns the most stamps that a chunk takes on each clock, so that it holds at
