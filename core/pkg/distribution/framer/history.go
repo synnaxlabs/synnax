@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// HistoryChange names a time range of a channel's history that changed: by a delete or
-// a write before the channel's newest data, or by a change to a calculation that the
-// channel depends on. OnHistoryChange reports only the first two.
+// HistoryChange names a time range of a channel's history that changed: by a change to
+// its stored data, which Kind names, or by a change to a calculation that the channel
+// depends on. OnHistoryChange reports only changes to stored data.
 type HistoryChange struct {
 	// Key is the channel whose history changed.
 	Key channel.Key `json:"key"`
@@ -28,11 +28,8 @@ type HistoryChange struct {
 	TimeRange telem.TimeRange `json:"time_range"`
 	// Kind is how the stored data changed. The signal to clients leaves it out, because
 	// it merges the changes of a channel and also names changes to calculations.
-	Kind HistoryKind `json:"-"`
+	Kind cesium.HistoryKind `json:"-"`
 }
-
-// HistoryKind is how a HistoryChange changed the stored data.
-type HistoryKind = cesium.HistoryKind
 
 const (
 	// HistoryAdded is a write of samples before the newest data of the channel.

@@ -56,7 +56,6 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
-	HistoryKind             = framer.HistoryKind
 	Usage                   = framer.Usage
 )
 

@@ -112,9 +112,9 @@ func (f *Fills) Add(fill Fill) (changed bool) {
 	return changed
 }
 
-// All returns every fill that is not confirmed, by channel and then by time.
-// Fills of one channel neither touch nor overlap. Above 1,000 of them, the two with the
-// smallest gap are one fill that also holds the gap.
+// All returns every fill that is not confirmed, by channel and then by time. Fills of
+// one channel neither touch nor overlap. Above 1,000 of them, the two with the smallest
+// gap are one fill that also holds the gap.
 func (f *Fills) All() []Fill {
 	f.mu.Lock()
 	defer f.mu.Unlock()

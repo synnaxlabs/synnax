@@ -140,6 +140,13 @@ var _ = Describe("Fills", func() {
 			fills.Track(nil)
 			Expect(fills.All()).To(BeEmpty())
 		})
+
+		It("Should drop a taken fill of a channel that it leaves out", func() {
+			fills.Start(at(0), fill(a, 10, 20))
+			fills.Take(nil)
+			fills.Track(channel.Keys{b})
+			Expect(fills.All()).To(BeEmpty())
+		})
 	})
 
 	Describe("Take", func() {
