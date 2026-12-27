@@ -32,6 +32,7 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/telem"
@@ -86,6 +87,48 @@ type controlUpdate struct {
 const logFileSize = 8 << 20
 
 var testKeys, testClocks atomic.Uint32
+
+// openClockedDB opens a DB on the pointer log layout in fsys, whose sessions read now
+// as the time. Its close is bounded, so a session that never closes fails its spec and
+// does not stall the suite.
+func openClockedDB(
+	ctx context.Context,
+	fsys xfs.FS,
+	now xtime.Clock,
+	opts ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
+	ts := MustSucceed(cesium.Open(ctx, "", append(
+		opts,
+		cesium.WithIdentity(id),
+		cesium.WithFS(fsys),
+		cesium.WithLogFileSize(logFileSize),
+		cesium.WithClockKeys(newClockKeys),
+	)...))
+	ts.SetRecordedClocks(nil)
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(within(
+			"the close of the DB",
+			func() error { return ts.Close(ctx) },
+		)).To(Succeed())
+	})
+	StartRun(ts.Run)
+	r := newTestRelay(10_000)
+	db := &testDB{
+		DB: ts,
+		svc: MustSucceed(writer.NewService(writer.ServiceConfig{
+			TS:           ts,
+			Writes:       r,
+			RelayStopped: r.stopped,
+			Clock:        now,
+		})),
+		writes:  r.Stream,
+		virtual: make(map[channel.Key]channel.Channel),
+	}
+	db.svc.SetChannelResolver(db)
+	return db
+}
 
 // newClockKeys returns n clock keys that name no channel, as the Core leases them.
 func newClockKeys(_ context.Context, n int) ([]cesium.ChannelKey, error) {

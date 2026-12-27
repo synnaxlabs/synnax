@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -88,7 +89,7 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 		streamed: make(map[channel.Key][]place),
 	}
 	s.gates = Intercept(s.disk)
-	s.db = openEndGateDB(ctx, s.gates, s.clock, opts...)
+	s.db = openClockedDB(ctx, s.gates, s.clock, opts...)
 	Expect(s.db.CreateChannel(
 		ctx,
 		storedChannel(keyA),
@@ -106,7 +107,7 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 	w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
 	DeferCleanup(func() {
 		if !s.doomed.Contains(name) {
-			Expect(w.Close()).To(Succeed())
+			Expect(within("the close of "+name, w.Close)).To(Succeed())
 		}
 	})
 	s.opened[name] = w
@@ -114,6 +115,57 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 		s.silent.Add(name)
 	}
 	return w
+}
+
+// callLimit bounds each call that could wait for a lock forever.
+const callLimit = 10 * time.Second
+
+// within returns what f returns, and fails when f does not return in time.
+func within(call string, f func() error) error {
+	GinkgoHelper()
+	var (
+		done = make(chan error, 1)
+		err  error
+	)
+	go func() { done <- f() }()
+	Eventually(done, callLimit).Should(Receive(&err), "%s did not return", call)
+	return err
+}
+
+// allowed returns the error of a call of a session, or an error when the session was
+// not authorized.
+func allowed(call string, authorized bool, err error) error {
+	if err == nil && !authorized {
+		return errors.Newf("%s was not authorized", call)
+	}
+	return err
+}
+
+// close closes the writer name.
+func (s *storeSpec) close(name string) error {
+	GinkgoHelper()
+	return within("the close of "+name, s.opened[name].Close)
+}
+
+// commit commits the writer name.
+func (s *storeSpec) commit(name string) (end telem.TimeStamp, ok bool, err error) {
+	GinkgoHelper()
+	err = within("the commit of "+name, func() (err error) {
+		end, ok, err = s.opened[name].Commit()
+		return err
+	})
+	return end, ok, err
+}
+
+// segmentSync matches each sync of a segment file of key, or of any channel with no
+// key.
+func segmentSync(keys ...channel.Key) Match {
+	return func(c *Call) bool {
+		return c.Op == OpSync && path.Ext(c.Path) == ".seg" && (len(keys) == 0 ||
+			slices.ContainsFunc(keys, func(key channel.Key) bool {
+				return path.Base(path.Dir(c.Path)) == strconv.Itoa(int(key))
+			}))
+	}
 }
 
 // samples returns the channels of ts that store samples and the time of each write to
@@ -299,7 +351,7 @@ func closeStep(name string) storeStep {
 		s *storeSpec,
 	) {
 		GinkgoHelper()
-		Expect(s.opened[name].Close()).To(Succeed())
+		Expect(s.close(name)).To(Succeed())
 	}}
 }
 
@@ -310,7 +362,7 @@ func failedCommit(name string, err types.GomegaMatcher) storeStep {
 		s *storeSpec,
 	) {
 		GinkgoHelper()
-		Expect(s.opened[name].Commit()).Error().To(err)
+		Expect(s.commit(name)).Error().To(err)
 	}}
 }
 
@@ -322,7 +374,7 @@ func failedClose(name string, err types.GomegaMatcher) storeStep {
 	) {
 		GinkgoHelper()
 		s.doomed.Add(name)
-		Expect(s.opened[name].Close()).To(err)
+		Expect(s.close(name)).To(err)
 	}}
 }
 
@@ -334,9 +386,10 @@ func whileSyncsFail(steps ...storeStep) storeStep {
 		text: strings.Join(texts, ", ") + ", while syncs fail",
 		call: func(ctx context.Context, s *storeSpec) {
 			GinkgoHelper()
-			rule := s.gates.Add(func(c *Call) bool {
-				return c.Op == OpSync && path.Ext(c.Path) == ".seg"
-			}, func(*Call, func() error) error { return syscall.EIO })
+			rule := s.gates.Add(
+				segmentSync(),
+				func(*Call, func() error) error { return syscall.EIO },
+			)
 			for _, step := range steps {
 				step.call(ctx, s)
 			}
@@ -362,12 +415,23 @@ func writeStep(name string, t telem.TimeStamp, keys ...channel.Key) storeStep {
 }
 
 // refusedStep writes the pair of t to each of keys, and expects the writer to lack
-// control of refused alone. The one frame that the write sends holds the others.
+// control of refused alone.
 func refusedStep(
 	name string,
 	t telem.TimeStamp,
 	refused channel.Keys,
 	keys ...channel.Key,
+) storeStep {
+	return spanStep(name, refused, keys, t)
+}
+
+// spanStep writes the pairs of times to each of keys in one frame, and expects the
+// writer to lack control of refused alone. The one frame that the write sends holds the
+// others.
+func spanStep(
+	name string,
+	refused, keys channel.Keys,
+	times ...telem.TimeStamp,
 ) storeStep {
 	return storeStep{
 		text: "write " + name,
@@ -375,9 +439,9 @@ func refusedStep(
 			GinkgoHelper()
 			w := s.opened[name]
 			stored := lo.Without(keys, keyV)
-			fr := pairs(w, stored, t)
+			fr := pairs(w, stored, times...)
 			if slices.Contains(keys, keyV) {
-				fr = fr.Append(keyV, telem.NewSeriesV(int64(t)))
+				fr = fr.Append(keyV, telem.NewSeriesV(int64(times[0])))
 			}
 			Expect(w.Write(fr)).To(Equal(len(refused) == 0))
 			if s.silent.Contains(name) {
@@ -390,7 +454,12 @@ func refusedStep(
 				slices.Concat(landed, clocksOf(w, lo.Without(landed, keyV))),
 			))
 			for _, key := range lo.Without(landed, keyV) {
-				s.expectPlaced(name, res.Frame, key, 10*t, 10*t+1)
+				s.expectPlaced(name, res.Frame, key, lo.FlatMap(
+					times,
+					func(t telem.TimeStamp, _ int) []telem.TimeStamp {
+						return []telem.TimeStamp{10 * t, 10*t + 1}
+					},
+				)...)
 			}
 		},
 	}
@@ -431,6 +500,52 @@ func (s *storeSpec) expectPlaced(
 	s.streamed[key] = append(s.streamed[key], p)
 }
 
+// failedOpen opens a writer, and expects err.
+func failedOpen(cfg writer.Config, err types.GomegaMatcher) storeStep {
+	return storeStep{
+		text: "open " + cfg.ControlSubject.Name,
+		call: func(ctx context.Context, s *storeSpec) {
+			GinkgoHelper()
+			Expect(s.db.svc.Open(ctx, cfg)).Error().To(err)
+		},
+	}
+}
+
+// failedWrite writes the pair of t to each of keys, and expects err.
+func failedWrite(
+	name string,
+	t telem.TimeStamp,
+	err types.GomegaMatcher,
+	keys ...channel.Key,
+) storeStep {
+	return failedSpan(name, err, keys, t)
+}
+
+// failedSpan writes the pairs of times to each of keys in one frame, and expects err.
+func failedSpan(
+	name string,
+	err types.GomegaMatcher,
+	keys channel.Keys,
+	times ...telem.TimeStamp,
+) storeStep {
+	return storeStep{text: "write " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		w := s.opened[name]
+		s.doomed.Add(name)
+		Expect(w.Write(pairs(w, keys, times...))).Error().To(err)
+	}}
+}
+
+// advanceStep moves the time that the sessions read.
+func advanceStep(span telem.TimeSpan) storeStep {
+	return storeStep{text: "advance", call: func(_ context.Context, s *storeSpec) {
+		s.clock.Advance(span.Duration())
+	}}
+}
+
 // timesStep writes a sample to keyA at each of seconds, which can fall, and commits.
 func timesStep(name string, seconds ...telem.TimeStamp) storeStep {
 	return storeStep{
@@ -455,7 +570,7 @@ func commitStep(name string, end telem.TimeStamp, authorized bool) storeStep {
 		s *storeSpec,
 	) {
 		GinkgoHelper()
-		gotEnd, gotAuthorized := MustSucceed2(s.opened[name].Commit())
+		gotEnd, gotAuthorized := MustSucceed2(s.commit(name))
 		Expect(gotEnd).To(Equal(end))
 		Expect(gotAuthorized).To(Equal(authorized))
 	}}
