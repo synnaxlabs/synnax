@@ -19,6 +19,7 @@ import { type ReactElement, useState } from "react";
 
 import { Control } from "@/feature/schematic/toolbar/Control";
 import { Properties } from "@/feature/schematic/toolbar/Properties";
+import { useSelected } from "@/feature/schematic/toolbar/selection";
 import { SymbolSummary } from "@/feature/schematic/toolbar/SymbolChange";
 import { Symbols, SymbolSearch } from "@/feature/schematic/toolbar/Symbols";
 import { Core } from "@/platform/core";
@@ -50,7 +51,7 @@ const Internal = (): ReactElement => {
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
   const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
-  const selected = Session.Schematic.useSelectSelected();
+  const selected = useSelected();
   const [symbolSearch, setSymbolSearch] = useState("");
   const searchShown = isCurrentlyEditable && activeTab === "symbols";
   // The search starts empty each time the Symbols tab shows.

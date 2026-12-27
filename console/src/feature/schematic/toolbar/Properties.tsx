@@ -23,6 +23,7 @@ import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
 import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
+import { useSelected } from "@/feature/schematic/toolbar/selection";
 import { hasStyle, StyleTab } from "@/feature/schematic/toolbar/StyleTab";
 import { totalOf } from "@/feature/schematic/toolbar/tab";
 import { hasTelemetry, TelemetryTab } from "@/feature/schematic/toolbar/TelemetryTab";
@@ -42,9 +43,9 @@ const Ports = ({ children }: PropsWithChildren): ReactElement => {
 };
 
 export const Properties = (): ReactElement => {
-  const selected = Session.Schematic.useSelectSelected();
+  const selected = useSelected();
   const configByKey = Schematic.useConfigs({ keys: selected });
-  if (selected.length === 0 || configByKey.size === 0) return <SchematicConfig />;
+  if (selected.length === 0) return <SchematicConfig />;
   if (selected.length > 1)
     return (
       <Ports>

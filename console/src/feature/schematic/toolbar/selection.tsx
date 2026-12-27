@@ -15,6 +15,13 @@ import type { ReactElement } from "react";
 import { Symbol } from "@/feature/schematic/symbol";
 import { Session } from "@/session";
 
+/**
+ * useSelected returns the selected elements that the schematic still holds. An undo or
+ * another person can remove an element that the session still selects.
+ */
+export const useSelected = (): string[] =>
+  Schematic.useExistingKeys({ keys: Session.Schematic.useSelectSelected() });
+
 // Group boxes come only from grouping, so a change of symbol skips them.
 export const useChangeableSymbols = (
   selected: string[],

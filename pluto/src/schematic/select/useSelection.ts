@@ -16,8 +16,8 @@ import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
 import {
   useAllEdges,
+  useExistingKeys,
   useParentOf,
-  usePresent,
   useRead,
   useReadConfig,
 } from "@/schematic/queries";
@@ -90,7 +90,7 @@ export const useSelection = ({
   const readConfig = useReadConfig();
   const edges = useAllEdges();
   const parentOf = useParentOf();
-  const keys = usePresent({ keys: selected });
+  const keys = useExistingKeys({ keys: selected });
   const ref = useSyncedRef(keys);
   const [entered, setEntered] = useState<string | null>(null);
   const focus = Group.focusOf(entered, keys, parentOf);

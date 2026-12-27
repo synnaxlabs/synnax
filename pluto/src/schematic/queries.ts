@@ -180,8 +180,8 @@ export const useConfigs = Scope.bindHook(
   }, map.equal),
 );
 
-/** usePresent returns the keys that the schematic still holds, in their order. */
-export const usePresent = Scope.bindHook(
+/** useExistingKeys returns the keys that the schematic still holds, in their order. */
+export const useExistingKeys = Scope.bindHook(
   createSelector<string[], ConfigsParams>((s, { keys }, client) => {
     const configs = client.schematics.configsOf(s);
     return keys.filter((elKey) => elKey in configs);
