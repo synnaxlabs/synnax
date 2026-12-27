@@ -686,39 +686,48 @@ var _ = Describe("Writers timed by a source", func() {
 		})
 
 	It(
-		"Should leave out a key that skip starts to skip while the frame waits for a "+
-			"Sync to move to another clock",
+		"Should leave out a group whose clock skip starts to skip while the frame waits "+
+			"for a Sync to move another group to another clock",
 		func(ctx SpecContext) {
 			fs := fstestutil.Intercept(xfs.NewMem())
 			openDB(ctx, fs)
+			d := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{Key: d, DataType: telem.Int64T})
 			writeSource(ctx, 10, 11)
 			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
-			w := openTimeOf(ctx, 10, a)
-			group := []cesium.ChannelKey{a}
-			MustSucceed2(w.Write(ctx, values(w, group, at(10, 11), 1, 2), nil))
+			cfg := timeOf(10, a)
+			cfg.Groups = append(cfg.Groups, cesium.Group{Keys: []cesium.ChannelKey{d}})
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			clock := w.Clocks()[1]
+			frame := func(s []telem.TimeStamp, v ...int64) cesium.Frame {
+				return values(w, []cesium.ChannelKey{a}, s, v...).
+					Append(clock, telem.NewSeriesSecondsTSV(slices.Clone(s)...)).
+					Append(d, telem.NewSeriesV(v...))
+			}
+			MustSucceed2(w.Write(ctx, frame(at(10, 11), 1, 2), nil))
 			hold := fs.Hold(syncsIn(a))
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()
 			Eventually(hold.Held).Should(BeClosed())
 			var asked, lost atomic.Bool
-			cut := make(chan bool, 1)
-			failed := make(chan error, 1)
+			cut, failed := make(chan bool, 1), make(chan error, 1)
 			go func() {
 				_, skipped, err := w.Write(
 					ctx,
-					values(w, group, at(12, 13), 3, 4),
+					frame(at(12, 13), 3, 4),
 					func(key cesium.ChannelKey) bool {
-						if key == a {
-							asked.Store(true)
+						if key != clock {
+							return false
 						}
-						return key == a && lost.Load()
+						asked.Store(true)
+						return lost.Load()
 					},
 				)
 				cut <- skipped
 				failed <- err
 			}()
-			// The plan of the move asks for a and commits its samples before it waits.
 			Eventually(asked.Load).Should(BeTrue())
+			// The plan of the move commits the samples of a before it waits.
 			Eventually(func() int { return len(read(ctx, a)) }).Should(Equal(1))
 			lost.Store(true)
 			hold.Release()
@@ -727,7 +736,8 @@ var _ = Describe("Writers timed by a source", func() {
 			Eventually(failed).Should(Receive(Succeed()))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
-			stored := read(ctx, a)
+			Expect(read(ctx, a)).To(HaveLen(2))
+			stored := read(ctx, d)
 			Expect(stored).To(HaveLen(1))
 			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
 		},
