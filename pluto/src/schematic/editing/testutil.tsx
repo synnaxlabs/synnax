@@ -489,6 +489,18 @@ export interface RenderOptions {
   telemFactories?: telem.Factory[];
 }
 
+/** enumerationsOf returns the enumerations that the states of the built-ins read. */
+const enumerationsOf = (nodes: NewNode[]): string[] => {
+  const keys = nodes.flatMap(({ config }) => {
+    const { spec } = config as { spec?: schematic.symbol.Ref };
+    const states = spec == null ? [] : Schematic.Node.definitionOf(spec)?.spec.states;
+    return (states ?? []).flatMap((s) =>
+      s.type === "enumeration" && s.enumeration != null ? [s.enumeration] : [],
+    );
+  });
+  return [...new Set(keys)];
+};
+
 export const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
@@ -506,6 +518,10 @@ export const renderSchematic = async (
     telemFactories = [],
   }: RenderOptions = {},
 ): Promise<Rendered> => {
+  // A symbol paints its states once their enumerations load, so the client caches them
+  // first, and no late answer draws each symbol again after the render.
+  const enumerations = enumerationsOf(nodes);
+  if (enumerations.length > 0) await client.enumerations.retrieve(enumerations);
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
     project: project.key,
