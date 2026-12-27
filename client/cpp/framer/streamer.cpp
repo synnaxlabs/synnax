@@ -14,10 +14,29 @@
 #include <vector>
 
 #include "client/cpp/framer/framer.h"
+#include "x/cpp/telem/uptime.h"
 
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
+namespace {
+/// @brief sets the event time of each series of fr to its age in res before now, if the
+/// Core sent the ages. A series with a negative age keeps an unknown event time.
+void set_event_times(
+    const x::telem::Frame &fr,
+    const grpc::framer::StreamerResponse &res
+) {
+    if (res.sent() == 0 || fr.series == nullptr) return;
+    const auto now = x::telem::uptime();
+    for (size_t i = 0; i < fr.series->size(); i++) {
+        const auto it = res.ages().find(fr.channels->at(i));
+        const std::int64_t age = it == res.ages().end() ? 0 : it->second;
+        if (age < 0) continue;
+        fr.series->at(i).event_time = now - x::telem::TimeSpan(age);
+    }
+}
+}
+
 void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
     f.mutable_keys()->Add(channels.begin(), channels.end());
     f.set_downsample_factor(downsample_factor);
@@ -65,11 +84,13 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
             fr.buffer().size()
         );
         if (decode_err) return {std::move(frame), this->decode_error(decode_err)};
+        set_event_times(frame, fr);
         return {std::move(frame), x::errors::NIL};
     }
     if (exc) return {x::telem::Frame(), exc};
     auto [frame, proto_err] = x::telem::Frame::from_proto(fr.frame());
     if (proto_err) return {x::telem::Frame(), this->decode_error(proto_err)};
+    set_event_times(frame, fr);
     // The proto form carries the clocks that the stream did not name among its
     // channels, and from_proto already holds their time.
     std::lock_guard lock(*this->channels_mu);

@@ -24,6 +24,7 @@
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/uptime.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
@@ -284,5 +285,37 @@ TEST(StreamerStream, GivesNoSampleForStampsWithNoSample) {
     EXPECT_EQ(time.alignment, x::telem::Alignment(1, 6));
     EXPECT_EQ(time.at<std::int64_t>(0), 106);
     EXPECT_EQ(time.at<std::int64_t>(1), 107);
+}
+
+/// @brief it should count the event time of each series back from the read by the age
+/// that the Core sent, and leave it unknown when the Core sent none.
+TEST(StreamerStream, GivesEachSeriesTheTimeOfItsEvent) {
+    x::telem::Frame fr(3);
+    for (const channel::Key key: {1, 2, 3})
+        fr.emplace(key, x::telem::Series(std::vector<float>{1}));
+    auto aged = proto_frame(fr);
+    aged.set_sent(1);
+    (*aged.mutable_ages())[2] = (7 * x::telem::SECOND).nanoseconds();
+    (*aged.mutable_ages())[3] = -1;
+    const auto client = scripted_client(script_of({aged, proto_frame(fr)}));
+    auto streamer = ASSERT_NIL_P(
+        client.open_streamer(StreamerConfig{.channels = {1, 2, 3}})
+    );
+
+    const auto before = x::telem::uptime();
+    const auto first = ASSERT_NIL_P(streamer.read());
+    const auto after = x::telem::uptime();
+    // A later uptime can be slightly lower.
+    const auto slack = x::telem::SECOND;
+    const auto fresh = first.series->at(0).event_time;
+    EXPECT_GE(fresh, before - slack);
+    EXPECT_LE(fresh, after + slack);
+    EXPECT_EQ(first.series->at(1).event_time, fresh - 7 * x::telem::SECOND);
+    EXPECT_EQ(first.series->at(2).event_time, x::telem::TimeSpan(0));
+
+    const auto second = ASSERT_NIL_P(streamer.read());
+    for (const auto &series: *second.series)
+        EXPECT_EQ(series.event_time, x::telem::TimeSpan(0));
+    ASSERT_NIL(streamer.close());
 }
 }

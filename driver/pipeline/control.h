@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -29,7 +30,8 @@ class Synnax;
 }
 
 namespace driver::pipeline {
-/// @brief when the commands of one frame reached the Driver.
+/// @brief when the age of each command of one frame started: at the event that caused
+/// it, or when it reached the Driver if that event is unknown.
 struct ArrivalTimes {
     /// @brief the time of each channel that by_channel does not name.
     std::chrono::steady_clock::time_point at;
@@ -37,20 +39,28 @@ struct ArrivalTimes {
     std::vector<std::pair<synnax::channel::Key, std::chrono::steady_clock::time_point>>
         by_channel;
 
-    /// @returns when the command of channel arrived.
+    /// @returns when the age of the command of channel started.
     [[nodiscard]] std::chrono::steady_clock::time_point
     of(const synnax::channel::Key channel) const {
         for (const auto &[key, time]: this->by_channel)
             if (key == channel) return time;
         return this->at;
     }
+
+    /// @returns when the first age started.
+    [[nodiscard]] std::chrono::steady_clock::time_point oldest() const {
+        auto oldest = this->at;
+        for (const auto &[_, time]: this->by_channel)
+            oldest = std::min(oldest, time);
+        return oldest;
+    }
 };
 
 /// @brief an object that writes data to a controller or other resource.
 class Sink {
 public:
-    /// @brief called on the pipeline thread before each write() with the arrival times
-    /// of its frame. A sink that holds commands after write() ages them from these.
+    /// @brief called on the pipeline thread before each write() with the start of the
+    /// age of its commands. A sink that holds commands after write() ages them from it.
     virtual void arrived(const ArrivalTimes &times) {}
 
     /// @brief writes the given frame to the sink, returning an error if one occurs. On

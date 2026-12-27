@@ -954,6 +954,44 @@ TEST(ControlPipeline, GivesTheArrivalTimeOfEachHeldCommand) {
     EXPECT_EQ(t.sink->arrivals.at(0).of(2), second);
 }
 
+/// @brief it should drop only the command of a frame whose event is too old, even when
+/// the frame just arrived.
+TEST(ControlPipeline, DropsOnlyTheCommandWithAnOldEvent) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push(
+        {{1, 1}, {2, 2}, {3, 3}},
+        x::telem::TimeSpan::ZERO(),
+        {{1, 2 * x::telem::MINUTE}, {2, 30 * x::telem::SECOND}}
+    );
+    const auto arrived = t.backlog->queue.front().at;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.value(0, 1), std::nullopt);
+    EXPECT_EQ(t.value(0, 2), 2);
+    EXPECT_EQ(t.value(0, 3), 3);
+    ASSERT_EQ(t.sink->drops.size(), 1);
+    EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    const auto times = t.sink->arrivals.at(0);
+    EXPECT_LT(times.of(2), arrived - std::chrono::seconds(20));
+    EXPECT_EQ(times.of(3), arrived);
+}
+
+/// @brief it should keep a command that can still act when one with an event that is
+/// too old arrives after it.
+TEST(ControlPipeline, KeepsACommandWhenALateOneFollows) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    t.backlog->push({{1, 2}}, x::telem::TimeSpan::ZERO(), {{1, 2 * x::telem::MINUTE}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 1);
+    EXPECT_EQ(t.sink->drops.size(), 0);
+    ASSERT_EQ(t.sink->skips.size(), 1);
+}
+
 /// @brief it should write each queued command in order while the sink takes them, so a
 /// short pulse is never cut.
 TEST(ControlPipeline, WritesEachCommandInOrderWithNoOutage) {

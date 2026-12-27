@@ -1653,6 +1653,23 @@ var _ = Describe("Framer", func() {
 			},
 		)
 
+		It("Should keep the event time of each series", func(ctx SpecContext) {
+			open(ctx)
+			whole, filtered := telem.NewSeriesV[float32](1), samples(denied, readable)
+			whole.EventTime, filtered.EventTime = 5*telem.Second, 7*telem.Second
+			Expect(writer.Write(frame.NewMulti(
+				channel.Keys{other.Key(), records.Key()},
+				[]telem.Series{whole, filtered},
+			))).To(BeTrue())
+			fr := MustSucceed(client.Receive()).Frame
+			Expect(fr.Get(other.Key()).Series).To(HaveExactElements(
+				HaveField("EventTime", 5*telem.Second),
+			))
+			Expect(fr.Get(records.Key()).Series).To(HaveExactElements(
+				HaveField("EventTime", 7*telem.Second),
+			))
+		})
+
 		It("Should send no frame when the subject can read none of its samples", func(
 			ctx SpecContext,
 		) {

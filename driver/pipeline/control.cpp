@@ -15,17 +15,34 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/synnax.h"
+#include "x/cpp/telem/uptime.h"
 
 #include "driver/errors/errors.h"
 #include "driver/pipeline/control.h"
 
 namespace driver::pipeline {
 namespace {
+/// @returns the start of the age of each command of arrival: its event, or its arrival
+/// when the event is unknown.
+ArrivalTimes
+times_of(const Arrival &arrival, const std::chrono::steady_clock::time_point now) {
+    ArrivalTimes times{.at = arrival.at};
+    const auto uptime = x::telem::uptime();
+    for (const auto &[key, series]: arrival.frame) {
+        if (series.event_time.nanoseconds() == 0) continue;
+        const auto event = now - (uptime - series.event_time).chrono();
+        times.by_channel.emplace_back(key, std::min(event, arrival.at));
+    }
+    return times;
+}
+
 /// @brief holds the newest series of each channel while the sink takes no commands.
 class Held {
     struct Command {
         synnax::channel::Key channel;
         x::telem::Series series;
+        std::chrono::steady_clock::time_point arrived;
+        /// @brief the start of its age.
         std::chrono::steady_clock::time_point at;
         /// @brief true once the command replaced one with another value.
         bool skips = false;
@@ -43,18 +60,24 @@ public:
 
     void clear() { this->commands.clear(); }
 
-    /// @brief holds each command of arrival, unless a newer one of its channel is held.
-    void add(const Arrival &arrival) {
+    /// @brief holds each command of arrival, unless a newer one of its channel is held,
+    /// or one that is not older than oldest while the new one is.
+    void
+    add(const Arrival &arrival,
+        const ArrivalTimes &times,
+        const std::chrono::steady_clock::time_point oldest) {
         for (const auto &[key, series]: arrival.frame) {
+            const auto at = times.of(key);
             const auto it = std::ranges::find(this->commands, key, &Command::channel);
             if (it == this->commands.end()) {
-                this->commands.push_back({key, series.shallow_copy(), arrival.at});
+                this->commands.push_back({key, series.shallow_copy(), arrival.at, at});
                 continue;
             }
             it->skips = it->skips || !same(it->series, series);
-            if (arrival.at < it->at) continue;
+            if (arrival.at < it->arrived || (at < oldest && it->at >= oldest)) continue;
             it->series = series.shallow_copy();
-            it->at = arrival.at;
+            it->arrived = arrival.at;
+            it->at = at;
         }
     }
 
@@ -66,7 +89,7 @@ public:
         return channels;
     }
 
-    /// @brief removes the commands that arrived before oldest.
+    /// @brief removes the commands whose age started before oldest.
     /// @returns their channels.
     std::vector<synnax::channel::Key>
     expire(const std::chrono::steady_clock::time_point oldest) {
@@ -79,7 +102,7 @@ public:
         return channels;
     }
 
-    /// @returns when each held command arrived.
+    /// @returns the start of the age of each held command.
     [[nodiscard]] ArrivalTimes times() const {
         ArrivalTimes times;
         times.by_channel.reserve(this->commands.size());
@@ -228,11 +251,13 @@ bool Control::run_once() {
                 cmd = {std::move(frame), this->now()};
             }
         }
-        const auto oldest = this->now() - this->max_command_age.chrono();
-        if (bounded && (!held.empty() || cmd.at < oldest)) {
-            held.add(cmd);
+        const auto now = this->now();
+        const auto oldest = now - this->max_command_age.chrono();
+        const auto times = times_of(cmd, now);
+        if (bounded && (!held.empty() || times.oldest() < oldest)) {
+            held.add(cmd, times, oldest);
             while (const auto newer = this->streamer->poll())
-                held.add(*newer);
+                held.add(*newer, times_of(*newer, now), oldest);
             if (const auto late = held.expire(oldest); !late.empty()) {
                 this->sink->dropped(late);
                 // The report can wait on the Core, so the rest get a new age check.
@@ -240,11 +265,11 @@ bool Control::run_once() {
             }
             cmd.frame = held.frame();
         }
-        this->sink->arrived(held.empty() ? ArrivalTimes{.at = cmd.at} : held.times());
+        this->sink->arrived(held.empty() ? times : held.times());
         if (auto err = this->sink->write(cmd.frame)) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
                 breaker.wait(err.message())) {
-                if (bounded && held.empty()) held.add(cmd);
+                if (bounded && held.empty()) held.add(cmd, times, oldest);
                 continue;
             }
             sink_err = err;

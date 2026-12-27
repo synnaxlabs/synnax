@@ -154,4 +154,10 @@ message StreamerResponse {
   bytes buffer = 2;
   bool ack = 3;
   bool missed = 4;
+  // sent is the uptime of the Core's host when it sent the response, in nanoseconds.
+  // Never compare it with a clock of the client. Zero means that every age is unknown.
+  int64 sent = 5;
+  // ages holds, by channel key, the nanoseconds from the event that caused the samples
+  // to sent. A channel with no entry has an age of zero. A negative age is unknown.
+  map<uint32, int64> ages = 6;
 }

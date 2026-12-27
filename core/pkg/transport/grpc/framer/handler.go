@@ -298,6 +298,7 @@ func (t frameStreamerResponseTranslator) Forward(
 		if msg.Frame.Empty() {
 			return res, nil
 		}
+		res.Sent, res.Ages = agesOf(msg.Frame)
 		buf, err := t.codec.Encode(ctx, msg.Frame)
 		if err != nil {
 			return nil, err
@@ -309,7 +310,52 @@ func (t frameStreamerResponseTranslator) Forward(
 	if err != nil {
 		return nil, err
 	}
-	return &StreamerResponse{Frame: frm, Ack: msg.Ack, Missed: msg.Missed}, nil
+	res := &StreamerResponse{Frame: frm, Ack: msg.Ack, Missed: msg.Missed}
+	res.Sent, res.Ages = agesOf(msg.Frame)
+	return res, nil
+}
+
+const (
+	// minAge is the age that a series must reach before a response names it.
+	minAge = 100 * telem.Millisecond
+	// unknownAge is the age on the wire of a series whose event time is unknown.
+	unknownAge = -1
+)
+
+// agesOf returns the uptime now and the age of each channel of fr at that time, as a
+// StreamerResponse holds them. It returns zero when no series has an event time, and
+// no ages when every one is known and below minAge. A channel with more than one series
+// takes the age of the newest event, or an unknown age when one of them is.
+func agesOf(fr framer.Frame) (sent int64, ages map[uint32]int64) {
+	known, unknown := false, false
+	oldest := telem.TimeSpanMax
+	for s := range fr.Series() {
+		if s.EventTime == 0 {
+			unknown = true
+			continue
+		}
+		known = true
+		oldest = min(oldest, s.EventTime)
+	}
+	if !known {
+		return 0, nil
+	}
+	now := telem.TimeSpan(xtime.Uptime())
+	if !unknown && now-oldest < minAge {
+		return int64(now), nil
+	}
+	ages = make(map[uint32]int64)
+	for key, s := range fr.Entries() {
+		age := int64(unknownAge)
+		if s.EventTime != 0 {
+			age = int64(max(now-s.EventTime, 0))
+		}
+		if last, ok := ages[uint32(key)]; ok {
+			age = min(age, last)
+		}
+		ages[uint32(key)] = age
+	}
+	return int64(now), ages
 }
 
 type writerServer struct{ *framerWriterServerCore }

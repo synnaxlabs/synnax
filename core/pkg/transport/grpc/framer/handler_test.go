@@ -726,6 +726,64 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
 
+		It("Should send the age of each series that waited", func(ctx SpecContext) {
+			keys := slices.Concat(
+				createVirtualChannel(ctx, telem.Int64T),
+				createVirtualChannel(ctx, telem.Int64T),
+				createVirtualChannel(ctx, telem.Int64T),
+			)
+			now := telem.TimeSpan(xtime.Uptime())
+			response := func(
+				keys channel.Keys,
+				eventTimes ...telem.TimeSpan,
+			) framer.StreamerResponse {
+				GinkgoHelper()
+				series := make([]telem.Series, len(eventTimes))
+				for i, eventTime := range eventTimes {
+					series[i] = telem.NewSeriesV[int64](1)
+					series[i].EventTime = eventTime
+				}
+				return framer.StreamerResponse{Frame: frame.NewMulti(keys, series)}
+			}
+			waited := response(
+				channel.Keys{keys[0], keys[1], keys[1], keys[2]},
+				now-7*telem.Second, now-9*telem.Second, now-3*telem.Second, 0,
+			)
+			unknown := response(keys[:1], 0)
+			check := func(waited, unknown *grpcframer.StreamerResponse) {
+				GinkgoHelper()
+				since := waited.Sent - int64(now)
+				Expect(telem.TimeSpan(since)).To(BeNumerically(">", -telem.Second))
+				Expect(waited.Ages).To(Equal(map[uint32]int64{
+					uint32(keys[0]): since + int64(7*telem.Second),
+					uint32(keys[1]): since + int64(3*telem.Second),
+					uint32(keys[2]): -1,
+				}))
+				Expect(unknown.Sent).To(BeZero())
+				Expect(unknown.Ages).To(BeEmpty())
+			}
+
+			By("Encoding the frames with the codec")
+			serve(transport.FrameStreamer, 1, waited, unknown)
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				2,
+				&grpcframer.StreamerRequest{Keys: keys.Uint32()},
+			)
+			Expect(res[0].Buffer).ToNot(BeEmpty())
+			check(res[0], res[1])
+
+			By("Sending the frames in their proto form")
+			serve(transport.FrameStreamer, 1, waited, unknown)
+			res = exchange(
+				MustSucceed(client.Exec(ctx)),
+				2,
+				&grpcframer.StreamerRequest{},
+			)
+			Expect(res[0].Frame).ToNot(BeNil())
+			check(res[0], res[1])
+		})
+
 		It("Should send an empty frame with no buffer", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int64T)
 			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})

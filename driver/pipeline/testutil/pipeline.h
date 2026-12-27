@@ -16,6 +16,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -28,6 +29,7 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/uptime.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -526,13 +528,20 @@ struct Backlog {
     bool closed = false;
 
     /// @brief queues one frame with a value for each channel, as if it arrived age ago.
+    /// @param event_ages how long ago the event of each channel happened. The event of
+    /// a channel that it does not name is unknown.
     void push(
         const std::vector<std::pair<synnax::channel::Key, double>> &values,
-        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
+        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO(),
+        const std::map<synnax::channel::Key, x::telem::TimeSpan> &event_ages = {}
     ) {
         auto fr = x::telem::Frame(values.size());
-        for (const auto &[key, value]: values)
-            fr.emplace(key, x::telem::Series(value));
+        for (const auto &[key, value]: values) {
+            x::telem::Series series(value);
+            if (const auto it = event_ages.find(key); it != event_ages.end())
+                series.event_time = x::telem::uptime() - it->second;
+            fr.emplace(key, std::move(series));
+        }
         std::lock_guard lock(this->mu);
         this->queue.push_back(
             {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
