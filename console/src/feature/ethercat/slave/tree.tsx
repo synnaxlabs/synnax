@@ -85,6 +85,7 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
   linkable: true,
+  children: PlatformDevice.listChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

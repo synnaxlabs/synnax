@@ -130,9 +130,9 @@ export const useDragAndDrop = ({
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = selectedRef.current.includes(key)
-      ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
-      : [key];
+    const dragged = Store.parseKeys(
+      selectedRef.current.includes(key) ? selectedRef.current : [key],
+    );
     const items = getResource(dragged).flatMap((res) => [
       Base.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),

@@ -1,0 +1,352 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type channel,
+  connection,
+  type labjack,
+  type opcua,
+  rack,
+  type resource,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { Synnax } from "@synnaxlabs/pluto";
+import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { Tree as App } from "@/app/tree";
+import { createBus, createBusRack } from "@/feature/can/testutil";
+import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import { createHTTPServer } from "@/feature/http/testutil";
+import { createKafkaCluster } from "@/feature/kafka/testutil";
+import { createController } from "@/feature/logix/testutil";
+import { createBroker } from "@/feature/mqtt/testutil";
+import { createCamera, createRack as createCameraRack } from "@/feature/rtsp/testutil";
+import { createPort, createPortRack } from "@/feature/serial/testutil";
+import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createSocket } from "@/feature/udp/testutil";
+import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
+import { Channel } from "@/platform/channel";
+import { Tree } from "@/platform/tree";
+import { findTreeRow } from "@/platform/tree/testutil";
+import { awaitTextEditingElement, createConsoleWrapper } from "@/testutil";
+
+const client = createTestClient();
+
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+};
+
+/** Renders records on their own, as the Devices toolbar shows them. */
+const renderRecords = async (...records: Tree.Resource[]): Promise<void> => {
+  const source: Tree.Source = {
+    retrieve: async () => ({ resources: records, more: false }),
+    more: async () => {},
+    retrieveAll: async () => records,
+    getCached: () => ({ resources: records, more: false }),
+    onChange: () => () => {},
+  };
+  const { wrapper } = await createConsoleWrapper({ client });
+  render(
+    <Synnax.TestProvider client={client} status={CONNECTED}>
+      <Haul.Provider>
+        <App.Context>
+          <Channel.Values visible>
+            <div style={{ width: 300, height: 600 }}>
+              <Tree.Tree root={rack.TYPE_RESOURCE_ID} listRoot={() => [source]} />
+            </div>
+          </Channel.Values>
+        </App.Context>
+      </Haul.Provider>
+    </Synnax.TestProvider>,
+    { wrapper },
+  );
+};
+
+const open = async (name: string): Promise<void> => {
+  fireEvent.click(await findTreeRow(name));
+};
+
+const lines = (): string[] =>
+  screen.getAllByRole("treeitem").map(({ textContent }) => textContent);
+
+/** The lines of a channel, one under each open device that uses it. */
+const linesOf = ({ name }: channel.Channel): HTMLElement[] =>
+  screen.getAllByRole("treeitem").filter((l) => within(l).queryByText(name) != null);
+
+const createRack = async (): Promise<rack.Rack> =>
+  await client.racks.create({ name: uniqueName("rack") });
+
+const createLabJack = async (on: rack.Rack): Promise<labjack.device.Device> =>
+  await client.labjack.devices.create({
+    rack: on.key,
+    name: uniqueName("labjack"),
+    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
+  });
+
+const createOPCUAServer = async (on: rack.Rack): Promise<opcua.server.Server> =>
+  await client.opcua.servers.create({
+    rack: on.key,
+    name: uniqueName("opcua"),
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
+
+const toResource = ({ key, name }: labjack.device.Device): Tree.Resource =>
+  Tree.toResource("labjack_device")({ key, name });
+
+interface Entry {
+  port: string;
+  channel: channel.Channel;
+  disabled?: boolean;
+}
+
+const configOf = (device: labjack.device.Device, entries: Entry[]) => ({
+  device: device.key,
+  channels: entries.map(({ port, channel: ch, disabled = false }, i) => ({
+    type: "analog",
+    key: `${i}`,
+    channel: ch.key,
+    port,
+    disabled,
+  })),
+});
+
+/** Creates a task that reads the ports of the device, and returns how to change it. */
+const createReadTask = async (
+  on: rack.Rack,
+  device: labjack.device.Device,
+  entries: Entry[],
+): Promise<(entries: Entry[]) => Promise<void>> => {
+  const { key, name } = await on.createTask({
+    name: uniqueName("read"),
+    type: "labjack_read",
+    config: configOf(device, entries),
+  });
+  return async (next) => {
+    await client.tasks.configure({
+      key,
+      name,
+      type: "labjack_read",
+      config: configOf(device, next),
+    });
+  };
+};
+
+type Create = () => Promise<{ key: string; name: string }>;
+
+const WITH_CHANNELS: [resource.Type, Create][] = [
+  ["can_bus", async () => await createBus(client, (await createBusRack(client)).key)],
+  [
+    "ethercat_slave",
+    async () =>
+      await createSlave(client, await createMaster(client, (await createRack()).key)),
+  ],
+  ["http_server", async () => await createHTTPServer(client)],
+  ["kafka_cluster", async () => await createKafkaCluster(client)],
+  ["labjack_device", async () => await createLabJack(await createRack())],
+  ["logix_controller", async () => await createController(client)],
+  [
+    "modbus_server",
+    async () =>
+      await client.modbus.servers.create({
+        rack: (await createRack()).key,
+        name: uniqueName("modbus"),
+        connection: { transport: "tcp", address: { host: "localhost", port: 502 } },
+      }),
+  ],
+  ["mqtt_broker", async () => await createBroker(client)],
+  [
+    "ni_device",
+    async () =>
+      await client.ni.devices.create({
+        rack: (await createRack()).key,
+        name: uniqueName("ni"),
+        resourceName: uniqueName("resource"),
+        model: "PXIe-4300",
+      }),
+  ],
+  ["opcua_server", async () => await createOPCUAServer(await createRack())],
+  [
+    "serial_port",
+    async () => await createPort(client, (await createPortRack(client)).key),
+  ],
+  ["tcp_server", async () => await createTCPServer(client, (await createRack()).key)],
+  ["udp_socket", async () => await createSocket(client)],
+  [
+    "websocket_server",
+    async () => await createWebSocketServer(client, (await createRack()).key),
+  ],
+];
+
+describe("channels of a device", () => {
+  it.each(WITH_CHANNELS)("should open a %s to its channels", async (type, create) => {
+    const record = await create();
+    await renderRecords(Tree.toResource(type)(record));
+    const line = await findTreeRow(record.name);
+    expect(line).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("should not open a camera, whose channels hold video", async () => {
+    const camera = await createCamera(client, (await createCameraRack(client)).key);
+    await renderRecords(Tree.toResource("rtsp_camera")(camera));
+    expect(await findTreeRow(camera.name)).not.toHaveAttribute("aria-expanded");
+  });
+
+  it("should show each channel in port order, with its port and newest value", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [tenth, second] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    const time = TimeStamp.now().sub(TimeSpan.minutes(5));
+    await client.write(time, second.key, 42.25, { time });
+    await createReadTask(on, device, [
+      { port: "AIN10", channel: tenth },
+      { port: "AIN2", channel: second },
+    ]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await findTreeRow(second.name);
+    await waitFor(() =>
+      expect(lines().slice(1)).toEqual([
+        `AIN2${second.name}42.3`,
+        `AIN10${tenth.name}`,
+      ]),
+    );
+  });
+
+  it("should show a channel under each device that uses it", async () => {
+    const on = await createRack();
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, left, [{ port: "AIN0", channel: ch }]);
+    await createReadTask(on, right, [{ port: "AIN7", channel: ch }]);
+    await renderRecords(toResource(left), toResource(right));
+    await open(left.name);
+    await open(right.name);
+    await waitFor(() => expect(linesOf(ch)).toHaveLength(2));
+    const texts = linesOf(ch).map(({ textContent }) => textContent);
+    expect(texts.toSorted()).toEqual([`AIN0${ch.name}`, `AIN7${ch.name}`]);
+  });
+
+  it("should edit the name on the line that the menu opened from", async () => {
+    const on = await createRack();
+    const [left, right] = [await createLabJack(on), await createLabJack(on)];
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, left, [{ port: "AIN0", channel: ch }]);
+    await createReadTask(on, right, [{ port: "AIN7", channel: ch }]);
+    await renderRecords(toResource(left), toResource(right));
+    await open(left.name);
+    await open(right.name);
+    await waitFor(() => expect(linesOf(ch)).toHaveLength(2));
+    const [, second] = linesOf(ch);
+    fireEvent.contextMenu(within(second).getByText(ch.name));
+    fireEvent.click(await screen.findByText("Rename"));
+    const editing = await awaitTextEditingElement();
+    expect(second).toContainElement(editing);
+  });
+
+  it("should show the ports of a channel that uses several as a count", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN12", channel: ch }]);
+    await createReadTask(on, device, [{ port: "AIN3", channel: ch }]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    const ports = await screen.findByText("2 ports");
+    fireEvent.pointerOver(ports, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe("AIN3, AIN12");
+    expect(linesOf(ch)).toHaveLength(1);
+  });
+
+  it("should say that a port is disabled in its task", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN4", channel: ch, disabled: true }]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    fireEvent.pointerOver(await screen.findByText("AIN4"), { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "AIN4, disabled in its task",
+    );
+  });
+
+  it("should follow a channel to its new port and drop one that leaves", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [moved, gone] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    const change = await createReadTask(on, device, [
+      { port: "AIN0", channel: moved },
+      { port: "AIN1", channel: gone },
+    ]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await findTreeRow(gone.name);
+    await change([{ port: "AIN9", channel: moved }]);
+    await waitFor(() => expect(lines().slice(1)).toEqual([`AIN9${moved.name}`]));
+  });
+
+  it("should keep the name of a channel beside a long address", async () => {
+    const on = await createRack();
+    const server = await createOPCUAServer(on);
+    const ch = await newStoredChannel(client);
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "opc_read",
+      config: {
+        device: server.key,
+        channels: [
+          {
+            key: "a",
+            channel: ch.key,
+            nodeId: "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature",
+            dataType: "float32",
+          },
+        ],
+      },
+    });
+    await renderRecords(Tree.toResource("opcua_server")(server));
+    await open(server.name);
+    const name = await screen.findByText(ch.name);
+    expect(name.getBoundingClientRect().width).toBeGreaterThan(80);
+  });
+
+  it("should read no values while its device is closed", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await newStoredChannel(client);
+    await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+    const read = vi.spyOn(client, "readLatest");
+    onTestFinished(() => read.mockRestore());
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await waitFor(() => expect(read).toHaveBeenCalledWith([ch.key], 1));
+    await open(device.name);
+    await waitFor(() => expect(linesOf(ch)).toHaveLength(0));
+    read.mockClear();
+    await expectAlways(
+      () => expect(read).not.toHaveBeenCalled(),
+      TimeSpan.milliseconds(1500),
+    );
+  });
+});

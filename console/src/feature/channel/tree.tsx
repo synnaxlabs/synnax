@@ -34,6 +34,7 @@ import {
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Address, isLong } from "@/feature/channel/Address";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
@@ -82,13 +83,57 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   return (
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => Number(key))}
-      onRename={(record) => rename(toResource(record))}
+      onRename={({ key }) => rename(props.state.getResource(channel.resourceID(key)))}
       editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );
 };
 
-const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
+const B = "channel-tree-item";
+
+const addressOf = (addresses: string[]): string =>
+  addresses.length > 1 ? `${addresses.length} ports` : (addresses.at(0) ?? "");
+
+interface PortProps {
+  place: Tree.Place;
+}
+
+/**
+ * Where a channel sits on the device above it. Several ports show as their count, and
+ * the tooltip names each one.
+ */
+const Port = ({ place: { addresses, disabled } }: PortProps): ReactElement => {
+  const address = addressOf(addresses);
+  const names = addresses.join(", ");
+  return (
+    <Tooltip.Dialog location="right">
+      <Text.Text level="small">
+        {disabled ? `${names}, disabled in its task` : names}
+      </Text.Text>
+      <span
+        className={CSS.cls(
+          CSS.BE(B, "place"),
+          isLong(address) && CSS.BEM(B, "place", "long"),
+          disabled && CSS.BEM(B, "place", "disabled"),
+        )}
+      >
+        <Address address={address} color={9} />
+      </span>
+    </Tooltip.Dialog>
+  );
+};
+
+interface NewestProps {
+  channel: channel.Key;
+}
+
+const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
+  const { data: ch } = PChannel.useResult({ key });
+  if (ch == null) return null;
+  return <Channel.Value channel={ch} className={CSS.BE(B, "value")} />;
+};
+
+const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
   const { data: calculation } = PChannel.useResultCalculation(params);
   const { data: calcStatus } = Calculation.useResultStatus(
@@ -99,21 +144,32 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
   const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
+  const { place } = resource;
+  const address = addressOf(place?.addresses ?? []);
+  // Ports line up in front of the names. A longer address would push the names away.
+  const leads = address !== "" && !isLong(address);
   return (
-    <PTree.Item {...rest}>
-      <DataTypeIcon color={10} />
+    <PTree.Item
+      {...rest}
+      className={CSS.cls(className, place != null && CSS.BM(B, "placed"))}
+    >
+      {place != null && leads ? <Port place={place} /> : <DataTypeIcon color={10} />}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
         allowDoubleClick={false}
         value={resource.name}
         overflow="fade"
-        className={CSS.BE("channel-tree-item", "name")}
+        className={CSS.cls(
+          CSS.BE(B, "name"),
+          place != null && CSS.BEM(B, "name", "placed"),
+        )}
         grow
         disabled={kind?.builtin === true}
         onChange
         highlight={highlight}
       />
       <Tree.MatchGroup id={resource.id} />
+      {place != null && isLong(address) && <Port place={place} />}
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
           <Status.Summary
@@ -127,13 +183,10 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}
-      {kind?.virtual === true && <Icon.Virtual color={9} />}
-      {dataType != null && (
-        <Text.Text
-          level="small"
-          color={9}
-          className={CSS.BE("channel-tree-item", "data-type")}
-        >
+      {place != null && <Newest channel={params.key} />}
+      {place == null && kind?.virtual === true && <Icon.Virtual color={9} />}
+      {place == null && dataType != null && (
+        <Text.Text level="small" color={9} className={CSS.BE(B, "data-type")}>
           {Telem.resolveDataTypeName(dataType)}
         </Text.Text>
       )}
