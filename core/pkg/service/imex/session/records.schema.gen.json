@@ -388,6 +388,219 @@
       },
       "additionalProperties": false
     },
+    "calculation.Calculation": {
+      "description": "Calculation computes the samples of its output channel from an Arc expression over other channels. It has no name or folder of its own: both are those of its output.",
+      "type": "object",
+      "properties": {
+        "expression": {
+          "description": "expression is the Arc expression that computes each output sample.",
+          "type": "string",
+          "minLength": 1
+        },
+        "operations": {
+          "description": "operations are the operations applied to the computed samples, in order.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/calculation.Operation"
+          }
+        },
+        "primary": {
+          "description": "primary is the channel that the expression reads whose samples time the output.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "reads": {
+          "description": "reads are the channels that the expression reads, as its last compile that succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a bare name that reads a channel in a folder of reads.",
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "calculation.Operation": {
+      "description": "Operation is an operation that a calculation applies to the samples it computes.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "min",
+            "max",
+            "avg",
+            "derivative"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "min"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/calculation.Operation.min"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "max"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/calculation.Operation.max"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "avg"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/calculation.Operation.avg"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "derivative"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/calculation.Operation.derivative"
+          }
+        }
+      ]
+    },
+    "calculation.Operation.avg": {
+      "description": "avg keeps the mean of the samples of the window.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "description": "duration is the interval at which the window resets. Absent when no timer resets it.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "reset": {
+          "description": "reset is the channel whose samples reset the window. When absent, only the duration resets it.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "type": {
+          "const": "avg"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "calculation.Operation.derivative": {
+      "description": "derivative computes the rate of change of the samples.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "derivative"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "calculation.Operation.max": {
+      "description": "max keeps the highest sample of the window.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "description": "duration is the interval at which the window resets. Absent when no timer resets it.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "reset": {
+          "description": "reset is the channel whose samples reset the window. When absent, only the duration resets it.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "type": {
+          "const": "max"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "calculation.Operation.min": {
+      "description": "min keeps the lowest sample of the window.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "description": "duration is the interval at which the window resets. Absent when no timer resets it.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "reset": {
+          "description": "reset is the channel whose samples reset the window. When absent, only the duration resets it.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "type": {
+          "const": "min"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "can.ReadConfig": {
       "description": "ReadConfig configures a CAN read task, which reads the frames of a CAN bus as ICD messages and writes their fields to channels.",
       "type": "object",
@@ -543,6 +756,37 @@
       "required": [
         "source",
         "name"
+      ],
+      "additionalProperties": false
+    },
+    "channel.Channel": {
+      "description": "Channel is a channel as the Core stores it. This type is used internally by the server; clients should use APIChannel instead.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "description": "data_type is the data type of samples stored in this channel.",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "description": "description is free text that says what the channel holds.",
+          "type": "string",
+          "default": "",
+          "maxLength": 1024
+        },
+        "name": {
+          "description": "name is the human-readable channel name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "virtual": {
+          "description": "virtual is true if this channel does not persist data and is used only for streaming.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "data_type"
       ],
       "additionalProperties": false
     },

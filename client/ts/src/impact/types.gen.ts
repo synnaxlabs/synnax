@@ -130,7 +130,8 @@ const unitLineZSchema = z.object({
   racks: rack.keyZ.array().default(() => []),
   /**
    * choice is what the apply does: the pick, or else the default. Absent when a person
-   * must pick, and then the apply fails.
+   * must pick, and then the apply fails: one of racks, or the delete of a channel with
+   * recorded data.
    */
   choice: unitChoiceZ.optional(),
   /**
