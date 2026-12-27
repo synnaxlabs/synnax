@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -21,7 +22,7 @@ import (
 var _ = Describe("Denied", func() {
 	It("Should wrap ErrDenied and name the subject, action, and object", func() {
 		err := access.Denied(
-			resource.ID{Type: resource.TypeUser, Key: "u1"},
+			rbactestutil.Subject(resource.ID{Type: resource.TypeUser, Key: "u1"}),
 			access.ActionUpdate,
 			resource.ID{Type: resource.TypeRange, Key: "r1"},
 		)
@@ -35,9 +36,9 @@ var _ = Describe("Denied", func() {
 		subject := resource.ID{Type: resource.TypeUser, Key: "u1"}
 		object := resource.ID{Type: resource.TypeRange, Key: "r1"}
 		Expect(MustBeOK(errors.AsType[access.DeniedError](
-			access.Denied(subject, access.ActionUpdate, object),
+			access.Denied(rbactestutil.Subject(subject), access.ActionUpdate, object),
 		))).To(Equal(access.DeniedError{
-			Subject: subject,
+			Subject: rbactestutil.Subject(subject),
 			Action:  access.ActionUpdate,
 			Object:  object,
 		}))

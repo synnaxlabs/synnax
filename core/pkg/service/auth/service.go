@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -141,10 +142,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.mu.holds = make(map[SessionKey]*hold)
 	s.mu.seen = make(map[SessionKey]telem.TimeStamp)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *Session]{
-		DB:              cfg.DB,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
-		Migrations:      []gorp.Migration{v3.NewMigration(s.version)},
+		DB:         cfg.DB,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		Migrations: []gorp.Migration{
+			v3.NewMigration(s.version),
+			v4.Migration,
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -401,13 +405,14 @@ func (s *Service) Accepts(method Method) error {
 }
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
-// the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error. It returns
-// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check.
+// the identity it proves, narrowed to scope when it is not nil. It returns the session
+// and its token, which is shown once. A proof for a method with no authenticator is a
+// validation error, and so is an invalid scope. It returns [ErrInvalidCredentials] and
+// opens nothing when the credential changes or stops logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
+	scope *Scope,
 ) (Session, string, error) {
 	method, err := proof.method()
 	if err != nil {
@@ -437,7 +442,7 @@ func (s *Service) LogIn(
 		if err != nil {
 			return err
 		}
-		session, token, err = s.NewWriter(tx).open(ctx, identity)
+		session, token, err = s.NewWriter(tx).open(ctx, identity, scope)
 		return err
 	}); err != nil {
 		return Session{}, "", err
@@ -681,29 +686,45 @@ func (w Writer) SetCredentialVersion(
 	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
-// Open opens a session for the subject on the credential at its version in tx, and
-// returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in.
+// Open opens a session for the subject on the credential at its version in tx, narrowed
+// to scope when it is not nil. It returns the session and its token, which is shown
+// once. It returns an error wrapping query.ErrNotFound when no authenticator holds the
+// credential, one wrapping [ErrInvalidCredentials] when the credential no longer logs
+// in, and a validation error for an invalid scope.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
 	credential uuid.UUID,
+	scope *Scope,
 ) (Session, string, error) {
 	v, err := w.svc.version(ctx, w.tx, credential)
 	if err != nil {
 		return Session{}, "", err
 	}
-	return w.open(ctx, Identity{Subject: subject, Credential: credential, Version: v})
+	return w.open(
+		ctx,
+		Identity{Subject: subject, Credential: credential, Version: v},
+		scope,
+	)
 }
 
-func (w Writer) open(ctx context.Context, identity Identity) (Session, string, error) {
+func (w Writer) open(
+	ctx context.Context,
+	identity Identity,
+	scope *Scope,
+) (Session, string, error) {
+	if scope != nil {
+		if err := scope.Validate(); err != nil {
+			return Session{}, "", validate.PathedError(err, "scope")
+		}
+	}
 	session := Session{
 		Key:               uuid.New(),
 		Subject:           identity.Subject,
 		Credential:        identity.Credential,
 		CredentialVersion: identity.Version,
 		LastActive:        w.svc.now(),
+		Scope:             scope,
 	}
 	token, hash, err := NewToken(tokenPrefix, session.Key)
 	if err != nil {

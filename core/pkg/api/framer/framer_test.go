@@ -690,7 +690,7 @@ var _ = Describe("Framer", func() {
 							TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 						},
 					)).Error().To(MatchError(access.Denied(
-						u.ResourceID(),
+						rbactestutil.Subject(u.ResourceID()),
 						access.ActionRetrieve,
 						svcframer.ResourceIDs(channel.Keys{data.Key()})[0],
 					)))
@@ -1119,6 +1119,48 @@ var _ = Describe("Framer", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
+
+		It(
+			"Should name the control subject of a narrowed session after its scope",
+			func(
+				ctx SpecContext,
+			) {
+				data := createStored(ctx, telem.Float32T)
+				client, server := newStreams(ctx)
+				done := make(chan error, 1)
+				go func() {
+					done <- apiSvc.Write(sessionCtx(ctx, auth.Session{
+						Subject:    root.ResourceID(),
+						Credential: uuid.New(),
+						Scope: &auth.Scope{
+							Name: "Alice, through Core B",
+							Permissions: []auth.Permission{{
+								Types:   []resource.Type{resource.TypeChannel},
+								Actions: access.AllActions,
+							}},
+						},
+					}), server)
+				}()
+				Expect(
+					client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
+						ControlSubject: control.WriterSubject{Name: "Bob"},
+						Keys:           channel.Keys{data.Key()},
+						Start:          telem.SecondTS,
+					}}),
+				).To(Succeed())
+				opened := MustSucceed(client.Receive())
+				Expect(opened.Command).To(Equal(svcframer.WriterCommandOpen))
+				Expect(dist.Framer.ControlStates()).To(ContainElement(SatisfyAll(
+					HaveField("Resource", data.Key()),
+					HaveField("Subject", control.Subject{
+						Key:  opened.SubjectKey,
+						Name: "Alice, through Core B",
+					}),
+				)))
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			},
+		)
 
 		DescribeTable("Should refuse a source that names no resource",
 			func(ctx SpecContext, source control.Reference, path, message string) {

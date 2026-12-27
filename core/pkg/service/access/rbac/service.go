@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/migrations"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -293,13 +294,13 @@ func (s *Service) NewPolicyRetrieve() policy.Retrieve {
 	return s.Policy.NewRetrieve().ResolveRolesWith(s.RolesOf)
 }
 
-// Policies returns the policies of the subject's role. A subject that does not exist
-// holds none.
+// Policies returns the policies of the subject's role, or for a narrowed subject the
+// part of them that its scope allows too. A subject that does not exist holds none.
 func (e *Enforcer) Policies(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 ) ([]policy.Policy, error) {
-	roles, err := e.svc.RolesOf(ctx, e.snap, subject)
+	roles, err := e.svc.RolesOf(ctx, e.snap, subject.ID())
 	if errors.Is(err, query.ErrNotFound) {
 		return nil, nil
 	}
@@ -313,12 +314,54 @@ func (e *Enforcer) Policies(
 		Exec(ctx, e.snap); err != nil {
 		return nil, err
 	}
+	if scope := subject.Scope(); scope != nil {
+		return narrow(policies, *scope), nil
+	}
 	return policies, nil
+}
+
+// grantTypes are the types of the records that decide what a subject may do.
+var grantTypes = []resource.Type{
+	resource.TypeUser,
+	resource.TypeRole,
+	resource.TypePolicy,
+}
+
+var retrieveOnly = []access.Action{access.ActionRetrieve}
+
+// narrow returns the part of policies that scope allows too. Only a retrieve is left on
+// the records of grantTypes, so a narrowed subject cannot widen itself.
+func narrow(policies []policy.Policy, scope auth.Scope) []policy.Policy {
+	var narrowed []policy.Policy
+	add := func(p policy.Policy, objects []resource.ID, actions []access.Action) {
+		if len(objects) == 0 || len(actions) == 0 {
+			return
+		}
+		p.Objects, p.Actions = objects, actions
+		narrowed = append(narrowed, p)
+	}
+	for _, p := range policies {
+		for _, allowed := range scope.Permissions {
+			actions := lo.Intersect(p.Actions, allowed.Actions)
+			objects := lo.Filter(p.Objects, func(id resource.ID, _ int) bool {
+				return slices.Contains(allowed.Types, id.Type)
+			})
+			readable, rest := lo.FilterReject(
+				objects,
+				func(id resource.ID, _ int) bool {
+					return slices.Contains(grantTypes, id.Type)
+				},
+			)
+			add(p, rest, actions)
+			add(p, readable, lo.Intersect(actions, retrieveOnly))
+		}
+	}
+	return narrowed
 }
 
 // Rights are what a subject can do, by the policies that it held when Rights was read.
 type Rights struct {
-	subject  resource.ID
+	subject  access.Subject
 	policies []policy.Policy
 }
 
@@ -335,7 +378,7 @@ func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
 }
 
 // Rights returns the rights of subject. It reads the policies once.
-func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, error) {
+func (e *Enforcer) Rights(ctx context.Context, subject access.Subject) (Rights, error) {
 	policies, err := e.Policies(ctx, subject)
 	if err != nil {
 		return Rights{}, err
@@ -344,7 +387,7 @@ func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, err
 }
 
 // Enforcer decides access from the policies of a subject's role. A subject can always
-// retrieve its own record and the policies of its role.
+// retrieve its own record and the policies of its role, unless a scope narrows it.
 type Enforcer struct {
 	svc  *Service
 	snap gorp.Snapshot
@@ -374,7 +417,7 @@ func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
 // subject that does not exist holds no policies.
 func (e *Enforcer) Allowed(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	action access.Action,
 ) (func(resource.ID) bool, error) {
 	policies, err := e.Policies(ctx, subject)
@@ -387,7 +430,7 @@ func (e *Enforcer) Allowed(
 // Allows returns a function that reports whether policies, which the subject holds,
 // cover an object for the action.
 func Allows(
-	subject resource.ID,
+	subject access.Subject,
 	policies []policy.Policy,
 	action access.Action,
 ) func(resource.ID) bool {
@@ -412,9 +455,11 @@ const linearCoverLimit = 16
 
 // grants is what the policies of a subject grant it for one action.
 type grants struct {
-	subject  resource.ID
+	subject  access.Subject
 	action   access.Action
 	policies []policy.Policy
+	// own is true when the subject retrieves its policies with no grant.
+	own bool
 	// types and ids are nil when grants scans policies. Else types holds each type
 	// that a policy grants, and ids holds each other object that a policy grants.
 	types set.Set[resource.Type]
@@ -424,12 +469,17 @@ type grants struct {
 // newGrants returns the grants of policies to subject for action, to cover about
 // checks objects.
 func newGrants(
-	subject resource.ID,
+	subject access.Subject,
 	policies []policy.Policy,
 	action access.Action,
 	checks int,
 ) grants {
-	g := grants{subject: subject, action: action, policies: policies}
+	g := grants{
+		subject:  subject,
+		action:   action,
+		policies: policies,
+		own:      action == access.ActionRetrieve && subject.Scope() == nil,
+	}
 	granted := 0
 	for _, p := range policies {
 		granted += len(p.Objects) + 1
@@ -440,7 +490,7 @@ func newGrants(
 	g.types = make(set.Set[resource.Type])
 	g.ids = make(set.Set[resource.ID], granted)
 	for _, p := range policies {
-		if action == access.ActionRetrieve {
+		if g.own {
 			g.ids.Add(p.ResourceID())
 		}
 		if !slices.Contains(p.Actions, action) {
@@ -460,16 +510,14 @@ func newGrants(
 // covers returns whether a policy allows the action on obj, by its ID or by its type,
 // or whether the subject retrieves itself or one of its policies.
 func (g grants) covers(obj resource.ID) bool {
-	if g.action == access.ActionRetrieve && obj == g.subject {
+	if g.action == access.ActionRetrieve && g.subject.Is(obj) {
 		return true
 	}
 	if g.ids != nil {
 		return g.types.Contains(obj.Type) || g.ids.Contains(obj)
 	}
 	for _, p := range g.policies {
-		if g.action == access.ActionRetrieve &&
-			obj.Type == resource.TypePolicy &&
-			obj == p.ResourceID() {
+		if g.own && obj.Type == resource.TypePolicy && obj == p.ResourceID() {
 			return true
 		}
 		if !slices.Contains(p.Actions, g.action) {

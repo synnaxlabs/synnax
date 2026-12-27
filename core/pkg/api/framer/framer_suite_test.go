@@ -174,10 +174,9 @@ func subjectCtx(ctx SpecContext, subject resource.ID) freighter.Context {
 	return sessionCtx(ctx, auth.Session{Subject: subject, Credential: uuid.New()})
 }
 
-// sessionCtx returns a context with the given session and its subject installed.
+// sessionCtx returns a context with the given session installed.
 func sessionCtx(ctx SpecContext, session auth.Session) freighter.Context {
 	fCtx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fCtx.Set("Subject", session.Subject)
 	fCtx.Set("Session", session)
 	return fCtx
 }

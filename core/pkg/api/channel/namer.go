@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -80,7 +79,7 @@ func NewNamer(cfgs ...NamerConfig) (*Namer, error) {
 // channels that subject can retrieve. A channel that subject cannot retrieve keeps its
 // key. Name returns an err with no channel error unchanged, with no access check. When
 // the access check fails, Name logs the failure and returns err.
-func (n *Namer) Name(ctx context.Context, subject resource.ID, err error) error {
+func (n *Namer) Name(ctx context.Context, subject access.Subject, err error) error {
 	if err == nil {
 		return nil
 	}

@@ -80,7 +80,7 @@ func logIn(ctx context.Context, username string) freighter.Context {
 	GinkgoHelper()
 	_, token := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 		Variant: auth.PasswordProof{Username: username, Password: "p"},
-	}))
+	}, nil))
 	return authtestutil.Authed(ctx, authSvc, token)
 }
 

@@ -47,7 +47,7 @@ func nonRootCtx(ctx SpecContext) (freighter.Context, user.User) {
 		user.User{Name: "non-root"},
 	))
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", u.ResourceID())
+	fctx.Set("Session", auth.Session{Subject: u.ResourceID()})
 	return fctx, u
 }
 

@@ -1,0 +1,58 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/access/v0"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/telem/v0"
+
+SessionKey = v3.SessionKey
+
+Permission struct {
+    types   resource.Type[] {
+        @doc value "are the types of the records."
+    }
+    actions access.Action[] {
+        @doc value "are what the session may do to each of them."
+    }
+
+    @doc value "lets a session act on every record of some types."
+    @go marshal
+}
+
+Scope struct {
+    name        string {
+        @doc value           "names who uses the session, for control and for logs."
+        @validate max_length 256
+        @validate required
+    }
+    permissions Permission[] {
+        @doc value """
+            are what the session may do, where the role of its subject allows it too.
+            With none, it may do nothing.
+        """
+    }
+
+    @doc value """
+        narrows a session to less than its subject may do. A narrowed session is not its
+        subject: it owns none of the subject's records, reads and changes no password,
+        API key, or session, and changes no user, role, or policy.
+    """
+    @go marshal
+}
+
+Session struct extends v3.Session {
+    scope Scope? {
+        @doc value """
+            narrows the session. Absent, the session may do all that the role of its
+            subject allows. A Core from before scopes ignores the scope of a login and
+            opens a full session, so a caller that asks for one must refuse a session
+            that comes back without it.
+        """
+    }
+}

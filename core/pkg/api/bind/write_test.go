@@ -2097,17 +2097,21 @@ var _ = Describe("Redact", func() {
 	})
 
 	It("Should return a denial when nothing is hidden", func() {
-		err := access.Denied(subject, access.ActionUpdate, hidden)
+		err := access.Denied(rbactestutil.Subject(subject), access.ActionUpdate, hidden)
 		Expect(bind.Redact(err, nil)).To(Equal(err))
 	})
 
 	It("Should return a denial on a record that visible shows", func() {
-		err := access.Denied(subject, access.ActionUpdate, shown)
+		err := access.Denied(rbactestutil.Subject(subject), access.ActionUpdate, shown)
 		Expect(bind.Redact(err, visible)).To(Equal(err))
 	})
 
 	It("Should name no record in a denial on a record that visible hides", func() {
-		denied := access.Denied(subject, access.ActionUpdate, hidden)
+		denied := access.Denied(
+			rbactestutil.Subject(subject),
+			access.ActionUpdate,
+			hidden,
+		)
 		redacted := bind.Redact(denied, visible)
 		Expect(redacted).To(MatchError(fmt.Sprintf(
 			"%s cannot update a record that it cannot retrieve: %s",

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	rolev0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	ontologyv0 "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
@@ -176,7 +177,7 @@ var _ = Describe("Migration chain", func() {
 		))
 		Expect(edges).To(BeEmpty())
 		req := access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionRetrieve,
 			Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 		}

@@ -51,6 +51,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	_, rootToken = MustSucceed2(svc.Auth.LogIn(
 		ctx,
 		auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
+		nil,
 	))
 })
 
