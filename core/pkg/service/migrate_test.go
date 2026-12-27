@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -27,6 +28,7 @@ import (
 	channelv0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerv0 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v0"
@@ -202,6 +204,8 @@ var _ = Describe("Retired channels", func() {
 		"sy_device_action_set",
 		"sy_device_set",
 		"sy_device_delete",
+		"sy_calculation_status",
+		"sy_calculation_state",
 	}
 	retrieve := func(
 		ctx SpecContext,
@@ -217,24 +221,31 @@ var _ = Describe("Retired channels", func() {
 		return chs
 	}
 
+	// create makes a channel of each retired name.
+	create := func(ctx SpecContext, db *gorp.DB, l *service.Layer) []channel.Channel {
+		GinkgoHelper()
+		chs := make([]channel.Channel, len(names))
+		for i, name := range names {
+			chs[i] = channel.Channel{
+				Name:     name,
+				DataType: telem.StringT,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+			}
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).CreateMany(ctx, &chs)
+		})).To(Succeed())
+		Expect(retrieve(ctx, db, l)).To(HaveLen(len(names)))
+		return chs
+	}
+
 	It(
 		"Should delete the retired channels of an upgraded store",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			first := MustSucceed(svclayer.Open(ctx, n))
-			chs := make([]channel.Channel, len(names))
-			for i, name := range names {
-				chs[i] = channel.Channel{
-					Name:     name,
-					DataType: telem.StringT,
-					Virtual:  true,
-					RawKey:   channel.FreeKey,
-				}
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return first.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-			})).To(Succeed())
-			Expect(retrieve(ctx, n.DB, first)).To(HaveLen(len(names)))
+			create(ctx, n.DB, first)
 			Expect(first.Close(ctx)).To(Succeed())
 			second := MustSucceed(svclayer.Open(ctx, n))
 			Expect(retrieve(ctx, n.DB, second)).To(BeEmpty())
@@ -244,6 +255,41 @@ var _ = Describe("Retired channels", func() {
 				To(BeEmpty())
 		},
 	)
+
+	It("Should open and keep only the retired channel that a task reads into", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		first := MustSucceed(svclayer.Open(ctx, n))
+		held := create(ctx, n.DB, first)[slices.Index(names, "sy_device_set")]
+		dev := modbustestutil.NewServer(first.Rack.EmbeddedKey)
+		tsk := modbustestutil.NewReadTask(dev.Key, held.Key())
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := first.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return first.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+		core, logs := observer.New(zapcore.WarnLevel)
+		second := MustOpenContext(svclayer.Open(ctx, n, service.LayerConfig{
+			Instrumentation: alamos.New("test", alamos.WithLogger(
+				MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				})),
+			)),
+		}))
+		Expect(retrieve(ctx, n.DB, second)).
+			To(ConsistOf(HaveField("Name", "sy_device_set")))
+		kept := logs.FilterMessage(
+			"kept a retired channel that another record references",
+		).All()
+		Expect(kept).To(HaveLen(1))
+		Expect(kept[0].ContextMap()).To(SatisfyAll(
+			HaveKeyWithValue("name", "sy_device_set"),
+			HaveKeyWithValue("holder", ContainSubstring("modbus_read_config")),
+		))
+	})
 })
 
 // storedAlias is the shape that releases before v0.62 stored a range alias in.
