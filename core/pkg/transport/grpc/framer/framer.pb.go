@@ -748,8 +748,12 @@ type StreamerRequest struct {
 	AckRequested     bool                   `protobuf:"varint,6,opt,name=ack_requested,json=ackRequested,proto3" json:"ack_requested,omitempty"`
 	MissedRequested  bool                   `protobuf:"varint,7,opt,name=missed_requested,json=missedRequested,proto3" json:"missed_requested,omitempty"`
 	UntimedKeys      []uint32               `protobuf:"varint,8,rep,packed,name=untimed_keys,json=untimedKeys,proto3" json:"untimed_keys,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// echo_requested is true for a request that only asks the Core to send a response with
+	// echo at once. It changes no channel. Send it only to a Core that sets
+	// answers_echoes, since an older one reads it as a request for no channels.
+	EchoRequested bool `protobuf:"varint,9,opt,name=echo_requested,json=echoRequested,proto3" json:"echo_requested,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StreamerRequest) Reset() {
@@ -831,6 +835,13 @@ func (x *StreamerRequest) GetUntimedKeys() []uint32 {
 	return nil
 }
 
+func (x *StreamerRequest) GetEchoRequested() bool {
+	if x != nil {
+		return x.EchoRequested
+	}
+	return false
+}
+
 type StreamerResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Frame  *pb.Frame              `protobuf:"bytes,1,opt,name=frame,proto3" json:"frame,omitempty"`
@@ -842,7 +853,12 @@ type StreamerResponse struct {
 	Sent int64 `protobuf:"varint,5,opt,name=sent,proto3" json:"sent,omitempty"`
 	// ages holds, by channel key, the nanoseconds from the event that caused the samples
 	// to sent. A channel with no entry has an age of zero. A negative age is unknown.
-	Ages          map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Ages map[uint32]int64 `protobuf:"bytes,6,rep,name=ages,proto3" json:"ages,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// echo is true for a response that only answers echo_requested. It holds sent, and no
+	// frame.
+	Echo bool `protobuf:"varint,7,opt,name=echo,proto3" json:"echo,omitempty"`
+	// answers_echoes is true in the first response of a Core that answers echo_requested.
+	AnswersEchoes bool `protobuf:"varint,8,opt,name=answers_echoes,json=answersEchoes,proto3" json:"answers_echoes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -917,6 +933,20 @@ func (x *StreamerResponse) GetAges() map[uint32]int64 {
 		return x.Ages
 	}
 	return nil
+}
+
+func (x *StreamerResponse) GetEcho() bool {
+	if x != nil {
+		return x.Echo
+	}
+	return false
+}
+
+func (x *StreamerResponse) GetAnswersEchoes() bool {
+	if x != nil {
+		return x.AnswersEchoes
+	}
+	return false
 }
 
 var File_core_pkg_transport_grpc_framer_framer_proto protoreflect.FileDescriptor
@@ -997,7 +1027,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\asamples\x18\x03 \x01(\x03R\asamples\x12\x14\n" +
 	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
 	"\x04last\x18\x05 \x01(\x03R\x04last\x12\x18\n" +
-	"\aoutcome\x18\x06 \x01(\x05R\aoutcome\"\x96\x02\n" +
+	"\aoutcome\x18\x06 \x01(\x05R\aoutcome\"\xbd\x02\n" +
 	"\x0fStreamerRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12+\n" +
 	"\x11downsample_factor\x18\x02 \x01(\rR\x10downsampleFactor\x12(\n" +
@@ -1005,14 +1035,17 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x0eexclude_groups\x18\x05 \x03(\rR\rexcludeGroups\x12#\n" +
 	"\rack_requested\x18\x06 \x01(\bR\fackRequested\x12)\n" +
 	"\x10missed_requested\x18\a \x01(\bR\x0fmissedRequested\x12!\n" +
-	"\funtimed_keys\x18\b \x03(\rR\vuntimedKeys\"\x87\x02\n" +
+	"\funtimed_keys\x18\b \x03(\rR\vuntimedKeys\x12%\n" +
+	"\x0eecho_requested\x18\t \x01(\bR\rechoRequested\"\xc2\x02\n" +
 	"\x10StreamerResponse\x12'\n" +
 	"\x05frame\x18\x01 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
 	"\x06buffer\x18\x02 \x01(\fR\x06buffer\x12\x10\n" +
 	"\x03ack\x18\x03 \x01(\bR\x03ack\x12\x16\n" +
 	"\x06missed\x18\x04 \x01(\bR\x06missed\x12\x12\n" +
 	"\x04sent\x18\x05 \x01(\x03R\x04sent\x12;\n" +
-	"\x04ages\x18\x06 \x03(\v2'.grpc.framer.StreamerResponse.AgesEntryR\x04ages\x1a7\n" +
+	"\x04ages\x18\x06 \x03(\v2'.grpc.framer.StreamerResponse.AgesEntryR\x04ages\x12\x12\n" +
+	"\x04echo\x18\a \x01(\bR\x04echo\x12%\n" +
+	"\x0eanswers_echoes\x18\b \x01(\bR\ranswersEchoes\x1a7\n" +
 	"\tAgesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x012a\n" +

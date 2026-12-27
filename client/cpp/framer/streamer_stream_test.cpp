@@ -318,4 +318,57 @@ TEST(StreamerStream, GivesEachSeriesTheTimeOfItsEvent) {
         EXPECT_EQ(series.event_time, x::telem::TimeSpan(0));
     ASSERT_NIL(streamer.close());
 }
+
+/// @brief it should ask the Core for an echo when a frame looks late, and count the
+/// delay that the echo proves.
+TEST(StreamerStream, CountsTheDelayOfTheLink) {
+    const auto frame_sent = [](const x::telem::TimeSpan sent) {
+        x::telem::Frame fr(1, x::telem::Series(std::vector<float>{1}));
+        auto res = proto_frame(fr);
+        res.set_sent(sent.nanoseconds());
+        return res;
+    };
+    Response opened, echo;
+    opened.set_answers_echoes(true);
+    opened.set_sent((100 * x::telem::SECOND).nanoseconds());
+    echo.set_echo(true);
+    echo.set_sent((100 * x::telem::SECOND).nanoseconds());
+    const auto script = std::make_shared<Script>(
+        Script{.responses = {opened, frame_sent(90 * x::telem::SECOND), echo}}
+    );
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto before = x::telem::uptime();
+    const auto fr = ASSERT_NIL_P(streamer.read());
+    EXPECT_NEAR(
+        (before - fr.series->at(0).event_time).seconds(),
+        (10 * x::telem::SECOND).seconds(),
+        5
+    );
+    ASSERT_EQ(script->requests.size(), 2);
+    EXPECT_TRUE(script->requests[1].echo_requested());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should send no echo request to a Core that does not answer them, since an
+/// older Core reads one as a request for no channels.
+TEST(StreamerStream, AsksNoEchoOfAnOlderCore) {
+    std::deque<Response> responses;
+    for (const auto sent: {100 * x::telem::SECOND, 90 * x::telem::SECOND}) {
+        x::telem::Frame fr(1, x::telem::Series(std::vector<float>{1}));
+        responses.push_back(proto_frame(fr));
+        responses.back().set_sent(sent.nanoseconds());
+    }
+    const auto script = script_of(std::move(responses));
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    for (int i = 0; i < 2; i++) {
+        const auto before = x::telem::uptime();
+        const auto fr = ASSERT_NIL_P(streamer.read());
+        // A later uptime can be slightly lower.
+        EXPECT_GE(fr.series->at(0).event_time, before - x::telem::SECOND);
+    }
+    EXPECT_EQ(script->requests.size(), 1);
+    ASSERT_NIL(streamer.close());
+}
 }

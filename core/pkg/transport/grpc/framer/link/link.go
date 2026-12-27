@@ -13,7 +13,6 @@ package link
 import (
 	"time"
 
-	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -84,7 +83,8 @@ type arrival[M Message] struct {
 // Receiver receives the messages of a stream in order, each with the time that the
 // sender sent it. It never compares the clocks of the two hosts.
 //
-// A message that took much longer than the ones before was late, or the clock of the
+// A message that took much longer than the fastest one before was late, or the clock of
+// the
 // sender stopped, as in a paused virtual machine. To tell, the Receiver holds the
 // message and those after it until an echo arrives. When the sender sent a later
 // message S after this one by its own clock, and it arrived R after this one, this one
@@ -97,8 +97,11 @@ type arrival[M Message] struct {
 //
 // A Receiver is not safe for concurrent use.
 type Receiver[M Message] struct {
-	cfg   Config[M]
-	delay xtime.Delay
+	cfg Config[M]
+	// fastest is the smallest difference of the two clocks since the last hold. It
+	// counts once known is true.
+	fastest time.Duration
+	known   bool
 	// asked is true while the sender has not answered an echo request.
 	asked bool
 	// ready holds the messages to return before the next one of the stream.
@@ -130,7 +133,7 @@ func (r *Receiver[M]) Receive() (M, time.Duration, error) {
 		if a.err != nil || a.msg.GetSent() == 0 {
 			return a.msg, 0, a.err
 		}
-		late := r.delay.Observe(time.Duration(a.msg.GetSent()), a.at) >= r.cfg.MinDelay
+		late := r.observe(a) >= r.cfg.MinDelay
 		if echo {
 			continue
 		}
@@ -189,32 +192,27 @@ func (r *Receiver[M]) hold(first arrival[M]) {
 	}
 	// The fastest of the later messages gives the best bound. The messages before the
 	// hold no longer count, since the clock of the sender can have stopped after them.
-	var (
-		fastest time.Duration
-		known   bool
-	)
-	r.delay = xtime.Delay{}
+	r.known = false
 	for i := len(held) - 1; i >= 0; i-- {
 		a := &held[i]
 		if a.err != nil || a.msg.GetSent() == 0 {
 			continue
 		}
-		offset := a.at - time.Duration(a.msg.GetSent())
-		if !known || offset < fastest {
-			fastest, known = offset, true
-		}
-		a.sent = time.Duration(a.msg.GetSent()) + fastest
+		r.observe(*a)
+		a.sent = time.Duration(a.msg.GetSent()) + r.fastest
 	}
 	for _, a := range held {
-		if a.err != nil {
-			r.ready = append(r.ready, a)
-			continue
-		}
-		if a.msg.GetSent() != 0 {
-			r.delay.Observe(time.Duration(a.msg.GetSent()), a.at)
-		}
-		if !a.msg.GetEcho() {
+		if a.err != nil || !a.msg.GetEcho() {
 			r.ready = append(r.ready, a)
 		}
 	}
+}
+
+// observe returns how much longer a took than the fastest message since the last hold.
+func (r *Receiver[M]) observe(a arrival[M]) time.Duration {
+	offset := a.at - time.Duration(a.msg.GetSent())
+	if !r.known || offset < r.fastest {
+		r.fastest, r.known = offset, true
+	}
+	return offset - r.fastest
 }

@@ -159,6 +159,10 @@ message StreamerRequest {
   bool ack_requested = 6;
   bool missed_requested = 7;
   repeated uint32 untimed_keys = 8;
+  // echo_requested is true for a request that only asks the Core to send a response with
+  // echo at once. It changes no channel. Send it only to a Core that sets
+  // answers_echoes, since an older one reads it as a request for no channels.
+  bool echo_requested = 9;
 }
 
 message StreamerResponse {
@@ -172,4 +176,9 @@ message StreamerResponse {
   // ages holds, by channel key, the nanoseconds from the event that caused the samples
   // to sent. A channel with no entry has an age of zero. A negative age is unknown.
   map<uint32, int64> ages = 6;
+  // echo is true for a response that only answers echo_requested. It holds sent, and no
+  // frame.
+  bool echo = 7;
+  // answers_echoes is true in the first response of a Core that answers echo_requested.
+  bool answers_echoes = 8;
 }

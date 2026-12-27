@@ -310,7 +310,10 @@ private:
 /// they cannot be called concurrently with close() or with themselves.
 class Streamer {
 public:
-    Streamer() = default;
+    Streamer();
+    Streamer(Streamer &&) noexcept;
+    Streamer &operator=(Streamer &&) noexcept;
+    ~Streamer();
 
     /// @brief blocks until the next frame is received from the Synnax cluster. This
     /// frame is not guaranteed to contain series for all channels specified when
@@ -368,10 +371,16 @@ private:
     [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
 
     /// @brief constructs the streamer from a configured stream and moves ownership.
-    explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
+    /// @param first the response to the open.
+    Streamer(
+        std::unique_ptr<StreamerStream> stream,
+        StreamerConfig config,
+        const grpc::framer::StreamerResponse &first
+    );
 
+    struct Conn;
     /// @brief the stream transport for the streamer.
-    std::unique_ptr<StreamerStream> stream;
+    std::unique_ptr<Conn> conn;
 
     /// @brief adds the versions of the Core and this client to a frame that does not
     /// decode. Null adds nothing.

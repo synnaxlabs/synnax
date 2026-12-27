@@ -453,10 +453,63 @@ func (f *iteratorServer) BindTo(reg grpc.ServiceRegistrar) {
 	RegisterFrameIteratorServiceServer(reg, f)
 }
 
-type streamerServer struct{ *frameStreamerServerCore }
+type streamerServer struct {
+	*frameStreamerServerCore
+	ins alamos.Instrumentation
+}
 
-func (f *streamerServer) Exec(stream FrameStreamerService_ExecServer) error {
-	return f.Handler(stream.Context(), stream)
+func (f *streamerServer) Exec(server FrameStreamerService_ExecServer) error {
+	return f.Handler(
+		server.Context(),
+		&streamerStream{FrameStreamerService_ExecServer: server, ins: f.ins},
+	)
+}
+
+// streamerStream is the stream of a streamer. It answers the echo requests of the
+// client.
+type streamerStream struct {
+	FrameStreamerService_ExecServer
+	ins alamos.Instrumentation
+	// mu guards Send and opened, since an echo goes out beside the responses.
+	mu sync.Mutex
+	// opened is true once the first response went out.
+	opened bool
+}
+
+// Recv returns the next request that is not an echo request.
+func (s *streamerStream) Recv() (*StreamerRequest, error) {
+	for {
+		req, err := s.FrameStreamerService_ExecServer.Recv()
+		if err != nil || !req.EchoRequested {
+			return req, err
+		}
+		// The end of the stream ends its context, and Recv returns the cause.
+		if err = s.echo(); err != nil && s.Context().Err() == nil {
+			s.ins.L.Warn("failed to send an echo to a streamer", zap.Error(err))
+		}
+	}
+}
+
+func (s *streamerStream) echo() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.FrameStreamerService_ExecServer.Send(
+		&StreamerResponse{Echo: true, Sent: int64(xtime.Uptime())},
+	)
+}
+
+func (s *streamerStream) Send(res *StreamerResponse) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.opened {
+		s.opened = true
+		res.AnswersEchoes = true
+		// The first response shows the client the usual delay of the link.
+		if res.Sent == 0 && res.Frame == nil && len(res.Buffer) == 0 {
+			res.Sent = int64(xtime.Uptime())
+		}
+	}
+	return s.FrameStreamerService_ExecServer.Send(res)
 }
 
 func (f *streamerServer) BindTo(reg grpc.ServiceRegistrar) {
@@ -500,6 +553,7 @@ func New(
 			},
 		}
 		ss = &streamerServer{
+			ins: ins,
 			frameStreamerServerCore: &frameStreamerServerCore{
 				CreateTranslators: func() (
 					fgrpc.BackwardTranslator[framer.StreamerRequest, *StreamerRequest],

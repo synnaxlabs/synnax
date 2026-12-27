@@ -805,6 +805,39 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
 
+		It(
+			"Should answer an echo request without passing it on",
+			func(ctx SpecContext) {
+				requests, _ := serve(
+					transport.FrameStreamer,
+					2,
+					framer.StreamerResponse{Ack: true},
+				)
+				stream := MustSucceed(client.Exec(ctx))
+				Expect(stream.Send(&grpcframer.StreamerRequest{})).To(Succeed())
+				Eventually(requests).Should(Receive())
+				before := xtime.Uptime()
+				Expect(
+					stream.Send(&grpcframer.StreamerRequest{EchoRequested: true}),
+				).To(Succeed())
+				echo := MustSucceed(stream.Recv())
+				Expect(echo.Echo).To(BeTrue())
+				// A later uptime can be slightly lower.
+				Expect(echo.Sent).To(BeNumerically(">=", before-time.Second))
+				Expect(
+					stream.Send(&grpcframer.StreamerRequest{DownsampleFactor: 3}),
+				).To(Succeed())
+				var next framer.StreamerRequest
+				Eventually(requests).Should(Receive(&next))
+				Expect(next.DownsampleFactor).To(Equal(uint32(3)))
+				By("Telling in the first response that it answers echoes")
+				first := MustSucceed(stream.Recv())
+				Expect(first.Ack).To(BeTrue())
+				Expect(first.AnswersEchoes).To(BeTrue())
+				Expect(first.Sent).To(BeNumerically(">=", echo.Sent-int64(time.Second)))
+			},
+		)
+
 		It("Should send the age of each series that waited", func(ctx SpecContext) {
 			keys := slices.Concat(
 				createVirtualChannel(ctx, telem.Int64T),
