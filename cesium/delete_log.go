@@ -50,7 +50,7 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 			return db.engine.keys.mayHideClock(key)
 		})
 		db.engine.keys.RUnlock()
-		checked, own := set.New(maybe...), db.engine.clocksAmong(maybe)
+		checked, own := set.New(maybe...), clocksAmong(db.engine, maybe)
 		db.engine.keys.Lock()
 		if db.engine.keys.closed.Load() {
 			db.engine.keys.Unlock()
@@ -66,7 +66,7 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 			err error
 		)
 		if len(clocks) > 0 {
-			if d, err = db.engine.beginIntents(keys, clocks); err != nil {
+			if d, err = beginIntents(db.engine, keys, clocks); err != nil {
 				return err
 			}
 		}
@@ -122,7 +122,7 @@ func (db *DB) logDelete(
 		return errors.Wrap(state.ErrStale, "the keys of a delete changed")
 	}
 	if d != nil {
-		ended, err := db.engine.logIntents(d)
+		ended, err := logIntents(db.engine, d)
 		if err != nil {
 			return err
 		}
@@ -161,7 +161,7 @@ func closedError(err error) error {
 
 // beginIntents begins the delete of keys and clocks through their delete intents, as
 // state.BeginIntents does. It returns ErrDBClosed once the engine starts to close.
-func (e *engine) beginIntents(keys, clocks []ChannelKey) (*state.Delete, error) {
+func beginIntents(e *engine, keys, clocks []ChannelKey) (*state.Delete, error) {
 	if !e.appends.enter() {
 		return nil, ErrDBClosed
 	}
@@ -172,7 +172,7 @@ func (e *engine) beginIntents(keys, clocks []ChannelKey) (*state.Delete, error) 
 
 // logIntents logs the entry of d, a delete of beginIntents, and returns the clocks
 // that the entry ends. It returns ErrDBClosed once the engine starts to close.
-func (e *engine) logIntents(d *state.Delete) ([]ChannelKey, error) {
+func logIntents(e *engine, d *state.Delete) ([]ChannelKey, error) {
 	if !e.appends.enter() {
 		return nil, ErrDBClosed
 	}
@@ -531,8 +531,8 @@ func (db *DB) deleteNewest(
 		db.engine.appends.exit()
 		return nil, nil, nil
 	}
-	first := max(0, len(times)-db.engine.timesInEntry(n))
-	deleted, ended, err := db.engine.deleteTimes(keys, clocks, drops, times[first:])
+	first := max(0, len(times)-timesInEntry(db.engine, n))
+	deleted, ended, err := deleteTimes(db.engine, keys, clocks, drops, times[first:])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -544,12 +544,12 @@ func (db *DB) deleteNewest(
 
 // timesInEntry returns the most times of a delete of n keys and clocks that go in one
 // entry.
-func (e *engine) timesInEntry(n int) int { return max(1, e.timesLimit()/n) }
+func timesInEntry(e *engine, n int) int { return max(1, timesLimit(e)/n) }
 
 // timesLimit returns the most Tombstones of an entry with several times. It takes at
 // most half of the delete reserve, so that a full log still takes the entry and the
 // Seals that free its files.
-func (e *engine) timesLimit() int { return log.Tombstones(e.reserve / 2) }
+func timesLimit(e *engine) int { return log.Tombstones(e.reserve / 2) }
 
 // clocksLog returns the clocks of Clocks on the pointer log layout. It takes a
 // snapshot of the state only for a zero tr, and only when keys use a clock with no
@@ -576,8 +576,8 @@ func (db *DB) clocksLog(
 	}
 	// isClock can read a part, so it runs only on the clocks that keys use.
 	clocks := lo.Filter(
-		db.engine.clocksOf(keys, tr, set.New(maybe...)),
-		func(key ChannelKey, _ int) bool { return db.engine.isClock(key) },
+		clocksOf(db.engine, keys, tr, set.New(maybe...)),
+		func(key ChannelKey, _ int) bool { return isClock(db.engine, key) },
 	)
 	if len(clocks) == 0 || !tr.IsZero() {
 		return clocks, nil
@@ -588,7 +588,7 @@ func (db *DB) clocksLog(
 	}
 	gone := set.New(keys...)
 	gone.Add(snap.Intents...)
-	return db.engine.unused(snap, clocks, gone), nil
+	return unusedClocks(db.engine, snap, clocks, gone), nil
 }
 
 // waitForRange waits until e can change what tr holds. It returns the errors of
@@ -621,10 +621,11 @@ func mayHideClocks(e *engine, keys []ChannelKey) []ChannelKey {
 	return maybe
 }
 
-// unused returns each of clocks that no key outside gone uses in snap or in the parts
-// of the state. A part that it cannot read goes to the error handler, and the clocks
-// whose users it could not read stay out.
-func (e *engine) unused(
+// unusedClocks returns each of clocks that no key outside gone uses in snap or in the
+// parts of the state. A part that it cannot read goes to the error handler, and the
+// clocks whose users it could not read stay out.
+func unusedClocks(
+	e *engine,
 	snap *state.Snapshot,
 	clocks []ChannelKey,
 	gone set.Set[ChannelKey],
@@ -658,7 +659,8 @@ func (e *engine) unused(
 // parts only while a clock of hidden is not found, and for a non-zero tr only the
 // parts that reach tr. A part that it cannot read goes to the error handler, and the
 // clocks of that key in parts stay out.
-func (e *engine) clocksOf(
+func clocksOf(
+	e *engine,
 	keys []ChannelKey,
 	tr telem.TimeRange,
 	hidden set.Set[ChannelKey],
@@ -684,7 +686,7 @@ func (e *engine) clocksOf(
 		if ch.Oldest == 0 || len(clocks) == len(hidden) {
 			continue
 		}
-		inParts, err := e.partClocks(ch, times...)
+		inParts, err := partClocks(e, ch, times...)
 		if err != nil {
 			e.errorHandler(errors.Wrapf(
 				err,
@@ -704,7 +706,8 @@ func (e *engine) clocksOf(
 // partClocks returns the clocks of the records of ch in parts: those whose pointers
 // reach one of times, which rise and do not overlap, or each clock of a part that holds
 // a record of ch when there is no time.
-func (e *engine) partClocks(
+func partClocks(
+	e *engine,
 	ch *state.Channel,
 	times ...telem.TimeRange,
 ) ([]ChannelKey, error) {
@@ -757,7 +760,7 @@ func (db *DB) readRangeDelete(
 	}
 	// isClock can read a part, so it runs after the lock of the keys is free.
 	hidden = lo.Filter(maybe, func(k ChannelKey, _ int) bool {
-		return db.engine.isClock(k)
+		return isClock(db.engine, k)
 	})
 	return keys, hidden, drops, nil
 }
@@ -768,7 +771,7 @@ func (db *DB) readRangeDelete(
 // for its new ones, so the clocks come from every record in the times. No order serves
 // two keys that time each other there, and the state then refuses the delete. It
 // returns the error of a part that it cannot read. The caller holds a registered count.
-func (e *engine) clocksLast(d *state.Delete) ([]ChannelKey, error) {
+func clocksLast(e *engine, d *state.Delete) ([]ChannelKey, error) {
 	keys := lo.UniqMap(d.Ends, func(ends state.Ends, _ int) ChannelKey {
 		return ends.Key
 	})
@@ -789,7 +792,7 @@ func (e *engine) clocksLast(d *state.Delete) ([]ChannelKey, error) {
 		if ch.Oldest == 0 {
 			continue
 		}
-		inParts, err := e.partClocks(ch, times...)
+		inParts, err := partClocks(e, ch, times...)
 		if err != nil {
 			return nil, err
 		}
@@ -861,7 +864,8 @@ func (db *DB) endClocks(clocks []ChannelKey) {
 // keys. A claim of the state keeps commits out of times from the cuts to the end of the
 // delete. It returns an error that wraps channel.ErrNotFound when a Drop after drops
 // took one of keys, and ErrDBClosed once the engine starts to close.
-func (e *engine) deleteTimes(
+func deleteTimes(
+	e *engine,
 	keys []ChannelKey,
 	clocks []ChannelKey,
 	drops uint64,
@@ -879,13 +883,13 @@ func (e *engine) deleteTimes(
 	defer e.askDelete()
 	rd := e.files.reader()
 	defer e.files.giveReader(rd)
-	d, err := e.beginDelete(rd, keys, clocks, drops, times)
+	d, err := beginDelete(e, rd, keys, clocks, drops, times)
 	if err != nil {
 		return nil, nil, err
 	}
 	// The begin can wait for a cut that gives a key samples in times, so the order
 	// comes from the records that the claim holds in place.
-	order, err := e.clocksLast(d)
+	order, err := clocksLast(e, d)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
@@ -896,7 +900,7 @@ func (e *engine) deleteTimes(
 	}
 	limit := log.Tombstones(e.entryLimit)
 	if len(times) > 1 {
-		limit = e.timesLimit()
+		limit = timesLimit(e)
 	}
 	limit -= len(clocks)
 	ts, rest, err := c.addFree(d, ts, limit)
@@ -1147,7 +1151,7 @@ func (c *cutter) search(
 	if ok {
 		return found, nil
 	}
-	r := c.e.openStamps(c.rd, key.clock, edge)
+	r := openStamps(c.e, c.rd, key.clock, edge)
 	var err error
 	found.k, found.stamp, err = r.search(at, left)
 	if err = errors.Join(err, r.close()); err != nil {
@@ -1186,7 +1190,8 @@ type stampReader struct {
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
 // which the pointers in edge.Stamps of clock hold, through rd. The caller closes it.
-func (e *engine) openStamps(
+func openStamps(
+	e *engine,
 	rd *segment.Reader,
 	clock ChannelKey,
 	edge *state.Edge,

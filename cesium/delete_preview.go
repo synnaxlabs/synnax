@@ -171,7 +171,7 @@ type deleteCount struct {
 // add counts the delete of the counted time ranges of split from seg, a record of key,
 // and reports whether it takes samples.
 func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) bool {
-	_, live := c.e.diskSizes(key, seg)
+	_, live := diskSizes(c.e, key, seg)
 	taken := split.add(seg.Pointers, live)
 	c.preview.Size += taken
 	if seg.File != 0 {
@@ -185,7 +185,7 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	if taken > 0 {
 		bytes := uint64(seg.Pointers.Size())
 		left := int64(bytes - scale(bytes, uint64(taken), uint64(live)))
-		c.preview.Freed += c.e.freed(key, seg, left)
+		c.preview.Freed += freedBy(c.e, key, seg, left)
 	}
 	return taken > 0
 }
@@ -203,7 +203,7 @@ func (c *deleteCount) addOldFiles() error {
 		if c.left.Contains(f) {
 			continue
 		}
-		size, err := c.e.oldFileSize(f)
+		size, err := oldFileSize(c.e, f)
 		if err != nil {
 			return err
 		}
@@ -212,10 +212,10 @@ func (c *deleteCount) addOldFiles() error {
 	return nil
 }
 
-// freed returns the disk space that a delete from seg, a segment of key in a file of
+// freedBy returns the disk space that a delete from seg, a segment of key in a file of
 // its own, frees when it leaves left stream bytes of its samples. It leaves out what a
 // rewrite frees without the delete.
-func (e *engine) freed(key ChannelKey, seg state.Segment, left int64) telem.Size {
+func freedBy(e *engine, key ChannelKey, seg state.Segment, left int64) telem.Size {
 	com := e.files.committed(key, seg)
 	before, after := com.Length, int64(0)
 	if seg.Part == 0 {

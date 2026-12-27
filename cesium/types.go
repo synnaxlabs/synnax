@@ -38,12 +38,12 @@ func (db *DB) Types(
 	// The registered count keeps each part that the read of parts uses.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
-	return db.engine.typesOf(key, tr), nil
+	return typesOf(db.engine, key, tr), nil
 }
 
 // typesOf returns the types of Types, from the records of key in parts, then from its
 // segments in memory.
-func (e *engine) typesOf(key ChannelKey, tr telem.TimeRange) []telem.DataType {
+func typesOf(e *engine, key ChannelKey, tr telem.TimeRange) []telem.DataType {
 	ch := e.state.Channel(key)
 	if ch == nil {
 		return nil

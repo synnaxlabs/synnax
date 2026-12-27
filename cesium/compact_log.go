@@ -201,7 +201,7 @@ func (c *compactor) pass(ctx context.Context) error {
 func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	if !c.e.holds(cand.Key, cand.Segment.ID) {
+	if !holdsSegment(c.e, cand.Key, cand.Segment.ID) {
 		c.unopened.Remove(cand.Segment.ID)
 		return nil
 	}
@@ -522,9 +522,9 @@ func wholeSamples(b []byte) int {
 	return n
 }
 
-// holds reports whether the state holds segment id of key. After a register, the file
-// of a segment that the state holds stays until the unregister.
-func (e *engine) holds(key ChannelKey, id uint64) bool {
+// holdsSegment reports whether the state holds segment id of key. After a register, the
+// file of a segment that the state holds stays until the unregister.
+func holdsSegment(e *engine, key ChannelKey, id uint64) bool {
 	chs := []*state.Channel{nil}
 	e.state.Load([]uint32{key}, chs)
 	if chs[0] == nil {

@@ -157,7 +157,7 @@ func (db *DB) continuedClocks(
 		)
 	}
 	for {
-		offers := db.engine.offers(keys)
+		offers := offersOf(db.engine, keys)
 		clocks, err := db.engine.state.PickClocks(
 			ctx,
 			keys,
@@ -180,24 +180,24 @@ func (db *DB) continuedClocks(
 	}
 }
 
-// offers returns the offer of each key of groups that has parts, in rising order of
+// offersOf returns the offer of each key of groups that has parts, in rising order of
 // key. A key offers a clock when its parts hold a record that ends after its segments
 // in the state. A part that it cannot read goes to the error handler, and its key then
 // offers no clock.
-func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
+func offersOf(e *engine, groups [][]ChannelKey) []state.Offer {
 	var offers []state.Offer
 	keys := slices.Sorted(slices.Values(slices.Concat(groups...)))
 	for _, key := range slices.Compact(keys) {
-		if o, ok := e.offer(key); ok {
+		if o, ok := offerOf(e, key); ok {
 			offers = append(offers, o)
 		}
 	}
 	return offers
 }
 
-// offer returns the offer of key when key has parts. The offer holds a clock when the
+// offerOf returns the offer of key when key has parts. The offer holds a clock when the
 // parts hold a record that ends after the segments of key in the state.
-func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
+func offerOf(e *engine, key ChannelKey) (state.Offer, bool) {
 	ch := e.state.Channel(key)
 	if ch == nil || ch.Oldest == 0 {
 		return state.Offer{}, false
@@ -281,7 +281,7 @@ func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
 // the root, so that the directory is durable before the log names a segment in it.
-func (e *engine) makeKeyDir(key ChannelKey) error {
+func makeKeyDir(e *engine, key ChannelKey) error {
 	if _, err := e.fs.Sub(names.Dir(key)); err != nil {
 		return err
 	}
@@ -292,16 +292,16 @@ func (e *engine) makeKeyDir(key ChannelKey) error {
 // holds the stamps of key itself, in the state or else in parts. When no segment of key
 // holds a live sample, it reports whether a segment or a part names key as its clock.
 // It returns the error of a part that it cannot read.
-func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
-	_, own, err := e.stamps(key)
+func storesOwnStamps(e *engine, key ChannelKey) (bool, error) {
+	_, own, err := newestStamps(e, key)
 	return own, err
 }
 
-// stamps reports, from one view of the state, whether the state holds a segment or a
-// live part record of key, and whether key stores its own stamps as storesOwnStamps
-// reports. Run can take the segments of key between two views, so no answer joins
-// facts of two views. It returns the error of a part that it cannot read.
-func (e *engine) stamps(key ChannelKey) (known, own bool, err error) {
+// newestStamps reports, from one view of the state, whether the state holds a segment
+// or a live part record of key, and whether key stores its own stamps as
+// storesOwnStamps reports. Run can take the segments of key between two views, so no
+// answer joins facts of two views. It returns the error of a part that it cannot read.
+func newestStamps(e *engine, key ChannelKey) (known, own bool, err error) {
 	if known, own, ok := stampsOf(e.state.Channel(key), key); ok {
 		return known, own, nil
 	}
@@ -346,8 +346,8 @@ func stampsOf(ch *state.Channel, key ChannelKey) (known, own, ok bool) {
 // isClock reports whether key stores its own stamps. A part that it cannot read goes
 // to the error handler, and key then counts as a clock, so that it keeps its
 // directory.
-func (e *engine) isClock(key ChannelKey) bool {
-	clock, err := e.storesOwnStamps(key)
+func isClock(e *engine, key ChannelKey) bool {
+	clock, err := storesOwnStamps(e, key)
 	if err != nil {
 		e.errorHandler(err)
 		return true
@@ -357,10 +357,10 @@ func (e *engine) isClock(key ChannelKey) bool {
 
 // clocksAmong returns the keys of keys for which isClock reports true. The caller does
 // not hold the lock of the keys.
-func (e *engine) clocksAmong(keys []ChannelKey) set.Set[ChannelKey] {
+func clocksAmong(e *engine, keys []ChannelKey) set.Set[ChannelKey] {
 	clocks := set.New[ChannelKey]()
 	for _, key := range keys {
-		if e.isClock(key) {
+		if isClock(e, key) {
 			clocks.Add(key)
 		}
 	}

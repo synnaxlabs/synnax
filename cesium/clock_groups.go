@@ -46,7 +46,7 @@ func (db *DB) ClockGroups(
 	defer db.engine.unregister(count)
 	return groupKeys(keys, func(key ChannelKey) string {
 		var id []byte
-		for _, clock := range db.engine.clocksIn(key, tr) {
+		for _, clock := range clocksIn(db.engine, key, tr) {
 			id = binary.LittleEndian.AppendUint32(id, clock)
 		}
 		return string(id)
@@ -73,7 +73,7 @@ func (db *DB) LatestClockGroups(
 	defer db.engine.unregister(count)
 	clocks := make(map[ChannelKey]ChannelKey, len(keys))
 	stored, empty := lo.FilterReject(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
-		clock, ok := db.engine.latestClock(key)
+		clock, ok := latestClock(db.engine, key)
 		clocks[key] = clock
 		return ok
 	})
@@ -86,7 +86,7 @@ func (db *DB) LatestClockGroups(
 
 // latestClock returns the clock of the newest visible sample of key, in memory or in
 // parts, and false when it finds none. The caller holds a registered count.
-func (e *engine) latestClock(key ChannelKey) (ChannelKey, bool) {
+func latestClock(e *engine, key ChannelKey) (ChannelKey, bool) {
 	ch := e.loadChannel(key)
 	if ch == nil {
 		return 0, false
@@ -142,7 +142,7 @@ func groupKeys[ID comparable](
 // clocksIn returns, in rising order, the clocks of the segments of key that can reach
 // tr, in memory or in parts, or of all of its segments when tr is zero. A part that it
 // cannot read goes to the error handler, and the clocks of key in parts stay out.
-func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
+func clocksIn(e *engine, key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	ch := e.state.Channel(key)
 	if ch == nil || (!tr.IsZero() && tr.Start == tr.End) {
 		return nil
@@ -150,7 +150,7 @@ func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
 	times := lo.Ternary(tr.IsZero(), nil, []telem.TimeRange{tr})
 	clocks := memoryClocks(ch, times...)
 	if ch.Oldest != 0 {
-		inParts, err := e.partClocks(ch, times...)
+		inParts, err := partClocks(e, ch, times...)
 		if err != nil {
 			e.errorHandler(errors.Wrapf(
 				err, "failed to read the clocks of channel %d in parts", key,

@@ -38,10 +38,11 @@ func (db *DB) TimesWithData(
 	// The registered count keeps each part that the read of parts uses.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
-	return db.engine.timesWithDataOf(key, tr)
+	return timesWithDataOf(db.engine, key, tr)
 }
 
-func (e *engine) timesWithDataOf(
+func timesWithDataOf(
+	e *engine,
 	key ChannelKey,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {

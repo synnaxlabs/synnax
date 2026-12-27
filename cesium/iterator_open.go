@@ -166,8 +166,8 @@ func (i *Iterator) take() error {
 	return errors.Join(parts.err(), err)
 }
 
-// lateParts holds what partSegment gave each pending key that only parts hold, so one
-// call reads the parts of a key once.
+// lateParts holds what segmentInParts gave each pending key that only parts hold, so
+// one call reads the parts of a key once.
 type lateParts map[ChannelKey]latePart
 
 // latePart is the newest record of a key in the parts, or nil when no part holds a
@@ -207,7 +207,7 @@ func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 			return count, err
 		}
 		for _, key := range unread {
-			seg, ok, err := i.db.engine.partSegment(key, i.bounds)
+			seg, ok, err := segmentInParts(i.db.engine, key, i.bounds)
 			part := latePart{err: err}
 			if err == nil && ok {
 				part.seg = &seg

@@ -42,7 +42,7 @@ func (db *DB) timeOfClock(
 	if err != nil {
 		return 0, refuse(err)
 	}
-	clock, found, err := db.engine.clockOfSample(source, start)
+	clock, found, err := clockOfSample(db.engine, source, start)
 	if err != nil {
 		return 0, err
 	}
@@ -51,7 +51,7 @@ func (db *DB) timeOfClock(
 	}
 	// A recorded channel that another clock times now can still hold older samples on
 	// its own stamps.
-	timesItself, err := db.engine.storesOwnStamps(source)
+	timesItself, err := storesOwnStamps(db.engine, source)
 	if err != nil {
 		return 0, err
 	}

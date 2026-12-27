@@ -146,7 +146,7 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 	if seg.Pointers.Len() > 0 {
 		u.Stored = unionOf(u.Stored, spanOf(seg.Pointers))
 	}
-	file, live := c.e.diskSizes(key, seg)
+	file, live := diskSizes(c.e, key, seg)
 	u.Size += c.split.add(seg.Pointers, live)
 	if seg.File != 0 {
 		c.olds[oldFile{key: key, n: seg.File}] += live
@@ -169,7 +169,7 @@ func (c *usageCount) miss(key ChannelKey) {
 // the error of a file whose size it cannot read to the error handler.
 func (c *usageCount) addOldFiles() {
 	for f, live := range c.olds {
-		size, err := c.e.oldFileSize(f)
+		size, err := oldFileSize(c.e, f)
 		if err != nil {
 			c.e.errorHandler(err)
 			c.miss(f.key)
@@ -215,7 +215,7 @@ func unionOf(a, b telem.TimeRange) telem.TimeRange {
 // diskSizes returns the size of the file of seg, a segment of key, up to its committed
 // length, and the part of it that its samples use. For a segment in an old data file,
 // both leave out what other segments use of that file.
-func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.Size) {
+func diskSizes(e *engine, key ChannelKey, seg state.Segment) (file, live telem.Size) {
 	com := e.files.committed(key, seg)
 	file, live = telem.Size(com.FileOffset(com.Length)), seg.Pointers.Size()
 	switch {
@@ -231,7 +231,7 @@ func (e *engine) diskSizes(key ChannelKey, seg state.Segment) (file, live telem.
 }
 
 // oldFileSize returns the size of the old data file f.
-func (e *engine) oldFileSize(f oldFile) (telem.Size, error) {
+func oldFileSize(e *engine, f oldFile) (telem.Size, error) {
 	name := names.Data(f.key, 0, f.n)
 	info, err := e.files.data(f.n).Stat(name)
 	if err != nil {
@@ -339,7 +339,7 @@ func (db *DB) eachRecord(
 	unread func(key ChannelKey),
 ) error {
 	if len(keys) <= maxKeyReads {
-		return db.engine.readRecords(ctx, keys, f, unread)
+		return readRecords(ctx, db.engine, keys, f, unread)
 	}
 	select {
 	case db.scan <- struct{}{}:
@@ -358,8 +358,9 @@ func (db *DB) eachRecord(
 
 // readRecords is eachRecord for few keys. It reads only the chunks of parts that hold
 // their records.
-func (e *engine) readRecords(
+func readRecords(
 	ctx context.Context,
+	e *engine,
 	keys []ChannelKey,
 	f func(key ChannelKey, seg state.Segment),
 	unread func(key ChannelKey),

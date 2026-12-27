@@ -291,7 +291,7 @@ func (c *checker) fatal(err error) error {
 func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, error) {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	segs, found, err := c.e.reaching(t.key, t.first, t.last)
+	segs, found, err := segmentsReaching(c.e, t.key, t.first, t.last)
 	if err != nil || !found {
 		return state.Segment{}, err != nil, err
 	}
@@ -343,12 +343,13 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	return seg, true, nil
 }
 
-// reaching returns the segments of key that no part holds, and the live records of the
-// parts of key whose pointers reach the stamps from first to last, in rising order of
-// identity. It returns false when the state holds no key. Call it between a register
-// and its unregister, which keep the parts that it reads and the files of its segments.
-// It returns the errors of checkpoint.Cache.Reaching.
-func (e *engine) reaching(
+// segmentsReaching returns the segments of key that no part holds, and the live records
+// of the parts of key whose pointers reach the stamps from first to last, in rising
+// order of identity. It returns false when the state holds no key. Call it between a
+// register and its unregister, which keep the parts that it reads and the files of its
+// segments. It returns the errors of checkpoint.Cache.Reaching.
+func segmentsReaching(
+	e *engine,
 	key ChannelKey,
 	first, last telem.TimeStamp,
 ) ([]state.Segment, bool, error) {
@@ -385,7 +386,8 @@ func (e *engine) reaching(
 // key, or one with no sample left on clock, until a checkpoint marks its records dead.
 // Call it between a register and its unregister. It returns the errors of
 // checkpoint.Cache.Users.
-func (e *engine) usersOf(
+func usersOf(
+	e *engine,
 	snap *state.Snapshot,
 	clock ChannelKey,
 ) (set.Set[ChannelKey], error) {
@@ -556,7 +558,7 @@ func (c *checker) cutEntry(
 	// end.
 	count := c.e.register()
 	defer c.e.unregister(count)
-	users, err := c.e.usersOf(snap, clock)
+	users, err := usersOf(c.e, snap, clock)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -660,7 +662,7 @@ func (c *checker) tombstones(
 ) ([]*log.Tombstone, error) {
 	// The state can lack key here: a removal that checked the claims before the cut
 	// began can still log its Drop. Then key holds no sample.
-	segs, _, err := c.e.reaching(key, tr.Start, tr.End-1)
+	segs, _, err := segmentsReaching(c.e, key, tr.Start, tr.End-1)
 	if err != nil {
 		return nil, channel.Wrap(key, err)
 	}

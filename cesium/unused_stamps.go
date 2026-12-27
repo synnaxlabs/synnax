@@ -180,7 +180,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 		return nil, err
 	}
 	for clock, u := range uses {
-		u.unread = u.unread || len(u.stamps) > 0 && db.engine.mayUse(failed, clock, u)
+		u.unread = u.unread || len(u.stamps) > 0 && mayUse(db.engine, failed, clock, u)
 	}
 	return uses, nil
 }
@@ -188,7 +188,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 // mayUse reports whether one of parts, which failed a read, can hold a record on clock
 // of another key. The samples of such a record lie at the stamps of clock, which u
 // holds.
-func (e *engine) mayUse(parts []state.Part, clock ChannelKey, u *stampUse) bool {
+func mayUse(e *engine, parts []state.Part, clock ChannelKey, u *stampUse) bool {
 	first, last := telem.TimeStampMax, telem.TimeStampMin
 	for _, p := range u.stamps {
 		first, last = min(first, p.First), max(last, p.Last)
@@ -271,7 +271,8 @@ func (c *stampCopy) copy(ctx context.Context, runs []stampRun) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			s, err := c.db.engine.stampSeries(
+			s, err := stampSeries(
+				c.db.engine,
 				c.clock, r.alignment, min(r.samples, copyStamps), r.first,
 			)
 			if err != nil {

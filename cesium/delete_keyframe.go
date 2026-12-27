@@ -24,7 +24,8 @@ import (
 // beginDelete begins the delete of times from keys and clocks in the state. It ends the
 // times of a key early where keepKeyframes asks for it, and leaves out a key with
 // nothing left to delete. The caller holds a registered count, and ends the delete.
-func (e *engine) beginDelete(
+func beginDelete(
+	e *engine,
 	rd *segment.Reader,
 	keys, clocks []ChannelKey,
 	drops uint64,
@@ -36,7 +37,7 @@ func (e *engine) beginDelete(
 		if err != nil {
 			return nil, err
 		}
-		ends, err := e.keepKeyframes(rd, d)
+		ends, err := keepKeyframes(e, rd, d)
 		if err != nil {
 			return nil, errors.Join(err, d.Release())
 		}
@@ -73,7 +74,8 @@ type earlyEnd struct {
 
 // keepKeyframes returns an earlier end for each time of a key of d that would take the
 // keyframe of a sample that d leaves.
-func (e *engine) keepKeyframes(
+func keepKeyframes(
+	e *engine,
 	rd *segment.Reader,
 	d *state.Delete,
 ) ([]earlyEnd, error) {
@@ -88,7 +90,7 @@ func (e *engine) keepKeyframes(
 		if buf == nil {
 			buf = make([]byte, segment.BlockSize)
 		}
-		stamp, ok, err := e.keyframeEnd(rd, buf, ends, d.Times(ends.Key))
+		stamp, ok, err := keyframeEnd(e, rd, buf, ends, d.Times(ends.Key))
 		if err != nil {
 			return nil, channel.Wrap(ends.Key, err)
 		}
@@ -105,7 +107,8 @@ func (e *engine) keepKeyframes(
 // returns false when that sample is a keyframe, when no keyframe leads to it without a
 // gap, and when it lies in one of times, the times of the delete. buf is scratch space
 // of a block.
-func (e *engine) keyframeEnd(
+func keyframeEnd(
+	e *engine,
 	rd *segment.Reader,
 	buf []byte,
 	ends state.Ends,
@@ -115,7 +118,7 @@ func (e *engine) keyframeEnd(
 	after := next.Pointer.First
 	var stamps *stampReader
 	if after < ends.TimeRange.End {
-		stamps = e.openStamps(rd, next.Segment.Clock, next)
+		stamps = openStamps(e, rd, next.Segment.Clock, next)
 		defer func() { err = errors.Join(err, stamps.close()) }()
 		if k, after, err = stamps.search(ends.TimeRange.End, false); err != nil {
 			return 0, false, err

@@ -88,7 +88,8 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 		var stamps telem.Series
 		if ok {
 			end := r.Pointer.Alignment.AddSamples(r.Pointer.Samples)
-			stamps, err = p.e.stampSeries(
+			stamps, err = stampSeries(
+				p.e,
 				p.clock,
 				p.next,
 				min(n, uint32(end-p.next)),
@@ -129,7 +130,7 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 // findStart sets next to the visible stamp of the clock that equals start. It returns
 // an error that wraps index.ErrDiscontinuous when there is none.
 func (p *placer) findStart() error {
-	a, found, err := p.e.stampAt(p.clock, p.start)
+	a, found, err := stampAt(p.e, p.clock, p.start)
 	if err != nil {
 		return err
 	}
@@ -213,7 +214,7 @@ func (p *placer) match(
 				found bool
 				err   error
 			)
-			if next, found, err = p.e.stampAt(clock, at); err != nil {
+			if next, found, err = stampAt(p.e, clock, at); err != nil {
 				return pieces, i, err
 			}
 			if !found || !holds(ptr, next) {
@@ -221,7 +222,8 @@ func (p *placer) match(
 			}
 			from = at
 		}
-		stamps, err := p.e.stampSeries(
+		stamps, err := stampSeries(
+			p.e,
 			clock,
 			next,
 			uint32(min(size, int(end-next))),
@@ -338,7 +340,8 @@ func (p *placer) noSample(times telem.Series, i int) error {
 
 // stampAt returns the alignment of the first visible stamp of clock that equals at, and
 // true, or false when there is none.
-func (e *engine) stampAt(
+func stampAt(
+	e *engine,
 	clock ChannelKey,
 	at telem.TimeStamp,
 ) (telem.Alignment, bool, error) {
@@ -346,7 +349,7 @@ func (e *engine) stampAt(
 	if err != nil || !ok || r.Pointer.First > at {
 		return 0, false, err
 	}
-	k, stamp, err := e.searchStamps(clock, r, at)
+	k, stamp, err := searchStamps(e, clock, r, at)
 	if err != nil || stamp != at {
 		return 0, false, err
 	}
@@ -355,7 +358,8 @@ func (e *engine) stampAt(
 
 // clockOfSample returns the clock of the visible sample of source stamped at, and true,
 // or false when there is none.
-func (e *engine) clockOfSample(
+func clockOfSample(
+	e *engine,
 	source ChannelKey,
 	at telem.TimeStamp,
 ) (ChannelKey, bool, error) {
@@ -363,20 +367,21 @@ func (e *engine) clockOfSample(
 	if err != nil || !ok || r.Pointer.First > at {
 		return 0, false, err
 	}
-	a, found, err := e.stampAt(r.Segment.Clock, at)
+	a, found, err := stampAt(e, r.Segment.Clock, at)
 	return r.Segment.Clock, found && holds(r.Pointer, a), err
 }
 
 // searchStamps returns the index in ref's pointer of the first stamp of clock at or
 // after at, and that stamp.
-func (e *engine) searchStamps(
+func searchStamps(
+	e *engine,
 	clock ChannelKey,
 	ref state.Ref,
 	at telem.TimeStamp,
 ) (int, telem.TimeStamp, error) {
 	rd := e.files.reader()
 	defer e.files.giveReader(rd)
-	sr := e.openStamps(rd, clock, &state.Edge{Ref: ref, Stamps: []state.Ref{ref}})
+	sr := openStamps(e, rd, clock, &state.Edge{Ref: ref, Stamps: []state.Ref{ref}})
 	k, stamp, err := sr.search(at, false)
 	return k, stamp, errors.Join(err, sr.close())
 }
@@ -385,14 +390,15 @@ func (e *engine) searchStamps(
 // a whose stamps the visible pointers hold, as a series at a. Their stamps lie at or
 // after from. It reads them in one read for each stored pointer. The series is empty
 // when no sample has a stamp.
-func (e *engine) stampSeries(
+func stampSeries(
+	e *engine,
 	clock ChannelKey,
 	a telem.Alignment,
 	n uint32,
 	from telem.TimeStamp,
 ) (telem.Series, error) {
 	s := telem.Series{DataType: telem.TimestampT, Alignment: a, Clock: clock}
-	edge, err := e.stampEdge(clock, a, n, from)
+	edge, err := stampEdge(e, clock, a, n, from)
 	if err != nil {
 		return telem.Series{}, err
 	}
@@ -402,7 +408,7 @@ func (e *engine) stampSeries(
 	s.Data = make([]byte, int(edge.Pointer.Samples)*stampSize)
 	rd := e.files.reader()
 	defer e.files.giveReader(rd)
-	sr := e.openStamps(rd, clock, edge)
+	sr := openStamps(e, rd, clock, edge)
 	if err = errors.Join(sr.read(s.Data), sr.close()); err != nil {
 		return telem.Series{}, err
 	}
@@ -415,7 +421,8 @@ func (e *engine) stampSeries(
 // stampEdge returns the edge of the stamped prefix of the n samples from alignment a:
 // its pointer holds the k samples whose stamps of clock the visible pointers hold, and
 // its stamps those pointers. Their stamps lie at or after from.
-func (e *engine) stampEdge(
+func stampEdge(
+	e *engine,
 	clock ChannelKey,
 	a telem.Alignment,
 	n uint32,
@@ -590,7 +597,7 @@ func (w *logWriter) checkStamps() error {
 			continue
 		}
 		for rest := ready; len(rest) > 0; {
-			n, err := w.e.checkRanges(w.clock, rest)
+			n, err := checkRanges(w.e, w.clock, rest)
 			if err != nil {
 				return channel.Wrap(lk.ch.Key, err)
 			}
@@ -610,7 +617,7 @@ func (r keyRange) sameSamples(o keyRange) bool {
 // checkRanges checks that clock stores the first and the last stamp of the first ranges
 // at their alignments, and returns the number of ranges that it checked, at least one.
 // It reads the ranges of one stretch through one reader, up to a hole in the clock.
-func (e *engine) checkRanges(clock ChannelKey, ranges []keyRange) (int, error) {
+func checkRanges(e *engine, clock ChannelKey, ranges []keyRange) (int, error) {
 	from := ranges[0].alignment
 	n, end := 0, from
 	for n < len(ranges) && ranges[n].alignment >= end &&
@@ -618,13 +625,13 @@ func (e *engine) checkRanges(clock ChannelKey, ranges []keyRange) (int, error) {
 		end = ranges[n].alignment.AddSamples(ranges[n].samples)
 		n++
 	}
-	edge, err := e.stampEdge(clock, from, uint32(end-from), ranges[0].first)
+	edge, err := stampEdge(e, clock, from, uint32(end-from), ranges[0].first)
 	if err != nil {
 		return 0, err
 	}
 	rd := e.files.reader()
 	defer e.files.giveReader(rd)
-	sr := e.openStamps(rd, clock, edge)
+	sr := openStamps(e, rd, clock, edge)
 	for i, r := range ranges[:n] {
 		at := int(r.alignment - from)
 		if at+int(r.samples) > int(edge.Pointer.Samples) {
