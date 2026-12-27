@@ -216,7 +216,9 @@ var _ = Describe("Open", func() {
 				)
 
 				// change breaks the metadata of a root of two channels, and returns the
-				// keys that load and those that Open skips.
+				// keys that load and those that Open skips. The spec checks no key that
+				// is
+				// in neither.
 				DescribeTable(
 					"Should skip and report each channel whose metadata does not fit, load "+
 						"the rest, and delete nothing",
@@ -232,10 +234,6 @@ var _ = Describe("Open", func() {
 						idx, data := writeOldIndexed(s)
 						loaded, skipped := change(s, idx, data)
 						db, errs := openReporting(ctx, s)
-						stop := StartRun(db.Run)
-						for _, key := range loaded {
-							Expect(openOwn(ctx, db, key)).To(Succeed())
-						}
 						reports := make([]error, len(skipped))
 						expected := make([]types.GomegaMatcher, len(skipped))
 						for i, key := range skipped {
@@ -249,6 +247,10 @@ var _ = Describe("Open", func() {
 							)
 						}
 						Expect(reports).To(ConsistOf(expected))
+						stop := StartRun(db.Run)
+						for _, key := range loaded {
+							Expect(openOwn(ctx, db, key)).To(Succeed())
+						}
 						Expect(errs).ToNot(Receive())
 						stop()
 						Expect(db.Close(ctx)).To(Succeed())
@@ -258,7 +260,7 @@ var _ = Describe("Open", func() {
 					},
 					Entry("a channel whose index is a data channel", func(
 						s fs.FS, idx, data cesium.ChannelKey,
-					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+					) (loaded, skipped []cesium.ChannelKey) {
 						next := GenerateChannelKey()
 						Expect(oldlayout.Write(s, oldlayout.Key{
 							Channel: oldlayout.Channel{
@@ -273,20 +275,20 @@ var _ = Describe("Open", func() {
 					}),
 					Entry("a data channel whose index is skipped", func(
 						s fs.FS, idx, data cesium.ChannelKey,
-					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+					) (loaded, skipped []cesium.ChannelKey) {
 						dir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
 						Expect(dir.Remove("meta.json")).To(Succeed())
 						return nil, []cesium.ChannelKey{idx, data}
 					}),
 					Entry("a data channel that is its own index", func(
 						s fs.FS, idx, data cesium.ChannelKey,
-					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, data, map[string]any{"index": data})
 						return []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
 					}),
 					Entry("an index whose directory names its data channel", func(
 						s fs.FS, idx, data cesium.ChannelKey,
-					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"key":       data,
 							"is_index":  false,
@@ -297,7 +299,7 @@ var _ = Describe("Open", func() {
 					}),
 					Entry("a data channel whose index is virtual", func(
 						s fs.FS, idx, data cesium.ChannelKey,
-					) ([]cesium.ChannelKey, []cesium.ChannelKey) {
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"virtual":   true,
 							"is_index":  false,
