@@ -146,6 +146,7 @@ Server struct {
         @validate min 1
     }
     reads            map<string, ReadChannels> = {} {
+        @go imex omit
         @cpp omit
         @doc value        """
             holds the channels that deploying read tasks made for each message, keyed by
@@ -157,6 +158,7 @@ Server struct {
         @ts preserve_keys
     }
     writes           map<string, WriteChannel> = {} {
+        @go imex omit
         @cpp omit
         @doc value        """
             holds the command channel that deploying write tasks made for each bound

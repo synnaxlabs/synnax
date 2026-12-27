@@ -78,6 +78,7 @@ Socket struct {
         """
     }
     reads   map<string, ReadChannels> = {} {
+        @go imex omit
         @doc value """
             holds the channels that deploying read tasks made for each message, keyed by
             the key of the read entry and the key of the message joined as
@@ -85,6 +86,7 @@ Socket struct {
         """
     }
     writes  map<string, WriteChannel> = {} {
+        @go imex omit
         @doc value """
             holds the command channel that deploying write tasks made for each bound
             field, keyed by the key of the write target and the key of the field joined

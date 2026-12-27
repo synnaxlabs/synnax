@@ -241,12 +241,15 @@ Broker struct {
         @doc value "configures how the Core takes part in a Sparkplug B system."
     }
     reads         Read[] = [] {
+        @go imex omit
         @doc value "bind the values that read tasks receive to channels."
     }
     writes        Write[] = [] {
+        @go imex omit
         @doc value "bind the channels whose commands write tasks publish."
     }
     edge_commands EdgeCommand[] = [] {
+        @go imex omit
         @doc value "bind the tags that the Core publishes as an edge node to channels."
     }
     status        Status?        {
