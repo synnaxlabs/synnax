@@ -30,7 +30,7 @@ type checkpoint struct {
 	idle telem.TimeStamp
 	// always reports the checkpoint though nothing changed.
 	always bool
-	// filled holds, by the ID of each fill, the time before which all of it is sent.
+	// filled holds, by the key of each fill, the time before which all of it is sent.
 	filled map[uint64]telem.TimeStamp
 }
 
@@ -227,7 +227,7 @@ func (r *reader) catchUp(ctx context.Context) error {
 	// Only now is every sample ahead of the positions sent. Until then, a failed
 	// attempt must find the fills again.
 	for _, t := range ahead {
-		r.filled[t.ID] = t.TimeRange.End
+		r.filled[t.Key] = t.TimeRange.End
 	}
 	return nil
 }
