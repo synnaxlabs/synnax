@@ -29,6 +29,7 @@ import (
 )
 
 var _ = Describe("Wiring", func() {
+	speed := uuid.MustParse("0198a1b2-0000-4000-8000-000000000001")
 	unit := http.QueryParam{Parameter: "unit", Value: "°C"}
 	site := http.QueryParam{Parameter: "site", Value: "a&b"}
 
@@ -51,8 +52,10 @@ var _ = Describe("Wiring", func() {
 	Describe("WritePlace", func() {
 		It("Should name the field and the whole request", func() {
 			Expect(server.WritePlace(
-				http.MethodPost, "setpoint", []http.QueryParam{unit}, "speed",
-			)).To(Equal("field speed of POST /setpoint?unit=%C2%B0C"))
+				http.MethodPost, "setpoint", []http.QueryParam{unit}, speed,
+			)).To(Equal(
+				"field " + speed.String() + " of POST /setpoint?unit=%C2%B0C",
+			))
 		})
 	})
 
@@ -114,15 +117,17 @@ var _ = Describe("Wiring", func() {
 					{
 						Key:     "speed",
 						Request: request,
-						Field:   new("speed"),
+						Field:   &speed,
 						Channel: chs[2].Key(),
 					},
 				}
 				return svc.NewWriter(tx).Create(ctx, &s)
 			})).To(Succeed())
 			Expect(svc.Places(ctx, env.Node.DB, s.Key)).To(Equal(wiring.Places{
-				`"/temp" in GET /fridge`:        []channel.Key{chs[0].Key()},
-				"field speed of POST /setpoint": []channel.Key{chs[2].Key()},
+				`"/temp" in GET /fridge`: []channel.Key{chs[0].Key()},
+				"field " + speed.String() + " of POST /setpoint": []channel.Key{
+					chs[2].Key(),
+				},
 			}))
 		})
 
