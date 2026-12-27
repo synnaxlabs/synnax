@@ -831,6 +831,24 @@ describe("Plot", () => {
           .toBe(count);
       });
 
+      it("should give the samples of a block before the newest one to history", async () => {
+        const core = createCore({
+          now: end.add(TimeSpan.milliseconds(500)),
+          derived: true,
+        });
+        const { key } = core.calculated!;
+        await using h = createPlot(core);
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await expect.poll(() => drawn(points).length, POLL).toBeGreaterThanOrEqual(149);
+        const count = drawn(points).length;
+        core.rewrite(key, trusted, 1000);
+        await streamPast(core, end);
+        await expect
+          .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      });
+
       it("should give its samples to history when it lands after the stream left the block", async () => {
         const core = createCore({ now: NOW, derived: true });
         const { key } = core.calculated!;
