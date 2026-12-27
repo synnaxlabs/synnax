@@ -18,12 +18,12 @@ Then a read task can use it to turn each message into samples on channels.
 
 ## When to create an ICD
 
-| When                                                    | Do this                                                                                                                                                                                                      |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| You add data to an MQTT read task in the Console        | Nothing. A topic reads a message of the task that its values fit. For each other topic, the Console creates a message in an ICD named after the broker, and [words](#give-a-field-words) for labeled fields. |
-| You add data to a Kafka read task in the Console        | Nothing. The Console creates an ICD named after the device, and [words](#give-a-field-words) for labeled fields.                                                                                             |
-| You have a DBC or XTCE file, or a spreadsheet of fields | [Import](/reference/hardware/icds/import) it into an ICD.                                                                                                                                                    |
-| A script configures the task                            | Create the ICD in the script, before it configures the task.                                                                                                                                                 |
+| When                                                    | Do this                                                                                                                                                                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| You add data to an MQTT read task in the Console        | Nothing. A topic reads a message of an ICD of the task when its values fit. For each other topic, the Console creates a message in an ICD named after the broker, and [words](#give-a-field-words) for labeled fields. |
+| You add data to a Kafka read task in the Console        | Nothing. The Console creates an ICD named after the device, and [words](#give-a-field-words) for labeled fields.                                                                                                       |
+| You have a DBC or XTCE file, or a spreadsheet of fields | [Import](/reference/hardware/icds/import) it into an ICD.                                                                                                                                                              |
+| A script configures the task                            | Create the ICD in the script, before it configures the task.                                                                                                                                                           |
 
 <Divider.Divider x />
 
