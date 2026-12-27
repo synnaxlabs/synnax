@@ -98,12 +98,16 @@ const expectTimed = (key: channel.Key, { series, time }: framer.Snapshot): void 
   series.series.forEach((s, i) => expectPair(key, s, time!.series[i]));
 };
 
-// Returns the largest span inside the snapshot that no series draws.
-const largestGap = (points: cachePlot.Plot): bigint => {
-  const sorted = points
+// Returns the time ranges of the series that the plot draws, oldest first.
+const drawnRanges = (points: cachePlot.Plot): TimeRange[] =>
+  points
     .value()
     .series.series.map((s) => s.timeRange)
     .sort((a, b) => TimeRange.sort(a, b));
+
+// Returns the largest span inside the snapshot that no series draws.
+const largestGap = (points: cachePlot.Plot): bigint => {
+  const sorted = drawnRanges(points);
   let end = sorted[0].end.valueOf();
   let gap = 0n;
   for (const tr of sorted.slice(1)) {
@@ -668,10 +672,7 @@ describe("Plot", () => {
       await expect
         .poll(() => points.value().series.bounds.upper, POLL)
         .toBeGreaterThan(Number(ended.end.valueOf()));
-      const ranges = points
-        .value()
-        .series.series.map((s) => s.timeRange)
-        .sort((a, b) => TimeRange.sort(a, b));
+      const ranges = drawnRanges(points);
       ranges
         .slice(1)
         .forEach((tr, i) => expect(tr.overlapsWith(ranges[i])).toBe(false));
@@ -1165,21 +1166,17 @@ describe("Plot", () => {
 
     it("should draw held tiles while a view zooms in twice", async () => {
       const core = createCore();
-      let gate = Promise.resolve();
-      const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
-      await using h = createPlot(core, { onRead: async () => await gate });
+      await using h = createPlot(core);
       const view = minutes(2, 4);
       const points = h.subscribe(core.index.key, HOME, { ...TILED, view });
       await loads(points);
-      gate = stalled;
+      // No read lands inside the loop, as it never waits.
       for (const zoomed of [minutes(2.5, 3), minutes(2.6, 2.7)]) {
         points.update(HOME, { ...TILED, view: zoomed });
         const { lower, upper } = points.value().series.bounds;
         expect(lower).toBeLessThanOrEqual(Number(zoomed.start.valueOf()));
         expect(upper).toBeGreaterThanOrEqual(Number(zoomed.end.valueOf()));
       }
-      release();
-      await loads(points);
     });
 
     it("should draw a view that reaches past a static window", async () => {
