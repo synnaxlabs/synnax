@@ -96,7 +96,7 @@ func (l *logs) dropDeleted(_ context.Context, changes gorp.TxReader[Key, *Rack])
 // because a rack can send any text.
 func cleanLogEntry(entry installation.LogEntry) installation.LogEntry {
 	entry.Logger = cleanLogText(entry.Logger)
-	entry.Message = cleanLogText(entry.Message)
+	entry.Message = cleanLogMessage(entry.Message)
 	if entry.Error != nil {
 		entry.Error = new(cleanLogText(*entry.Error))
 	}
@@ -107,11 +107,25 @@ func cleanLogEntry(entry installation.LogEntry) installation.LogEntry {
 }
 
 func cleanLogText(text string) string {
-	if len(text) > maxLogTextSize {
-		// The cut can split a character.
-		text = strings.ToValidUTF8(text[:maxLogTextSize], "") + "..."
+	return installation.Printable(cutLogText(text))
+}
+
+// cleanLogMessage keeps the line breaks of text, as the Driver prints its configuration
+// on several lines.
+func cleanLogMessage(text string) string {
+	lines := strings.Split(cutLogText(text), "\n")
+	for i, line := range lines {
+		lines[i] = installation.Printable(line)
 	}
-	return installation.Printable(text)
+	return strings.Join(lines, "\n")
+}
+
+func cutLogText(text string) string {
+	if len(text) <= maxLogTextSize {
+		return text
+	}
+	// The cut can split a character.
+	return strings.ToValidUTF8(text[:maxLogTextSize], "") + "..."
 }
 
 func logEntrySize(entry installation.LogEntry) int {
@@ -127,7 +141,8 @@ func logEntrySize(entry installation.LogEntry) int {
 
 // AppendLog adds entries, oldest first, to the end of the log of the rack with key. The
 // service keeps only the newest 256 KB of the log, in memory, until the rack is deleted
-// or the Core stops. Each text becomes one line of at most 8 KB.
+// or the Core stops. Each text holds at most 8 KB, and only a message keeps its line
+// breaks.
 func (s *Service) AppendLog(key Key, entries ...installation.LogEntry) {
 	s.logs.append(key, entries)
 }

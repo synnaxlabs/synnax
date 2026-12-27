@@ -13,6 +13,7 @@ import type { rack, Synnax as Client } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
+import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack } from "@synnaxlabs/pluto";
@@ -71,9 +72,11 @@ const Log = ({ rackKey }: Modals.ContentProps<LogModalParams, void>): ReactEleme
         />
       </Modal.Body>
       <Modal.Footer>
-        <Button.Copy variant="outlined" text={getCopyText}>
-          Copy logs
-        </Button.Copy>
+        <Nav.Bar.End>
+          <Button.Copy variant="outlined" text={getCopyText}>
+            Copy logs
+          </Button.Copy>
+        </Nav.Bar.End>
       </Modal.Footer>
     </Modal.Frame>
   );

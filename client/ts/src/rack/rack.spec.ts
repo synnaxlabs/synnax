@@ -11,6 +11,7 @@ import { id, sleep, TimeStamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
+import type { installation } from "@/installation";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { status } from "@/status";
@@ -22,6 +23,7 @@ import {
   holdResponses,
   RECONCILE_RETRY,
   waitForStreamLive,
+  writeDriverLog,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -344,6 +346,35 @@ describe("Rack", () => {
       expect(retrieved.version).toBe("0.61.3");
     });
   });
+  describe("retrieveLog", () => {
+    it("should return the entries that the Driver wrote, oldest first", async () => {
+      const { key } = await client.racks.create({ name: "log" });
+      const entries: installation.LogEntry[] = [
+        { time: TimeStamp.seconds(1), level: "info", logger: "", message: "a:\n  b" },
+        { time: TimeStamp.seconds(2), level: "warn", logger: "ni", message: "slow" },
+      ];
+      await writeDriverLog(client, key, entries);
+      expect(await client.racks.retrieveLog(key)).toEqual(entries);
+    });
+
+    it("should throw a not found error for a rack that does not exist", async () => {
+      const { key } = await client.racks.create({ name: "log" });
+      await client.racks.delete(key);
+      await expect(client.racks.retrieveLog(key)).rejects.toSatisfy(
+        NotFoundError.matches,
+      );
+    });
+
+    it("should throw a validation error for an embedded rack", async () => {
+      const [{ key }] = await client.racks.retrieve({
+        where: { embedded: { eq: true } },
+      });
+      await expect(client.racks.retrieveLog(key)).rejects.toSatisfy(
+        ValidationError.matches,
+      );
+    });
+  });
+
   describe("tasks", () => {
     it("should list the tasks on a rack", async () => {
       const r = await client.racks.create({ name: "test" });

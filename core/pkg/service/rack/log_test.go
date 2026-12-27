@@ -68,7 +68,12 @@ var _ = Describe("Log", func() {
 		Expect(entries[0].Time).To(Equal(telem.TimeStamp(1000 - len(entries))))
 	})
 
-	It("Should make each text one line with no color codes", func() {
+	It("Should keep the line breaks of a message, and no color codes", func() {
+		svc.AppendLog(5, entry(1, "config:\n  \x1b[31mport\x1b[0m: 1\n  host: a"))
+		Expect(svc.Log(5)[0].Message).To(Equal("config:\n  port: 1\n  host: a"))
+	})
+
+	It("Should make every other text one line with no color codes", func() {
 		svc.AppendLog(5, installation.LogEntry{
 			Level:   installation.LogLevelError,
 			Logger:  "a\nb",

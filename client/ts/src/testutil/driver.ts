@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { binary, TimeStamp } from "@synnaxlabs/x";
+import { binary, TimeStamp, url } from "@synnaxlabs/x";
+import { z } from "zod";
 
+import { auth } from "@/auth";
 import type Synnax from "@/client";
-import type { rack } from "@/rack";
+import { installation } from "@/installation";
+import { rack } from "@/rack";
 import type { status } from "@/status";
 import { task } from "@/task";
+import { testCoreAddress } from "@/testutil/address";
+import { Transport } from "@/transport";
 
 /** The status that a stand-in Driver answers a command with. */
 export interface DriverReply {
@@ -80,4 +85,25 @@ export const createScanDriver = async (
   };
   const answered = answer().finally(() => streamer.close());
   return { answered };
+};
+
+const writeLogReqZ = z.object({ entries: installation.logEntryZ.array() });
+
+/**
+ * Writes entries to the log of the rack with the key, logged in as that rack with an
+ * API key of its own, as its Driver does.
+ */
+export const writeDriverLog = async (
+  client: Synnax,
+  key: rack.Key,
+  entries: installation.LogEntry[],
+): Promise<void> => {
+  const { token } = await client.apiKeys.create({
+    name: "log",
+    subject: rack.resourceID(key),
+  });
+  const { host, port } = testCoreAddress();
+  const transport = new Transport({ url: new url.URL({ host, port }), insecure: true });
+  transport.use(new auth.Client(transport.unary, { apiKey: token }).middleware());
+  await transport.unary.send("/rack/log/write", { entries }, writeLogReqZ, z.unknown());
 };

@@ -9,6 +9,7 @@
 
 import {
   arc,
+  connection,
   ethercat,
   group,
   logix,
@@ -23,12 +24,22 @@ import {
   task,
   udp,
 } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  RoleClients,
+  writeDriverLog,
+} from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { binary, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  type RenderOptions,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/feature/group";
@@ -58,6 +69,9 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 const Item = Rack.TREE_ITEMS.rack;
+
+/** Longer than the wait between two reads of the log, in milliseconds. */
+const READ_AGAIN = 6_000;
 
 const createRack = async () => await client.racks.create({ name: uniqueName("rack") });
 
@@ -100,10 +114,12 @@ const renderMenu = async (
   racks: { key: number; name: string }[],
   as: Client = client,
   onCaughtError?: RenderOptions["onCaughtError"],
+  connectionStatus?: connection.Status,
 ) => {
   assertDefined(Item.ContextMenu);
   return await renderTreeContextMenu(Item.ContextMenu, {
     client: as,
+    status: connectionStatus,
     resources: racks.map((r) => rackResource(r.key, r.name)),
     onCaughtError,
   });
@@ -459,8 +475,19 @@ describe("copy properties", () => {
 });
 
 describe("rack log", () => {
+  const LINE = {
+    time: new TimeStamp(1_790_014_509_000_000_000n),
+    level: "warn",
+    logger: "ethercat",
+    message: "slow bus",
+  } as const;
+
   const openLog = async (r: rack.Rack): Promise<HTMLElement> => {
-    await renderMenu([r]);
+    await renderMenu([r], client, undefined, {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      message: "Connected",
+    });
     fireEvent.click(await screen.findByText("Show log"));
     return await screen.findByRole("dialog");
   };
@@ -468,7 +495,7 @@ describe("rack log", () => {
   it("should say that a Driver has sent no lines yet", async () => {
     const r = await createRack();
     const dialog = await openLog(r);
-    expect(dialog.textContent).toContain(r.name);
+    await waitFor(() => expect(dialog.textContent).toContain(r.name));
     expect(
       await screen.findByText(
         "The Driver has sent no log lines since the Core started. " +
@@ -480,19 +507,10 @@ describe("rack log", () => {
   it("should show the lines of the Driver, and copy them with a header", async () => {
     const writeText = stubClipboardWriteText();
     const r = await createRack();
-    const spy = vi.spyOn(client.racks, "retrieveLog").mockResolvedValue([
-      {
-        time: new TimeStamp(1_790_014_509_000_000_000n),
-        level: "warn",
-        logger: "ethercat",
-        message: "slow bus",
-      },
-    ]);
-    onTestFinished(() => spy.mockRestore());
+    await writeDriverLog(client, r.key, [LINE]);
     await openLog(r);
     const log = await screen.findByLabelText("Log");
     await waitFor(() => expect(log.textContent).toContain("WARN ethercat slow bus"));
-    expect(spy).toHaveBeenCalledWith(r.key);
     fireEvent.click(findModalButton("Copy logs"));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     expect(writeText.mock.calls[0][0]).toMatch(
@@ -503,15 +521,26 @@ describe("rack log", () => {
     );
   });
 
-  it("should say why it cannot read the log", async () => {
+  it("should keep the lines when it cannot read the log again, and say why", async () => {
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const r = await createRack();
-    const spy = vi
-      .spyOn(client.racks, "retrieveLog")
-      .mockRejectedValue(new Error("no answer"));
-    onTestFinished(() => spy.mockRestore());
+    await writeDriverLog(client, r.key, [LINE]);
     await openLog(r);
+    const log = await screen.findByLabelText("Log");
+    await waitFor(() => expect(log.textContent).toContain("slow bus"));
+    await client.racks.delete(r.key);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_AGAIN);
+    });
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
-    expect(screen.getByText("no answer")).toBeTruthy();
+    expect(log.textContent).toContain("slow bus");
   });
 
   it("should offer no log for the embedded Driver", async () => {
