@@ -285,9 +285,9 @@ type Unmatched struct {
 // CreateProject makes a new project from files in tx. A global record of files that
 // this Core has at the same path is not made again. Any other becomes a record of the
 // new project. CreateProject returns a validation error that lists every channel path
-// that matches no channel. A link to a record that no copy brings, such as a device, a
-// secret, or a record of another project, stays empty when this Core has no such
-// record, and the Copy lists it. A tab of a panel with such a link is left out.
+// that matches no channel. A link to a record that no copy brings, such as a device or
+// a secret, stays empty when this Core has no such record, and the Copy lists it. A tab
+// of a panel with such a link is left out.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
