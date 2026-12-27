@@ -239,9 +239,8 @@ func (r *records) inTree(t resource.Type) bool {
 }
 
 // nameAnywhere returns the name of the record id: its path when that names it alone in
-// a
-// file of the project, else its project and path. It returns the zero Name when neither
-// names the record alone.
+// a file of the project, else its project and path. It returns the zero Name when
+// neither names the record alone.
 func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if !r.inTree(id.Type) {
 		return imex.Name{}, nil
