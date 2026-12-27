@@ -32,6 +32,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -130,6 +131,7 @@ var _ = Describe("Service", func() {
 		svc = MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -438,6 +440,9 @@ var _ = Describe("Service", func() {
 				Status: MustOpen(
 					status.OpenService(ctx, status.ServiceConfig{DB: stored}),
 				),
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: stored}),
+				),
 			}))
 			data := MustSucceed(migrated.Read.Read(ctx, stored, key))
 			chs, ok := data["channels"].([]any)
@@ -608,6 +613,9 @@ var _ = Describe("Service", func() {
 					modbus.OpenService(ctx, modbus.ServiceConfig{
 						DB:     stored.DB,
 						Status: statusSvc,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: stored.DB}),
+						),
 					}),
 				)
 				data := MustSucceed(opened.Read.Read(ctx, stored.DB, key))
@@ -839,6 +847,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 		svc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		return bustestutil.Devices{
 			Services: bustestutil.Services{

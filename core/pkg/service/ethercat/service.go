@@ -59,10 +59,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *device.Service
-	// Channel gives the name of a channel to the record of a scale that a config held
-	// for it.
+	// Channel names the record of each scale that an old config held for a channel. A
+	// record takes the name of its task when Channel is nil.
 	//
-	// [REQUIRED]
+	// [REQUIRED when Legacy is set]
 	Channel *channel.Service
 	// Scale stores the scales that read channels use.
 	//
@@ -90,7 +90,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
-	v.NotNil("channel", c.Channel)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
 	v.NotNil("scale", c.Scale)
 	return v.Error()
 }

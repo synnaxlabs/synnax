@@ -32,6 +32,7 @@ import (
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -133,6 +134,7 @@ var _ = Describe("Cutover", func() {
 			Status:  stat,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 	}
 
@@ -385,6 +387,9 @@ var _ = Describe("Cutover", func() {
 			Legacy:          devices,
 			Channel:         channels,
 			Instrumentation: ins,
+			Scale: MustOpen(
+				scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}),
+			),
 		}))
 	}
 
@@ -841,6 +846,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 		existing := device.Device{
 			Rack:       rackKey,
@@ -868,6 +874,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 		existing := device.Device{
 			Rack:       rackKey,

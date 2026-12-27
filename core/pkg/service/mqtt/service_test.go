@@ -34,6 +34,7 @@ import (
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -79,6 +80,7 @@ var _ = Describe("Service", func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{

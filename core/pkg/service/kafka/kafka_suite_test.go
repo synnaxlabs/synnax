@@ -49,6 +49,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -205,6 +206,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,

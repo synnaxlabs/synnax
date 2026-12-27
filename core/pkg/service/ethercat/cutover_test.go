@@ -29,6 +29,7 @@ import (
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -85,9 +86,11 @@ var _ = Describe("Cutover", func() {
 	open := func(ctx SpecContext) *ethercat.Service {
 		GinkgoHelper()
 		return MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-			DB:     cdb,
-			Status: statuses,
-			Legacy: devices,
+			DB:      cdb,
+			Status:  statuses,
+			Legacy:  devices,
+			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 		}))
 	}
 
@@ -236,6 +239,10 @@ var _ = Describe("Cutover", func() {
 				DB:              cdb,
 				Status:          statuses,
 				Legacy:          devices,
+				Channel:         channels,
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}),
+				),
 			}))
 			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
 			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
@@ -722,6 +729,10 @@ var _ = Describe("Cutover", func() {
 					DB:              cdb,
 					Status:          statuses,
 					Legacy:          devices,
+					Channel:         channels,
+					Scale: MustOpen(
+						scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}),
+					),
 				}))
 				s := slaveOf(ctx, svc, d)
 				Expect(s.ReadBindings).To(HaveLen(1))

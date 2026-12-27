@@ -16,6 +16,7 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -47,6 +48,7 @@ var _ = It("Check: the move drops an OPC UA device whose rack is gone", func(
 		Certificate: e.certs,
 		Legacy:      e.devices,
 		Channel:     e.channels,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: e.db})),
 	}))
 	Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())

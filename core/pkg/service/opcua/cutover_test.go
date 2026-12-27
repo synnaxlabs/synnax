@@ -36,6 +36,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -53,7 +54,7 @@ var _ = Describe("Cutover", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = openEnv(ctx) })
 
-	serviceConfig := func() opcua.ServiceConfig {
+	serviceConfig := func(ctx SpecContext) opcua.ServiceConfig {
 		return opcua.ServiceConfig{
 			DB:          e.db,
 			Status:      e.statuses,
@@ -61,13 +62,16 @@ var _ = Describe("Cutover", func() {
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
+			Scale: MustOpen(
+				scale.OpenService(ctx, scale.ServiceConfig{DB: e.db}),
+			),
 		}
 	}
 
 	allowAll := func(access.Action, resource.ID) bool { return true }
 	open := func(ctx SpecContext) *opcua.Service {
 		GinkgoHelper()
-		return MustOpen(opcua.OpenService(ctx, serviceConfig()))
+		return MustOpen(opcua.OpenService(ctx, serviceConfig(ctx)))
 	}
 
 	move := func(ctx SpecContext, conn map[string]any) server.Server {
@@ -963,7 +967,7 @@ var _ = Describe("Cutover", func() {
 		migrate := func(ctx SpecContext, entries []entry) opcua.ReadConfig {
 			GinkgoHelper()
 			key := store(ctx, entries)
-			svc := MustSucceed(opcua.OpenService(ctx, serviceConfig()))
+			svc := MustSucceed(opcua.OpenService(ctx, serviceConfig(ctx)))
 			Expect(svc.Close()).To(Succeed())
 			return read(ctx, key)
 		}

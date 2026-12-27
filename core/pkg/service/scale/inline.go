@@ -37,7 +37,8 @@ type InlineInput struct {
 // LiftInline points each input of inputs that list scales at a new record, and returns
 // the write that creates the records, or nil when there are none. A record takes the
 // name of the channel of its input, read through snap, or task, the name of the task,
-// for an input with none. The write numbers a name that is taken. A scale that was not
+// for an input with no channel or when channels is nil. The write numbers a name that
+// is taken. A scale that was not
 // finished gives no value, so LiftInline disables its input, which keeps raw readings
 // out of a channel of scaled values, and logs it through ins. It skips a scale whose
 // input is not in inputs.
@@ -99,7 +100,7 @@ func channelNames(
 	keys := lo.FilterMap(inputs, func(in InlineInput, _ int) (channel.Key, bool) {
 		return in.Channel, in.Channel != 0
 	})
-	if len(keys) == 0 {
+	if svc == nil || len(keys) == 0 {
 		return nil, nil
 	}
 	var found []channel.Channel

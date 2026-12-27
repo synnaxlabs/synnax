@@ -31,6 +31,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -62,6 +63,7 @@ var _ = Describe("Service", func() {
 		svc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		models := []device.Device{
 			{
@@ -143,6 +145,7 @@ var _ = Describe("Service", func() {
 				DB:     db,
 				Status: statusSvc,
 				Legacy: devices,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}
 			Expect(labjack.OpenService(ctx, cfg)).Error().
 				To(MatchError(ContainSubstring("channel: must be set with legacy")))
@@ -643,6 +646,9 @@ var _ = Describe("Service", func() {
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
 					Status: freshStatus,
+					Scale: MustOpen(
+						scale.OpenService(ctx, scale.ServiceConfig{DB: fresh}),
+					),
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
 					GinkgoHelper()

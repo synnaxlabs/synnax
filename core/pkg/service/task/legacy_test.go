@@ -59,6 +59,7 @@ import (
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -698,6 +699,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     db,
@@ -724,6 +726,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		ethercatSvc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			m := master.Master{
@@ -754,6 +757,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Secret:      secretSvc,
 			Certificate: certSvc,
 			Channel:     channelSvc,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := opcuaSvc.Servers.NewWriter(tx)
@@ -776,6 +780,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := modbusSvc.Servers.NewWriter(tx)
@@ -802,6 +807,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := ljSvc.Devices.NewWriter(tx)
