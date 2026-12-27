@@ -119,7 +119,7 @@ var _ = Describe("Uses", func() {
 			repeated = createChannel(ctx, telem.Float32T)
 			single = createChannel(ctx, telem.Float32T)
 			plant = task.Task{
-				Name: "plant",
+				Name: uuid.New().String(),
 				Type: "modbus_write",
 				Config: msgpack.EncodedJSON{
 					"device": dev.Key,

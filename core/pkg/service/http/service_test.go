@@ -710,7 +710,7 @@ var _ = Describe("Service", func() {
 				jsonField("wind", "/wind", icd.FloatJSONField{}),
 			)
 			ic := icd.ICD{
-				Name:     "Weather",
+				Name:     uuid.New().String(),
 				Messages: []icd.Message{httpMessage(xhttp.MethodGet, "/wind", m), m},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -742,7 +742,7 @@ var _ = Describe("Service", func() {
 				jsonField("value", "/value", icd.FloatJSONField{}),
 			)
 			m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
-			ic := icd.ICD{Name: "Pump", Messages: []icd.Message{m}}
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())

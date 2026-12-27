@@ -50,7 +50,7 @@ func DescribePoints(
 				Fields: []icd.BinaryField{{Variant: field}},
 			}},
 		}
-		ic := icd.ICD{Name: "Pump", Messages: []icd.Message{reading}}
+		ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{reading}}
 		gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return t.Services.ICD.NewWriter(tx).Create(ctx, &ic)
 		})).To(gomega.Succeed())

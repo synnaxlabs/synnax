@@ -1441,7 +1441,7 @@ var _ = Describe("Service", func() {
 				jsonField("level", "/level", icd.FloatJSONField{}),
 				jsonField("mode", "/mode", icd.StringJSONField{}),
 			)
-			ic = icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
+			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			chs = lo.Times(2, func(int) channel.Channel {
 				return channel.Channel{
 					Name:     UniqueChannelName(),

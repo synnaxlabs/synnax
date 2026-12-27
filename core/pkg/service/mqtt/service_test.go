@@ -1805,7 +1805,7 @@ var _ = Describe("Service", func() {
 				jsonField("level", "/level", icd.FloatJSONField{}),
 				jsonField("flow", "/flow", icd.FloatJSONField{}),
 			)
-			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
