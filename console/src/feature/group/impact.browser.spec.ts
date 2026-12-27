@@ -14,6 +14,7 @@ import {
   group,
   impact,
   NotFoundError,
+  rack,
   resource,
   type Synnax,
   type table,
@@ -22,6 +23,7 @@ import {
   createTestClient,
   failRequests,
   holdChanges,
+  RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
 import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -37,6 +39,7 @@ import { Device } from "@/platform/device";
 import {
   findLastButton,
   findLastEnabledButton,
+  findModalWithText,
   isModalDrawn,
   pressEscape,
 } from "@/platform/modals/testutil";
@@ -44,6 +47,7 @@ import { Tree } from "@/platform/tree";
 import {
   createResource,
   expandTreeRow,
+  findTreeRootDrop,
   findTreeRow,
   getTreeRow,
   openTreeRowContextMenu,
@@ -102,7 +106,7 @@ const createDeleted = async (
         rows: [
           {
             key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+            cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
           },
         ],
       }),
@@ -120,7 +124,7 @@ const shownBy = async (
 ): Promise<channel.Key | undefined> => {
   const { rows } = await reader.tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const folderResource = (g: group.Group) =>
@@ -231,8 +235,10 @@ const renderChannelTree = async (
 ): Promise<void> => {
   await renderLiveTree({
     client: as,
+    projectClient: client,
     root: channel.TYPE_RESOURCE_ID,
     items: CHANNEL_ITEMS,
+    rootItems: { channel: ChannelFolder },
     listRoot: (c) => [
       Tree.createSource(
         c.groups,
@@ -447,8 +453,7 @@ describe("folder impact dialog", () => {
       // The tree shows the folder open and empty, but the Core holds a channel in it.
       await createChannel(folder);
       await pressInMenu("Delete", folder, parent);
-      const dialog = await screen.findByRole("dialog");
-      await within(dialog).findByText("Failed to delete group");
+      await findModalWithText("Failed to delete group");
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
         folder.name,
       );
@@ -539,6 +544,20 @@ describe("folder impact dialog", () => {
       );
     });
 
+    it("should refuse a member whose name the parent holds before it lists a program to edit", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      await createChannel(parent, ch.name);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(folder)).toEqual([ch.key]);
+    });
+
     it("should list the records that show a moved channel in place of a deleted one", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
@@ -568,6 +587,21 @@ describe("folder impact dialog", () => {
       await renameRow(folder.name, name);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should refuse a taken name before it lists a program to edit", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const taken = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await renameRow(folder.name, taken.name);
+      await screen.findByText(
+        `A group named ${taken.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await nameOf(folder)).toBe(folder.name);
     });
 
     it("should edit a program that names a channel of the folder on Rename", async () => {
@@ -673,28 +707,46 @@ describe("folder impact dialog", () => {
       );
     });
 
-    it("should rename a folder whose new path a program cannot read", async () => {
+    it("should quote the path of a program when the new folder name has a space", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
       const ch = await createChannel(folder);
-      const text = programText(pathOf(top.name, folder.name, ch.name));
       const program = await createProgram(pathOf(top.name, folder.name, ch.name));
       await renderChannelTree(top);
       const name = `rig ${uniqueName("folder")}`;
       await renameRow(folder.name, name);
+      const edits = await findGroupOf("Text edited to the new paths");
+      await within(edits).findByText(program.name);
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(`'${pathOf(top.name, name, ch.name)}'`),
+        ),
+      );
+    });
+
+    it("should keep a program whose raw format string cannot hold the new path", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const raw = `func a() str {\n    return rf"{${pathOf(top.name, folder.name, ch.name)}}"\n}`;
+      const program = await createProgramFrom(raw);
+      await renderChannelTree(top);
+      const name = `rig "${uniqueName("folder")}"`;
+      await renameRow(folder.name, name);
       const kept = await findGroupOf("Text that cannot be edited");
       await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Unreadable name")).toBeTruthy();
+      expect(within(kept).getByText("In a raw format string")).toBeTruthy();
       const rename = await findLastEnabledButton("Rename");
       expect(rename.className).not.toContain(WARNS);
       fireEvent.click(rename);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program, createTestClient())).toBe(text);
+      expect(await textOf(program, createTestClient())).toBe(raw);
     });
 
-    it("should edit a program that names a channel of a folder without its group", async () => {
+    it("should edit a quoted path and keep its quotes", async () => {
       const top = await createFolder();
-      // Arc cannot read a path with a space, so the move keeps the bare name.
       const folder = await client.groups.create({
         parent: group.resourceID(top.key),
         name: `rig ${uniqueName("folder")}`,
@@ -711,7 +763,9 @@ describe("folder impact dialog", () => {
       const move = impact.moveChannels([ch.key], folder.key);
       const { token } = await client.impact.plan(move);
       await client.impact.apply(move, { token });
-      expect(await textOf(program)).toBe(programText(ch.name));
+      expect(await textOf(program)).toBe(
+        programText(`'${pathOf(top.name, folder.name, ch.name)}'`),
+      );
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
@@ -721,7 +775,7 @@ describe("folder impact dialog", () => {
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
-          programText(pathOf(top.name, name, ch.name)),
+          programText(`'${pathOf(top.name, name, ch.name)}'`),
         ),
       );
     });
@@ -781,6 +835,54 @@ describe("folder impact dialog", () => {
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual([
         folder.key,
       ]);
+    });
+
+    it("should refuse a move onto a taken name before it lists a program to edit", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      await createChannel(to, ch.name);
+      const program = await createProgram(pathOf(top.name, from.name, ch.name));
+      await renderChannelTree(top);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(from)).toEqual([ch.key]);
+    });
+
+    it("should list only the edited program for a calculated channel, beside a channel of its name and _time", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: "return 1.0",
+        group: from.key,
+      });
+      const calc = await client.channels.retrieve(output);
+      const time = await createChannel(to, `${calc.name}_time`);
+      const program = await createProgram(pathOf(top.name, from.name, calc.name));
+      await renderChannelTree(top);
+      await openRow(from.name, calc.name);
+      dragOnto(getTreeRow(calc.name), getTreeRow(to.name));
+      const dialog = await findDialog(
+        `Move channel ${calc.name} to ${pathOf(top.name, to.name)}`,
+      );
+      await within(dialog).findByText(/^Moves the channel\./);
+      const edited = await findGroupOf("Text edited to the new path");
+      await within(edited).findByText(program.name);
+      expect(within(dialog).getAllByRole("region")).toEqual([edited]);
+      fireEvent.click(await findLastEnabledButton("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, to.name, calc.name)),
+        ),
+      );
+      expect((await channelKeysIn(to)).sort()).toEqual([calc.key, time.key].sort());
     });
 
     it("should note a rename by another viewer while the move dialog asks", async () => {
@@ -1083,5 +1185,120 @@ describe("folder impact dialog", () => {
       ).toEqual([grandchild.key]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("folder drop outside a folder row", () => {
+  const roles = new RoleClients(client);
+
+  it("should move a channel in a folder to the top when dropped below the rows", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    const area = await findTreeRootDrop();
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await waitFor(() => expect(area.hasAttribute("data-droppable")).toBe(true));
+    fireEvent.dragOver(area, { dataTransfer });
+    fireEvent.drop(area, { dataTransfer });
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined(),
+    );
+  });
+
+  it("should move a channel into the folder of the channel row it drops on", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const to = await createFolder(top);
+    const ch = await createChannel(from);
+    const beside = await createChannel(to);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    await openRow(to.name, beside.name);
+    dragOnto(getTreeRow(ch.name), getTreeRow(beside.name));
+    await waitFor(async () =>
+      expect((await channelKeysIn(to)).sort()).toEqual([ch.key, beside.key].sort()),
+    );
+  });
+
+  it("should refuse a drop below the rows without permission to move", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    await renderChannelTree(top, await roles.get("Viewer"));
+    await openRow(from.name, ch.name);
+    const area = await findTreeRootDrop();
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(area, { dataTransfer });
+    expect(area.hasAttribute("data-droppable")).toBe(false);
+    fireEvent.drop(area, { dataTransfer });
+    expect((await client.channels.retrieve(ch.key)).group).toBe(from.key);
+  });
+
+  it("should refuse a drop that leaves the channel in its folder", async () => {
+    const top = await createFolder();
+    const from = await createFolder(top);
+    const ch = await createChannel(from);
+    const beside = await createChannel(from);
+    await renderChannelTree(top);
+    await openRow(from.name, ch.name);
+    await findTreeRow(beside.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(ch.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(beside.name), { dataTransfer });
+    expect(getTreeRow(beside.name).hasAttribute("data-drag-over")).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should refuse a drop of a folder on a channel inside it", async () => {
+    const top = await createFolder();
+    const folder = await createFolder(top);
+    const ch = await createChannel(folder);
+    await renderChannelTree(top);
+    await openRow(folder.name, ch.name);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(getTreeRow(folder.name), { dataTransfer });
+    await act(async () => {});
+    fireEvent.dragOver(getTreeRow(ch.name), { dataTransfer });
+    expect(getTreeRow(ch.name).hasAttribute("data-drag-over")).toBe(false);
+    fireEvent.drop(getTreeRow(ch.name), { dataTransfer });
+    expect(await retrieveChildGroupKeys(client, group.resourceID(top.key))).toEqual([
+      folder.key,
+    ]);
+  });
+
+  it("should move a rack in a group to the top of the device tree", async () => {
+    const g = await client.groups.create({ scope: "device", name: uniqueName("g") });
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    await client.batch.send(
+      client.groups.moveRequests([rack.resourceID(r.key)], group.resourceID(g.key)),
+    );
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, group: DeviceGroup },
+      rootItems: { device: DeviceGroup },
+      listRoot: (c) => [
+        Tree.createSource(
+          c.groups,
+          { where: { key: { in: [g.key] } } },
+          Tree.toResource("group"),
+        ),
+      ],
+    });
+    await openRow(g.name, r.name);
+    dragOnto(getTreeRow(r.name), await findTreeRootDrop());
+    await waitFor(async () =>
+      expect(
+        (await client.racks.retrieve({ where: { groups: [g.key] } })).map(
+          ({ key }) => key,
+        ),
+      ).toEqual([]),
+    );
   });
 });

@@ -5,9 +5,9 @@
 pnpm workspaces with catalog dependencies: `/alamos/ts/` (instrumentation),
 `/client/ts/` (Synnax client), `/console/` (Tauri app), `/drift/` (multi-window Redux
 sync), `/freighter/ts/` (transport), `/lyra/` (UI primitives, subpath-only:
-`@synnaxlabs/lyra/<module>`), `/pluto/` (viz components), `/x/ts/` (shared utilities).
-All use Vite (ESM-only output), TypeScript strict, Vitest, ESLint flat config, Turbo for
-orchestration.
+`@synnaxlabs/lyra/<module>`), `/manager/` (the Core management tool, Tauri), `/pluto/`
+(viz components), `/x/ts/` (shared utilities). All use Vite (ESM-only output),
+TypeScript strict, Vitest, ESLint flat config, Turbo for orchestration.
 
 ## Commands
 
@@ -80,9 +80,12 @@ no root barrel: its exports map is generated from `src/*/index.ts` by `pnpm expo
 `lyra/`, and the build fails when the map is stale. X also exports each namespace of its
 root barrel at a subpath named after it (`@synnaxlabs/x/xy`), which built packages
 import. `pnpm exports` in `x/ts/` generates those entries, and the build fails when they
-are stale. A published package keeps its `./testutil` entries for the workspace only:
-`publishConfig.exports` leaves them out, `files` drops the files, and it declares no
-Vitest peer. npm checks optional peers strictly, so a Vitest peer breaks installs.
+are stale. A published package keeps the entries under a `testutil` or an `internal`
+folder for the workspace only: `publishConfig.exports` leaves them out, and `files`
+drops the files. An `internal` entry holds what only our own products need, such as
+`@synnaxlabs/client/installation/internal`, and no other module of the package imports
+it. A published package declares no Vitest peer. npm checks optional peers strictly, so
+a Vitest peer breaks installs.
 
 ### Rule 4: Alias only to resolve a name collision
 
@@ -131,12 +134,12 @@ cross-references. Never put types in JSDoc; the signature carries them.
 
 ## React Compiler
 
-The React Compiler compiles the Console, Pluto, Lyra, and Drift
-(`configs/vite/src/compiler.ts`), in builds and in specs. A build or spec run fails on a
-component or hook that the compiler cannot compile; spec files, test helpers, and the
-dev server skip it instead. The `synnax/react-compiler` lint rule runs the same compiler
-with the same passes (`configs/eslint/compiler.ts`), so the editor reports the same
-errors.
+The React Compiler compiles the Console, the Core management tool, Pluto, Lyra, and
+Drift (`configs/vite/src/compiler.ts`), in builds and in specs. A build or spec run
+fails on a component or hook that the compiler cannot compile; spec files, test helpers,
+and the dev server skip it instead. The `synnax/react-compiler` lint rule runs the same
+compiler with the same passes (`configs/eslint/compiler.ts`), so the editor reports the
+same errors.
 
 - A hook can be a bare `use` (`Synnax.use`, `Form.use`). A pass gives each `use` that is
   not React's a hook name before the compiler runs, so never name a value that is not a
@@ -261,5 +264,5 @@ Before you change a package's layout, dependencies, or published output, read
 After console UI changes, verify against the Vite dev server at `localhost:5173` (ensure
 `pnpm dev:console-vite` is running or ask): `browser_navigate` → navigate to the
 page/modal → `browser_snapshot` to inspect layout and form defaults. The command palette
-(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect an HTTP server`). Take a fresh
+(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect HTTP server`). Take a fresh
 snapshot before each interaction — refs go stale after navigation.

@@ -179,7 +179,7 @@ func NewService(ctx context.Context, configs ...ServiceConfig) (*Service, error)
 		return nil, err
 	}
 	s := &Service{Roles: cfg.Roles, cfg: cfg}
-	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       "RBAC",
@@ -221,25 +221,14 @@ func (s *Service) roleOf(
 ) (role.Key, error) {
 	switch subject.Type {
 	case resource.TypeUser:
-		key, err := user.KeyFromResourceID(subject)
-		if err != nil {
-			return uuid.Nil(), err
-		}
-		var u user.User
-		if err = s.cfg.User.NewRetrieve().
-			Where(user.MatchKeys(key)).
-			Entry(&u).
-			Exec(ctx, snap); err != nil {
-			return uuid.Nil(), err
-		}
-		return u.Role, nil
+		return s.userRole(ctx, snap, subject)
 	case resource.TypeRack:
 		key, err := rack.KeyFromResourceID(subject)
 		if err != nil {
 			return uuid.Nil(), err
 		}
 		var r rack.Rack
-		if err = s.cfg.Rack.NewRetrieve().
+		if err := s.cfg.Rack.NewRetrieve().
 			Where(rack.MatchKeys(key)).
 			Entry(&r).
 			Exec(ctx, snap); err != nil {
@@ -252,12 +241,12 @@ func (s *Service) roleOf(
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
 		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
-		resource.TypeTable, resource.TypeTask, resource.TypeView,
+		resource.TypeTable, resource.TypeTask, resource.TypeVideo, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
@@ -266,6 +255,8 @@ func (s *Service) roleOf(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
 	default:
@@ -275,6 +266,25 @@ func (s *Service) roleOf(
 			subject,
 		)
 	}
+}
+
+func (s *Service) userRole(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+) (role.Key, error) {
+	key, err := user.KeyFromResourceID(subject)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	var u user.User
+	if err := s.cfg.User.NewRetrieve().
+		Where(user.MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, snap); err != nil {
+		return uuid.Nil(), err
+	}
+	return u.Role, nil
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read
@@ -304,6 +314,33 @@ func (e *Enforcer) Policies(
 		return nil, err
 	}
 	return policies, nil
+}
+
+// Rights are what a subject can do, by the policies that it held when Rights was read.
+type Rights struct {
+	subject  resource.ID
+	policies []policy.Policy
+}
+
+// Allows reports whether the subject can do action to the record with id, as Enforce
+// decides it.
+func (r Rights) Allows(action access.Action, id resource.ID) bool {
+	return Allows(r.subject, r.policies, action)(id)
+}
+
+// Allowed returns a function that reports whether the subject can do action to a
+// record. Use it to check many records.
+func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
+	return Allows(r.subject, r.policies, action)
+}
+
+// Rights returns the rights of subject. It reads the policies once.
+func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, error) {
+	policies, err := e.Policies(ctx, subject)
+	if err != nil {
+		return Rights{}, err
+	}
+	return Rights{subject: subject, policies: policies}, nil
 }
 
 // Enforcer decides access from the policies of a subject's role. A subject can always

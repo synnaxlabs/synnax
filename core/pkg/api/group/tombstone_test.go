@@ -38,7 +38,7 @@ var _ = Describe("Tombstone", func() {
 			Group:    &g.Key,
 		}
 		proj := project.Project{Name: "tombstone"}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {

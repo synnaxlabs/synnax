@@ -13,66 +13,49 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// layout is the channels that a spec writes, and how the Core stores them.
+// layout is the channels that a spec writes.
 type layout struct {
-	pointerLog bool
-	// virtual is true for a leased virtual channel, and false for a stored channel and
-	// its index.
+	// virtual is true for a leased virtual channel, and false for two stored channels.
 	virtual bool
-	// shared is true for stored channels that writers of equal authority share.
-	shared bool
 }
 
 var _ = Describe("Writes across a handoff", func() {
-	var idx, data cesium.ChannelKey
+	var side, data cesium.ChannelKey
 	BeforeEach(func() {
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		side, data = GenerateChannelKey(), GenerateChannelKey()
 	})
-	// createClock creates the index and the data channel of keys with concurrency.
-	createClock := func(
+	// create creates the stored channels of keys.
+	create := func(
 		ctx SpecContext,
 		db *testDB,
 		keys channel.Keys,
-		concurrency control.Concurrency,
 	) {
 		GinkgoHelper()
-		index, data := cesium.ChannelKey(keys[0]), cesium.ChannelKey(keys[1])
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:         index,
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-				Concurrency: cesium.Concurrency(concurrency),
-			},
-			cesium.Channel{
-				Key:         data,
-				Index:       index,
-				DataType:    telem.Int64T,
-				Concurrency: cesium.Concurrency(concurrency),
-			},
-		)).To(Succeed())
+		for _, key := range keys {
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      cesium.ChannelKey(key),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+		}
 	}
 	createChannels := func(ctx SpecContext, db *testDB, l layout) channel.Keys {
 		GinkgoHelper()
@@ -80,12 +63,8 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(db.CreateChannel(ctx, virtualChannel(data))).To(Succeed())
 			return channel.Keys{channel.Key(data)}
 		}
-		concurrency := control.ConcurrencyExclusive
-		if l.shared {
-			concurrency = control.ConcurrencyShared
-		}
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
-		createClock(ctx, db, keys, concurrency)
+		keys := channel.Keys{channel.Key(side), channel.Key(data)}
+		create(ctx, db, keys)
 		return keys
 	}
 	// open opens a writer of name on keys in ctx, which bounds the writer's life.
@@ -96,31 +75,25 @@ var _ = Describe("Writes across a handoff", func() {
 		auth control.Authority,
 		keys channel.Keys,
 	) (*writer.Writer, error) {
-		return db.svc.Open(ctx, writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		})
+		return db.svc.Open(ctx, controlConfig(name, auth, keys...))
 	}
-	// frameOf returns a frame of keys that writes value to each data channel at second
-	// s of its index. keys holds one virtual channel, or pairs of an index and its data
-	// channel.
-	frameOf := func(keys channel.Keys, s telem.TimeStamp, value int64) frame.Frame {
-		if len(keys) == 1 {
-			return frame.NewMulti(keys, []telem.Series{telem.NewSeriesV(value)})
+	// frameOf returns a frame for w that writes value to each of keys, with second s
+	// under the clock of each stored one.
+	frameOf := func(
+		w *writer.Writer,
+		keys channel.Keys,
+		s telem.TimeStamp,
+		value int64,
+	) frame.Frame {
+		var fr frame.Frame
+		for _, key := range keys {
+			clock, stored := w.Clocks()[key]
+			if stored && len(fr.Get(clock).Series) == 0 {
+				fr = fr.Append(clock, telem.NewSeriesSecondsTSV(s))
+			}
+			fr = fr.Append(key, telem.NewSeriesV(value))
 		}
-		series := make([]telem.Series, 0, len(keys))
-		for range len(keys) / 2 {
-			series = append(
-				series,
-				telem.NewSeriesSecondsTSV(s),
-				telem.NewSeriesV(value),
-			)
-		}
-		return frame.NewMulti(keys, series)
+		return fr
 	}
 	// written returns the value that res writes to the data channel.
 	written := func(res relay.Response) int64 {
@@ -128,15 +101,6 @@ var _ = Describe("Writes across a handoff", func() {
 		series := res.Frame.Get(channel.Key(data)).Series
 		Expect(series).To(HaveLen(1))
 		return series[0].Unmarshal[int64]()[0]
-	}
-	// write writes fr through w in the background, and returns where the result goes.
-	write := func(w *writer.Writer, fr frame.Frame) chan bool {
-		authorized := make(chan bool, 1)
-		go func() {
-			defer GinkgoRecover()
-			authorized <- MustSucceed(w.Write(fr))
-		}()
-		return authorized
 	}
 	// holdSend holds the next send of a writer into r until the spec releases it or
 	// ends. It returns a channel that closes once the send is held, and the release.
@@ -155,8 +119,9 @@ var _ = Describe("Writes across a handoff", func() {
 		})
 		return held, sync.OnceFunc(func() { close(released) })
 	}
-	// openAutoCommit opens a writer of name on keys at second 10, with auths for keys.
-	// It commits each write, and closes when the spec ends.
+	// openAutoCommit opens a writer of name on keys at second 10, with auths for keys
+	// and a clock for each of them. It commits each write, and closes when the spec
+	// ends.
 	openAutoCommit := func(
 		ctx SpecContext,
 		db *testDB,
@@ -165,39 +130,26 @@ var _ = Describe("Writes across a handoff", func() {
 		auths ...control.Authority,
 	) *writer.Writer {
 		GinkgoHelper()
+		groups := make([]channel.Keys, len(keys))
+		for i, key := range keys {
+			groups[i] = channel.Keys{key}
+		}
 		return DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:   control.Subject{Key: name, Name: name},
 			Keys:             keys,
+			TimeGroups:       groups,
 			Start:            10 * telem.SecondTS,
 			Authorities:      auths,
 			EnableAutoCommit: new(true),
 			Sync:             new(true),
 		})))
 	}
-	// raise sets the authority of w on keys to auth.
-	raise := func(w *writer.Writer, keys channel.Keys, auth control.Authority) {
-		GinkgoHelper()
-		auths := make([]control.Authority, len(keys))
-		for i := range auths {
-			auths[i] = auth
-		}
-		Expect(w.SetAuthority(writer.Config{Keys: keys, Authorities: auths})).
-			To(Succeed())
+	// newKey returns the key of a new channel. Keys rise in the order that the calls
+	// make them, and so do the groups that they start.
+	newKey := func() channel.Keys {
+		return channel.Keys{channel.Key(GenerateChannelKey())}
 	}
-	// takeover takes control of keys from every writer, then gives it back.
-	takeover := func(ctx SpecContext, db *testDB, keys channel.Keys) {
-		GinkgoHelper()
-		Expect(MustSucceed(open(ctx, db, "takeover", 9, keys)).Close()).To(Succeed())
-	}
-	// clockKeys returns new keys for an index and a data channel on it. Keys rise in
-	// the order that the calls make them, and so do their clocks.
-	clockKeys := func() channel.Keys {
-		return channel.Keys{
-			channel.Key(GenerateChannelKey()),
-			channel.Key(GenerateChannelKey()),
-		}
-	}
-	dirOf := func(keys channel.Keys) string { return strconv.Itoa(int(keys[1])) }
+	dirOf := func(keys channel.Keys) string { return strconv.Itoa(int(keys[0])) }
 	// storedValues returns the samples that db stores for key, in order.
 	storedValues := func(ctx SpecContext, db *testDB, key channel.Key) []int64 {
 		GinkgoHelper()
@@ -236,11 +188,11 @@ var _ = Describe("Writes across a handoff", func() {
 			"stream that frame first",
 		func(ctx SpecContext, l layout) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, l.pointerLog, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, keys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(keys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, keys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			opened := make(chan *writer.Writer, 1)
 			go func() {
@@ -250,8 +202,7 @@ var _ = Describe("Writes across a handoff", func() {
 			var high *writer.Writer
 			Eventually(ctx, opened).Should(Receive(&high))
 			DeferClose(high)
-			highWrites := write(high, frameOf(keys, 11, 2))
-			Consistently(highWrites).ShouldNot(Receive())
+			highWrites := writeBeside(high, frameOf(high, keys, 11, 2))
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
 			Expect(receive(ctx, highWrites)).To(BeTrue())
@@ -261,65 +212,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect([]int64{written(first), written(second)}).To(Equal([]int64{1, 2}))
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
-		Entry("on a stored channel on the old layout", layout{}),
-		Entry("on a stored channel on the pointer log", layout{pointerLog: true}),
-	)
-
-	DescribeTable(
-		"Should store the data of two sessions on one index as transfers move the "+
-			"index between them",
-		func(ctx SpecContext, pointerLog bool) {
-			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(10))
-			other := GenerateChannelKey()
-			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
-			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
-			createClock(ctx, db, firstKeys, control.ConcurrencyExclusive)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      other,
-				Index:    idx,
-				DataType: telem.Int64T,
-			})).To(Succeed())
-			// commit commits w, which holds the index, and returns the end.
-			commit := func(w *writer.Writer) telem.TimeStamp {
-				GinkgoHelper()
-				end, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				return end
-			}
-			first := MustSucceed(open(ctx, db, "first", 1, firstKeys))
-			Expect(first.Write(frameOf(firstKeys, 10, 1))).To(BeTrue())
-			Expect(commit(first)).To(Equal(10*telem.SecondTS + 1))
-			second := MustSucceed(open(ctx, db, "second", 2, secondKeys))
-			// second takes the index, so first lacks control until second closes.
-			Expect(first.Write(frameOf(firstKeys, 11, 9))).To(BeFalse())
-			_, authorized := MustSucceed2(first.Commit())
-			Expect(authorized).To(BeFalse())
-			Expect(second.Write(frameOf(secondKeys, 11, 2))).To(BeTrue())
-			Expect(commit(second)).To(Equal(11*telem.SecondTS + 1))
-			Expect(second.Close()).To(Succeed())
-			Expect(first.Write(frameOf(firstKeys, 12, 3))).To(BeTrue())
-			Expect(commit(first)).To(Equal(12*telem.SecondTS + 1))
-			Expect(first.Close()).To(Succeed())
-			Expect(storedValues(ctx, db, channel.Key(idx))).To(Equal([]int64{
-				int64(10 * telem.SecondTS),
-				int64(11 * telem.SecondTS),
-				int64(12 * telem.SecondTS),
-			}))
-			// read returns the series of key over [start, end) in seconds.
-			read := func(key cesium.ChannelKey, start, end telem.TimeStamp) []telem.Series {
-				GinkgoHelper()
-				tr := (start * telem.SecondTS).Range(end * telem.SecondTS)
-				return MustSucceed(db.Read(ctx, tr, key)).Get(key).Series
-			}
-			Expect(read(data, 10, 11)).To(HaveExactElements(MatchSeriesDataV[int64](1)))
-			Expect(
-				read(other, 11, 12),
-			).To(HaveExactElements(MatchSeriesDataV[int64](2)))
-			Expect(read(data, 11, 12)).To(BeEmpty())
-			Expect(read(data, 12, 13)).To(HaveExactElements(MatchSeriesDataV[int64](3)))
-		},
-		Entry("on the old layout", false),
-		Entry("on the pointer log", true),
+		Entry("on a stored channel", layout{}),
 	)
 
 	cancelWriter := func(_ *testRelay, cancel context.CancelFunc) { cancel() }
@@ -343,7 +236,7 @@ var _ = Describe("Writes across a handoff", func() {
 			// The relay holds one frame that no one reads, so the next send waits.
 			r := newTestRelay(1)
 			r.Inlet() <- relay.Response{}
-			db := mustOpenRelayDB(ctx, false, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			lowCtx, cancel := context.WithCancel(ctx)
 			DeferCleanup(cancel)
@@ -354,7 +247,7 @@ var _ = Describe("Writes across a handoff", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(lowEnded)
-				check(low, frameOf(keys, 10, 1))
+				check(low, frameOf(low, keys, 10, 1))
 			}()
 			Eventually(ctx, sending).Should(BeClosed())
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 2, keys)))
@@ -362,7 +255,10 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(ctx, lowEnded).Should(BeClosed())
 			Expect(low.Close()).To(Succeed())
 			Eventually(ctx, r.Outlet()).Should(Receive())
-			Eventually(ctx, write(high, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
+			Eventually(
+				ctx,
+				writeBeside(high, frameOf(high, keys, 11, 2)),
+			).Should(Receive(BeTrue()))
 		},
 		Entry(
 			"when the writer's context ends, on a stored channel",
@@ -401,20 +297,20 @@ var _ = Describe("Writes across a handoff", func() {
 				keys channel.Keys,
 			),
 		) {
-			db := mustOpenRelayDB(ctx, false, newTestRelay(10))
+			db := mustOpenRelayDB(ctx, newTestRelay(10))
 			keys := createChannels(ctx, db, layout{})
 			low := MustSucceed(open(ctx, db, "low", 1, keys))
 			fail(ctx, db, low, keys)
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, keys)))
-			Eventually(ctx, write(high, frameOf(keys, 11, 3))).Should(Receive(BeTrue()))
+			Eventually(
+				ctx,
+				writeBeside(high, frameOf(high, keys, 11, 3)),
+			).Should(Receive(BeTrue()))
 		},
 		Entry(
 			"when Cesium refuses the frame",
 			func(_ SpecContext, _ *testDB, low *writer.Writer, keys channel.Keys) {
-				fr := frame.NewMulti(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(12, 11),
-					telem.NewSeriesV[int64](1, 2),
-				})
+				fr := clockedFrame(low, keys, 12, 11)
 				DeferCleanup(func() {
 					Expect(low.Close()).To(MatchError(validate.ErrValidation))
 				})
@@ -426,7 +322,7 @@ var _ = Describe("Writes across a handoff", func() {
 			func(ctx SpecContext, db *testDB, low *writer.Writer, keys channel.Keys) {
 				DeferClose(low)
 				DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys[1:])))
-				Expect(low.Write(frameOf(keys, 10, 1))).To(BeFalse())
+				Expect(low.Write(frameOf(low, keys, 10, 1))).To(BeFalse())
 			},
 		),
 	)
@@ -435,22 +331,21 @@ var _ = Describe("Writes across a handoff", func() {
 		"Should not hold a write for the write in progress of an equal writer",
 		func(ctx SpecContext, l layout) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, false, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, keys)))
 			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, keys)))
 			held, release := holdSend(ctx, r)
-			firstWrites := write(first, frameOf(keys, 10, 1))
+			firstWrites := writeBeside(first, frameOf(first, keys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			Eventually(
 				ctx,
-				write(second, frameOf(keys, 11, 2)),
+				writeBeside(second, frameOf(second, keys, 11, 2)),
 			).Should(Receive(BeTrue()))
 			release()
 			Expect(receive(ctx, firstWrites)).To(BeTrue())
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
-		Entry("on a shared stored channel", layout{shared: true}),
 	)
 
 	DescribeTable(
@@ -458,38 +353,29 @@ var _ = Describe("Writes across a handoff", func() {
 			"waited",
 		func(ctx SpecContext, stored bool) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, false, r)
+			db := mustOpenRelayDB(ctx, r)
 			v, u := GenerateChannelKey(), GenerateChannelKey()
 			Expect(
 				db.CreateChannel(ctx, virtualChannel(v), virtualChannel(u)),
 			).To(Succeed())
 			vKeys, uKeys := channel.Keys{channel.Key(v)}, channel.Keys{channel.Key(u)}
 			midKeys := channel.Keys{channel.Key(v), channel.Key(u)}
-			series := []telem.Series{
-				telem.NewSeriesV[int64](2),
-				telem.NewSeriesV[int64](2),
-			}
 			if stored {
 				midKeys = append(midKeys, createChannels(ctx, db, layout{})...)
-				series = append(
-					series,
-					telem.NewSeriesSecondsTSV(10),
-					telem.NewSeriesV[int64](2),
-				)
 			}
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(vKeys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, vKeys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
-			midWrites := write(mid, frame.NewMulti(midKeys, series))
+			midWrites := writeBeside(mid, frameOf(mid, midKeys, 10, 2))
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes u from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, uKeys)))
 			Eventually(
 				ctx,
-				write(high, frameOf(uKeys, 11, 3)),
+				writeBeside(high, frameOf(high, uKeys, 11, 3)),
 			).Should(Receive(BeTrue()))
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
@@ -506,32 +392,28 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 
 	It(
-		"Should read a clock again when its channels change hands while a write waits",
+		"Should read a group again when its channels change hands while a write waits",
 		func(ctx SpecContext) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, false, r)
+			db := mustOpenRelayDB(ctx, r)
 			v := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
 			stored := createChannels(ctx, db, layout{})
 			vKeys := channel.Keys{channel.Key(v)}
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
 			held, release := holdSend(ctx, r)
-			lowWrites := write(low, frameOf(vKeys, 10, 1))
+			lowWrites := writeBeside(low, frameOf(low, vKeys, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// mid takes v from the held write, so its write waits for that write.
 			midKeys := append(channel.Keys{channel.Key(v)}, stored...)
 			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
-			midWrites := write(mid, frame.NewMulti(midKeys, []telem.Series{
-				telem.NewSeriesV[int64](2),
-				telem.NewSeriesSecondsTSV(10),
-				telem.NewSeriesV[int64](2),
-			}))
+			midWrites := writeBeside(mid, frameOf(mid, midKeys, 10, 2))
 			Consistently(midWrites).ShouldNot(Receive())
 			// high takes the stored channels from mid while mid waits.
 			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, stored)))
 			Eventually(
 				ctx,
-				write(high, frameOf(stored, 11, 3)),
+				writeBeside(high, frameOf(high, stored, 11, 3)),
 			).Should(Receive(BeTrue()))
 			_, committed := MustSucceed2(high.Commit())
 			Expect(committed).To(BeTrue())
@@ -545,199 +427,111 @@ var _ = Describe("Writes across a handoff", func() {
 		},
 	)
 
-	DescribeTable(
+	It(
 		"Should stream a channel that a waiting write already stored, and hold its "+
-			"next holder until that write ends",
-		func(ctx SpecContext, pointerLog, heldInCesium bool) {
-			// x's clock comes before y's, so a write stores x before it waits for y.
-			x, y := clockKeys(), clockKeys()
+			"next holder until that write ends, with the old write held in its send",
+		func(ctx SpecContext) {
+			// x comes before y, so a write stores x before it waits for y.
+			x, y := newKey(), newKey()
 			r := newTestRelay(10)
-			fs := newWriteHoldFS(dirOf(y))
+			fs := newWriteHoldFS(dirOf(x))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, pointerLog, alamos.Instrumentation{}, r)
-			createClock(ctx, db, x, control.ConcurrencyExclusive)
-			createClock(ctx, db, y, control.ConcurrencyExclusive)
+			db := openTestDBOn(ctx, fs, r)
+			create(ctx, db, x)
+			create(ctx, db, y)
 			xy := slices.Concat(x, y)
-			z := openAutoCommit(ctx, db, "z", y, 1, 1)
-			held, release := fs.entered, fs.free
-			if heldInCesium {
-				fs.armed.Store(true)
-			} else {
-				held, release = holdSend(ctx, r)
-			}
-			zWrites := write(z, frameOf(y, 10, 1))
+			z := openAutoCommit(ctx, db, "z", y, 1)
+			held, release := holdSend(ctx, r)
+			zWrites := writeBeside(z, frameOf(z, y, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// a takes y from the held write, so a stores x, then waits before y.
-			a := openAutoCommit(ctx, db, "a", xy, 2, 2, 2, 2)
-			aWrites := write(a, frameOf(xy, 11, 2))
+			a := openAutoCommit(ctx, db, "a", xy, 2, 2)
+			fs.armed.Store(true)
+			aWrites := writeBeside(a, frameOf(a, xy, 11, 2))
+			// The write of a must run before c opens, or c takes x with no write to
+			// wait for.
+			Eventually(ctx, fs.entered).Should(BeClosed())
+			fs.free()
 			Consistently(aWrites).ShouldNot(Receive())
 			// c takes x from a while a waits.
-			c := openAutoCommit(ctx, db, "c", x, 3, 3)
-			cWrites := write(c, frameOf(x, 12, 3))
+			c := openAutoCommit(ctx, db, "c", x, 3)
+			cWrites := writeBeside(c, frameOf(c, x, 12, 3))
 			Consistently(cWrites).ShouldNot(Receive())
 			release()
 			Expect(receive(ctx, zWrites)).To(BeTrue())
 			Expect(receive(ctx, aWrites)).To(BeTrue())
 			Expect(receive(ctx, cWrites)).To(BeTrue())
-			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
-			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
-		},
-		Entry("on the old layout, with the old write held in Cesium", false, true),
-		Entry("on the pointer log, with the old write held in its send", true, false),
-	)
-
-	It(
-		"Should finish two writes that list their clocks in opposite orders and each "+
-			"lose a channel that the other then reads",
-		func(ctx SpecContext) {
-			x, y := clockKeys(), clockKeys()
-			r := newTestRelay(10)
-			fs := newWriteHoldFS(dirOf(y))
-			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, false, alamos.Instrumentation{}, r)
-			createClock(ctx, db, x, control.ConcurrencyShared)
-			createClock(ctx, db, y, control.ConcurrencyShared)
-			xy, yx := slices.Concat(x, y), slices.Concat(y, x)
-			a := openAutoCommit(ctx, db, "a", xy, 1, 1, 1, 1)
-			b := openAutoCommit(ctx, db, "b", yx, 1, 1, 1, 1)
-			fs.armed.Store(true)
-			bWrites := write(b, frameOf(yx, 10, 1))
-			Eventually(ctx, fs.entered).Should(BeClosed())
-			// b loses y while Cesium holds its write of y.
-			takeover(ctx, db, y)
-			aWrites := write(a, frameOf(xy, 11, 2))
-			// a stores x, then waits for b's write before y.
-			Consistently(aWrites).ShouldNot(Receive())
-			takeover(ctx, db, x)
-			fs.free()
-			Expect(receive(ctx, bWrites)).To(BeTrue())
-			Expect(receive(ctx, aWrites)).To(BeTrue())
-			frames := streamedFrames(ctx, r, 2)
-			for _, key := range []channel.Key{x[1], y[1]} {
-				Expect(valuesIn(frames, key)).To(Equal([]int64{1, 2}))
-				Expect(storedValues(ctx, db, key)).To(Equal([]int64{1, 2}))
-			}
+			Expect(valuesIn(streamedFrames(ctx, r, 3), x[0])).To(Equal([]int64{2, 3}))
+			Expect(storedValues(ctx, db, x[0])).To(Equal([]int64{2, 3}))
 		},
 	)
 
-	It(
-		"Should finish two shared writers that each lose a clock while one of them "+
-			"waits between its clocks",
-		func(ctx SpecContext) {
-			p, m, q := clockKeys(), clockKeys(), clockKeys()
-			r := newTestRelay(10)
-			fs := newWriteHoldFS(dirOf(m))
-			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, true, alamos.Instrumentation{}, r)
-			createClock(ctx, db, p, control.ConcurrencyExclusive)
-			createClock(ctx, db, m, control.ConcurrencyExclusive)
-			createClock(ctx, db, q, control.ConcurrencyShared)
-			pq, pmq := slices.Concat(p, q), slices.Concat(p, m, q)
-			// b holds q at the same authority as a, and leads it, so only b stores q.
-			b := openAutoCommit(ctx, db, "b", pmq, 2, 2, 1, 1, 1, 1)
-			a := openAutoCommit(ctx, db, "a", pq, 1, 1, 1, 1)
-			fs.armed.Store(true)
-			bWrites := write(b, frameOf(pmq, 11, 1))
-			// b stores p, then Cesium holds its call on m.
-			Eventually(ctx, fs.entered).Should(BeClosed())
-			raise(a, p, 3)
-			aWrites := write(a, frameOf(pq, 12, 2))
-			Consistently(aWrites).ShouldNot(Receive())
-			// If a read q before its wait at p, b and a would wait for each other.
-			takeover(ctx, db, q)
-			fs.free()
-			Expect(receive(ctx, bWrites)).To(BeTrue())
-			Expect(receive(ctx, aWrites)).To(BeFalse())
-			frames := streamedFrames(ctx, r, 2)
-			for key, values := range map[channel.Key][]int64{
-				p[1]: {1, 2},
-				m[1]: {1},
-				q[1]: {1},
-			} {
-				Expect(valuesIn(frames, key)).To(Equal(values))
-				Expect(storedValues(ctx, db, key)).To(Equal(values))
-			}
+	DescribeTable(
+		"Should make the holder's samples durable at its sync, and keep its other "+
+			"channel in one piece, when another session takes one of its channels",
+		func(
+			ctx SpecContext,
+			auths []control.Authority,
+			written int,
+		) {
+			fsys := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenDBOnFS(ctx, fsys)
+			keys := channel.Keys{channel.Key(side), channel.Key(data)}
+			create(ctx, db, keys)
+			holder := DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys)))
+			Expect(holder.Write(frameOf(holder, keys, 10, 10))).To(BeTrue())
+			taker := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:   control.Subject{Key: "taker", Name: "taker"},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Authorities:      auths,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			})))
+			MustSucceed(taker.Write(frameOf(taker, keys[len(keys)-written:], 11, 11)))
+			MustSucceed2(holder.Commit())
+			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+			reopened := mustOpenDBOnFS(ctx, image)
+			Expect(storedValues(ctx, reopened, keys[0])).To(Equal([]int64{10}))
+			Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10}))
+			// A move of the other channel to the taker and back would start a new
+			// stretch.
+			MustSucceed(holder.Write(frameOf(holder, keys, 12, 12)))
+			MustSucceed2(holder.Commit())
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, side)).Get(side).
+				Series).To(HaveLen(1))
 		},
+		Entry(
+			"that lacks control of the other channel",
+			[]control.Authority{1, 3},
+			2,
+		),
+		Entry(
+			"whose frame holds only the one channel",
+			[]control.Authority{3, 3},
+			1,
+		),
 	)
 
-	It(
-		"Should finish two writes that each lost a channel that the other then reads",
-		func(ctx SpecContext) {
-			v := GenerateChannelKey()
-			xIdx, xData := GenerateChannelKey(), GenerateChannelKey()
-			fs := newWriteHoldFS(strconv.Itoa(int(xData)))
-			DeferCleanup(fs.free)
-			db := mustOpenDBOnFS(ctx, fs)
-			shared := cesium.Concurrency(control.ConcurrencyShared)
-			Expect(db.CreateChannel(
-				ctx,
-				virtualChannel(v),
-				cesium.Channel{Key: xIdx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
-				cesium.Channel{
-					Key:         idx,
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
-					Concurrency: shared,
-				},
-				cesium.Channel{
-					Key:         data,
-					Index:       idx,
-					DataType:    telem.Int64T,
-					Concurrency: shared,
-				},
-			)).To(Succeed())
-			y := channel.Keys{channel.Key(idx), channel.Key(data)}
-			firstKeys := append(
-				channel.Keys{channel.Key(v), channel.Key(xIdx), channel.Key(xData)},
-				y...,
-			)
-			secondKeys := append(channel.Keys{channel.Key(v)}, y...)
-			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, firstKeys)))
-			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, secondKeys)))
-			fs.armed.Store(true)
-			firstWrites := write(first, frame.NewMulti(firstKeys, []telem.Series{
-				telem.NewSeriesV[int64](1),
-				telem.NewSeriesSecondsTSV(20),
-				telem.NewSeriesV[int64](1),
-				telem.NewSeriesSecondsTSV(21),
-				telem.NewSeriesV[int64](1),
-			}))
-			// Cesium holds the first write while its sample of v is in flight.
-			Eventually(ctx, fs.entered).Should(BeClosed())
-			// v changes hands and comes back, so the second write waits for the first.
-			takeover(ctx, db, channel.Keys{channel.Key(v)})
-			secondWrites := write(second, frame.NewMulti(secondKeys, []telem.Series{
-				telem.NewSeriesV[int64](2),
-				telem.NewSeriesSecondsTSV(22),
-				telem.NewSeriesV[int64](2),
-			}))
-			Consistently(secondWrites).ShouldNot(Receive())
-			// The second write then loses y in flight, and the first reads y next.
-			takeover(ctx, db, y)
-			fs.free()
-			// Whether each write keeps all its channels depends on when it reads
-			// control against the takeovers, so only the end of both writes is fixed.
-			Eventually(ctx, firstWrites).Should(Receive())
-			Eventually(ctx, secondWrites).Should(Receive())
-		},
-	)
-
-	It(
-		"Should report the loss of the last holder's samples when a handoff refuses "+
-			"its start and then fails to sync the writer it closes",
-		func(ctx SpecContext) {
-			fs := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
-			db := mustOpenLogDBOnFS(ctx, fs)
-			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
-			createClock(ctx, db, keys, control.ConcurrencyExclusive)
+	DescribeTable(
+		"Should refuse a commit over stored data of the session that takes a key, and "+
+			"store every sample of the first holder once the key comes back to it",
+		func(ctx SpecContext, at telem.TimeStamp, values ...int64) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+			keys := channel.Keys{channel.Key(data)}
+			clock := MustSucceed(newClockKeys(ctx, 1))[0]
+			create(ctx, db, keys)
 			stored := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{idx, data},
-				Clock:    idx,
+				Channels: []cesium.ChannelKey{clock, data},
+				Clock:    clock,
 				Start:    100 * telem.SecondTS,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					clock: telem.TimestampT,
+					data:  telem.Int64T,
+				},
 			}))
 			MustSucceed2(stored.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, data},
+				[]cesium.ChannelKey{clock, data},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(100, 101),
 					telem.NewSeriesV[int64](100, 101),
@@ -748,7 +542,7 @@ var _ = Describe("Writes across a handoff", func() {
 			first := MustSucceed(open(ctx, db, "first", 1, keys))
 			Eventually(
 				ctx,
-				write(first, frameOf(keys, 10, 1)),
+				writeBeside(first, frameOf(first, keys, 10, 1)),
 			).Should(Receive(BeTrue()))
 			second := MustSucceed(db.svc.Open(ctx, writer.Config{
 				ControlSubject:   control.Subject{Key: "second", Name: "second"},
@@ -758,59 +552,351 @@ var _ = Describe("Writes across a handoff", func() {
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
-			fs.failing.Store(true)
-			// The first write of second hands the writer on at the start of second,
-			// inside the stored data, so the handoff closes the writer.
-			Expect(second.Write(frameOf(keys, 102, 2))).Error().To(SatisfyAll(
-				MatchError(ContainSubstring("inside its stored data")),
-				MatchError(errSegmentSyncFault),
-			))
-			fs.failing.Store(false)
-			Expect(second.Close()).To(SatisfyAll(
-				MatchError(ContainSubstring("inside its stored data")),
-				MatchError(errSegmentSyncFault),
-			))
-			Expect(first.Close()).To(MatchError(errSegmentSyncFault))
+			// The handoff commits the samples of first.
+			overlap := MatchError(ContainSubstring("overlaps its stored data"))
+			Expect(
+				MustSucceed(second.Write(frameOf(second, keys, 101, 2))),
+			).To(BeTrue())
+			Expect(second.Commit()).Error().To(overlap)
+			Expect(second.Close()).To(overlap)
+			Eventually(
+				ctx,
+				writeBeside(first, frameOf(first, keys, at, 3)),
+			).Should(Receive(BeTrue()))
+			Expect(MustCommit(first)).To(Equal(at*telem.SecondTS + 1))
+			Expect(first.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, channel.Key(data))).
-				To(Equal([]int64{100, 101}))
+				To(Equal(values))
+		},
+		Entry(
+			"before the stored data",
+			telem.TimeStamp(11),
+			int64(1),
+			int64(3),
+			int64(100),
+			int64(101),
+		),
+		Entry(
+			"after the stored data",
+			telem.TimeStamp(102),
+			int64(1),
+			int64(100),
+			int64(101),
+			int64(3),
+		),
+	)
+
+	It("Should refuse the open of a writer that takes its time from a channel while "+
+		"Cesium holds the write of its start, and open it once that write ends",
+		func(ctx SpecContext) {
+			source, key := newKey(), newKey()
+			reports := make(chan error, 16)
+			fs := newWriteHoldFS(dirOf(source))
+			DeferCleanup(fs.free)
+			db := openTestDBOn(
+				ctx,
+				fs,
+				newTestRelay(100),
+				cesium.WithErrorHandler(func(err error) { reports <- err }),
+			)
+			create(ctx, db, source)
+			create(ctx, db, key)
+			cfg := func(
+				name string,
+				start telem.TimeStamp,
+				keys channel.Keys,
+				timeOf channel.Key,
+			) writer.Config {
+				return writer.Config{
+					ControlSubject: control.Subject{Key: name, Name: name},
+					Keys:           keys,
+					TimeOf:         timeOf,
+					Start:          start,
+					Sync:           new(true),
+				}
+			}
+			low := MustSucceed(db.svc.Open(
+				ctx,
+				cfg("low", 11*telem.SecondTS, source, 0),
+			))
+			fs.armed.Store(true)
+			lowWrites := writeBeside(low, frameOf(low, source, 11, 1))
+			Eventually(ctx, fs.entered).Should(BeClosed())
+			highCfg := cfg("high", 11*telem.SecondTS, key, source[0])
+			Expect(db.svc.Open(ctx, highCfg)).Error().
+				To(MatchError(ContainSubstring("has no stored sample at the start")))
+			fs.free()
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			high := MustSucceed(db.svc.Open(ctx, highCfg))
+			Expect(high.Write(frameOf(high, key, 11, 2))).To(BeTrue())
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+			Expect(storedValues(ctx, db, source[0])).To(Equal([]int64{1}))
+			Expect(storedValues(ctx, db, key[0])).To(Equal([]int64{2}))
+			Expect(reports).To(BeEmpty())
 		},
 	)
 })
 
-// errSegmentSyncFault is the error of a Sync of a segment file that a
-// segmentSyncFaultFS fails.
-var errSegmentSyncFault = errors.New("segment sync fault")
+var _ = Describe("Stored samples across a handoff", func() {
+	var s *storeSpec
+	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
+	// The holder is a, and b takes its channels.
+	a, b := keysConfig("a", 5, groupA...), keysConfig("b", 6, groupA...)
 
-// segmentSyncFaultFS fails each Sync of a segment file while failing is set.
-type segmentSyncFaultFS struct {
-	xfs.FS
-	failing *atomic.Bool
-}
+	DescribeTable("Should store and make durable the samples of the last holder when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"it closes after the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b).syncs(),
+			writeStep("b", 11, keyA).holds("A 10").syncs("A 10"),
+			closeStep("a").syncs("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+		),
+		Entry(
+			"control refused its commit before the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			commitStep("a", 0, false).syncs(),
+			writeStep("b", 11, keyA).holds("A 10"),
+			closeStep("a").syncs("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+		),
+		Entry(
+			"it committed them with no sync",
+			openStep(autoHourly(a)),
+			writeStep("a", 10, keyA).holds("A 10").syncs(),
+			openStep(b),
+			writeStep("b", 11, keyA).syncs("A 10"),
+		),
+		Entry(
+			"an earlier commit of a third writer waits for a sync",
+			openStep(autoHourly(keysConfig("early", 4, groupA...))),
+			writeStep("early", 10, keyA).holds("A 10").syncs(),
+			openStep(a),
+			writeStep("a", 11, keyA).syncs("A 10"),
+			openStep(b).syncs("A 10"),
+			writeStep("b", 12, keyA).holds("A 10 | 11").syncs("A 10 | 11"),
+		),
+		Entry(
+			"control comes back to it after the next holder wrote and closed",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			writeStep("b", 11, keyA).holds("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+			closeStep("b"),
+			writeStep("a", 12, keyA),
+			commitStep("a", after(12), true).holds("A 10 | 11 | 12"),
+			closeStep("a").syncs("A 10 | 11 | 12"),
+		),
+		Entry(
+			"the next holder writes nothing and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			closeStep("b"),
+			commitStep("a", after(10), true).holds("A 10"),
+			writeStep("a", 12, keyA),
+			commitStep("a", after(12), true).holds("A 10 12"),
+			closeStep("a").syncs("A 10 12"),
+		),
+		Entry(
+			"the next holder lowers its authority to zero with no write",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			setStep("b", 0),
+			commitStep("a", after(10), true).holds("A 10"),
+		),
+		Entry(
+			"a writer that only streams held the channel, and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10"),
+			openStep(streamsOnly(b)),
+			closeStep("b"),
+			writeStep("a", 11, keyA),
+			commitStep("a", after(11), true).holds("A 10 11"),
+		),
+		Entry(
+			"a writer that only streams held the channel, and lowers its authority",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10"),
+			openStep(streamsOnly(b)),
+			setStep("b", 0),
+			writeStep("a", 11, keyA),
+			commitStep("a", after(11), true).holds("A 10 11"),
+		),
+		Entry(
+			"two channels move between a writer that groups them and one that does not",
+			openStep(autoHourly(groupsConfig("apart", 1, groupA, channel.Keys{keyA2}))),
+			openStep(autoHourly(groupsConfig("joined", 2, groupAA))),
+			writeStep("joined", 10, groupAA...).holds("A 10", "A2 10"),
+			setStep("apart", 3),
+			writeStep("apart", 11, groupAA...).holds("A 10 | 11", "A2 10 | 11"),
+			setStep("apart", 1),
+			writeStep("joined", 12, groupAA...).
+				holds("A 10 | 11 | 12", "A2 10 | 11 | 12"),
+			setStep("apart", 3),
+			writeStep("apart", 13, groupAA...).
+				holds("A 10 | 11 | 12 | 13", "A2 10 | 11 | 12 | 13"),
+			setStep("apart", 1),
+			writeStep("joined", 14, groupAA...).
+				holds("A 10 | 11 | 12 | 13 | 14", "A2 10 | 11 | 12 | 13 | 14"),
+			closeStep("apart"),
+			closeStep("joined").
+				syncs("A 10 | 11 | 12 | 13 | 14", "A2 10 | 11 | 12 | 13 | 14"),
+		),
+	)
 
-func (f *segmentSyncFaultFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &segmentSyncFaultFS{FS: sub, failing: f.failing}, nil
-}
+	DescribeTable("Should drop the samples that the last holder did not commit when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"it closes before the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			closeStep("a").syncs(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"control refused its commit, and it closes before the first write of the "+
+				"next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			commitStep("a", 0, false),
+			closeStep("a").syncs(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"it gets control back and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			setStep("b", 4),
+			closeStep("a"),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"it closes in control, before a writer that never had it",
+			openStep(a),
+			openStep(keysConfig("never", 4, groupA...)),
+			writeStep("a", 10, keyA),
+			closeStep("a"),
+			closeStep("never"),
+		),
+		Entry(
+			"it closes in control, after a writer that never had it",
+			openStep(a),
+			openStep(keysConfig("never", 4, groupA...)),
+			writeStep("a", 10, keyA),
+			closeStep("never"),
+			closeStep("a"),
+		),
+	)
 
-func (f *segmentSyncFaultFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segmentSyncFaultFile{File: file, failing: f.failing}, nil
-}
+	DescribeTable("Should lose only the samples that a failed sync covers when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"the first commit of the next holder fails",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			writeStep("b", 11, keyA).holds("A 10").syncs("A 10"),
+			// Nothing of a is left to sync, so its commit meets no failed sync.
+			whileSyncsFail(
+				commitStep("a", after(10), true),
+				failedCommit("b", eio),
+			).syncs("A 10"),
+			failedClose("b", eio),
+			openStep(from(keysConfig("later", 7, groupA...), 12)),
+			writeStep("later", 12, keyA),
+			commitStep("later", after(12), true).holds("A 10 | 12"),
+			closeStep("later"),
+			closeStep("a").syncs("A 10 | 12"),
+		),
+		Entry(
+			"the last holder synced its samples before the handoff",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10").syncs("A 10"),
+			openStep(b),
+			writeStep("b", 12, keyA),
+			whileSyncsFail(failedCommit("b", eio)).syncs("A 10"),
+			commitStep("a", after(10), true),
+			closeStep("a"),
+			failedClose("b", eio).syncs("A 10"),
+		),
+		Entry(
+			"the last holder wrote more after its synced commit",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10").syncs("A 10"),
+			writeStep("a", 11, keyA),
+			openStep(b),
+			writeStep("b", 12, keyA).holds("A 10 11"),
+			whileSyncsFail(failedCommit("b", eio)).syncs("A 10 11"),
+			commitStep("a", after(11), true),
+			closeStep("a"),
+			failedClose("b", eio).syncs("A 10 11"),
+		),
+		Entry(
+			"the first write of the next holder cannot sync those of the last one",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			writeStep("a", 11, keyA),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12), true).holds("A 12"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 12"),
+		),
+		// The two writes of a lie seven days apart, the most that a segment holds.
+		Entry(
+			"the last holder has a sealed segment, and the first write of the next "+
+				"holder cannot sync",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			writeStep("a", 10+weekOfWrites, keyA),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12+weekOfWrites, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12+weekOfWrites), true).holds("A 60492"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 60492"),
+		),
+		Entry(
+			"the next holder has one of the two channels of the last one",
+			openStep(keysConfig("a", 5, groupAA...)),
+			writeStep("a", 10, groupAA...),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12), true).holds("A 12"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 12"),
+		),
+		Entry(
+			"the close of the last holder cannot sync its auto commits",
+			openStep(autoHourly(a)),
+			writeStep("a", 10, keyA).holds("A 10"),
+			openStep(b),
+			whileSyncsFail(failedClose("a", eio)).holds(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11").syncs("A 11"),
+		),
+	)
+})
 
-type segmentSyncFaultFile struct {
-	xfs.File
-	failing *atomic.Bool
-}
-
-func (f segmentSyncFaultFile) Sync() error {
-	if f.failing.Load() {
-		return errSegmentSyncFault
-	}
-	return f.File.Sync()
-}
+// weekOfWrites is seven days in the unit of the time of a write, which is 60480.
+const weekOfWrites = telem.TimeStamp(7 * telem.Day / (10 * telem.Second))

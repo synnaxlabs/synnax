@@ -28,6 +28,9 @@ inline const x::errors::Error TEMPORARY = driver::errors::TEMPORARY_HARDWARE_ERR
 /// connects again.
 inline const x::errors::Error UNREACHABLE = TEMPORARY.sub("unreachable");
 inline const x::errors::Error NO_CONNECTION = UNREACHABLE.sub("no_connection");
+/// @brief a connection attempt that ended before the server opened a channel, such as
+/// on a server that is off. It holds no Session on the server.
+inline const x::errors::Error NOT_OPENED = UNREACHABLE.sub("not_opened");
 /// @brief the server refused to open or activate a Session. The Driver tries again,
 /// since a server with a full Session table refuses valid credentials.
 inline const x::errors::Error SESSION_REJECTED = TEMPORARY.sub("session_rejected");
@@ -81,6 +84,11 @@ inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
 /// @brief specific OPC UA error codes mapped to error types
 inline const x::errors::Error INVALID_ENDPOINT = CRITICAL.sub(
     "BadTcpEndpointUrlInvalid"
+);
+/// @brief the server refused a whole request, since it names more nodes than the
+/// server allows.
+inline const x::errors::Error TOO_MANY_OPERATIONS = CRITICAL.sub(
+    "BadTooManyOperations"
 );
 
 /// @brief converts the status of a service call to an error. A status that means the

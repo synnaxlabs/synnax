@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,16 +36,18 @@ var _ = Describe("Clock", func() {
 		)))
 		StartRun(db.Run)
 		idx := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		})
 		keys := []cesium.ChannelKey{idx}
 		live := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    types,
 			Clock:    idx,
 		}))
 		fill := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    types,
 			Clock:    idx,
 			Start:    400 * telem.SecondTS,
 			Bounded:  true,

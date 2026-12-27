@@ -12,8 +12,10 @@ import re
 from playwright.sync_api import Locator, expect
 
 import synnax as sy
+from console.channels import ChannelClient
 from console.layout import LayoutClient
 from console.multiedit import Colors
+from console.notifications import click_past
 from console.page import ConsolePage, PageType
 
 _DATA_ROW_SELECTOR = ".pluto-table__row:not(.pluto-table__col-resizer)"
@@ -49,10 +51,47 @@ class Table(ConsolePage):
         :param col: Column index (0-based)
         """
         self._get_cell(row, col).click()
-        self.set_toolbar_variant("Value")
+        self.set_toolbar_variant("Readout")
         self.page.get_by_role("tab", name="Telemetry", exact=True).click()
         self.layout.click_btn("Channel")
         self.layout.select_from_dropdown(channel_name)
+
+    def set_cell_control(
+        self, variant: str, *, command: str, state: str, row: int = 0, col: int = 0
+    ) -> None:
+        """Set a cell to a control that commands one channel and shows another.
+
+        :param variant: The type of the control, such as "Switch"
+        :param command: Name of the channel that the control writes
+        :param state: Name of the channel that reports the state
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        """
+        self._select_cell(row, col)
+        self.set_toolbar_variant(variant)
+        self.page.get_by_role("tab", name="Control", exact=True).click()
+        for section, name in (("Command", command), ("State", state)):
+            button = self.layout.form_section(section).locator("button").first
+            button.click()
+            self.layout.select_from_dropdown(name)
+            expect(button).to_contain_text(name)
+
+    def get_cell_switch(self, *, row: int = 0, col: int = 0) -> Locator:
+        """Get the switch of a switch cell."""
+        return self._get_cell(row, col).get_by_role("checkbox")
+
+    def choose_command(self, name: str) -> None:
+        """Pick a command from the menu that a switch with no known state opens."""
+        commands = self.page.get_by_role("dialog", name="Commands")
+        commands.get_by_role("menuitem", name=name, exact=True).click()
+
+    def get_own_control_icon(self, *, row: int = 0, col: int = 0) -> Locator:
+        """Get the icon of a cell that this Console has control of. A click returns
+        control.
+        """
+        return self._get_cell(row, col).get_by_role(
+            "button", name=re.compile("^You have control")
+        )
 
     def get_cell_channel(self, row: int = 0, col: int = 0) -> str:
         """Get the channel name displayed in a cell.
@@ -75,7 +114,7 @@ class Table(ConsolePage):
         :param col: Column index (0-based)
         :returns: The text value of the cell
         """
-        self._select_cell(row, col)
+        self._open_style(row, col)
         text_input = self.page.locator("text=Text").locator("..").locator("input").first
         return text_input.input_value().strip()
 
@@ -131,9 +170,9 @@ class Table(ConsolePage):
         self.ctx_menu.action(cell, f"Delete column {letter}")
 
     def add_redline_band(self, row: int, col: int, threshold: float) -> None:
-        """Add a threshold band to the redline of a value cell.
+        """Add a threshold band to the redline of a readout cell.
 
-        The cell must already be set to "Value" variant with a channel configured.
+        The cell must already be set to "Readout" variant with a channel configured.
 
         :param row: Row index (0-based)
         :param col: Column index (0-based)
@@ -149,7 +188,7 @@ class Table(ConsolePage):
         threshold_input.press("Enter")
 
     def get_redline_thresholds(self, row: int, col: int) -> list[str]:
-        """Get the band thresholds of a value cell's redline, lowest first.
+        """Get the band thresholds of a readout cell's redline, lowest first.
 
         :param row: Row index (0-based)
         :param col: Column index (0-based)
@@ -157,6 +196,38 @@ class Table(ConsolePage):
         """
         inputs = self._open_redline_bands(row, col).locator(".lyra-list__item input")
         return [inputs.nth(i).input_value() for i in range(inputs.count())]
+
+    def show_sparkline(self, row: int, col: int) -> None:
+        """Show the sparkline of a readout cell.
+
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        """
+        self._open_style(row, col)
+        toggle = self.page.get_by_label("Visible", exact=True)
+        if not toggle.is_checked():
+            toggle.click()
+
+    def set_value_position(self, row: int, col: int, position: str) -> None:
+        """Pick the place of the number in a readout cell that shows a sparkline.
+
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        :param position: The name of the place, such as "Top right"
+        """
+        self._open_style(row, col)
+        self.page.get_by_role("button", name=position, exact=True).click()
+
+    def expect_value_position(self, row: int, col: int, position: str) -> None:
+        """Wait until the form of a readout cell shows the place of its number."""
+        self._open_style(row, col)
+        spot = self.page.get_by_role("button", name=position, exact=True)
+        expect(spot).to_have_class(re.compile(r"lyra--selected"))
+
+    def _open_style(self, row: int, col: int) -> None:
+        """Open the style tab of a cell."""
+        self._select_cell(row, col)
+        self.open_style()
 
     def _open_redline_bands(self, row: int, col: int) -> Locator:
         """Open the redline tab of a cell and return its band list."""
@@ -251,10 +322,17 @@ class Table(ConsolePage):
 
     def set_cell_text(self, row: int, col: int, text: str) -> None:
         """Replace the text content of a text-variant cell."""
-        cell = self._get_cell(row, col)
-        cell.dblclick()
-        self.page.keyboard.type(text)
+        self.start_cell_text(row, col, text)
         self.page.keyboard.press("Enter")
+
+    def start_cell_text(self, row: int, col: int, text: str) -> None:
+        """Type over the text of a text-variant cell and leave the cell in edit."""
+        self._get_cell(row, col).dblclick()
+        self.page.keyboard.type(text)
+
+    def expect_cell_text(self, row: int, col: int, text: str) -> None:
+        """Wait until the text cell shows the text, without a click on the cell."""
+        expect(self._get_cell(row, col)).to_have_text(text)
 
     def copy(self) -> None:
         """Cmd/Ctrl + C — copy current selection to clipboard."""
@@ -286,6 +364,16 @@ class Table(ConsolePage):
             else "Enable editing"
         )
         self.ctx_menu.click_option(label)
+
+    def show_indicators(self) -> None:
+        """Show the row and column indicators while editing is off."""
+        self.ctx_menu.action(self._get_cell(0, 0), "Show indicators")
+        self.expect_indicators(visible=True)
+
+    def expect_indicators(self, *, visible: bool) -> None:
+        """Wait until the row and column indicators show or hide."""
+        for direction in ("x", "y"):
+            expect(self._get_indicator(direction, 0)).to_be_visible(visible=visible)
 
     def _drag_by(self, handle: Locator, dx: float, dy: float, name: str) -> None:
         """Press the center of handle, move the pointer by (dx, dy), and release."""
@@ -322,6 +410,17 @@ class Table(ConsolePage):
         label = self._get_indicator("y", row).locator(".pluto-table__label")
         self._drag_by(label, 0, dy, f"label for row {row}")
 
+    def drag_fill_handle(self, row: int, col: int) -> None:
+        """Drag the handle at the corner of the selected block onto a cell."""
+        handle = self.page.locator(".pluto-table-frame__fill-handle")
+        start = handle.bounding_box()
+        end = self._get_cell(row, col).bounding_box()
+        if start is None or end is None:
+            raise ValueError(f"Could not locate the fill handle or cell ({row}, {col})")
+        dx = end["x"] + end["width"] / 2 - start["x"] - start["width"] / 2
+        dy = end["y"] + end["height"] / 2 - start["y"] - start["height"] / 2
+        self._drag_by(handle, dx, dy, "fill handle")
+
     def get_cell_key(self, row: int, col: int) -> str:
         """Read the key of the cell at (row, col)."""
         key = self._get_cell(row, col).get_attribute("id")
@@ -346,26 +445,80 @@ class Table(ConsolePage):
     SIZE_LABELS = ("XL", "L", "M", "S", "XS")
 
     def set_toolbar_variant(self, variant: str) -> None:
-        """Open the toolbar header's cell type picker and pick the named option."""
+        """Change the selected cells to a type, and accept the loss of their content.
+
+        :param variant: The name of the type on the cells tab, such as "Readout"
+        """
         self.layout.show_visualization_toolbar()
-        self.page.get_by_role("button", name="Change cell type", exact=True).click()
-        self.layout.select_from_dropdown(variant)
+        click_past(self.page.get_by_label("Change cell type", exact=True))
+        click_past(self._cell_type(variant))
+        chip = ".console-toolbar__change-chip"
+        modal = self.layout.MODAL_SELECTOR
+        # The change ends at once, or it asks first when a cell loses content.
+        self.page.wait_for_function(
+            "([chip, modal]) => document.querySelector(chip) == null"
+            " || document.querySelector(modal) != null",
+            arg=[chip, modal],
+        )
+        dialog = self.page.locator(modal)
+        if dialog.count() > 0:
+            click_past(dialog.get_by_role("button", name="Change", exact=True))
+        self.layout.wait_for_hidden(self.page.locator(chip))
+
+    def drop_cell_type(self, variant: str, *, row: int, col: int) -> None:
+        """Drag a type from the cells tab onto a cell."""
+        self.layout.show_visualization_toolbar()
+        self.page.get_by_role("tab", name="Cells", exact=True).click()
+        self._cell_type(variant).drag_to(self._get_cell(row, col))
+
+    def drop_channel(
+        self, name: str, *, channels: ChannelClient, row: int, col: int
+    ) -> None:
+        """Drag a channel from the sidebar onto a cell with text, and replace it."""
+        channels.show_channels()
+        # The channel tree is windowed, so the item must scroll into the DOM first.
+        item = channels.tree.wait_for_name("channel:", name)
+        self.layout.drag(item, self._get_cell(row, col))
+        dialog = self.page.locator(self.layout.MODAL_SELECTOR)
+        dialog.get_by_role("button", name="Replace", exact=True).click()
+        self.layout.wait_for_hidden(dialog)
+        channels.hide_channels()
+
+    def _cell_type(self, variant: str) -> Locator:
+        """Get a type of cell on the cells tab."""
+        items = self.page.locator(".console-table__cells [draggable]")
+        name = self.page.locator("small").get_by_text(variant, exact=True)
+        return items.filter(has=name).last
+
+    def copy_properties(self, row: int, col: int) -> None:
+        """Copy the properties of the selection, or of a cell outside it."""
+        self.ctx_menu.action(self._get_cell(row, col), "Copy properties")
+
+    def paste_properties(self) -> None:
+        """Paste every copied property onto the selected cells."""
+        self.layout.press_key("ControlOrMeta+Alt+v")
 
     def get_toolbar_variant(self) -> str:
         """Read the cell type from the toolbar header. "Mixed" when the selected
         cells disagree on type."""
         self.layout.show_visualization_toolbar()
-        identity = self.page.locator(".console-table__variant > .lyra-text")
-        return identity.inner_text().strip()
+        return self.page.locator(".console-toolbar__change-name").inner_text().strip()
+
+    def open_style(self) -> None:
+        """Open the style tab of the selected cells."""
+        self.layout.show_visualization_toolbar()
+        self.page.get_by_role("tab", name="Style", exact=True).click()
 
     def set_toolbar_size(self, label: str) -> None:
         """Click one of the toolbar's Size buttons (XL/L/M/S/XS)."""
+        self.open_style()
         toolbar = self.layout.show_visualization_toolbar()
         toolbar.get_by_text(label, exact=True).first.click()
 
     def get_toolbar_size(self) -> str | None:
         """Return the selected Size button label, or None when no size is
         active (multi-cell anchor has no level or selected cells disagree)."""
+        self.open_style()
         toolbar = self.layout.show_visualization_toolbar()
         try:
             return self.layout.get_selected_button(

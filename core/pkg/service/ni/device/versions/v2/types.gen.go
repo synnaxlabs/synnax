@@ -19,6 +19,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -33,8 +34,6 @@ type Key = v1.Key
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
-	// Index is the index channel of the analog input channels.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Temperature is the channel that holds the built-in temperature of the device.
 	Temperature *channel.Key `json:"temperature,omitzero" msgpack:"temperature,omitempty"`
 	// Channels maps a port number to the channel that holds its samples.
@@ -43,8 +42,6 @@ type AnalogInputPorts struct {
 
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
-	// StateIndex is the index channel of the state channel.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Command is the channel that commands the port.
 	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
 	// State is the channel that holds the state of the port.
@@ -53,24 +50,18 @@ type AnalogOutputChannels struct {
 
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
-	// Index is the index channel of the counter.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Channel is the channel that holds the samples of the counter.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
-	// Index is the index channel of the port.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Lines maps a line number to the channel that holds its samples.
 	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
-	// StateIndex is the index channel of the state channels.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Lines maps a line number to the channels that write to it.
 	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
 }
@@ -417,6 +408,9 @@ type Device struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the device sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the device. Absent when the device is global. A
+	// device in a chassis of a project is always in that project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

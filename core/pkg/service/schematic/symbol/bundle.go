@@ -131,11 +131,13 @@ func (s *Service) ImportGroup(
 		return group.Group{}, err
 	}
 	g := group.Group{Name: manifest.Name, Scope: resource.TypeSchematicSymbol}
-	if err = s.cfg.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+	if err := s.cfg.Group.NewWriter(tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &g); err != nil {
 		return group.Group{}, err
 	}
 	for _, name := range members {
-		if err = s.importMember(
+		if err := s.importMember(
 			ctx,
 			tx,
 			name,
@@ -208,7 +210,7 @@ func groupMembers(
 	if err != nil {
 		return nil, err
 	}
-	if err = validateMemberNames(members); err != nil {
+	if err := validateMemberNames(members); err != nil {
 		return nil, err
 	}
 	return members, nil

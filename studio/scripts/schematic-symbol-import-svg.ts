@@ -24,12 +24,12 @@ const SVG = path.join(import.meta.dirname, "files", "tank.svg");
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await setup(session);
-  await session.moveTo({ x: 800, y: 450 });
+  await capture.startShot(session, { hold: 1800 });
 
-  session.startRecording();
-  await session.hold(1800);
-
-  await session.click(capture.toolbarButton(page, "schematic-create"), { zoom: false });
+  await session.click(
+    page.getByRole("button", { name: "New symbol", exact: true }).first(),
+    { zoom: false },
+  );
   const modal = page.locator(capture.MODAL).first();
   const drop = page.locator(".console-schematic-file-drop").first();
   await session.waitFor(drop);

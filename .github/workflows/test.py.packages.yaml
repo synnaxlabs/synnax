@@ -176,8 +176,12 @@ jobs:
             --env SYNNAX_CLIENT_API_KEY=key \
             --env PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
             "$IMAGE" sh -euc '
-              pip install --quiet --root-user-action=ignore \
-                --disable-pip-version-check --only-binary :all: /dist/*.whl
+              for wait in 10 30 0; do
+                pip install --quiet --root-user-action=ignore \
+                  --disable-pip-version-check --only-binary :all: /dist/*.whl && break
+                [ "$wait" = 0 ] && exit 1
+                sleep "$wait"
+              done
               python -I -c "import synnax"
               python -I /dist/check.py
             '
@@ -248,9 +252,16 @@ jobs:
         run: |
           docker exec --user pi pi sh -euc '
             python3 -m venv ~/venv
-            ~/venv/bin/pip install --only-binary :all: /dist/*.whl
+            install() {
+              for wait in 10 30 0; do
+                ~/venv/bin/pip install --only-binary :all: "$@" && return
+                [ "$wait" = 0 ] && exit 1
+                sleep "$wait"
+              done
+            }
+            install /dist/*.whl
             ~/venv/bin/python -I -c "import sys, synnax; assert sys.maxsize < 2**32"
-            ~/venv/bin/pip install --only-binary :all: --requirement /dist/tools.txt
+            install --requirement /dist/tools.txt
           '
 
       - name: Test Alamos

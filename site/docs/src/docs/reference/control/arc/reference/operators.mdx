@@ -151,8 +151,8 @@ From highest to lowest:
 
 ## Operand types
 
-Both sides of an operator must have the same type. Arc does not convert one type to
-another:
+Both sides of an operator, except `^`, must have the same type. Arc does not convert one
+type to another:
 
 | Expression                   | Result                                                                             |
 | ---------------------------- | ---------------------------------------------------------------------------------- |
@@ -163,6 +163,11 @@ another:
 | `x * 2.5`, `x i32`           | `type mismatch: float is not compatible with i32 in * operands must be compatible` |
 
 To mix types, cast one side. See [casts](/reference/control/arc/reference/types#casts).
+
+`^` is the exception. Its exponent can have any number type. Arc converts the exponent
+to the type of the base, and the result has the type of the base. A float exponent of an
+integer base truncates toward zero: if `x` is an `i64` and `y` is an `f64` of `2.9`,
+`x ^ y` is `x ^ 2`.
 
 <Divider.Divider x />
 

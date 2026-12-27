@@ -18,7 +18,6 @@ namespace synnax::ni::device {
 TEST(DigitalOutputChannels, RoundTripsLines) {
     Configuration config{.name = "Module"};
     config.digital_output[2] = DigitalOutputChannels{
-        .state_index = 1,
         .lines = {{7, channel::CommandStatePair{.command = 2, .state = 3}}},
     };
     const auto j = config.to_json();
@@ -27,14 +26,13 @@ TEST(DigitalOutputChannels, RoundTripsLines) {
     const auto parsed = Configuration::parse(parser);
     ASSERT_NIL(parser.error());
     const auto &port = parsed.digital_output.at(2);
-    ASSERT_EQ(port.state_index, 1U);
     ASSERT_EQ(port.lines.at(7).command, 2U);
     ASSERT_EQ(port.lines.at(7).state, 3U);
 }
 
 /// @brief it should round trip the analog input channels keyed by port number.
 TEST(AnalogInputPorts, RoundTripsChannels) {
-    const AnalogInputPorts ports{.index = 1, .temperature = 2, .channels = {{3, 4}}};
+    const AnalogInputPorts ports{.temperature = 2, .channels = {{3, 4}}};
     x::json::Parser parser(ports.to_json());
     const auto parsed = AnalogInputPorts::parse(parser);
     ASSERT_NIL(parser.error());
@@ -49,7 +47,7 @@ TEST(Configuration, ParsesMissingPortGroups) {
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.name, "Module");
     ASSERT_TRUE(parsed.analog_input.channels.empty());
-    ASSERT_FALSE(parsed.analog_input.index.has_value());
+    ASSERT_FALSE(parsed.analog_input.temperature.has_value());
     ASSERT_TRUE(parsed.digital_output.empty());
 }
 
@@ -73,7 +71,7 @@ TEST(Device, RoundTripsProto) {
         .identifier = "mod1",
     };
     dev.analog_input.channels[3] = 4;
-    dev.counter_input[2] = CounterInputChannels{.index = 8, .channel = 9};
+    dev.counter_input[2] = CounterInputChannels{.channel = 9};
     dev.digital_output[1].lines[255] = channel::CommandStatePair{
         .command = 13,
         .state = 14

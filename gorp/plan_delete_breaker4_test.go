@@ -398,6 +398,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 			one := []uint32{1}
 			between := wrapDeleteTask(ctx, "d")
 			plottedByD := func(tx gorp.Tx) string {
+				GinkgoHelper()
 				var d *b2Task
 				Expect(tasks.NewRetrieve().
 					Where(gorp.MatchKeys[string, *b2Task]("d")).
@@ -441,6 +442,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 				)
 				keys := []uint32{9, 10}
 				text := func(planned bool) string {
+					GinkgoHelper()
 					var got string
 					Expect(rolledBack(ctx, func(tx gorp.Tx) error {
 						del := channels.NewDelete().

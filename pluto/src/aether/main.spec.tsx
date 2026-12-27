@@ -25,6 +25,7 @@ import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
+import { aetherTest } from "@/aether/testutil";
 
 export const exampleProps = z.object({
   x: z.number(),
@@ -821,16 +822,16 @@ describe("Aether Main", () => {
     });
   });
   describe("useUnidirectional", () => {
+    const UnidirectionalLeaf = ({ x }: { x: number }) => {
+      Aether.useUnidirectional({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        state: { x },
+      });
+      return null;
+    };
     it("should update worker when state prop changes", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={1} />
@@ -848,14 +849,6 @@ describe("Aether Main", () => {
     });
     it("should not re-send when state is deeply equal", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={5} />
@@ -875,17 +868,9 @@ describe("Aether Main", () => {
     });
     it("should send the state prop as the initial worker state on first render", async () => {
       const [Provider, root] = await newProvider();
-      const C = () => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x: 123 },
-        });
-        return null;
-      };
       render(
         <Provider>
-          <C />
+          <UnidirectionalLeaf x={123} />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -940,14 +925,6 @@ describe("Aether Main", () => {
     });
     it("should propagate rapid state-prop changes to the worker", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={0} />
@@ -987,6 +964,102 @@ describe("Aether Main", () => {
       expect(renderCount).toBe(baseline);
     });
   });
+  describe("useControlled", () => {
+    const stateZ = z.object({
+      x: z.number(),
+      label: z.string().optional(),
+      doubled: z.number().default(0),
+      count: z.number().default(0),
+    });
+    class ReportLeaf extends aether.Leaf<typeof stateZ> {
+      static readonly TYPE = "ReportLeaf";
+      override schema = stateZ;
+      updates = vi.fn();
+      override afterUpdate(): void {
+        this.updates();
+      }
+      override afterDelete(): void {}
+      report(next: Partial<z.infer<typeof stateZ>>): void {
+        this.setState((p) => ({ ...p, ...next }));
+      }
+    }
+    const mount = async () => {
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({
+        worker: workerSide,
+        registry: { [ReportLeaf.TYPE]: ReportLeaf },
+      });
+      const rendered: number[] = [];
+      const Double = (props: { x: number; label?: string }) => {
+        const { reported } = Aether.useControlled({
+          type: ReportLeaf.TYPE,
+          schema: stateZ,
+          props,
+          select: ({ doubled }) => ({ doubled }),
+        });
+        rendered.push(reported.doubled);
+        return null;
+      };
+      const draw = (x: number, label?: string) => (
+        <Aether.Provider worker={mainSide}>
+          <Double x={x} {...(label != null && { label })} />
+        </Aether.Provider>
+      );
+      const { rerender } = render(draw(1, "a"));
+      await waitFor(() => expect(root.children.length).toBe(1));
+      const leaf = root.children[0] as ReportLeaf;
+      await scheduler.nextTask();
+      const set = async (x: number, label?: string): Promise<void> => {
+        rerender(draw(x, label));
+        await act(scheduler.nextTask);
+      };
+      const report = async (...args: Parameters<ReportLeaf["report"]>) => {
+        leaf.report(...args);
+        await act(scheduler.nextTask);
+      };
+      return { leaf, rendered, set, report };
+    };
+
+    it("should render once and update the worker once on mount", async () => {
+      const { leaf, rendered } = await mount();
+      expect(rendered).toEqual([0]);
+      expect(leaf.updates).toHaveBeenCalledTimes(1);
+      expect(leaf.state).toEqual({ x: 1, label: "a", doubled: 0, count: 0 });
+    });
+
+    it("should push changed props, and keep what the worker reported", async () => {
+      const { leaf, rendered, set, report } = await mount();
+      await report({ doubled: 2 });
+      await set(5);
+      expect(leaf.state).toEqual({ x: 5, doubled: 2, count: 0 });
+      expect(rendered).toEqual([0, 2, 2]);
+    });
+
+    it("should clear a prop that the caller leaves out", async () => {
+      const { leaf, set } = await mount();
+      await set(1);
+      expect(leaf.state.label).toBeUndefined();
+    });
+
+    it("should push nothing on a render with equal props", async () => {
+      const { leaf, set, report } = await mount();
+      // Only a change of the worker shows a push of props that it already has.
+      await report({ x: 9 });
+      leaf.updates.mockClear();
+      await set(1, "a");
+      expect(leaf.updates).not.toHaveBeenCalled();
+      expect(leaf.state.x).toEqual(9);
+    });
+
+    it("should render again only when what it selects changes", async () => {
+      const { rendered, report } = await mount();
+      await report({ count: 1 });
+      expect(rendered).toEqual([0]);
+      await report({ doubled: 2, count: 2 });
+      expect(rendered).toEqual([0, 2]);
+    });
+  });
+
   describe("useLifecycle", () => {
     it("should trigger delete on unmount", async () => {
       const [Provider, root] = await newProvider();
@@ -1584,14 +1657,16 @@ describe("Aether Main", () => {
       expect(handle.getState()).toEqual({ x: 1, y: "b" });
     });
 
-    it("should post nothing for an update that changes no field", async () => {
+    it("should do nothing for an update that changes no field", async () => {
       const { handle, toWorker } = await stageLive();
       const listener = vi.fn();
       handle.subscribe(listener);
+      const before = handle.getState();
       handle.setState((p) => ({ ...p }));
       await scheduler.nextTask();
       expect(toWorker.flat()).toEqual([]);
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).not.toHaveBeenCalled();
+      expect(handle.getState()).toBe(before);
     });
   });
 
@@ -1870,6 +1945,113 @@ describe("Aether Main", () => {
       await waitFor(() => expect(root.children.length).toBe(1));
       const depths = sends.flat().map((m) => ("path" in m ? m.path.length : 0));
       expect(depths).toEqual([...depths].sort((a, b) => a - b));
+    });
+    it("should hold a child's create until its parent attaches", async () => {
+      // WebKit drains microtasks inside DOMParser, so a flush can run in the middle of
+      // a commit: after a child's layout effect and before its parent's.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const parent = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "parent"],
+        initialState: { x: 0 },
+      });
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...parent.path, "child"],
+        parent: parent.path,
+        initialState: { x: 0 },
+      });
+      child.attach();
+      await scheduler.nextMicrotask();
+      expect(root.children).toHaveLength(0);
+      parent.attach();
+      await waitFor(() => expect(root.children).toHaveLength(1));
+      const composite = root.children[0] as ExampleComposite;
+      expect(composite.children).toHaveLength(1);
+      expect(store.getError()).toBeNull();
+    });
+    it("should still send a child whose parent never attaches", async () => {
+      // The worker is the one place that rejects an orphan, so a held create must reach
+      // it once the task that attached it ends.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const parent = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "missing"],
+        initialState: { x: 0 },
+      });
+      const orphan = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...parent.path, "orphan"],
+        parent: parent.path,
+        initialState: { x: 0 },
+      });
+      orphan.attach();
+      await scheduler.nextMicrotask();
+      expect(store.getError()).toBeNull();
+      await waitFor(() =>
+        expect(store.getError()?.message).toMatch(/missing does not exist/),
+      );
+      expect(root.children).toHaveLength(0);
+    });
+    it("should send a child at once when another component took its parent's path", async () => {
+      // Siblings that share an aetherKey share one worker entry, so a child of the
+      // displaced one goes out under its successor.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const displaced = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...displaced.path, "child"],
+        parent: displaced.path,
+        initialState: { x: 0 },
+      });
+      const successor = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      child.attach();
+      displaced.attach();
+      successor.attach();
+      await scheduler.nextMicrotask();
+      expect(root.children).toHaveLength(1);
+      const composite = root.children[0] as ExampleComposite;
+      expect(composite.children).toHaveLength(1);
+    });
+    it("should send a child at once when this store did not stage its parent", async () => {
+      // Pluto's spec harness builds its providers straight on the worker, so their
+      // paths never pass through the store.
+      const driver = aetherTest.createDriver(REGISTRY);
+      driver.update(["root", "outside"], ExampleComposite.TYPE, { x: 0 });
+      const store = new Aether.Store({ worker: driver.mainSide });
+      const outside = ["root", "outside"];
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...outside, "child"],
+        parent: outside,
+        initialState: { x: 0 },
+      });
+      child.attach();
+      await scheduler.nextMicrotask();
+      const composite = driver.find<ExampleComposite>(outside);
+      expect(composite.children).toHaveLength(1);
     });
     it("should deliver one tick of worker pushes as a single main-thread message", async () => {
       // Every delivery is one task on the main thread, so an unbatched push per

@@ -31,39 +31,22 @@ jobs:
       fail-fast: false
       matrix:
         # A shard fuzzes a contiguous block of the sorted targets, so a package can
-        # span two shards. Core has about ten times the targets of the other modules,
-        # so it takes more shards and less time per target.
+        # span two shards. Each shard holds about 25 minutes of targets. Core has about
+        # ten times the targets of the other modules, so it takes less time per target.
         include:
-          - module: x/go
-            artifact: x-go
-            shard: 1
-            shards: 1
-            fuzztime: 60s
-          - module: arc/go
-            artifact: arc-go
-            shard: 1
-            shards: 1
-            fuzztime: 60s
-          - module: core
-            artifact: core
-            shard: 1
-            shards: 4
-            fuzztime: 20s
-          - module: core
-            artifact: core
-            shard: 2
-            shards: 4
-            fuzztime: 20s
-          - module: core
-            artifact: core
-            shard: 3
-            shards: 4
-            fuzztime: 20s
-          - module: core
-            artifact: core
-            shard: 4
-            shards: 4
-            fuzztime: 20s
+          - { module: x/go, artifact: x-go, shard: 1, shards: 2, fuzztime: 60s }
+          - { module: x/go, artifact: x-go, shard: 2, shards: 2, fuzztime: 60s }
+          - { module: arc/go, artifact: arc-go, shard: 1, shards: 1, fuzztime: 60s }
+          - { module: core, artifact: core, shard: 1, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 2, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 3, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 4, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 5, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 6, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 7, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 8, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 9, shards: 10, fuzztime: 20s }
+          - { module: core, artifact: core, shard: 10, shards: 10, fuzztime: 20s }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -87,7 +70,11 @@ jobs:
         working-directory: ${{ matrix.module }}
         run: go mod verify
 
+      # A step timeout fails the job, so the relay reports it. A job timeout cancels the
+      # job, and the relay and the report skip a cancelled run. The 10 minutes left fit
+      # a cold module download and the crash upload.
       - name: Fuzz
+        timeout-minutes: 35
         working-directory: ${{ matrix.module }}
         env:
           SHARD: ${{ matrix.shard }}

@@ -390,8 +390,22 @@ TEST(Client, FailsOnRefusedUpgrade) {
     testutil::Server server;
     server.start();
     const auto err = Client::connect(config(server.url("/missing"))).second;
-    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    ASSERT_OCCURRED_AS(err, transport::REJECTED_ERROR);
     EXPECT_TRUE(err.data().contains("Refused WebSocket upgrade: 404")) << err;
+}
+
+/// @brief it should not report a rejection when the server answers the upgrade with a
+/// 5xx, as one that starts up does, so that the next try comes soon.
+TEST(Client, KeepsTryingServerThatStartsUp) {
+    testutil::Server server;
+    server.http().Get("/feed", [](const httplib::Request &, httplib::Response &res) {
+        res.status = 503;
+    });
+    server.start();
+    const auto err = Client::connect(config(server.url("/feed"))).second;
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_FALSE(err.matches(transport::REJECTED_ERROR));
+    EXPECT_TRUE(err.data().contains("Refused WebSocket upgrade: 503")) << err;
 }
 
 /// @brief it should fail to connect when no server listens.
@@ -404,6 +418,19 @@ TEST(Client, FailsOnClosedPort) {
     const auto err = Client::connect(config(url)).second;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_TRUE(err.data().starts_with("failed to connect to " + url)) << err;
+}
+
+/// @brief it should not blame the upgrade when the server never answers the TLS
+/// handshake.
+TEST(Client, TimesOutHandshakeThatNeverAnswers) {
+    testutil::RawServer server;
+    auto cfg = config("wss" + server.url().substr(2));
+    cfg.connect_timeout = 200 * x::telem::MILLISECOND;
+    const auto err = Client::connect(cfg).second;
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_TRUE(err.data().contains("timeout") || err.data().contains("timed out"))
+        << err;
+    EXPECT_FALSE(err.data().contains("upgrade")) << err;
 }
 
 /// @brief it should fail to connect when the server never answers the upgrade.
@@ -420,7 +447,6 @@ TEST(Client, TimesOutUpgradeThatNeverAnswers) {
             ": the server did not finish the upgrade within " +
             cfg.connect_timeout.to_string()
     );
-    // curl checks the deadline at least once a second.
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
 }
 

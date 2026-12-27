@@ -13,7 +13,9 @@
 package imports
 
 import (
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -171,12 +173,7 @@ func (m *Manager) filter(keep func(string) bool) []NamedImport {
 		if len(s) == 0 || !keep(path) {
 			continue
 		}
-		names := make([]string, 0, len(s))
-		for n := range s {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		out = append(out, NamedImport{Path: path, Names: names})
+		out = append(out, NamedImport{Path: path, Names: slices.Sorted(maps.Keys(s))})
 	}
 	for path, ident := range m.namespaces {
 		if keep(path) {

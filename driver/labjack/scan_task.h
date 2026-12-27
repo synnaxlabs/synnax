@@ -158,7 +158,7 @@ class Scanner final : public common::Scanner {
                         serial_str.size() - std::min(serial_str.size(), std::size_t{4})
                     );
             devices.push_back({
-                .rack = this->task.rack,
+                .rack = this->task.rack.value(),
                 .name = std::move(name),
                 .serial = serial,
                 .connection = std::move(*connection),
@@ -221,6 +221,6 @@ public:
         task(std::move(task)),
         cfg(cfg),
         device_manager(std::move(device_manager)),
-        devices(std::move(store), this->task.rack, SCAN_LOG_PREFIX) {}
+        devices(std::move(store), this->task.rack.value(), SCAN_LOG_PREFIX) {}
 };
 }

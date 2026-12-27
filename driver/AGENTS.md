@@ -5,7 +5,8 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
+Modbus TCP/IP, Allen-Bradley, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to
+Synnax.
 
 ## Architecture (4 layers)
 
@@ -50,7 +51,13 @@ Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software time
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
   (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
   `discrete_input`. **Excluded on NI Linux Real-Time.**
-- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls. `connection::Pool`
+- **Allen-Bradley** (`/driver/logix/`): vendored libplctag, for ControlLogix and
+  CompactLogix tags. `connection::Client` opens tag handles, `tags::Reader` and
+  `tags::Writer` move values, `browse` reads the controller's lists of tags, and
+  `testutil::Controller` simulates a controller for the specs. Never set `read_cache_ms`
+  or `auto_sync`: the scheduler of libplctag costs about three times the CPU of our own
+  reads.
+- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR OpenSSL. `connection::Pool`
   shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
   security policy support. Windows/Linux/macOS.
 - **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`

@@ -89,7 +89,7 @@ const zoomOverrideEventZ = z
     rect: rectZ.optional(),
   })
   .refine((e) => e.amount != null || e.rect != null, {
-    message: "zoom override requires an amount, a rect, or both",
+    error: "zoom override requires an amount, a rect, or both",
   });
 
 /**

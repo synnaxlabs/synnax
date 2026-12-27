@@ -11,6 +11,9 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "x/cpp/telem/convert.h"
@@ -112,5 +115,46 @@ std::pair<Series, errors::Error> convert(const Series &s, const DataType &dt) {
         });
     });
     return out;
+}
+
+std::pair<SampleValue, errors::Error>
+convert(const SampleValue &v, const DataType &dt) {
+    std::pair<SampleValue, errors::Error> out;
+    bool converted = false;
+    const auto to = [&]<typename S>(const S n) {
+        if (dt == TIMESTAMP_T) return;
+        converted = with_target(dt, [&]<typename T, typename Stored>() {
+            if (!details::holds<T>(n))
+                out.second = errors::Error(
+                    OUT_OF_RANGE,
+                    "value " + details::number_text(n) + " is out of range of " +
+                        dt.name()
+                );
+            else if constexpr (std::is_same_v<T, bool>)
+                out.first = static_cast<Stored>(n != 0);
+            else
+                out.first = static_cast<Stored>(n);
+        });
+    };
+    std::visit(
+        [&]<typename S>(const S &n) {
+            if constexpr (std::is_arithmetic_v<S>) to(n);
+        },
+        v
+    );
+    if (!converted)
+        out.second = errors::Error(
+            CONVERSION_ERROR,
+            "cannot convert the sample to " + dt.name()
+        );
+    return out;
+}
+
+bool truncates(const DataType &from, const DataType &to) {
+    if (from != FLOAT32_T && from != FLOAT64_T) return false;
+    if (to == BOOLEAN_T) return false;
+    bool integer = false;
+    details::with_number(to, [&]<typename T>() { integer = std::is_integral_v<T>; });
+    return integer;
 }
 }

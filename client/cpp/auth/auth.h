@@ -20,8 +20,6 @@
 #include <tuple>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/auth/json.gen.h"
 #include "client/cpp/auth/subject.h"
@@ -32,7 +30,17 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/transport/grpc/auth/auth.pb.h"
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::auth {
+class Proof;
+class Session;
+class SessionCreateRequest;
+class SessionCreateResponse;
+class SessionDeleteRequest;
+}
 
 namespace synnax::auth {
 /// @brief auth metadata key. It must be lowercase, as gRPC panics on uppercase keys.
@@ -68,41 +76,15 @@ const std::vector ENDED_ERRORS = {
 };
 
 /// @brief returns a proof that logs in with a username and password.
-inline grpc::auth::Proof
-password_proof(const std::string &username, const std::string &password) {
-    grpc::auth::Proof proof;
-    proof.set_method(METHOD_PASSWORD);
-    proof.set_username(username);
-    proof.set_password(password);
-    return proof;
-}
+grpc::auth::Proof
+password_proof(const std::string &username, const std::string &password);
 
 /// @brief returns a proof that logs in with an API key.
-inline grpc::auth::Proof api_key_proof(const std::string &key) {
-    grpc::auth::Proof proof;
-    proof.set_method(METHOD_API_KEY);
-    proof.set_key(key);
-    return proof;
-}
+grpc::auth::Proof api_key_proof(const std::string &key);
 
 /// @brief returns the session in a gRPC message. Returns an error when a key in the
 /// message is not a UUID.
-inline std::pair<Session, x::errors::Error>
-session_from_pb(const grpc::auth::Session &pb) {
-    auto [key, key_err] = SessionKey::parse(pb.key());
-    if (key_err) return {{}, key_err};
-    auto [credential, credential_err] = x::uuid::UUID::parse(pb.credential());
-    if (credential_err) return {{}, credential_err};
-    return {
-        Session{
-            .key = key,
-            .subject = subject_from_pb(pb.subject()),
-            .credential = credential,
-            .last_active = x::telem::Timestamp(pb.last_active()),
-        },
-        x::errors::NIL,
-    };
-}
+std::pair<Session, x::errors::Error> session_from_pb(const grpc::auth::Session &pb);
 
 /// @brief auth::Middleware logs in with its proof, a password or an API key, holds the
 /// session, and attaches its token to every request. Middleware has no preference on
@@ -148,7 +130,7 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionCreateClient> create_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
     std::unique_ptr<apikey::RotateClient> rotate_client;
-    grpc::auth::Proof proof;
+    std::unique_ptr<grpc::auth::Proof> proof;
     /// Guards token, session, and proof.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
@@ -172,28 +154,9 @@ class Middleware final : public freighter::PassthroughMiddleware {
     }
 
     x::errors::Error create_session(
-        const std::optional<std::chrono::system_clock::time_point> deadline,
+        std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler
-    ) {
-        grpc::auth::SessionCreateRequest req;
-        {
-            std::lock_guard lock(this->mu);
-            *req.mutable_proof() = this->proof;
-        }
-        auto [res, err] = create_client->send_with(
-            "/auth/session/create",
-            req,
-            {.deadline = deadline, .canceler = canceler}
-        );
-        if (err) return err;
-        auto [session, session_err] = session_from_pb(res.session());
-        if (session_err) return session_err;
-        std::lock_guard lock(this->mu);
-        this->token = res.token();
-        this->session = session;
-        this->authenticated = true;
-        return x::errors::NIL;
-    }
+    );
 
     /// Logs in. When only_if_needed is set, it first waits for a login in flight and
     /// does not log in again if that login opened a session. The wait ends at the
@@ -241,20 +204,9 @@ public:
         std::unique_ptr<SessionDeleteClient> delete_client,
         grpc::auth::Proof proof,
         std::unique_ptr<apikey::RotateClient> rotate_client = nullptr
-    ):
-        create_client(std::move(create_client)),
-        delete_client(std::move(delete_client)),
-        rotate_client(std::move(rotate_client)),
-        proof(std::move(proof)) {
-        const auto header = std::make_shared<TokenHeader>([this] {
-            return this->current_token();
-        });
-        if (this->delete_client) {
-            this->delete_client->use(header);
-            this->delete_client->use(std::make_shared<Deadline>(LOGOUT_TIMEOUT));
-        }
-        if (this->rotate_client) this->rotate_client->use(header);
-    }
+    );
+
+    ~Middleware() override;
 
     /// @brief opens a session with the proof provided when constructing the Synnax
     /// client, or the token of the last rotation.
@@ -279,20 +231,7 @@ public:
     /// @brief deprecated: use Synnax::sessions.del. Removed in 0.64. Ends the given
     /// sessions. Ending the client's own session forgets it.
     [[deprecated("Use Synnax::sessions.del. Removed in 0.64.")]] x::errors::Error
-    delete_sessions(const std::vector<SessionKey> &keys) {
-        if (!this->authenticated)
-            if (const auto err = this->log_in({}, nullptr, true)) return err;
-        const auto sent = this->current_token();
-        const auto own = this->current_session().key;
-        grpc::auth::SessionDeleteRequest req;
-        for (const auto &key: keys)
-            req.add_keys(key.to_string());
-        auto [_, err] = delete_client->send("/auth/session/delete", req);
-        if (err.matches(ENDED_ERRORS)) this->forget(sent);
-        if (err) return err;
-        if (std::ranges::find(keys, own) != keys.end()) this->forget(sent);
-        return x::errors::NIL;
-    }
+    delete_sessions(const std::vector<SessionKey> &keys);
 
     /// @brief gives the API key that the client logged in with a new secret, and
     /// returns the key with its new token. The session stays open, and later logins
@@ -305,40 +244,12 @@ public:
     /// ERR_INVALID_CREDENTIALS when the key has expired.
     std::pair<apikey::New, x::errors::Error> rotate_api_key(
         const std::function<x::errors::Error(const std::string &token)> &save = nullptr
-    ) {
-        if (!this->authenticated)
-            if (const auto err = this->log_in({}, nullptr, true)) return {{}, err};
-        const auto sent = this->current_token();
-        grpc::auth::APIKeyRotateRequest req;
-        {
-            std::lock_guard lock(this->mu);
-            req.set_token(this->proof.key());
-        }
-        auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
-        if (err.matches(ENDED_ERRORS)) this->forget(sent);
-        if (err) return {{}, err};
-        auto [rotated, pb_err] = apikey::new_from_pb(res);
-        if (pb_err) return {{}, pb_err};
-        if (save)
-            if (const auto save_err = save(rotated.token)) return {rotated, save_err};
-        std::lock_guard lock(this->mu);
-        this->proof = api_key_proof(rotated.token);
-        return {rotated, x::errors::NIL};
-    }
+    );
 
     /// @brief ends the client's own session and forgets it. A later request logs in
     /// again. Does nothing when no session is open, and a session the Core already
     /// ended counts as logged out.
-    x::errors::Error log_out() {
-        if (!this->authenticated) return x::errors::NIL;
-        const auto sent = this->current_token();
-        grpc::auth::SessionDeleteRequest req;
-        req.add_keys(this->current_session().key.to_string());
-        auto [_, err] = delete_client->send("/auth/session/delete", req);
-        if (err && !err.matches(ENDED_ERRORS)) return err;
-        this->forget(sent);
-        return x::errors::NIL;
-    }
+    x::errors::Error log_out();
 
     /// @brief deprecated alias of log_out. The next minor release removes it.
     [[deprecated("Use log_out.")]] x::errors::Error logout() { return this->log_out(); }

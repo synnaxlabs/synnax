@@ -70,18 +70,17 @@ var _ = Describe("KeysByPaths", func() {
 	})
 	allowed := func(id resource.ID) bool { return id != hidden.ResourceID() }
 
-	It("Should look up a key, a name at the top level, and a path, in order",
+	It("Should look up a name at the top level and a path, in order",
 		func(ctx SpecContext) {
-			Expect(svc.KeysByPaths(ctx, db, allowed, []string{
-				inStand.Key().String(),
+			Expect(svc.KeysByPaths(ctx, db, allowed, nil, []string{
 				name,
 				stand.Name + "." + name,
-			})).To(Equal(channel.Keys{inStand.Key(), top.Key(), inStand.Key()}))
+			})).To(Equal(channel.Keys{top.Key(), inStand.Key()}))
 		})
 
 	It("Should compare each name in NFC", func(ctx SpecContext) {
 		cafe := create(ctx, "café_"+name, nil)
-		Expect(svc.KeysByPaths(ctx, db, nil, []string{"café_" + name})).
+		Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{"café_" + name})).
 			To(Equal(channel.Keys{cafe.Key()}))
 	})
 
@@ -91,7 +90,7 @@ var _ = Describe("KeysByPaths", func() {
 		shown := []string{name, stand.Name + "." + name}
 		slices.Sort(shown)
 		Expect(
-			svc.KeysByPaths(ctx, db, allowed, []string{missing}),
+			svc.KeysByPaths(ctx, db, allowed, nil, []string{missing}),
 		).Error().
 			To(SatisfyAll(
 				MatchError(query.ErrNotFound),
@@ -106,26 +105,25 @@ var _ = Describe("KeysByPaths", func() {
 	It("Should treat a channel behind a folder that the subject cannot see as missing",
 		func(ctx SpecContext) {
 			path := hidden.Name + "." + name
-			Expect(svc.KeysByPaths(ctx, db, allowed, []string{path})).Error().
+			Expect(svc.KeysByPaths(ctx, db, allowed, nil, []string{path})).Error().
 				To(MatchError(query.ErrNotFound))
-			Expect(svc.KeysByPaths(ctx, db, nil, []string{path})).
+			Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{path})).
 				To(Equal(channel.Keys{inHidden.Key()}))
 		})
 
-	It("Should look up by key a channel that the subject can see behind a folder that "+
-		"it cannot", func(ctx SpecContext) {
-		Expect(svc.KeysByPaths(ctx, db, allowed, []string{inHidden.Key().String()})).
-			To(Equal(channel.Keys{inHidden.Key()}))
-	})
+	It("Should read a string of digits as a path, and not as the key of a live channel",
+		func(ctx SpecContext) {
+			digits := top.Key().String()
+			Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{digits})).Error().
+				To(MatchError(digits + " does not exist"))
+			named := create(ctx, digits, nil)
+			Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{digits})).
+				To(Equal(channel.Keys{named.Key()}))
+		})
 
 	It("Should name no path when no channel of the name exists", func(ctx SpecContext) {
 		missing := UniqueChannelName()
-		Expect(svc.KeysByPaths(ctx, db, nil, []string{missing})).Error().
+		Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{missing})).Error().
 			To(MatchError(missing + " does not exist"))
-	})
-
-	It("Should refuse a key that no channel holds", func(ctx SpecContext) {
-		Expect(svc.KeysByPaths(ctx, db, nil, []string{"4294967"})).Error().
-			To(MatchError(query.ErrNotFound))
 	})
 })

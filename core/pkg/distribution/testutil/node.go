@@ -16,6 +16,7 @@ import (
 	"io"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -48,18 +49,14 @@ func (n Node) Close() error {
 	return err
 }
 
-// CreateChannels assigns keys to channels and creates their storage channels. It
-// returns the channels with their keys, in the same order as the input.
+// CreateChannels assigns keys to channels and records them for the framer. It returns
+// the channels with their keys, in the same order as the input.
 func (n Node) CreateChannels(
 	ctx context.Context,
 	channels []channel.Channel,
 ) ([]channel.Channel, error) {
 	allocated, err := n.Channel.Allocate(ctx, channels)
 	if err != nil {
-		return nil, err
-	}
-	stored := channel.ToStorage(allocated)
-	if err = n.Storage.TS.CreateChannel(ctx, stored...); err != nil {
 		return nil, err
 	}
 	n.records.add(allocated)
@@ -89,22 +86,40 @@ func openNode(
 	overrides ...distribution.LayerConfig,
 ) Node {
 	ginkgo.GinkgoHelper()
-	var n Node
+	var (
+		n      Node
+		clocks *channel.ClockLease
+	)
 	for _, o := range overrides {
 		if o.Storage != nil {
 			n.Storage = o.Storage
 		}
 	}
 	if n.Storage == nil {
-		owned := storagetestutil.OpenLayer(life)
+		clocks = testutil.MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { panic(err) },
+		}))
+		owned := storagetestutil.OpenLayer(life, storage.LayerConfig{
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		})
 		n.Storage, n.ownedStorage = owned.Layer, owned
+		// A new store records no index channel. The channel service of a whole Core
+		// tells storage so, and a write of a stored channel fails until then.
+		n.Storage.TS.SetRecordedClocks(nil)
 	}
 	addr := address.Address("localhost:0")
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))
+	if clocks != nil {
+		clocks.Bind(n.Channel)
+	}
 	n.records = &records{byKey: make(map[channel.Key]channel.Channel)}
 	n.Framer.SetChannelResolver(n.records)
+	n.Framer.SetClocks(n.records)
 	stop := testutil.GoRun(life, n.Run)
 	n.close = func() error { return errors.Join(stop(), n.Layer.Close(life)) }
 	return n

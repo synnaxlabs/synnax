@@ -37,6 +37,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Server]
+	named      group.NamedTable[Key, *Server]
 	certs      *certificate.Service
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -48,9 +49,16 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a server whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, two writes to one node, a
+// field path, two reads on one node and field, two writes to one node, a
 // binding whose key is not its channel key, two unresolved bindings with one key, and
 // an unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
@@ -81,10 +89,7 @@ func validIPv6Host(endpoint string) bool {
 	return ok && ip != nil && strings.Contains(host, ":")
 }
 
-type readKey struct {
-	node, field string
-	index       channel.Key
-}
+type readKey struct{ node, field string }
 
 func prepareReads(v *validate.Validator, reads []Read) {
 	keys := make(set.Set[readKey], len(reads))
@@ -99,7 +104,7 @@ func prepareReads(v *validate.Validator, reads []Read) {
 			continue
 		}
 		r.Node = node
-		k := readKey{node: node, field: r.Field, index: r.Index}
+		k := readKey{node: node, field: r.Field}
 		v.Ternaryf(path, keys.Contains(k), "duplicates the read of %s", node)
 		keys.Add(k)
 	}
@@ -155,7 +160,7 @@ func prepareUnresolved(v *validate.Validator, s *Server) {
 				v.Exec(func() error { return validate.PathedError(err, path+".node") })
 				continue
 			}
-			k := readKey{node: node, field: b.Field, index: b.Index}
+			k := readKey{node: node, field: b.Field}
 			v.Ternaryf(path, reads.Contains(k), "duplicates the read of %s", b.Node)
 			v.Ternary(
 				path+".channel",
@@ -279,9 +284,9 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
-// validation error when s is invalid or its key exists, or when its rack, password, or
-// certificates do not exist. After the transaction commits, Create broadcasts a create
-// action that carries the stored server.
+// validation error when s is invalid, its key exists, or its name is taken, or when its
+// rack, password, or certificates do not exist. After the transaction commits, Create
+// broadcasts a create action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -292,7 +297,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.checkPrivateKeys(ctx, *s); err != nil {
@@ -315,8 +320,9 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // write node ID in another form than an action set it, Apply adds a set of the stored
 // reads or writes after the actions and returns the sets it added. Unresolved node IDs
 // are stored as sent. An empty action list does nothing. Apply returns an error
-// wrapping validate.ErrValidation when an action is a create or the result is invalid,
-// and an error wrapping query.ErrNotFound when no server is stored under key.
+// wrapping validate.ErrValidation when an action is a create or the result is invalid
+// or has a taken name, and an error wrapping query.ErrNotFound when no server is stored
+// under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
 		return nil, nil
@@ -351,7 +357,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -376,14 +382,14 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = prepare(&updated); err != nil {
+			if err := prepare(&updated); err != nil {
 				return nil, err
 			}
 			next = updated
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return Server{}, err
+		return Server{}, group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

@@ -15,7 +15,7 @@ export const SECTION_ICONS: Record<string, ReactElement> = {
   "get-started": <Icon.Bolt />,
   channels: <Icon.Channel />,
   hardware: <Icon.Device />,
-  visualize: <Icon.Visualize />,
+  visualize: <Icon.Visualization />,
   ranges: <Icon.Range />,
   control: <Icon.Control />,
   alarms: <Icon.Status />,

@@ -107,14 +107,19 @@ interface Translate {
   (a: Crude, direction: location.XY, xy: Crude): XY;
 }
 
-export const translate: Translate = (a, b, v, ...cb): XY => {
+export const translate: Translate = (
+  a: Crude,
+  b: Crude | Direction | location.XY,
+  v?: number | Crude,
+  ...cb: Crude[]
+): XY => {
   if (typeof b === "string") {
     if (typeof v !== "number") throw new Error("The value must be a number.");
     if (b === "x") return translateX(a, v);
     return translateY(a, v);
   }
   if (typeof b === "object" && "x" in b && typeof b.x === "string") {
-    const amnt = construct(v);
+    const amnt = construct(v as Crude);
     const root = construct(a);
     if (b.x === "left") amnt.x = -amnt.x;
     else if (b.x === "center") amnt.x = 0;
@@ -230,40 +235,6 @@ export const normalize = (a: Crude): XY => {
 export const average = (...coordinates: Crude[]): XY => {
   const sum = coordinates.reduce((p, c) => translate(p, c), ZERO);
   return scale(sum, 1 / coordinates.length);
-};
-
-/**
- * Calculates the miter vectors that offset the given path to a parallel path.
- * @param path - The path to calculate the miters for.
- * @param offset - The distance from the path to the parallel path. A miter at a turn
- * is longer than offset.
- * @returns The miter vectors for the given path.
- * @throws if the path has exactly one point.
- */
-export const calculateMiters = (path: XY[], offset: number): XY[] => {
-  const miters: XY[] = [];
-  for (const [i, currPoint] of path.entries()) {
-    const prevPoint = path[i - 1];
-    const nextPoint = path[i + 1];
-    let miterNormal: XY;
-    let miterLength: number;
-    if (prevPoint == null || nextPoint == null) {
-      let dir: XY;
-      if (nextPoint != null) dir = sub(nextPoint, currPoint);
-      else if (prevPoint != null) dir = sub(currPoint, prevPoint);
-      else throw new Error("a path needs at least two points to calculate miters");
-      miterNormal = normal(dir);
-      miterLength = offset;
-    } else {
-      const normalPrev = normal(sub(currPoint, prevPoint));
-      const normalNext = normal(sub(nextPoint, currPoint));
-      miterNormal = normalize(average(normalPrev, normalNext));
-      const cosHalfAngle = dot(miterNormal, normalPrev);
-      miterLength = cosHalfAngle === 0 ? offset : offset / cosHalfAngle;
-    }
-    miters.push(scale(miterNormal, miterLength));
-  }
-  return miters;
 };
 
 /**

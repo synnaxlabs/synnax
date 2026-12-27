@@ -27,8 +27,8 @@ from tests.driver.outage_counter import (
     SPACING,
     STATUS_TIMEOUT,
     CounterCase,
-    running,
 )
+from tests.driver.task import is_running
 
 COUNTER = "outage_full_counter"
 OUTAGE = 70 * sy.TimeSpan.SECOND
@@ -103,10 +103,6 @@ class _OutageSpoolFull(CounterCase):
         "spool_sync_size": 16_000,
     }
 
-    def setup(self) -> None:
-        self.set_manual_timeout(300)
-        super().setup()
-
     def run(self) -> None:
         start = sy.Timestamp.now()
         task = self.start_counter(COUNTER)
@@ -129,7 +125,7 @@ class _OutageSpoolFull(CounterCase):
         eventually(check, DRAIN_TIMEOUT)
         status = self.core.tasks.retrieve(task.key, include_status=True).status
         assert status is not None
-        if not running(status):
+        if not is_running(status):
             self.fail(f"The task does not run after the outage: {status}")
         self.log(f"The Driver dropped {dropped(status)} frames")
 

@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -29,8 +28,9 @@ import (
 // counts only what the runtime runs:
 //   - Node keys do not count. A node is named by its function, params, channels, and
 //     the nodes that feed it.
-//   - A node with no edges that is graph.Inert does not count. Nodes that read one
-//     channel or hold one constant, and that no edge enters, count as one.
+//   - A node with no edges that reads a channel, holds a constant, or writes a
+//     channel does not count. Nodes that read one channel or hold one constant, and
+//     that no edge enters, count as one.
 //   - A node type that names a deprecated function of root counts as that function.
 //   - An edge with no kind counts as continuous. An edge into a param that its node
 //     does not declare counts as a trigger edge, whatever the param name.
@@ -69,10 +69,14 @@ func active(root *symbol.Symbol, p ir.IR) ir.IR {
 		joined.Add(e.Source.Node, e.Target.Node)
 	}
 	p.Nodes = slices.DeleteFunc(p.Nodes, func(n ir.Node) bool {
-		return !joined.Contains(n.Key) && graph.Inert(n.Type)
+		return !joined.Contains(n.Key) && inert(n.Type)
 	})
 	p.Root = prune(p.Root, keys(p.Nodes))
 	return p
+}
+
+func inert(typ string) bool {
+	return typ == "on" || typ == "constant" || typ == "write"
 }
 
 // triggerParam names each edge target that its node does not declare. The runtime

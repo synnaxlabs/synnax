@@ -32,8 +32,8 @@ type fieldOf struct {
 }
 
 // taskReads returns the reads of the enabled records of the Kafka read tasks, by
-// cluster. A read takes the pointer of its ICD field and no index. It leaves out a
-// binding to no channel and a read of a field that its ICD lacks.
+// cluster. A read takes the pointer of its ICD field. It leaves out a binding to no
+// channel and a read of a field that its ICD lacks.
 func (s *Service) taskReads(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -139,10 +139,9 @@ func (s *Service) pointers(
 }
 
 // readsOf returns the reads of the tasks of the legacy device of m, then the reads that
-// its properties store, that the cluster can hold. A read takes the index of its
-// channel. It drops, with a warning, a read of a missing channel, of a channel with no
-// index, of a channel that another read has, a repeat of another read, and an invalid
-// read. A stored read that a task read covers drops with no warning.
+// its properties store, that the cluster can hold. It drops, with a warning, a read of
+// a missing channel, of a channel that another read has, a repeat of another read, and
+// an invalid read. A stored read that a task read covers drops with no warning.
 func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, error) {
 	reads := append(slices.Clone(m.reads[key]), m.storedReads()...)
 	keys := make([]channel.Key, len(reads))
@@ -157,9 +156,9 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	indexes := make(map[channel.Key]channel.Key, len(chs))
+	found := make(set.Set[channel.Key], len(chs))
 	for _, ch := range chs {
-		indexes[ch.Key()] = ch.Index()
+		found.Add(ch.Key())
 	}
 	var (
 		bound = make(set.Set[channel.Key])
@@ -175,11 +174,9 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		if i >= tasks && (bound.Contains(r.Channel) || seen.Contains(k)) {
 			continue
 		}
-		index, ok := indexes[r.Channel]
-		r.Index = index
 		if reason := dropReason(
 			r,
-			ok,
+			found.Contains(r.Channel),
 			bound.Contains(r.Channel),
 			seen.Contains(k),
 		); reason != "" {
@@ -270,8 +267,6 @@ func dropReason(r cluster.Read, found, bound, repeated bool) string {
 	switch {
 	case !found:
 		return "the channel does not exist"
-	case r.Index == 0:
-		return "the channel has no index"
 	case bound:
 		return "another read has the channel"
 	case repeated:

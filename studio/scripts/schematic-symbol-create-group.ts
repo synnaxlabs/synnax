@@ -10,9 +10,9 @@
 import { capture } from "@/index";
 
 /**
- * Docs `console/schematics/symbol-create-group`: in the symbols browser, click
- * the create group action, name the group, and save; the new group joins the
- * library and opens empty.
+ * Docs `console/schematics/symbol-create-group`: in the symbols browser, click New
+ * group at the end of the group list, name the group, and create it; the new group
+ * joins the library and opens empty.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -21,12 +21,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());
   await capture.selectToolbarTab(session, "Symbols");
-  await session.moveTo({ x: 800, y: 450 });
+  await capture.startShot(session, { hold: 1800 });
 
-  session.startRecording();
-  await session.hold(1800);
-
-  await session.click(capture.toolbarButton(page, "group-create"), { zoom: false });
+  await session.click(
+    page.getByRole("button", { name: "New group", exact: true }).first(),
+    { zoom: false },
+  );
   const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
   await session.waitFor(name);
   await session.hold(600);
@@ -35,21 +35,21 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.click(name);
   await session.type("Test stand");
   await session.hold(600);
-  await capture.clickButton(session, "Save");
+  await capture.clickButton(session, "Create");
   session.endZoom();
   await session.waitForHidden(name);
 
   const group = page
-    .locator(".console-schematic__symbols-group-list [role='tab']")
+    .locator(".console-schematic__symbols-groups-item")
     .filter({ hasText: "Test stand" })
     .first();
   await session.waitFor(group);
-  // The strip clips tabs past its end under the group actions.
+  // Custom groups come last in the group list, which scrolls.
   await group.scrollIntoViewIfNeeded();
   await session.hold(800);
   await session.click(group, { text: true, zoom: false });
   await session.hold(600);
-  // Clear the cursor off the new group's tab so its name stays readable.
+  // Clear the cursor off the new group so its name stays readable.
   await session.moveTo({ x: 800, y: 450 });
   await session.hold(2800);
 };

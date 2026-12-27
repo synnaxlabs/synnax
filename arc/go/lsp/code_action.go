@@ -40,7 +40,8 @@ type codeActionSnapshot struct {
 	Diagnostics diagnostics.Diagnostics
 	Tokens      []antlr.Token
 	IsBlock     bool
-	Config      parser.Config
+	// Analyzed is true when Symbols comes from the analysis of Content.
+	Analyzed bool
 }
 
 // CodeAction returns quick-fix actions for the diagnostics that intersect the requested
@@ -66,9 +67,9 @@ func (s *Server) CodeAction(
 			code = c
 		}
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
-			// One hoist covers the document, so every such warning shares it.
+			// One hoist covers the document, so every such diagnostic shares it.
 			if hoist == nil {
-				hoist = hoistDeclarationsQuickFix(snap)
+				hoist = hoistDeclarationsQuickFix(ctx, snap)
 			}
 			if hoist != nil {
 				hoist.Diagnostics = append(hoist.Diagnostics, diag)
@@ -96,22 +97,22 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 	s.mu.RLock()
 	content := doc.Content
 	symbols := doc.IR.Symbols
-	var analyzed diagnostics.Diagnostics
+	var diags diagnostics.Diagnostics
 	// A fix from the analysis of older content has the wrong ranges.
-	if doc.analyzed == content {
-		analyzed = doc.Diagnostics
+	analyzed := doc.analyzed == content
+	if analyzed {
+		diags = doc.Diagnostics
 	}
 	isBlock := doc.isBlock()
 	s.mu.RUnlock()
-	cfg := s.parserConfig()
 	return codeActionSnapshot{
 		URI:         doc.URI,
 		Content:     content,
 		Symbols:     symbols,
-		Diagnostics: analyzed,
-		Tokens:      tokenizeContent(content, cfg),
-		Config:      cfg,
+		Diagnostics: diags,
+		Tokens:      tokenizeContent(content, parser.Config{}),
 		IsBlock:     isBlock,
+		Analyzed:    analyzed,
 	}
 }
 
@@ -149,18 +150,23 @@ func analyzedQuickFixes(
 	code string,
 ) []protocol.CommandOrCodeAction {
 	var actions []protocol.CommandOrCodeAction
+	lines := strings.Split(snap.Content, "\n")
 	for _, analyzed := range snap.Diagnostics {
 		if analyzed.Range != diag.Range || string(analyzed.Code) != code {
 			continue
 		}
 		for _, fix := range analyzed.Fixes {
+			edits := slices.Clone(fix.Edits)
+			for i := range edits {
+				edits[i].Range = utf16Range(lines, edits[i].Range)
+			}
 			actions = append(actions, &protocol.CodeAction{
 				Title:       fix.Title,
 				Kind:        new(protocol.CodeActionKindQuickFix),
 				Diagnostics: []protocol.Diagnostic{diag},
 				IsPreferred: new(len(actions) == 0),
 				Edit: &protocol.WorkspaceEdit{
-					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: fix.Edits},
+					Changes: map[uri.URI][]protocol.TextEdit{snap.URI: edits},
 				},
 			})
 		}
@@ -169,15 +175,28 @@ func analyzedQuickFixes(
 }
 
 // hoistDeclarationsQuickFix builds the action that applies the formatter's hoists.
-func hoistDeclarationsQuickFix(snap codeActionSnapshot) *protocol.CodeAction {
-	moves := formatter.DeclarationHoists(snap.Content, snap.Config)
+func hoistDeclarationsQuickFix(
+	ctx context.Context,
+	snap codeActionSnapshot,
+) *protocol.CodeAction {
+	var imported func(parser.Name) bool
+	// The symbols of older content can miss an import, so a step looks like a value.
+	if snap.Analyzed && snap.Symbols != nil {
+		imported = func(n parser.Name) bool {
+			body, err := snap.Symbols.ResolveMember(ctx, n.Head, n.Tail)
+			return err == nil && body.IsTemplate()
+		}
+	}
+	moves := formatter.DeclarationHoists(snap.Content, imported)
 	if len(moves) == 0 {
 		return nil
 	}
 	var edits []protocol.TextEdit
 	inserts := make(map[int]string)
 	for _, m := range moves {
-		edits = append(edits, protocol.TextEdit{Range: lineRange(m.Start, m.End)})
+		edits = append(edits, protocol.TextEdit{
+			Range: lineRange(m.Start-m.Blank, m.End),
+		})
 		inserts[m.Anchor] += linesOf(snap.Content, m.Start, m.End)
 	}
 	for _, anchor := range slices.Sorted(maps.Keys(inserts)) {
@@ -247,7 +266,7 @@ func missingImportQuickFixes(
 			snap.Content,
 			snap.Symbols,
 			path,
-			snap.Config,
+			parser.Config{},
 		)
 		if len(edits) == 0 {
 			continue

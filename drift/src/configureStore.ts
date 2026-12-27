@@ -16,7 +16,7 @@ import {
   type Tuple,
   type UnknownAction,
 } from "@reduxjs/toolkit";
-import { deep, errors } from "@synnaxlabs/x";
+import { errors } from "@synnaxlabs/x";
 
 import { configureMiddleware, type Middlewares } from "@/middleware";
 import type { Runtime } from "@/runtime";
@@ -74,14 +74,12 @@ const configureStoreInternal = async <
   // eslint-disable-next-line prefer-const
   store = base<S, A, M, E>({
     ...opts,
-    preloadedState: deep.freeze(
-      await receivePreloadedStateAndListen(
-        debug,
-        runtime,
-        () => store,
-        defaultWindowProps,
-        preloadedState,
-      ),
+    preloadedState: await receivePreloadedStateAndListen(
+      debug,
+      runtime,
+      () => store,
+      defaultWindowProps,
+      preloadedState,
     ),
     middleware: configureMiddleware(middleware, runtime, debug),
   });
@@ -123,14 +121,14 @@ const receivePreloadedStateAndListen = async <
             console.error(`failed to send state to ${emitter}`, err),
           );
     });
-    if (typeof preloadedState === "function")
-      return resetInitialState<S>(defaultWindowProps, debug, await preloadedState());
-    return resetInitialState<S>(defaultWindowProps, debug, preloadedState);
+    const state =
+      typeof preloadedState === "function" ? await preloadedState() : preloadedState;
+    return resetInitialState<S>(defaultWindowProps, debug, state);
   }
 
   // A non-main window asks the main window for its state. It subscribes before it asks,
   // so the reply cannot arrive before the listener.
-  const statePromise = await new Promise<S | undefined>((resolve, reject) => {
+  return await new Promise<S | undefined>((resolve, reject) => {
     const startListening = async () => {
       try {
         await runtime.subscribe(({ action, emitter, state }) => {
@@ -150,7 +148,6 @@ const receivePreloadedStateAndListen = async <
     };
     void startListening();
   });
-  return statePromise;
 };
 
 /**

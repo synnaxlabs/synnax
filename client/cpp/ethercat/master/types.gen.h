@@ -27,8 +27,19 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
-#include "core/pkg/service/ethercat/master/pb/ethercat_master.pb.h"
+namespace api::ethercat_master::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ethercat_master::pb {
+class Identity;
+class Master;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ethercat::master {
 

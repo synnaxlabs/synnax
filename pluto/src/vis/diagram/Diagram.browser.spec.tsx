@@ -10,16 +10,33 @@
 import "@/vis/diagram/Diagram.css";
 import "@xyflow/react/dist/base.css";
 
-import { Component } from "@synnaxlabs/lyra/component";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { TimeSpan } from "@synnaxlabs/x";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { location, scheduler, TimeSpan } from "@synnaxlabs/x";
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
+  type NodeProps,
+  SmoothStepEdge,
+  useReactFlow,
+  useReactFlowStoreApi,
+  type Viewport as RFViewport,
+} from "@xyflow/react";
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useState,
+} from "react";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { render } from "@/testutil";
@@ -27,40 +44,55 @@ import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { View } from "@/vis/diagram/view";
+import { Legend } from "@/vis/legend";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
-const NodeView = ({ nodeKey }: Diagram.NodeProps): ReactElement => (
+const NodeView = ({ id }: NodeProps): ReactElement => (
   <div>
-    {nodeKey}
-    <span className="nodrag" data-testid={`handle-${nodeKey}`} />
+    {id}
+    <span className={`nodrag ${Diagram.ZOOM_CLASS}`} data-testid={`handle-${id}`} />
   </div>
 );
 
-const Base = Diagram.create({ node: Component.renderProp(NodeView) });
+const NODE_TYPES = { custom: NodeView };
+const EDGE_TYPES = { default: SmoothStepEdge };
 
 const NODES: Diagram.Node[] = [
   { key: "a", position: { x: 0, y: 0 } },
   { key: "b", position: { x: 200, y: 0 } },
 ];
-const VIEWPORT: Diagram.Viewport = { position: { x: 0, y: 0 }, zoom: 1 };
 const noop = () => {};
 
 interface HarnessProps {
   children?: ReactNode;
   themeKey?: string;
   onSelectionChange: (selected: string[]) => void;
-  onViewportChange: (viewport: Diagram.Viewport) => void;
+  onViewportChange: (viewport: RFViewport) => void;
   editable?: boolean;
   onPaste?: () => void;
   onCopy?: () => void;
   onCut?: () => void;
-  onDelete?: (keys: Diagram.SelectionKeys) => void;
+  onDelete?: (keys: string[]) => void;
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
-  onNodesChange?: (changes: Diagram.NodeChange[]) => void;
+  onMove?: (moves: Diagram.Move[]) => void;
+  diagramRef?: Ref<HTMLDivElement>;
+  visible?: boolean;
 }
+
+interface ViewProbeProps {
+  onChange: (viewport: RFViewport) => void;
+}
+
+// Reports each view of the diagram. It subscribes after the diagram, so the diagram has
+// taken a view when the probe reports it.
+const ViewProbe = ({ onChange }: ViewProbeProps): null => {
+  View.useOnChange(onChange);
+  return null;
+};
 
 // The diagram fills its parent, so the parent gives it a size.
 const SIZE: CSSProperties = { width: 1000, height: 500 };
@@ -76,11 +108,13 @@ const Harness = ({
   onPaste,
   onCopy,
   onCut,
-  onDelete,
+  onDelete = noop,
   viewportMode = "zoom",
-  snap: initialSnap,
+  snap: initialSnap = { disabled: true, mode: "partner" },
   onSnapChange,
-  onNodesChange = noop,
+  onMove = noop,
+  diagramRef,
+  visible = true,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(initialSnap);
@@ -97,38 +131,45 @@ const Harness = ({
       <Shortcut.Provider bindings={BINDINGS} os="macOS">
         <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
           <div style={SIZE}>
-            <Base
-              nodes={NODES}
-              edges={[]}
-              onNodesChange={onNodesChange}
-              onEdgesChange={noop}
-              selected={selected}
-              onSelectionChange={handleSelectionChange}
-              editable={editable}
-              onEditableChange={noop}
-              onPaste={onPaste}
-              onCopy={onCopy}
-              onCut={onCut}
-              onDelete={onDelete}
-              viewport={VIEWPORT}
-              onViewportChange={onViewportChange}
-              fitViewOnResize={false}
-              setFitViewOnResize={noop}
-              viewportMode={viewportMode}
-              onViewportModeChange={noop}
-              gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
-              snap={snap}
-              onSnapChange={handleSnapChange}
-              visible
-            >
-              {children}
-            </Base>
+            <Diagram.Provider>
+              <Diagram.Diagram
+                nodeTypes={NODE_TYPES}
+                edgeTypes={EDGE_TYPES}
+                ref={diagramRef}
+                nodes={NODES}
+                edges={[]}
+                onMove={onMove}
+                onConnect={noop}
+                selected={selected}
+                onSelectionChange={handleSelectionChange}
+                editable={editable}
+                onEditableChange={noop}
+                onPaste={onPaste}
+                onCopy={onCopy}
+                onCut={onCut}
+                onDelete={onDelete}
+                viewportMode={viewportMode}
+                onViewportModeChange={noop}
+                gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
+                dragHandle=".pluto-drag-handle"
+                pointedNode={() => null}
+                isJunction={() => false}
+                snap={snap}
+                onSnapChange={handleSnapChange}
+                visible={visible}
+              >
+                {children}
+              </Diagram.Diagram>
+              <ViewProbe onChange={onViewportChange} />
+            </Diagram.Provider>
           </div>
         </Tooltip.Config>
       </Shortcut.Provider>
     </Theming.Provider>
   );
 };
+
+type Overrides = Pick<HarnessProps, "editable" | "visible">;
 
 const renderDiagram = async (
   children?: ReactNode,
@@ -143,23 +184,26 @@ const renderDiagram = async (
     | "viewportMode"
     | "snap"
     | "onSnapChange"
-    | "onNodesChange"
+    | "onMove"
+    | "diagramRef"
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
-  const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
-  render(
+  const onViewportChange = vi.fn<(viewport: RFViewport) => void>();
+  const harness = (overrides: Overrides = {}): ReactElement => (
     <Harness
       onSelectionChange={onSelectionChange}
       onViewportChange={onViewportChange}
       {...props}
+      {...overrides}
     >
       {children}
-    </Harness>,
-    { registry: diagram.REGISTRY, render: true },
+    </Harness>
   );
+  const result = render(harness(), { registry: diagram.REGISTRY, render: true });
   await waitFor(() => expect(node("b")).not.toBeNull());
-  return { onSelectionChange, onViewportChange };
+  const rerender = (overrides: Overrides): void => result.rerender(harness(overrides));
+  return { onSelectionChange, onViewportChange, rerender };
 };
 
 const node = (key: string): HTMLElement =>
@@ -199,13 +243,22 @@ const Pan = (): ReactElement => {
   );
 };
 
+const Slide = (): ReactElement => {
+  const { getViewport, setViewport } = useReactFlow();
+  const slide = (): void => {
+    const { x, y, zoom } = getViewport();
+    void setViewport({ x: x + 40, y, zoom });
+  };
+  return <button onClick={slide}>Slide</button>;
+};
+
 // The diagram fits its view once React Flow measures the nodes.
 const waitForFit = async (
-  onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+  onViewportChange: ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>,
 ): Promise<void> =>
   await waitFor(() =>
     expect(onViewportChange).toHaveBeenCalledWith(
-      expect.not.objectContaining({ position: VIEWPORT.position }),
+      expect.not.objectContaining({ x: 0, y: 0 }),
     ),
   );
 
@@ -215,18 +268,7 @@ const pressKeys = (code: string, init: KeyboardEventInit = {}): void => {
 };
 
 describe("Diagram", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
-  beforeAll(() => {
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
-  });
-
-  afterAll(() => {
-    canvas.remove();
-    vi.unstubAllGlobals();
-  });
+  afterAll(() => vi.unstubAllGlobals());
 
   describe("controls", () => {
     it("names the fit view button for assistive technology", async () => {
@@ -262,21 +304,6 @@ describe("Diagram", () => {
       await waitFor(() => expect(screen.queryByText("Handles")).toBeNull());
       fireEvent.click(screen.getByRole("button", { name: "Snap" }));
       expect(onSnapChange).toHaveBeenLastCalledWith({ disabled: true, mode: "box" });
-      expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
-    });
-
-    it("should render no snap controls for a diagram that does not snap", async () => {
-      await renderDiagram(
-        <>
-          <Diagram.Controls.SnapMode />
-          <Diagram.Controls.ToggleSnap />
-          <Diagram.Controls.FitView />
-        </>,
-      );
-      expect(
-        screen.getByRole("button", { name: "Fit view to contents" }),
-      ).toBeDefined();
-      expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
     });
 
@@ -342,20 +369,18 @@ describe("Diagram", () => {
     it.each(["Delete", "Backspace"])(
       "reports a %s as one change and drops it from the selection",
       async (key) => {
-        const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+        const onDelete = vi.fn<(keys: string[]) => void>();
         const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
         fireEvent.click(node("a"));
         container().focus();
         fireEvent.keyDown(container(), { key, code: key });
-        await waitFor(() =>
-          expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
-        );
+        await waitFor(() => expect(onDelete).toHaveBeenCalledWith(["a"]));
         expect(onSelectionChange).toHaveBeenLastCalledWith([]);
       },
     );
 
     it("leaves the selection alone while the focus is outside the diagram", async () => {
-      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      const onDelete = vi.fn<(keys: string[]) => void>();
       await renderDiagram(undefined, { onDelete });
       fireEvent.click(node("a"));
       (document.activeElement as HTMLElement | null)?.blur();
@@ -367,7 +392,7 @@ describe("Diagram", () => {
     });
 
     it("deletes nothing in view mode", async () => {
-      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      const onDelete = vi.fn<(keys: string[]) => void>();
       await renderDiagram(undefined, { onDelete, editable: false });
       fireEvent.click(node("a"));
       container().focus();
@@ -403,7 +428,7 @@ describe("Diagram", () => {
 
   describe("zoom", () => {
     const zoomOf = (
-      onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+      onViewportChange: ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>,
     ): number | undefined => onViewportChange.mock.lastCall?.[0].zoom;
 
     const renderFocused = async (children?: ReactNode) => {
@@ -607,16 +632,83 @@ describe("Diagram", () => {
       expect(event.defaultPrevented).toBe(true);
     });
 
+    const handleScale = (el: Element): string =>
+      getComputedStyle(el).getPropertyValue("--pluto-diagram-handle-scale");
+
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
-      const onViewportChange = await renderFocused();
-      const scale = (): string =>
-        flowRoot().style.getPropertyValue("--pluto-diagram-handle-scale");
+      await renderFocused();
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
-      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
-      expect(scale()).toBe("2");
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("2"));
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
-      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
-      expect(scale()).toBe("0.5");
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+    });
+
+    it("should give a live part each step of a zoom and the rest the last one", async () => {
+      const onViewportChange = await renderFocused(
+        <div data-testid="live" className={Diagram.LIVE_ZOOM_CLASS} />,
+      );
+      const live = screen.getByTestId("live");
+      const steps: string[][] = [];
+      onViewportChange.mockImplementation(() =>
+        steps.push([handleScale(live), handleScale(handle("a"))]),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      expect(steps).toEqual([
+        ["2", "1"],
+        ["0.5", "1"],
+      ]);
+      expect(handleScale(live)).toBe("0.5");
+    });
+
+    it("should write no zoom on the root, whose style every part inherits", async () => {
+      await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      expect(handleScale(flowRoot())).toBe("");
+    });
+
+    it("should give a part that mounts later the zoom", async () => {
+      await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      const late = document.createElement("div");
+      late.innerHTML = `<i class="${Diagram.ZOOM_CLASS}"></i>`;
+      flowRoot().append(late);
+      const [inside] = late.children;
+      await waitFor(() => expect(handleScale(inside)).toBe("0.5"));
+      late.remove();
+    });
+
+    it("should give every part the zoom of a fit at once", async () => {
+      const onViewportChange = await renderFocused(<Diagram.Controls.FitView />);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      const steps: string[] = [];
+      onViewportChange.mockImplementation(() => steps.push(handleScale(handle("a"))));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await waitFor(() => expect(steps).toEqual(["1"]));
+    });
+
+    it("should write no zoom on a pan", async () => {
+      const onViewportChange = await renderFocused(
+        <>
+          <Slide />
+          <div data-testid="live" className={Diagram.LIVE_ZOOM_CLASS} />
+        </>,
+      );
+      const live = screen.getByTestId("live");
+      await waitFor(() => expect(handleScale(live)).not.toBe(""));
+      const onWrite = vi.fn();
+      const styles = new MutationObserver(onWrite);
+      onTestFinished(() => styles.disconnect());
+      for (const el of [flowRoot(), live])
+        styles.observe(el, { attributeFilter: ["style"] });
+      onViewportChange.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Slide" }));
+      await waitFor(() => expect(onViewportChange).toHaveBeenCalledOnce());
+      expect(onWrite).not.toHaveBeenCalled();
     });
   });
 
@@ -632,16 +724,15 @@ describe("Diagram", () => {
     };
 
     it("should leave a move that is not a drag or an arrow key in place", async () => {
-      const onNodesChange = vi.fn<(changes: Diagram.NodeChange[]) => void>();
+      const onMove = vi.fn<(moves: Diagram.Move[]) => void>();
       await renderDiagram(<MoveNode />, {
         snap: { disabled: false, mode: "box" },
-        onNodesChange,
+        onMove,
       });
       fireEvent.click(screen.getByRole("button", { name: "Move a" }));
-      const moves = onNodesChange.mock.calls
-        .flat(2)
-        .filter((c) => c.type === "position");
-      expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
+      expect(onMove).toHaveBeenLastCalledWith([
+        { key: "a", position: { x: -20, y: 7 } },
+      ]);
     });
 
     const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
@@ -664,111 +755,258 @@ describe("Diagram", () => {
   });
 
   describe("background", () => {
-    const GRID_ZOOMS = [0.3, 0.4, 1, 1.5, 2];
+    it.each([false, true])(
+      "should leave the grid to the canvas, with no SVG over it, while snap off = %s",
+      async (disabled) => {
+        const { onViewportChange } = await renderDiagram(<Diagram.Background />, {
+          snap: { disabled, mode: "box" },
+        });
+        await waitForFit(onViewportChange);
+        expect(document.querySelector(".react-flow__background")).toBeNull();
+      },
+    );
+  });
 
-    const ZoomTo = (): ReactElement => {
+  describe("resize", () => {
+    const isInView = (key: string): boolean => {
+      const view = container().getBoundingClientRect();
+      const { left, right } = node(key).getBoundingClientRect();
+      return left >= view.left && right <= view.right;
+    };
+
+    const resize = (size: Pick<CSSProperties, "width" | "height">): void => {
+      const parent = container().parentElement;
+      if (parent == null) throw new Error("the diagram has no parent");
+      Object.assign(parent.style, size);
+    };
+
+    // Resizes the diagram and runs the debounce of the resize to its end. The observer
+    // here starts last, so it reports after the observers of the diagram.
+    const resizeAndSettle = async (
+      size: Pick<CSSProperties, "width" | "height"> = { width: "120px" },
+    ): Promise<void> => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
+      await act(async () => {
+        resize(size);
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(container());
+        });
+      });
+      await act(async () => void vi.runAllTimers());
+    };
+
+    // A pan moves the view on each animation frame.
+    const waitForFrames = async (count: number): Promise<void> => {
+      for (let i = 0; i < count; i++) await scheduler.nextFrame();
+    };
+
+    const PanToEdge = (): ReactElement => {
       const { setViewport } = useReactFlow();
       return (
-        <>
-          {GRID_ZOOMS.map((zoom) => (
-            <button key={zoom} onClick={() => void setViewport({ x: 0, y: 0, zoom })}>
-              {`${Math.round(zoom * 100)}%`}
-            </button>
-          ))}
-        </>
+        <button onClick={() => void setViewport({ x: 5, y: 40, zoom: 1 })}>
+          Pan to edge
+        </button>
       );
     };
 
-    // Each dot grid of the background: the gap between its dots in diagram units, and
-    // its opacity.
-    const readGrids = (zoom: number): Array<{ gap: number; opacity: number }> =>
-      Array.from(
-        document.querySelectorAll<SVGSVGElement>("svg.react-flow__background"),
-        (svg) => ({
-          gap: Math.round(
-            Number(svg.querySelector("pattern")?.getAttribute("width")) / zoom,
-          ),
-          opacity: svg.style.opacity === "" ? 1 : Number(svg.style.opacity),
-        }),
-      );
-
-    // The spec waits for the first fit, as a fit after a zoom would undo it.
-    const renderBackground = async (disabled: boolean): Promise<void> => {
-      const { onViewportChange } = await renderDiagram(
-        <>
-          <ZoomTo />
-          <Diagram.Background />
-        </>,
-        { snap: { disabled, mode: "box" } },
-      );
+    it("should fit again in view mode while the view is still a fit", async () => {
+      const { onViewportChange } = await renderDiagram(undefined, { editable: false });
       await waitForFit(onViewportChange);
-    };
+      onViewportChange.mockClear();
+      await resizeAndSettle();
+      expect(onViewportChange).toHaveBeenCalled();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
 
-    const zoomTo = async (zoom: number): Promise<void> => {
-      fireEvent.click(
-        screen.getByRole("button", { name: `${Math.round(zoom * 100)}%` }),
-      );
+    it("should keep a view that a person set", async () => {
+      const { onViewportChange } = await renderDiagram(<Pan />, { editable: false });
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() =>
-        expect(flowRoot().style.getPropertyValue("--pluto-diagram-zoom")).toBe(
-          `${zoom}`,
+        expect(onViewportChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ zoom: ZOOMS.Pan }),
         ),
       );
-    };
+      onViewportChange.mockClear();
+      await resizeAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
 
-    const MAJOR = Diagram.snap.GRID * 4;
-    const MINOR = Diagram.snap.GRID;
-    // The gap of React Flow's own grid.
-    const PLAIN = 20;
-
-    it.each([
-      { zoom: 0.3, grids: [] },
-      { zoom: 0.4, grids: [{ gap: MAJOR, opacity: 1 / 3 }] },
-      { zoom: 1, grids: [{ gap: MAJOR, opacity: 1 }] },
-      {
-        zoom: 1.5,
-        grids: [
-          { gap: MAJOR, opacity: 1 },
-          { gap: MINOR, opacity: 0.375 },
-        ],
-      },
-      {
-        zoom: 2,
-        grids: [
-          { gap: MAJOR, opacity: 1 },
-          { gap: MINOR, opacity: 0.75 },
-        ],
-      },
-    ])(
-      "should fade the major dots out below 50% and the snap grid in from 100% to 200% at $zoom",
-      async ({ zoom, grids }) => {
-        await renderBackground(false);
-        await zoomTo(zoom);
+    it.each([true, false])(
+      "should fit again each time it shows (editable: %s)",
+      async (editable) => {
+        const { onViewportChange, rerender } = await renderDiagram(<Pan />, {
+          editable,
+        });
+        await waitForFit(onViewportChange);
+        const fitted = onViewportChange.mock.lastCall?.[0];
+        fireEvent.click(screen.getByRole("button", { name: "Pan" }));
         await waitFor(() =>
-          expect(readGrids(zoom)).toEqual(
-            grids.map(({ gap, opacity }) => ({
-              gap,
-              opacity: expect.closeTo(opacity),
-            })),
+          expect(onViewportChange).toHaveBeenLastCalledWith(
+            expect.objectContaining({ zoom: ZOOMS.Pan }),
           ),
         );
+        rerender({ editable, visible: false });
+        await waitFor(() => expect(node("b")).toBeNull());
+        rerender({ editable, visible: true });
+        await waitFor(() => expect(onViewportChange).toHaveBeenLastCalledWith(fitted));
       },
     );
 
-    it("should draw one grid while snapping is off", async () => {
-      await renderBackground(true);
-      for (const zoom of [2, 0.3]) {
-        await zoomTo(zoom);
-        await waitFor(() =>
-          expect(readGrids(zoom)).toEqual([{ gap: PLAIN, opacity: 1 }]),
-        );
-      }
+    it("should fit again after the fit button ends a view that a person set", async () => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <Pan />
+          <Diagram.Controls.FitView />
+        </>,
+        { editable: false },
+      );
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await resizeAndSettle();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view in edit mode until editing ends", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      await resizeAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+      rerender({ editable: false });
+      expect(onViewportChange).toHaveBeenCalled();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view in edit mode after the fit button", async () => {
+      const { onViewportChange } = await renderDiagram(<Diagram.Controls.FitView />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      onViewportChange.mockClear();
+      await resizeAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should pan to a selection that the new size hides, at the same zoom", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      onViewportChange.mockClear();
+      await resizeAndSettle({ width: "300px" });
+      vi.useRealTimers();
+      await waitFor(() => expect(isInView("b")).toBe(true));
+      const zooms = onViewportChange.mock.calls.map(([{ zoom }]) => zoom);
+      expect(zooms.length).toBeGreaterThan(0);
+      zooms.forEach((zoom) => expect(zoom).toBeCloseTo(1, 6));
+      // The pan is not a view that the person set, so the fit runs when editing ends.
+      rerender({ editable: false });
+      await waitFor(() => expect(isInView("a")).toBe(true));
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view when the selection stays in it", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      onViewportChange.mockClear();
+      await resizeAndSettle({ width: "900px" });
+      await waitForFrames(5);
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should pan to a selection that a lower height hides", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ height: "120px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { bottom } = node("b").getBoundingClientRect();
+        expect(bottom).toBeLessThanOrEqual(container().getBoundingClientRect().bottom);
+      });
+    });
+
+    it("should pan to a hidden selection after a resize in view mode", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      await resizeAndSettle({ width: "300px" });
+      rerender({ editable: false });
+      await resizeAndSettle({ width: "1000px" });
+      rerender({ editable: true });
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "300px" });
+      vi.useRealTimers();
+      await waitFor(() => expect(isInView("b")).toBe(true));
+    });
+
+    it("should keep the view when a selection near the edge stays in it", async () => {
+      const { onViewportChange } = await renderDiagram(<PanToEdge />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan to edge" }));
+      fireEvent.click(node("a"));
+      await waitFor(() => expect(node("a").classList).toContain("selected"));
+      expect(isInView("a")).toBe(true);
+      onViewportChange.mockClear();
+      await resizeAndSettle({ width: "900px" });
+      await waitForFrames(5);
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should fit when editing ends after a resize that interrupts a pan", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "500px" });
+      await waitForFrames(3);
+      await resizeAndSettle({ width: "250px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { right } = container().getBoundingClientRect();
+        expect(right - node("b").getBoundingClientRect().right).toBeCloseTo(24, 3);
+      });
+      rerender({ editable: false });
+      await waitFor(() => expect(isInView("a")).toBe(true));
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should pan from the view that a person set during a pan", async () => {
+      const { onViewportChange } = await renderDiagram(<PanToEdge />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "500px" });
+      await waitForFrames(3);
+      fireEvent.click(screen.getByRole("button", { name: "Pan to edge" }));
+      await resizeAndSettle({ width: "200px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { right } = container().getBoundingClientRect();
+        expect(right - node("b").getBoundingClientRect().right).toBeCloseTo(24, 3);
+      });
+      expect(onViewportChange.mock.lastCall?.[0].y).toBe(40);
+    });
+
+    it("should keep the view when editing ends at the size of the fit", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      rerender({ editable: false });
+      expect(onViewportChange).not.toHaveBeenCalled();
     });
   });
 
   describe("zoom reset", () => {
     // The spec waits for the fit, then pans away from it.
     const panAway = async (): Promise<
-      ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>
+      ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>
     > => {
       const { onViewportChange } = await renderDiagram(<Pan />);
       await waitForFit(onViewportChange);
@@ -822,6 +1060,107 @@ describe("Diagram", () => {
       fireEvent.cut(container);
       expect(onCopy).toHaveBeenCalledTimes(1);
       expect(onCut).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("should attach its ref once, however often it renders", async () => {
+    const diagramRef = vi.fn();
+    const { onSelectionChange } = await renderDiagram(undefined, { diagramRef });
+    for (const key of ["a", "b", "a", "b"]) {
+      fireEvent.click(node(key));
+      expect(onSelectionChange).toHaveBeenLastCalledWith([key]);
+      expect(node(key).classList).toContain("selected");
+    }
+    expect(diagramRef).toHaveBeenCalledExactlyOnceWith(container());
+  });
+
+  describe("Overlay", () => {
+    const PLACE: CSSProperties = { position: "absolute", top: 100, left: 100 };
+
+    // The canvas passes presses through, so this stand-in for it takes them, and the
+    // element at a point is then the one that paints on top.
+    const coverWithText = (): void => {
+      const text = document.createElement("div");
+      Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+      document.body.appendChild(text);
+      onTestFinished(() => text.remove());
+    };
+
+    const topAt = (el: HTMLElement): Element | null => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2);
+    };
+
+    it("should draw its children over the text of the canvas", async () => {
+      await renderDiagram(
+        <>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the diagram</button>
+          <Diagram.Overlay>
+            <button style={{ ...PLACE, left: 300 }}>In the overlay</button>
+          </Diagram.Overlay>
+        </>,
+      );
+      coverWithText();
+      const inDiagram = screen.getByText("In the diagram");
+      const inOverlay = screen.getByText("In the overlay");
+      expect(topAt(inDiagram)).not.toBe(inDiagram);
+      expect(topAt(inOverlay)).toBe(inOverlay);
+    });
+
+    it("should keep its children under a legend", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width, height } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      renderBare(
+        <Legend.Container
+          value={{
+            x: left,
+            y: top,
+            root: location.TOP_LEFT,
+            units: { x: "px", y: "px" },
+          }}
+          style={{ width, height }}
+        >
+          Legend
+        </Legend.Container>,
+      );
+      expect(topAt(screen.getByText("In the overlay"))).toBe(
+        screen.getByText("Legend"),
+      );
+    });
+
+    it("should pass a press beside its children to the diagram", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={PLACE}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      const beside = document.elementFromPoint(left + width + 5, top);
+      expect(beside?.closest(".react-flow")).toBe(flowRoot());
+    });
+
+    it("should give its children the context of the diagram", async () => {
+      const { onViewportChange } = await renderDiagram(
+        <Diagram.Overlay>
+          <Pan />
+        </Diagram.Overlay>,
+      );
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() =>
+        expect(onViewportChange).toHaveBeenCalledWith(
+          expect.objectContaining({ zoom: ZOOMS.Pan }),
+        ),
+      );
     });
   });
 });

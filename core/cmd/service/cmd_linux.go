@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/version"
 )
@@ -29,8 +28,8 @@ func NewCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "service",
 		Short: "Manage the Core as a systemd service",
-		Long: "Install, uninstall, start, stop, and show the Core as a systemd " +
-			"service named synnax. The service runs as the synnax system user, " +
+		Long: "Install, uninstall, start, stop, restart, and show the Core as a " +
+			"systemd service named synnax. The service runs as the synnax system user, " +
 			"starts when the computer boots, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
@@ -76,6 +75,14 @@ func NewCmd() *cobra.Command {
 			RunE:  runStop,
 		},
 		&cobra.Command{
+			Use:   "restart",
+			Short: "Restart the systemd service",
+			Long: "Stops the systemd service, waits until the Core exits, and starts " +
+				"it again.",
+			Args: cobra.NoArgs,
+			RunE: runRestart,
+		},
+		&cobra.Command{
 			Use:   "status",
 			Short: "Show the status of the systemd service",
 			Long: "Shows whether the service is installed and running, its " +
@@ -84,13 +91,14 @@ func NewCmd() *cobra.Command {
 			Args: cobra.NoArgs,
 			RunE: runStatus,
 		},
+		newSupportFileCmd(),
 	)
 	return group
 }
 
 func runInstall(c *cobra.Command, _ []string) error {
 	c.SilenceUsage = true
-	if err := install(viper.GetBool(flagAutoStart)); err != nil {
+	if err := install(c.OutOrStderr(), viper.GetBool(flagAutoStart)); err != nil {
 		return err
 	}
 	c.Printf("Installed service %s.\n", name)
@@ -113,10 +121,6 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(home, "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(home, "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(home, "certs"))
 	return nil
 }
@@ -136,33 +140,11 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	default:
 		c.Printf("Status:  %s\n", info.State)
 	}
-	c.Println()
-	c.Println("Configuration:")
-	c.Printf("  Config file:  %s\n", info.ConfigPath)
-	switch {
-	case info.ConfigError != nil:
-		c.Printf("  (Error reading config: %v)\n", info.ConfigError)
-	case info.DataDir == "" && info.LogFile == "":
-		c.Println("  (No config file found)")
-	default:
-		if info.DataDir != "" {
-			c.Printf("  Data dir:     %s\n", info.DataDir)
-		}
-		if info.LogFile != "" {
-			c.Printf("  Log file:     %s\n", info.LogFile)
-		}
-		if info.CertsDir != "" {
-			c.Printf("  Certs dir:    %s\n", info.CertsDir)
-		}
-		if info.Listen != "" {
-			c.Printf("  Listen:       %s\n", info.Listen)
-		}
-		c.Printf("  Insecure:     %t\n", info.Insecure)
-	}
-	if !info.Installed || info.ProcessID > 0 || info.LogFile == "" {
+	formatConfig(c, info.configInfo)
+	if !info.Installed || info.ProcessID > 0 {
 		return
 	}
-	if lines, err := readRecentLogs(info.LogFile, 10); err == nil && len(lines) > 0 {
+	if lines, err := recentLogs(info.LogFile); err == nil && len(lines) > 0 {
 		c.Println()
 		c.Println("Recent warnings/errors:")
 		for _, line := range lines {

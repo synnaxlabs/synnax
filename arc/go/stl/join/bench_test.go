@@ -20,9 +20,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// liveJoin returns a live join node of two float64 inputs, with its program's state and
-// its clock.
-func liveJoin(b *testing.B) (node.Node, *node.ProgramState, *telem.TimeStamp) {
+// liveJoin returns a live join node of two float64 inputs, with its program's state.
+func liveJoin(b *testing.B) (node.Node, *node.ProgramState) {
 	b.Helper()
 	ctx := context.Background()
 	inputs := floats(2)
@@ -35,11 +34,7 @@ func liveJoin(b *testing.B) (node.Node, *node.ProgramState, *telem.TimeStamp) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	now := new(telem.TimeStamp)
-	host, err := join.NewHost(join.Config{
-		Live: true,
-		Now:  func() telem.TimeStamp { return *now },
-	})
+	host, err := join.NewHost(join.Config{Live: true})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -50,13 +45,13 @@ func liveJoin(b *testing.B) (node.Node, *node.ProgramState, *telem.TimeStamp) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	return n, state, now
+	return n, state
 }
 
 // BenchmarkLive joins a 1 kHz primary, in frames of 40 samples, with a 1 Hz input. One
 // op is one primary frame.
 func BenchmarkLive(b *testing.B) {
-	n, state, now := liveJoin(b)
+	n, state := liveJoin(b)
 	const frame = 40
 	var (
 		primary, other = state.Node("src_0"), state.Node("src_1")
@@ -81,7 +76,6 @@ func BenchmarkLive(b *testing.B) {
 			telem.ByteOrder.PutUint64(stamps.Data[k*8:], uint64(stamp))
 		}
 		stamps.Alignment = telem.Alignment(i * frame)
-		*now = first + frame*telem.MillisecondTS
 		if i%25 == 0 {
 			telem.ByteOrder.PutUint64(heldStamp.Data, uint64(first))
 			heldStamp.Alignment = telem.Alignment(i / 25)

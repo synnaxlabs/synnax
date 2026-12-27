@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -33,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -108,19 +106,14 @@ var _ = Describe("Imports", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		handlers = []freighter.UnaryHandler[apiimpact.ImportFile, apiimpact.Response]{
 			svc.ImportPlanHandler(binder),
 			svc.ImportApplyHandler(binder),
 		}
 		plan, apply = uploadOf(handlers[0]), uploadOf(handlers[1])
-		proj = project.Project{Name: "Stand"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "Stand")
 	})
 
 	createChannel := func(ctx SpecContext) channel.Channel {
@@ -153,6 +146,7 @@ var _ = Describe("Imports", Ordered, func() {
 			user.User{Name: uuid.New().String()},
 		))
 		grant := func(action access.Action, objects ...resource.ID) {
+			GinkgoHelper()
 			MustSucceed(rbactestutil.Grant(
 				ctx,
 				db,
@@ -246,6 +240,30 @@ var _ = Describe("Imports", Ordered, func() {
 		Expect(
 			logChannels(ctx, applied.Records[0]),
 		).To(Equal([]channel.Key{kept.Key()}))
+	})
+
+	It("Should number a taken name when the params ask for it", func(ctx SpecContext) {
+		u := createImporter(ctx)
+		up := importOf()
+		up.file = apiimpact.ImportFile(
+			`{"version":2,"type":"log","name":"Fridge","channels":[]}`,
+		)
+		up.params.Token = MustSucceed(plan(AuthedCtx(ctx, u), up)).Token
+		MustSucceed(apply(AuthedCtx(ctx, u), up))
+		Expect(apply(AuthedCtx(ctx, u), up)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("Fridge already exists")),
+		))
+		up.params.RenameIfTaken = true
+		up.params.Token = MustSucceed(plan(AuthedCtx(ctx, u), up)).Token
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), up))
+		Expect(applied.Records).To(HaveLen(1))
+		var l log.Log
+		Expect(layer.Log.NewRetrieve().
+			Where(log.MatchKeys(uuid.MustParse(applied.Records[0].Key))).
+			Entry(&l).
+			Exec(ctx, db)).To(Succeed())
+		Expect(l.Name).To(Equal("Fridge (1)"))
 	})
 
 	It("Should refuse an apply with the token of a plan that changed", func(

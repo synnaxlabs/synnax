@@ -133,9 +133,6 @@ export const colorVar = (
   return color.cssString(value);
 };
 
-export const levelSizeVar = (value: string): string =>
-  `var(--${PROPERTY_PREFIX}-${value}-size)`;
-
 /**
  * A style object that also accepts CSS custom properties. Use it in place of
  * `CSSProperties`, which rejects any `--` key.

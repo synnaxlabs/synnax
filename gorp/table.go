@@ -41,17 +41,21 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// References are the fields of E that hold the keys of other entries. See
 	// NewKeyReference and NewTargetReference.
 	References []Reference[K, E]
+	// LinksAnyOwner lets the entries of the table hold entries of any owner. See
+	// KeyReferenceConfig.Owner.
+	LinksAnyOwner bool
 	// OnRewrite runs in the transaction of each delete that detaches, drops, or inlines
 	// a target in an entry of the table, and of each Retarget that moves an entry to a
 	// new target, after Gorp writes the entry. It gets the entry as written. An error
 	// fails the delete or the Retarget.
 	OnRewrite func(ctx context.Context, tx Tx, e E) error
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
-	// of each write that sets an entry of that table which an entry of this table holds
-	// through a Use reference, or through a chain of them, after Gorp writes it, with
-	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
-	// once for each entry that the write sets, so a hook must be idempotent. An error
-	// fails the write.
+	// of each write that sets an entry of that table which an entry of this table
+	// depends on, after Gorp writes it, with the dependent entry. An entry depends on
+	// each entry it holds through a Use reference, and on each entry that one of those
+	// reaches through references of any kind. Hooks of nearer entries run first. The
+	// hook of an entry runs once for each entry that the write sets, so a hook must be
+	// idempotent. An error fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Issued reports whether the table issued key k: a deleted entry's key counts, and
 	// a key the table has not issued yet does not. A Weak reference may point at the
@@ -80,6 +84,10 @@ type Table[K Key, E Entry[K]] struct {
 	name string
 	// references are the references registered on the Table.
 	references []Reference[K, E]
+	// owner is the Owner reference among references, or nil.
+	owner Reference[K, E]
+	// anyOwner is TableConfig.LinksAnyOwner.
+	anyOwner bool
 	// uniques are the unique indexes of the Table, which its checked writes check.
 	uniques []checkedIndex[K, E]
 	// registered is true when the table is in the DB's registry.
@@ -121,11 +129,10 @@ func (t *Table[K, E]) Close() error {
 //
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
-// normally. If populate fails, the failure is logged via cfg.Instrumentation, and
-// idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
-// queries continue to return correct results. Every other read of a failed index
-// returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete. OpenTable panics when E is not a pointer type.
+// normally. If populate fails, the failure is logged via cfg.Instrumentation, and every
+// read of a failed index fails until the process restarts: its filters, idx.Get,
+// Dependents, and the reference checks of each write and delete. OpenTable panics when
+// E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
@@ -145,6 +152,7 @@ func OpenTable[K Key, E Entry[K]](
 		indexes:         slices.Clone(cfg.Indexes),
 		name:            cfg.Name,
 		references:      cfg.References,
+		anyOwner:        cfg.LinksAnyOwner,
 		onRewrite:       cfg.OnRewrite,
 		onTargetSet:     cfg.OnTargetSet,
 		issuedKey:       cfg.Issued,
@@ -175,6 +183,15 @@ func OpenTable[K Key, E Entry[K]](
 	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
+	if err := t.startPopulate(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// startPopulate starts the scan that populates the indexes and references of t, and
+// returns once each index holds its populate lock. It unregisters t on failure.
+func (t *Table[K, E]) startPopulate(ctx context.Context, cfg TableConfig[K, E]) error {
 	var (
 		inserts   []func(E)
 		finishes  []func(error)
@@ -188,14 +205,14 @@ func OpenTable[K Key, E Entry[K]](
 		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
 	}); err != nil {
 		t.unregister()
-		return nil, err
+		return err
 	}
 	if err := t.registerIndexes(); err != nil {
 		close(closing)
 		close(locked)
 		<-populated
 		t.unregister()
-		return nil, err
+		return err
 	}
 	// Acquire each index's populate lock before OpenTable returns, so that no commit
 	// reaches an index before the scan that would insert the same entry again.
@@ -208,7 +225,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg.DB.registry.addIndexed(t.keyPrefix, t)
 	close(locked)
 	t.closing, t.populated = closing, populated
-	return t, nil
+	return nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.
@@ -225,8 +242,7 @@ func (t *Table[K, E]) runPopulate(
 	defer func() {
 		if scanErr != nil {
 			ins.L.Error(
-				"gorp index populate failed; filters fall back to a sequential scan, and "+
-					"reference checks fail",
+				"gorp index populate failed; every read of its indexes fails",
 				zap.Error(scanErr),
 			)
 		}

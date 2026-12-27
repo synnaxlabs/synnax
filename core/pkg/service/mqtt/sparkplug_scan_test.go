@@ -11,6 +11,7 @@ package mqtt_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"time"
 	"uuid"
@@ -229,6 +230,32 @@ var _ = Describe("Sparkplug B browse", func() {
 			},
 		)
 
+		It("Should list the tags of every device of a large edge node",
+			func(ctx SpecContext) {
+				const devices, tags = 1000, 10
+				node.setTags("", tagValue{name: "status", alias: 1, value: true})
+				for d := range devices {
+					values := make([]tagValue, tags)
+					for t := range values {
+						values[t] = tagValue{
+							name:  fmt.Sprintf("tag%d", t),
+							alias: uint64(t + 1),
+							value: float64(t),
+						}
+					}
+					node.setTags(fmt.Sprintf("dev%04d", d), values...)
+				}
+				// The births arrive faster than one browse reads them most times, so
+				// three browses read them.
+				for range 3 {
+					data := browse(ctx, dev, msgpack.EncodedJSON{
+						"group": "plant", "edge_node": "line1", "duration": 5000,
+					})
+					Expect(data["tags"]).To(HaveLen(1 + devices*tags))
+				}
+			},
+		)
+
 		It("Should report an edge node that does not answer", func(ctx SpecContext) {
 			node.setSilent(true)
 			expectFailed(
@@ -289,7 +316,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(
 				ctx,
 				browseCommand(other, msgpack.EncodedJSON{"duration": 50}),
-				"broker: broker Test Broker is on another rack: validation error",
+				"broker: broker "+other.Name+" is on another rack: validation error",
 			)
 		})
 	})

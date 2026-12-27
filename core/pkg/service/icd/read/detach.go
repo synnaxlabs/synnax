@@ -22,22 +22,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// detach returns msgs, which read messages of ic, without each binding or index of a
-// field that its message lacks. It leaves a read of a message that ic lacks, and a
-// binding or index that names no field, for the checks to report. detach reports
+// detach returns msgs, which read messages of ic, without each binding or time field of
+// a field that its message lacks. It leaves a read of a message that ic lacks, and a
+// binding or time field that names no field, for the checks to report. detach reports
 // whether it changed msgs.
 func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
 	out := slices.Clone(msgs)
 	for j, rm := range out {
-		i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-			return m.Key == rm.Message
-		})
-		if i < 0 {
+		msg, ok := ic.Message(rm.Message)
+		if !ok {
 			continue
 		}
 		fields := set.New(lo.Map(
-			ic.Messages[i].Payload.FieldBases(),
+			msg.Payload.FieldBases(),
 			func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 		)...)
 		held := func(f icd.FieldKey) bool { return f == uuid.Nil() || fields.Contains(f) }
@@ -48,11 +46,9 @@ func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 			changed = true
 			out[j].Bindings = bound
 		}
-		if rm.Index != nil {
-			if !held(*rm.Index) {
-				changed = true
-				out[j].Index = nil
-			}
+		if rm.Time != nil && !held(*rm.Time) {
+			changed = true
+			out[j].Time = nil
 		}
 	}
 	if !changed {

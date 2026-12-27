@@ -11,7 +11,9 @@ package fs_test
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
@@ -180,6 +182,81 @@ var _ = Describe("Mem", func() {
 			})
 		}
 		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
+	})
+
+	It("Should not copy the held bytes of a file when it grows", func() {
+		const size = 64 << 20
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		block := bytes.Repeat([]byte{0xff}, 1<<16)
+		most := uint64(0)
+		var before, after runtime.MemStats
+		for off := int64(0); off < size; off += int64(len(block)) {
+			runtime.ReadMemStats(&before)
+			MustSucceed(f.WriteAt(block, off))
+			runtime.ReadMemStats(&after)
+			most = max(most, after.TotalAlloc-before.TotalAlloc)
+		}
+		Expect(most).To(BeNumerically("<", 4<<20))
+	})
+
+	It("Should keep each byte of a file of many megabytes", func() {
+		const size = 5<<20 + 3
+		want := make([]byte, size)
+		for i := range want {
+			want[i] = byte(i % 251)
+		}
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		for rest := want; len(rest) > 0; {
+			n := min(len(rest), 700_001)
+			Expect(f.Write(rest[:n])).To(Equal(n))
+			rest = rest[n:]
+		}
+		read := make([]byte, size)
+		Expect(f.ReadAt(read, 0)).To(Equal(size))
+		Expect(bytes.Equal(read, want)).To(BeTrue())
+
+		By("Reading zeros after a truncate and a write past the new end")
+		const kept, gap = 2<<20 + 5, 4 << 20
+		Expect(f.Truncate(kept)).To(Succeed())
+		Expect(f.ReadAt(read, kept)).Error().To(MatchError(io.EOF))
+		Expect(f.WriteAt([]byte{1}, gap)).To(Equal(1))
+		clear(want[kept:])
+		want[gap] = 1
+		Expect(f.ReadAt(read[:gap+1], 0)).To(Equal(gap + 1))
+		Expect(bytes.Equal(read[:gap+1], want[:gap+1])).To(BeTrue())
+	})
+
+	It("Should hold no memory for zeros written past the bytes of a file", func() {
+		const size = 64 << 20
+		f := MustOpen(fs.NewMem().Open("f.log", os.O_CREATE|os.O_RDWR))
+		zeros := make([]byte, 1<<20)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for off := int64(0); off < size; off += int64(len(zeros)) {
+			MustSucceed(f.WriteAt(zeros, off))
+		}
+		runtime.ReadMemStats(&after)
+		Expect(after.TotalAlloc - before.TotalAlloc).To(BeNumerically("<", 1<<20))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(size))
+	})
+
+	It("Should read zeros past the bytes of a file that zeros grew", func() {
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.WriteAt(bytes.Repeat([]byte{0xff}, 8), 0))
+		Expect(f.Truncate(2)).To(Succeed())
+		MustSucceed(f.WriteAt(make([]byte, 14), 2))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(16))
+		read := make([]byte, 16)
+		Expect(f.ReadAt(read, 0)).To(Equal(16))
+		Expect(read).To(Equal(append([]byte{0xff, 0xff}, make([]byte, 14)...)))
+		MustSucceed(f.WriteAt([]byte{1}, 7))
+		Expect(f.ReadAt(read, 0)).To(Equal(16))
+		Expect(
+			read,
+		).To(Equal([]byte{0xff, 0xff, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}))
+		Expect(f.ReadAt(read[:4], 12)).To(Equal(4))
+		Expect(read[:4]).To(Equal(make([]byte, 4)))
+		Expect(f.ReadAt(read, 16)).Error().To(MatchError(io.EOF))
 	})
 
 	It("Should advance the modification time on every write", func() {

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import synnaxConfig from "./index";
+import type { Linter } from "eslint";
 
-export default synnaxConfig;
+import synnaxConfig, { forOf } from "./index";
+
+export default [...synnaxConfig, forOf] as Linter.Config[];

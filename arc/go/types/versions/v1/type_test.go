@@ -720,7 +720,7 @@ var _ = Describe("Type", func() {
 	Describe("ToTelem", func() {
 		DescribeTable("ToTelem should convert arc types to telem types",
 			func(arcType types.Type, expected telem.DataType) {
-				Expect(MustBeOk(arcType.ToTelem())).To(Equal(expected))
+				Expect(MustBeOK(arcType.ToTelem())).To(Equal(expected))
 			},
 			Entry("U8", types.U8(), telem.Uint8T),
 			Entry("U16", types.U16(), telem.Uint16T),
@@ -753,7 +753,7 @@ var _ = Describe("Type", func() {
 		// cast case in NewSeriesFromAny (the TimeSpan regression) is caught here.
 		DescribeTable("ToTelem output must seed a series via NewSeriesFromAny",
 			func(arcType types.Type, value any) {
-				dt := MustBeOk(arcType.ToTelem())
+				dt := MustBeOK(arcType.ToTelem())
 				s := telem.NewSeriesFromAny(value, dt)
 				Expect(s.DataType).To(Equal(dt))
 				Expect(s.Len()).To(Equal(int64(1)))

@@ -8,18 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { uuid } from "@synnaxlabs/x";
-import type { APIRoute } from "astro";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as acceptRoute } from "@/pages/api/invitations/[key]/accept";
 import { schema } from "@/server/db";
 import { failingEvents, useMemory } from "@/server/db/testutil";
-import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
+import { ADMIN_ROLE, MEMBER_ROLE } from "@/server/directory";
 import { badRequest } from "@/server/errors";
 import { NOW } from "@/server/license/testutil";
 import {
-  type ContextArgs,
-  createAPIContext,
   createHarness,
   createInvitation,
   createOrganization,
@@ -38,21 +35,13 @@ describe("invitation routes", () => {
   let acme: schema.Organization;
 
   beforeEach(async () => {
-    h = createHarness(store);
+    h = createHarness(store, { emailDomain: "acme.com" });
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
-    addPerson(CY);
-    addPerson(MEMBER, [{ clerkOrgID: ACME, name: "Acme", role: MEMBER_ROLE }]);
-    addPerson(OTHER);
+    h.addPerson(CY);
+    h.addPerson(MEMBER, [{ clerkOrgID: ACME, name: "Acme", role: MEMBER_ROLE }]);
+    h.addPerson(OTHER);
     acme = await createOrganization(store, { kind: "team", clerkOrgID: ACME });
   });
-
-  const addPerson = (userID: string, teams: Team[] = []): void => {
-    h.directory.people[userID] = { email: `${userID}@acme.com`, name: userID };
-    h.directory.members[userID] = teams;
-  };
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
 
   const invitations = async () => await store.query.select().from(schema.invitation);
 
@@ -60,7 +49,8 @@ describe("invitation routes", () => {
     h.directory.members[userID]?.find((t) => t.clerkOrgID === ACME)?.role;
 
   describe("POST /api/invitations/[key]/accept", () => {
-    const accept = async (key: string) => await call(acceptRoute, { params: { key } });
+    const accept = async (key: string) =>
+      await h.call(acceptRoute, { params: { key } });
 
     const invite = async (role = MEMBER_ROLE, email = "user_cy@acme.com") =>
       await createInvitation(store, { organization: acme.key, email, role });

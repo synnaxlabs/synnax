@@ -51,11 +51,14 @@ var _ = Describe("Where", Ordered, func() {
 			ImEx:    imex.NewService(),
 			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
 		}))
-		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
+		rackKeys := lo.Uniq(lo.FilterMap(lo.Values(v.Records), func(
 			t task.Task,
-		) rack.Key {
-			return t.Rack
+			_ int,
+		) (rack.Key, bool) {
+			if t.Rack == nil {
+				return 0, false
+			}
+			return *t.Rack, true
 		}))
 		env.CreateRacks(ctx, rackKeys...)
 		devices := make(map[rack.Key]string, len(rackKeys))
@@ -64,7 +67,7 @@ var _ = Describe("Where", Ordered, func() {
 		}
 		for _, t := range v.Records {
 			if t.Type == "labjack_write" {
-				t.Config = msgpack.EncodedJSON{"device": devices[t.Rack]}
+				t.Config = msgpack.EncodedJSON{"device": devices[*t.Rack]}
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)

@@ -58,7 +58,7 @@ func openWriter(
 		Keys:           keys,
 		Start:          telem.SecondTS,
 		Sync:           new(true),
-		ControlSubject: xcontrol.Subject{Key: subject, Name: subject},
+		ControlSubject: xcontrol.Subject{Name: subject},
 	})))
 }
 
@@ -77,11 +77,11 @@ var _ = Describe("Service.Retrieve", func() {
 			authedCtx(ctx, author),
 			apicontrol.RetrieveRequest{Keys: channel.Keys{ch.Key()}},
 		))
-		Expect(res.States).To(ConsistOf(apicontrol.State{
-			Subject:   xcontrol.Subject{Key: "philadelphia", Name: "philadelphia"},
-			Resource:  ch.Key(),
-			Authority: xcontrol.AuthorityAbsolute,
-		}))
+		Expect(res.States).To(ConsistOf(SatisfyAll(
+			HaveField("Subject.Name", "philadelphia"),
+			HaveField("Resource", ch.Key()),
+			HaveField("Authority", xcontrol.AuthorityAbsolute),
+		)))
 	})
 
 	It("Should return no states for an uncontrolled channel", func(ctx SpecContext) {
@@ -139,11 +139,11 @@ var _ = Describe("Service.Retrieve", func() {
 			res := MustSucceed(
 				retrieve(authedCtx(ctx, author), apicontrol.RetrieveRequest{}),
 			)
-			Expect(res.States).To(ConsistOf(apicontrol.State{
-				Subject:   xcontrol.Subject{Key: "boston", Name: "boston"},
-				Resource:  allowed.Key(),
-				Authority: xcontrol.AuthorityAbsolute,
-			}))
+			Expect(res.States).To(ConsistOf(SatisfyAll(
+				HaveField("Subject.Name", "boston"),
+				HaveField("Resource", allowed.Key()),
+				HaveField("Authority", xcontrol.AuthorityAbsolute),
+			)))
 		},
 	)
 })

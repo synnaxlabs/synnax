@@ -27,7 +27,8 @@ from tests.driver.outage_case import (
     rack_running,
     start_loss,
 )
-from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT, running
+from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT
+from tests.driver.task import is_running
 from tests.hitl.remote_driver import RemoteDriver, RemoteDriverCase
 
 LOST = "Driver not running"
@@ -42,9 +43,9 @@ _RECONNECT_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def read_times(client: sy.Synnax, index: str, window: sy.TimeRange) -> np.ndarray:
-    """Returns the times of the index channel named index in window."""
-    return client.read(window, index).to_numpy().astype(np.int64)
+def read_times(client: sy.Synnax, channel: str, window: sy.TimeRange) -> np.ndarray:
+    """Returns the times of the samples of channel in window."""
+    return client.read(window, [channel]).time(channel).to_numpy().astype(np.int64)
 
 
 def check_rate(
@@ -136,7 +137,7 @@ class RemoteOutageCase[DriverT: RemoteDriver](RemoteDriverCase[DriverT]):
         sends its statuses again."""
         for key in tasks:
             wait.task(
-                self.client, key, running, since=outage.end, timeout=STATUS_TIMEOUT
+                self.client, key, is_running, since=outage.end, timeout=STATUS_TIMEOUT
             )
 
     def check_dropped(self, task: sy.task.Key, frames: int) -> None:

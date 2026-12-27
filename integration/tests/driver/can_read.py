@@ -50,3 +50,12 @@ class CANRead(BusReadCase[can.ReadTask]):
             device=self.client.can.buses.retrieve(name=self.device_name).key,
             entries=entries,
         )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        interface = CANSim.interface if simulated else "vcan-missing"
+        self.client.can.buses.dispatch(
+            self.client.can.buses.retrieve(name=self.device_name).key,
+            can.bus.set(
+                can.bus.SetPayload(path=["adapter", "interface"], value=interface)
+            ),
+        )

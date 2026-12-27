@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -44,6 +45,35 @@ func owners(dir string) map[string]uint32 {
 	return found
 }
 
+// nobody is the id of the user and the group nobody.
+const nobody = 65534
+
+// chownAll gives dir and each file and directory in it to nobody.
+func chownAll(dir string) {
+	GinkgoHelper()
+	root := MustOpen(os.OpenRoot(dir))
+	Expect(fs.WalkDir(
+		root.FS(),
+		".",
+		func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return root.Lchown(path, nobody, nobody)
+		},
+	)).To(Succeed())
+}
+
+// createConverted returns the data directory of createKept once a purge that lists the
+// data converted its root to the pointer log, as the conversion writes into the
+// directory of each channel.
+func createConverted(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := createKept(ctx)
+	MustSucceed(runPurge(dir))
+	return dir
+}
+
 var _ = Describe("Purge on Linux", func() {
 	It("Should finish a purge whose removal failed when the operator runs it again",
 		func(ctx SpecContext) {
@@ -52,7 +82,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			Expect(runPurge(dir, "12")).Error().To(Satisfy(func(err error) bool {
@@ -72,7 +102,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
@@ -95,14 +125,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root writes files that another user must get back")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir)
 		MustSucceed(runPurge(dir))
 		MustSucceed(runPurge(dir, "12"))
 		for path, uid := range owners(dir) {
@@ -116,14 +140,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root runs a purge as the owner of the data directory")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir)
 		// An undo of a Core before 0.63.0 could end before it gave its files back.
 		lock := filepath.Join(dir, "LOCK")
 		Expect(os.Chown(lock, 0, 0)).To(Succeed())
@@ -141,17 +159,8 @@ var _ = Describe("Purge on Linux", func() {
 			if os.Geteuid() != 0 {
 				Skip("only root runs a purge as the owner of the data directory")
 			}
-			const nobody = 65534
 			dir := createKept(ctx)
-			Expect(filepath.WalkDir(
-				dir,
-				func(path string, _ fs.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					return os.Lchown(path, nobody, nobody)
-				},
-			)).To(Succeed())
+			chownAll(dir)
 			private := GinkgoT().TempDir()
 			GinkgoT().Chdir(private)
 			relative := MustSucceed(filepath.Rel(private, dir))
@@ -164,14 +173,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root gives files to the owner of the data directory")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir)
 		// mkfs makes this directory at the root of a file system, such as a data
 		// directory at /mnt/ssd1, and fsck puts the files it recovers in it.
 		lostFound := filepath.Join(dir, "lost+found")
@@ -182,16 +185,16 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(owners(lostFound)).To(HaveEach(BeEquivalentTo(0)))
 	})
 
-	It("Should return a removal that fails with no success line, and print what else "+
-		"storage reported", func(ctx SpecContext) {
+	It("Should return a removal that fails once, with no success line, and print what "+
+		"else storage reported", func(ctx SpecContext) {
 		if os.Geteuid() == 0 {
 			Skip("root removes the files of a directory that gives it no write access")
 		}
-		dir := createKept(ctx)
+		dir := createConverted(ctx)
 		channelDir := filepath.Join(dir, "cesium", "12")
 		Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 		DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		out, err := runPurge(dir, "12")
 		Expect(err).To(SatisfyAll(
 			Satisfy(func(err error) bool {
@@ -202,6 +205,29 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(out).To(SatisfyAll(
 			Not(ContainSubstring("Removed")),
 			ContainSubstring("Storage reported: channel <77>"),
+			Not(ContainSubstring("permission denied")),
 		))
+		Expect(strings.Count(err.Error(), "permission denied")).To(Equal(1))
+	})
+
+	It("Should fail a purge whose removal of the clock that it ends fails, with no "+
+		"success line", func(ctx SpecContext) {
+		if os.Geteuid() == 0 {
+			Skip("root removes the files of a directory that gives it no write access")
+		}
+		dir := createClocked(ctx)
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(os.Chmod(clockDir, 0o500)).To(Succeed())
+		DeferCleanup(func() { Expect(os.Chmod(clockDir, 0o700)).To(Succeed()) })
+		out, err := runPurge(dir, "13")
+		Expect(err).To(SatisfyAll(
+			Satisfy(func(err error) bool {
+				chErr, ok := errors.AsType[cesium.ChannelError](err)
+				return ok && chErr.Key == endedClock &&
+					errors.Is(err, cesium.ErrRemoveFailed)
+			}),
+			MatchError(ContainSubstring("permission denied")),
+		))
+		Expect(out).ToNot(ContainSubstring("Removed"))
 	})
 })

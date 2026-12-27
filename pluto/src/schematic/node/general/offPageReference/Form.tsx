@@ -20,6 +20,7 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { Project } from "@/project";
 import { Form } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import { PAGE_ICONS } from "@/schematic/node/general/offPageReference/config";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
@@ -108,7 +109,8 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
   return (
     <Base.Sections x>
       <Base.Section title="Label">
-        <Base.TextField path={path.label.label} label="Text" padHelpText={false} />
+        <Label.NameField />
+        <Label.TextField path={path.label.text} />
         <Base.Field path={path.label.level} label="Size" padHelpText={false}>
           {(p) => <Form.SelectTextLevel {...p} />}
         </Base.Field>
@@ -140,7 +142,7 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
       </Base.Section>
       <Base.Section title="Appearance">
         <Form.FillField fallback={colorFallbacks.fillColor} />
-        <Orientation.Field path={path} hideOuter label="Orientation" />
+        <Orientation.Field path={path.orientation} />
       </Base.Section>
     </Base.Sections>
   );

@@ -9,14 +9,13 @@
 
 import type { Action } from "@reduxjs/toolkit";
 import type { destructor } from "@synnaxlabs/x";
-import { memoize } from "proxy-memoize";
 
 import type { Store } from "@/session/synchronizer/create";
 
 /**
- * Runs onChange whenever the selected value changes. The selector is
- * proxy-memoized, so derived results stay reference-stable while the state
- * they read is unchanged. For use inside a synchronizer's listen.
+ * Runs onChange whenever the selected value changes, compared with Object.is. The
+ * selector must return a reference held in the state or a primitive. For use inside a
+ * synchronizer's listen.
  * @returns the store unsubscribe.
  */
 export const watch = <S extends object, A extends Action, T>(
@@ -24,10 +23,9 @@ export const watch = <S extends object, A extends Action, T>(
   select: (state: S) => T,
   onChange: (value: T, prev: T) => void,
 ): destructor.Destructor => {
-  const memoized = memoize(select);
-  let prev = memoized(store.getState());
+  let prev = select(store.getState());
   return store.subscribe(() => {
-    const next = memoized(store.getState());
+    const next = select(store.getState());
     if (Object.is(next, prev)) return;
     const last = prev;
     prev = next;

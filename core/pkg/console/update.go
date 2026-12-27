@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"path"
 
+	"github.com/samber/lo"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
@@ -88,14 +90,14 @@ func openUpdate(fsys fs.FS) (update, error) {
 }
 
 // sendUpdateManifest sends the release manifest with each platform URL pointing at the
-// host that the request names. An X-Forwarded-Proto header sets the scheme, so a Core
-// behind a TLS proxy names the scheme of the proxy.
+// host that the request names, with the scheme of the request. An X-Forwarded-Proto
+// header sets the scheme, so a Core behind a TLS proxy names the scheme of the proxy.
 func (c *Console) sendUpdateManifest(w http.ResponseWriter, r *http.Request) {
 	if len(c.update.files) == 0 {
 		http.NotFound(w, r)
 		return
 	}
-	scheme := c.scheme
+	scheme := lo.Ternary(fhttp.UsesTLS(r), "https", "http")
 	if proto := r.Header.Get("X-Forwarded-Proto"); proto == "http" || proto == "https" {
 		scheme = proto
 	}

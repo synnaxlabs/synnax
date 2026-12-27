@@ -60,4 +60,11 @@ export class ValueExtension<V extends NonNullable<primitive.Value>> {
 }
 
 export type TelemValue =
-  number | bigint | string | boolean | Date | TimeStamp | TimeSpan;
+  | number
+  | bigint
+  | string
+  | boolean
+  | Date
+  | TimeStamp
+  | TimeSpan
+  | Uint8Array<ArrayBuffer>;

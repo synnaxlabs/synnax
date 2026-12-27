@@ -167,6 +167,32 @@ var _ = Describe("Python Actions Plugin", func() {
 			)
 		})
 
+		It("Should import the struct that a generic alias names", func() {
+			resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Box struct<T> {
+					value T
+				}
+
+				Boxed<T> = Box<T>
+
+				Counter struct {
+					key uuid
+
+					action Set {
+						boxed Boxed<int32>
+					}
+				}
+			`, "counter", loader, p)
+			ExpectContent(resp, "actions_gen.py").
+				ToContain(
+					"from synnax.counter.types_gen import Box\n",
+					"boxed: Box[int]",
+				).
+				ToNotContain("import Boxed")
+		})
+
 		It("Should import a type of another namespace through its module", func() {
 			loader.Add("schemas/patch", `
 				@py output "x/py/x/patch"

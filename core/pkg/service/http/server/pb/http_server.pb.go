@@ -313,10 +313,8 @@ type Read struct {
 	Request *ReadRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
 	// pointer is the JSON Pointer to the value in the response body.
 	Pointer string `protobuf:"bytes,3,opt,name=pointer,proto3" json:"pointer,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the value.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -370,13 +368,6 @@ func (x *Read) GetPointer() string {
 		return x.Pointer
 	}
 	return ""
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Read) GetChannel() uint32 {
@@ -466,7 +457,7 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// server is the key of the server.
 	Server string `protobuf:"bytes,2,opt,name=server,proto3" json:"server,omitempty"`
-	// connected is true when the server passed the last health check.
+	// connected is true when the server answered the last health check.
 	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1400,13 +1391,12 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\vReadRequest\x12)\n" +
 	"\x06method\x18\x01 \x01(\x0e2\x11.x.http.pb.MethodR\x06method\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
-	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"\xa1\x01\n" +
+	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"\x8b\x01\n" +
 	"\x04Read\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12=\n" +
 	"\arequest\x18\x02 \x01(\v2#.service.http_server.pb.ReadRequestR\arequest\x12\x18\n" +
-	"\apointer\x18\x03 \x01(\tR\apointer\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"\x93\x01\n" +
+	"\apointer\x18\x03 \x01(\tR\apointer\x12\x18\n" +
+	"\achannel\x18\x04 \x01(\rR\achannel\"\x93\x01\n" +
 	"\x05Write\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
 	"\arequest\x18\x02 \x01(\v2\x1f.service.http_server.pb.RequestR\arequest\x12\x18\n" +
@@ -1416,7 +1406,7 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xe2\x04\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xe8\x04\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -1434,7 +1424,7 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\x0e \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"B\n" +
+	"\x06_groupJ\x04\b\x0f\x10\x10\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.http_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1451,7 +1441,7 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2#.service.http_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xd3\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd9\x03\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.http_server.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.http_server.pb.WhereListR\x02or\x124\n" +
@@ -1466,7 +1456,8 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\">\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"\">\n" +
 	"\x15ResponseStringPayload\x12%\n" +
 	"\x0eexpected_value\x18\x01 \x01(\tR\rexpectedValue\">\n" +
 	"\x15ResponseNumberPayload\x12%\n" +

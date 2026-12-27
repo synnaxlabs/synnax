@@ -40,6 +40,7 @@
 #endif
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
@@ -246,7 +247,6 @@ TEST_F(OpenSpoolTest, WarnsOfACutSegmentTail) {
         const auto writer = ASSERT_NIL_P(spool->open_writer({
             .cluster = x::uuid::create(),
             .channels = {1},
-            .indexes = {0},
             .data_types = {x::telem::FLOAT32_T},
         }));
         x::telem::Frame fr(1, x::telem::Series(1.0f));

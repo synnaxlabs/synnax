@@ -8,6 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 
+from uuid import uuid4
+
 import pytest
 from pydantic import JsonValue
 
@@ -22,26 +24,25 @@ class TestServerClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.tcp.servers.create(new_server(rack))
+        name = f"Renamed {uuid4()}"
         client.tcp.servers.dispatch(
             created.key,
             [
-                tcp.server.set(tcp.server.SetPayload(path=["name"], value="R")),
+                tcp.server.set(tcp.server.SetPayload(path=["name"], value=name)),
                 tcp.server.set(
                     tcp.server.SetPayload(path=["address", "port"], value=503)
                 ),
             ],
         )
         stored = client.tcp.servers.retrieve(created.key)
-        assert stored.name == "R"
+        assert stored.name == name
         assert stored.address == net.Endpoint(host="10.0.0.2", port=503)
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        index, y, cmd = create_channels(client)
+        y, cmd = create_channels(client)
         created = client.tcp.servers.create(new_server(rack))
-        reads: dict[str, JsonValue] = {
-            "a#m": {"index": index.key, "channels": {"/y": y.key}}
-        }
+        reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
         writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}
         client.tcp.servers.dispatch(
             created.key,
@@ -51,9 +52,7 @@ class TestServerClient:
             ],
         )
         stored = client.tcp.servers.retrieve(created.key)
-        assert stored.reads == {
-            "a#m": tcp.server.ReadChannels(index=index.key, channels={"/y": y.key})
-        }
+        assert stored.reads == {"a#m": tcp.server.ReadChannels(channels={"/y": y.key})}
         assert stored.writes == {"t#f": tcp.server.WriteChannel(channel=cmd.key)}
 
 

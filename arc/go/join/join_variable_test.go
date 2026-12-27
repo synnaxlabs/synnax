@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // texts returns a variable-density series of dt that holds samples.
@@ -57,12 +56,10 @@ func joinedTexts(out join.Output, i int) ([]float64, []string) {
 }
 
 var _ = Describe("Variable-density inputs", func() {
-	var now telem.TimeStamp
-	BeforeEach(func() { now = 0 })
 	newTextJoin := func(live bool, inputs ...join.Input) *join.Join {
 		GinkgoHelper()
 		return MustSucceed(
-			join.New(join.Config{Inputs: inputs, Live: live, Now: at(&now)}),
+			join.New(join.Config{Inputs: inputs, Live: live}),
 		)
 	}
 	numberAndText := func(dt telem.DataType) []join.Input {
@@ -136,26 +133,6 @@ var _ = Describe("Variable-density inputs", func() {
 		Expect(samples).To(Equal([]string{"c", "dd"}))
 	})
 
-	It("Should refuse a history sample that does not follow, and keep the input as it "+
-		"was", func() {
-		j := newTextJoin(false, numberAndText(telem.StringT)...)
-		Expect(
-			j.Push(1, texts(telem.StringT, "a", "bb"), stamps(0, 1, 2)),
-		).To(Succeed())
-		Expect(
-			j.Push(1, texts(telem.StringT, "ccc", "d"), stamps(0, 3, 2)),
-		).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("does not follow")),
-		))
-		Expect(j.Push(1, texts(telem.StringT, "e"), stamps(0, 3))).To(Succeed())
-		Expect(j.Push(0, values(1, 2), stamps(0, 2, 3))).To(Succeed())
-		var out join.Output
-		j.Next(telem.TimeStampMax, &out)
-		_, samples := joinedTexts(out, 1)
-		Expect(samples).To(Equal([]string{"bb", "e"}))
-	})
-
 	It("Should hold the newest sample of an arrival-timed input", func() {
 		j := newTextJoin(true, join.Input{DataType: telem.Float64T}, join.Input{
 			DataType:     telem.StringT,
@@ -194,6 +171,83 @@ var _ = Describe("Variable-density inputs", func() {
 		_, samples := joinedTexts(out, 1)
 		Expect(samples).To(Equal([]string{loaded[16], "new"}))
 	})
+
+	It("Should take loaded samples after a push, up to the first pushed one", func() {
+		j := newTextJoin(true, numberAndText(telem.StringT)...)
+		Expect(j.Push(1, texts(telem.StringT, "ccc", "", "e"), stamps(0, 3, 4, 5))).
+			To(Succeed())
+		Expect(j.Load(1, texts(telem.StringT, "a"), stamps(0, 1))).To(Succeed())
+		Expect(j.Load(1, texts(telem.StringT, "bb", "x"), stamps(0, 2, 3))).
+			To(Succeed())
+		Expect(j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5))).
+			To(Succeed())
+		var out join.Output
+		j.Next(telem.TimeStamp(5*telem.Second), &out)
+		_, samples := joinedTexts(out, 1)
+		Expect(samples).To(Equal([]string{"a", "bb", "ccc", "", "e"}))
+	})
+
+	It("Should take the pushed samples in place of the loaded ones with no primary",
+		func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  numberAndText(telem.StringT),
+				Primary: join.Automatic,
+				Live:    true,
+				Now: func() telem.TimeStamp {
+					return telem.TimeStamp(10 * telem.Second)
+				},
+			}))
+			on := func(clock uint32, time telem.Series) telem.Series {
+				time.Clock = clock
+				return time
+			}
+			Expect(j.Push(0, values(1), on(1, stamps(0, 6)))).To(Succeed())
+			Expect(j.Load(
+				1,
+				texts(telem.StringT, "a", "", "ccc"),
+				on(2, stamps(0, 5, 7, 9)),
+			)).To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			Expect(j.Push(1, texts(telem.StringT, "bb"), on(2, stamps(1, 7)))).
+				To(Succeed())
+			Expect(j.Push(
+				1,
+				texts(telem.StringT, "ccc", "d"),
+				on(2, stamps(2, 9, 11)),
+			)).To(Succeed())
+			j.Next(telem.TimeStampMax, &out)
+			seconds, samples := joinedTexts(out, 1)
+			Expect(seconds).To(Equal([]float64{6, 7, 9, 11}))
+			Expect(samples).To(Equal([]string{"a", "bb", "ccc", "d"}))
+		},
+	)
+
+	It("Should give the last text of a long stretch at one stamp with no primary",
+		func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  numberAndText(telem.StringT),
+				Primary: join.Automatic,
+			}))
+			still, at := make([]string, 30), make([]float64, 30)
+			for k := range still {
+				still[k], at[k] = strings.Repeat("s", k), 2
+			}
+			Expect(j.Push(0, values(1, 2), stamps(0, 1, 3))).To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "a"), stamps(0, 1))).To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, still...), stamps(1, at...))).
+				To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "", "end"), stamps(31, 2, 2))).
+				To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "next"), stamps(33, 4))).
+				To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			seconds, samples := joinedTexts(out, 1)
+			Expect(seconds).To(Equal([]float64{1, 2, 3, 4}))
+			Expect(samples).To(Equal([]string{"a", "end", "end", "next"}))
+		},
+	)
 
 	It("Should refuse a different count of samples and stamps", func() {
 		j := newTextJoin(false, numberAndText(telem.StringT)...)

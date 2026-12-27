@@ -13,6 +13,7 @@ package http
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -121,6 +122,9 @@ type Service struct {
 	cfg      ServiceConfig
 }
 
+// ScanTaskType is the type of the task that tests, samples, and watches HTTP servers.
+const ScanTaskType = "http_scan"
+
 // OpenService opens the HTTP service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -129,20 +133,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{cfg: cfg, resolver: readResolver{
-		icds:         cfg.ICD,
-		enumerations: cfg.Enumeration,
-		channels:     channels,
-		reads:        read.NewResolver(cfg.ICD, channels),
-		ins:          cfg.Instrumentation,
-	}, writes: writeResolver{
-		icds:         cfg.ICD,
-		enumerations: cfg.Enumeration,
-		channels:     channels,
-		writes:       write.NewResolver(cfg.ICD, channels),
-		ins:          cfg.Instrumentation,
-	}}
+	s = &Service{cfg: cfg}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
@@ -155,72 +146,127 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
+	channels := icd.ReadChannels(cfg.Channel)
+	writes := write.NewResolver(cfg.ICD, channels)
+	s.resolver = readResolver{
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
+		servers:      s.Servers,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		statuses:     cfg.Status,
+		writes:       writes,
+		ins:          cfg.Instrumentation,
+	}
+	s.writes = writeResolver{
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		servers:      s.Servers,
+		writes:       writes,
+		ins:          cfg.Instrumentation,
+	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:               cfg.DB,
-			References:       readConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             "http_read",
-			Migrations:       versions.ReadMigrations,
-			LegacyVersion:    legacy.LastVersion,
-			Ladder:           versions.ReadConfigLadder,
-			Legacy:           &legacy.Read,
-			SetEntryKey:      (*ReadConfig).SetKey,
-			PatchEntry:       (*ReadConfig).Patch,
-			HashEntry:        (*ReadConfig).HashContent,
-			HashReferences:   s.resolver.hash,
-			CheckReferences:  s.resolver.checkReferences,
-			DetachReferences: s.resolver.detachReferences,
-			HashedTables:     icd.HashedTables(),
-			ResolveEntry:     s.resolver.resolve,
-			ValidateEntry:    (*ReadConfig).Validate,
-			ReconcileEntry:   reconcileRead,
-		},
+		ctx, readServiceConfig(cfg, s.resolver),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             "http_write",
-			Migrations:       versions.WriteMigrations,
-			LegacyVersion:    legacy.LastVersion,
-			Ladder:           versions.WriteConfigLadder,
-			Legacy:           &legacy.Write,
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     icd.HashedTables(),
-			ResolveEntry:     s.writes.resolve,
-			ReconcileEntry:   reconcileWrite,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, writeServiceConfig(cfg, s.writes),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
-			DB:              cfg.DB,
-			Instrumentation: cfg.Instrumentation,
-			Type:            "http_scan",
-			Rates:           scanRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ScanConfigLadder,
-			Legacy:          &legacy.Scan,
-			SetEntryKey:     (*ScanConfig).SetKey,
-			PatchEntry:      (*ScanConfig).Patch,
-			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   (*ScanConfig).Validate,
-		},
+		ctx, scanServiceConfig(cfg),
 	); !ok(err, s.Scan) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// scanServiceConfig returns the config of the store of scan tasks.
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+		Type:            ScanTaskType,
+		Rates:           scanRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ScanConfigLadder,
+		Legacy:          &legacy.Scan,
+		SetEntryKey:     (*ScanConfig).SetKey,
+		PatchEntry:      (*ScanConfig).Patch,
+		HashEntry:       (*ScanConfig).HashContent,
+		ValidateEntry:   (*ScanConfig).Validate,
+	}
+}
+
+// readServiceConfig returns the config of the store of read tasks, whose references
+// reads resolves.
+func readServiceConfig(
+	cfg ServiceConfig,
+	reads readResolver,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:               cfg.DB,
+		References:       readConfigReferences(),
+		Points:           readPoints,
+		Instrumentation:  cfg.Instrumentation,
+		Type:             "http_read",
+		Migrations:       versions.ReadMigrations,
+		LegacyVersion:    legacy.LastVersion,
+		Ladder:           versions.ReadConfigLadder,
+		Legacy:           &legacy.Read,
+		SetEntryKey:      (*ReadConfig).SetKey,
+		PatchEntry:       (*ReadConfig).Patch,
+		HashEntry:        (*ReadConfig).HashContent,
+		HashReferences:   reads.hash,
+		CheckReferences:  reads.checkReferences,
+		DetachReferences: reads.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     reads.resolve,
+		ImportEntry:      reads.importInline,
+		ValidateEntry:    (*ReadConfig).Validate,
+		ReconcileEntry:   reconcileRead,
+	}
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// writes resolves.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	writes writeResolver,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Points:           writePoints,
+		Instrumentation:  cfg.Instrumentation,
+		Type:             "http_write",
+		Migrations:       versions.WriteMigrations,
+		LegacyVersion:    legacy.LastVersion,
+		Ladder:           versions.WriteConfigLadder,
+		Legacy:           &legacy.Write,
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   writes.hash,
+		CheckReferences:  writes.checkReferences,
+		DetachReferences: writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     writes.resolve,
+		ReconcileEntry:   reconcileWrite,
+		InlineReads:      inlineReads,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
+}
+
+// hashedTables returns the tables whose records the hash of a config covers.
+func hashedTables() []string {
+	return slices.Concat(icd.HashedTables(), server.HashedTables())
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe
@@ -230,6 +276,19 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Endpoints))
+	for i := range c.Inline.Endpoints {
+		keys[i] = &c.Inline.Endpoints[i].Channel.Channel
+	}
+	return keys
 }
 
 func scanRates(c *ScanConfig) []*telem.Rate {

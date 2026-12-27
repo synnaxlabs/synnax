@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Invite, inviteZ, type Key, keyZ } from "@/auth/oidc/invite/types.gen";
@@ -15,7 +16,7 @@ import { resource } from "@/resource";
 import { user } from "@/user";
 
 const createReqZ = z.object({ user: user.keyZ });
-const createResZ = z.object({ token: z.string(), invite: inviteZ });
+const createResZ = z.object({ token: zod.sensitive(z.string()), invite: inviteZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ invites: inviteZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });

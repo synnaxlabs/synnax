@@ -13,6 +13,7 @@ package ranger
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -97,10 +98,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
+		// A range is no configuration, so it can use the color of any project.
+		LinksAnyOwner: true,
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
 			Group:           cfg.Group,
 			Instrumentation: cfg.Instrumentation,
 		}),
+		// Range keys are random, so no later range takes the key of a deleted one.
+		Issued: func(k Key) bool { return k != uuid.Nil() },
 		// A label or named color delete, or a retarget, rewrites the range outside any
 		// range write, so the service sends it as a create. Clients keep their own
 		// labels on a create, so the labels follow as a set.

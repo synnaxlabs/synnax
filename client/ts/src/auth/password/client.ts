@@ -8,9 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { type Action, dispatchReqZ } from "@/auth/password/actions.gen";
+import {
+  type Action,
+  dispatchReqZ,
+  setUsernamePayloadZ,
+} from "@/auth/password/actions.gen";
 import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";
 import { type Credentials, type Session, sessionZ } from "@/auth/types.gen";
 import { resource } from "@/resource";
@@ -24,10 +29,9 @@ export interface CreateParams {
   password: string;
 }
 
-const createReqZ = z.object({
+const createReqZ = setUsernamePayloadZ.extend({
   subject: resource.idZ.optional(),
-  username: z.string(),
-  password: z.string(),
+  password: zod.sensitive(z.string()),
 });
 
 export interface SetParams {
@@ -41,11 +45,14 @@ export interface SetParams {
 
 const setReqZ = z.object({
   subject: resource.idZ.optional(),
-  password: z.string(),
-  currentPassword: z.string().optional(),
+  password: zod.sensitive(z.string()),
+  currentPassword: zod.sensitive(z.string()).optional(),
   cookie: z.boolean().optional(),
 });
-const setResZ = z.object({ token: z.string(), session: sessionZ.optional() });
+const setResZ = z.object({
+  token: zod.sensitive(z.string()),
+  session: sessionZ.optional(),
+});
 
 export interface RetrieveParams {
   /** The users whose passwords to list. */
@@ -115,7 +122,11 @@ export class Client {
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
    * @throws {PasswordExistsError} when the user already has a password.
-   * @throws {ValidationError} when the username or password is empty.
+   * @throws {ValidationError} when the password is empty.
+   * @throws {ValidationError} when the username breaks the username rule of the Core.
+   * @throws {Error} when the username is empty, has more than 64 characters, or holds
+   * a space, a control character, or an invisible character. The client checks it
+   * before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -175,7 +186,11 @@ export class Client {
    * @throws {AuthError} when another user holds the username that the actions set.
    * @throws {AccessDeniedError} when the caller may not update the password's user.
    * @throws {NotFoundError} when no password has the key.
-   * @throws {ValidationError} when an action sets an empty username.
+   * @throws {ValidationError} when an action sets a username that breaks the
+   * username rule of the Core.
+   * @throws {Error} when an action sets a username that is empty, has more than 64
+   * characters, or holds a space, a control character, or an invisible character. The
+   * client checks it before it sends the request.
    */
   async dispatch(key: Key, ...actions: Action[]): Promise<void> {
     const generation = this.config.generation();

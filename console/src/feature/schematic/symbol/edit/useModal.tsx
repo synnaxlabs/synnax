@@ -46,6 +46,7 @@ import { StateInspector } from "@/feature/schematic/symbol/edit/StateInspector";
 import { StateStrip } from "@/feature/schematic/symbol/edit/StateStrip";
 import { useConfirmSave } from "@/feature/schematic/symbol/edit/useConfirmSave";
 import { Spec } from "@/feature/schematic/symbol/spec";
+import { useImport } from "@/feature/schematic/symbol/useImport";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -57,25 +58,15 @@ export interface ModalParams {
   symbolKey?: Schematic.Symbol.FormQuery["key"];
   /** The group a new symbol joins. */
   group?: group.Key;
-  scale?: number;
-  /**
-   * createKey, when set on a create-mode open, forces the new symbol to be
-   * persisted under this key. Used by the missing-symbol re-link flow so
-   * that creating a replacement symbol heals every node that already
-   * references the dangling key, without a manual re-link.
-   */
-  createKey?: string;
 }
 
 const Editor = ({
   symbolKey,
   group,
-  createKey,
   close,
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const isCreate = symbolKey == null;
   const initialValues: z.infer<typeof Schematic.Symbol.formSchema> = {
-    key: createKey,
     name: "",
     group,
     data: {
@@ -98,6 +89,7 @@ const Editor = ({
   });
   Modals.useBusy(variant === "loading");
   const dismiss = Modals.useDismiss();
+  const importSymbols = useImport();
   const stored = Schematic.Symbol.useResult(
     symbolKey == null ? null : { key: symbolKey, includeUses: true },
   );
@@ -262,15 +254,18 @@ const Editor = ({
     const [part] = Spec.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
-    if (stored.data != null && uses.length > 0) {
-      const next = form.get(path.data).value;
-      if (
-        Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), next) &&
-        (await confirmSave({ stored: stored.data, spec: next, uses })) !== true
-      )
-        return;
-    }
+    if (
+      stored.data != null &&
+      uses.length > 0 &&
+      Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), spec) &&
+      (await confirmSave({ stored: stored.data, spec, uses })) !== true
+    )
+      return;
     save();
+  };
+  // A kept edit keeps the editor open, so the import waits for the close.
+  const handleImport = async (into: group.Key) => {
+    if (await dismiss()) importSymbols(into);
   };
   const useCount = stored.data?.uses?.length;
 
@@ -320,7 +315,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues(scopeAt(scope))}
+                  readings={Spec.readingsAt(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}
@@ -362,6 +357,14 @@ const Editor = ({
           )}
         </Flex.Box>
         <Modal.Footer bordered className={CSS.BE("symbol-editor", "footer")}>
+          {isCreate && group != null && (
+            <Nav.Bar.Start>
+              <Button.Button variant="text" onClick={() => void handleImport(group)}>
+                <Icon.Import />
+                Import symbol
+              </Button.Button>
+            </Nav.Bar.Start>
+          )}
           {useCount != null && (
             <Nav.Bar.Start>
               <Text.Text level="small" color={9}>
@@ -372,7 +375,7 @@ const Editor = ({
             </Nav.Bar.Start>
           )}
           <Nav.Bar.End gap="small">
-            <Button.Button variant="outlined" onClick={dismiss}>
+            <Button.Button variant="outlined" onClick={() => void dismiss()}>
               Cancel
             </Button.Button>
             <Button.Button

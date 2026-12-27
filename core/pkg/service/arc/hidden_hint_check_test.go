@@ -81,15 +81,7 @@ var _ = Describe("Check: the stored compile hint of a misspelled channel name", 
 				Text: text.Text{Raw: "func g() f64 { return " + typo + " }"},
 			}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring("undefined symbol: "+typo),
 			Not(ContainSubstring(name)),

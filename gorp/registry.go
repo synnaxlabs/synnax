@@ -64,8 +64,38 @@ type registeredTable interface {
 	// targetSet runs the hook of the table for a set of an entry of the table named
 	// table, with the entry of the text key k.
 	targetSet(ctx context.Context, tx Tx, k, table string) error
+	linkedTable
+}
+
+// linkedTable is the part of a registeredTable that reads the owner and the links of
+// its entries.
+type linkedTable interface {
+	// normalize returns the key that k names in the text form that FormatKey returns,
+	// and false when k names no key of the table.
+	normalize(k string) (string, bool)
+	// owned reports whether the table has an Owner reference.
+	owned() bool
+	// linksAnyOwner reports TableConfig.LinksAnyOwner.
+	linksAnyOwner() bool
+	// heldOwner returns the target that the entry with the text key k holds through the
+	// Owner reference of the table, or the zero Target when it holds none or tx has no
+	// such entry. It waits for the index of the reference to load.
+	heldOwner(ctx context.Context, tx Tx, k string) (Target, error)
+	// uses returns the targets that the entry with the text key k holds through the Use
+	// references of the table, or nil when the table links any owner. It waits for the
+	// indexes of the references to load.
+	uses(ctx context.Context, tx Tx, k string) ([]use, error)
+	// keysOf returns the keys of targets, entries of the table, as the keys that
+	// registeredReference.dependents takes.
+	keysOf(targets []Target) (any, error)
 	// links returns the links that the entry with the text key k holds in snap.
 	links(ctx context.Context, snap Snapshot, k string) ([]Link, error)
+}
+
+// use is a target that an entry holds through the Use reference named reference.
+type use struct {
+	target    Target
+	reference string
 }
 
 // registeredReference is the part of a Reference that the delete walk reaches.
@@ -78,7 +108,15 @@ type registeredReference interface {
 	canRetarget() bool
 	linkKind() LinkKind
 	referenceTag() uint8
+	// ownerReference reports KeyReferenceConfig.Owner.
+	ownerReference() bool
 	targetTables() []string
+	holderIndex
+}
+
+// holderIndex is the part of a registeredReference that finds the entries that hold a
+// target.
+type holderIndex interface {
 	// dependents returns, at each position of targets, the text keys of the entries
 	// that hold that target, or nil when no entry holds any of targets. keys is nil or
 	// a slice of the keys of targets, which a reference whose values have that type
@@ -285,13 +323,19 @@ func (r *registry) unregister(name string, prefix []byte, leave func(*registry))
 }
 
 func (r *registry) table(name string) (registeredTable, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	t, ok := r.tables[name]
+	t, ok := r.openTable(name)
 	if !ok {
 		return nil, errors.Newf("[gorp] - no open table is named %q", name)
 	}
 	return t, nil
+}
+
+// openTable returns the open table named name, and false when no open table has it.
+func (r *registry) openTable(name string) (registeredTable, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	t, ok := r.tables[name]
+	return t, ok
 }
 
 // referencesTo returns the references that may point at the table named table.
@@ -357,15 +401,15 @@ func (r *registry) dependents(
 // watchPlan is the part of a write's walk to the entries that watch it that depends
 // only on the tables and their references.
 type watchPlan struct {
-	// refs maps the name of a table to the Use references to it that lie on a chain of
-	// Use references from the written table to a table that watches it.
+	// refs maps the name of a table to the references to it that lie on a chain from
+	// the written table to a table that watches it.
 	refs map[string][]registeredReference
 	// watching maps the name of each table that watches the written table to the table.
 	watching map[string]registeredTable
 }
 
 // watchPlan returns the watchPlan of a write to the table named table. Its refs are nil
-// when no table watches it through a chain of Use references.
+// when no table that watches it has a Use reference on a chain from it.
 func (r *registry) watchPlan(table string) watchPlan {
 	r.mu.RLock()
 	p, ok := r.watches[table]
@@ -391,15 +435,18 @@ func (r *registry) planWatch(table string) watchPlan {
 	}
 	var edges []edge
 	reached := set.Set[string]{table: {}}
+	// users holds the tables with a Use reference to a reached table.
+	users := make(set.Set[string])
 	for frontier := []string{table}; len(frontier) > 0; {
 		var next []string
 		for _, target := range frontier {
 			for _, ref := range r.referencing[target] {
-				if ref.linkKind() != Use {
-					continue
-				}
 				edges = append(edges, edge{target: target, ref: ref})
-				if owner := ref.referenceID().Table; !reached.Contains(owner) {
+				owner := ref.referenceID().Table
+				if ref.linkKind() == Use {
+					users.Add(owner)
+				}
+				if !reached.Contains(owner) {
 					reached.Add(owner)
 					next = append(next, owner)
 				}
@@ -408,7 +455,7 @@ func (r *registry) planWatch(table string) watchPlan {
 		frontier = next
 	}
 	watching := make(map[string]registeredTable)
-	for t := range reached {
+	for t := range users {
 		if rt, ok := r.tables[t]; ok && rt.watches(table) {
 			watching[t] = rt
 		}
@@ -436,44 +483,65 @@ func (r *registry) planWatch(table string) watchPlan {
 	return watchPlan{refs: refs, watching: watching}
 }
 
-// targetSet runs the target hook of each entry that holds target through a chain of Use
-// references, when the table of the entry watches the table of target. p is the
-// watchPlan of the table of target. targetSet runs the hooks of the entries that hold
-// target directly first, then those one link further, and the hook of each entry once.
+// targetSet runs the target hook of each entry that uses target, or that uses an entry
+// with a chain of references of any kind to target, when the table of the entry watches
+// the table of target. p is the watchPlan of the table of target. targetSet runs the
+// hooks of the entries that hold target directly first, then those one link further,
+// and the hook of each entry once.
 func (r *registry) targetSet(
 	ctx context.Context,
 	tx Tx,
 	p watchPlan,
 	target Target,
 ) error {
-	seen := set.Set[Target]{target: {}}
+	var (
+		seen = set.Set[Target]{target: {}}
+		// hooked holds the entries that got their hook. A walk can reach an entry
+		// through a Place reference first and a Use reference later.
+		hooked = set.Set[Target]{target: {}}
+	)
 	for frontier := []Target{target}; len(frontier) > 0; {
-		var holders []Target
+		var holders, users []Target
 		for _, t := range frontier {
 			for _, ref := range p.refs[t.Table] {
 				keys, err := ref.dependentsOf(ctx, tx, t)
 				if err != nil {
 					return err
 				}
+				_, watched := p.watching[ref.referenceID().Table]
+				watched = watched && ref.linkKind() == Use
 				for _, k := range keys {
 					h := Target{Table: ref.referenceID().Table, Key: k}
 					if !seen.Contains(h) {
 						seen.Add(h)
 						holders = append(holders, h)
 					}
+					if watched && !hooked.Contains(h) {
+						hooked.Add(h)
+						users = append(users, h)
+					}
 				}
 			}
 		}
-		for _, h := range holders {
-			owner, ok := p.watching[h.Table]
-			if !ok {
-				continue
-			}
-			if err := owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
-				return err
-			}
+		if err := p.runHooks(ctx, tx, users, target.Table); err != nil {
+			return err
 		}
 		frontier = holders
+	}
+	return nil
+}
+
+// runHooks runs the target hook of each of users for a set of an entry of table.
+func (p watchPlan) runHooks(
+	ctx context.Context,
+	tx Tx,
+	users []Target,
+	table string,
+) error {
+	for _, u := range users {
+		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -148,7 +148,7 @@ describe("Rack", () => {
     });
     it("should reject an empty name", async () => {
       const r = await client.racks.create({ name: "rack-rename-empty" });
-      await expect(client.racks.rename(r.key, "")).rejects.toThrow();
+      await expect(client.racks.rename(r.key, "")).rejects.toThrow("name: required");
       expect((await createTestClient().racks.retrieve(r.key)).name).toBe(
         "rack-rename-empty",
       );

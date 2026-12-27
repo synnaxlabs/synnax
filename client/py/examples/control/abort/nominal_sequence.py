@@ -73,21 +73,20 @@ with client.control.acquire(
     for _ in range(5):
         # Open the pressurization valve
         controller[PRESS_VALVE] = True
-        if controller.wait_until(
+        if not controller.wait_until(
             # Wait until the pressure is greater than the current target
             above(PRESSURE, curr_target),
             # If the pressure doesn't reach the target in 20 seconds, break the loop and
             # vent the system
             timeout=20 * sy.TimeSpan.SECOND,
         ):
-            # Close the pressurization valve
-            controller[PRESS_VALVE] = False
-            # Wait for 2 seconds
-            time.sleep(2)
-            # Increment the target
-            curr_target += 20
-        else:
             break
+        # Close the pressurization valve
+        controller[PRESS_VALVE] = False
+        # Wait for 2 seconds
+        time.sleep(2)
+        # Increment the target
+        curr_target += 20
 
     # Vent the system
     controller[VENT_VALVE] = True

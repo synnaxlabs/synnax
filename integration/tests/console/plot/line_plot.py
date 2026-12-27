@@ -12,12 +12,7 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
-from framework.utils import (
-    assert_envelope,
-    assert_link_format,
-    create_indexed_channel,
-    create_time_index,
-)
+from framework.utils import assert_envelope, assert_link_format, create_channel
 from tests.console.open_page import assert_opened
 from x import random_name
 
@@ -58,7 +53,7 @@ class LinePlot(ConsoleCase):
         """Run all line plot tests."""
 
         suffix = random_name()
-        index_name, data_name = self._setup_channels(suffix)
+        data_name = self._setup_channels(suffix)
 
         plot = self.console.pages.create(Plot, f"Line Plot Test {suffix}")
         self._shared_plot_name = plot.page_name
@@ -107,19 +102,16 @@ class LinePlot(ConsoleCase):
         self.console.pages.delete(plot_name)
         self._shared_plot_name = None
 
-        self.client.channels.delete([data_name, index_name])
+        self.client.channels.delete(data_name)
 
-    def _setup_channels(self, suffix: str) -> tuple[str, str]:
-        """Create and populate test channels."""
-        index_name = f"test_idx_{suffix}"
+    def _setup_channels(self, suffix: str) -> str:
+        """Creates the data channel, writes samples to it, and returns its name."""
         data_name = f"test_data_{suffix}"
 
-        index_ch = create_time_index(self.client, index_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             data_name,
             data_type=sy.DataType.FLOAT32,
-            index_key=index_ch.key,
         )
 
         num_samples = 100
@@ -129,9 +121,9 @@ class LinePlot(ConsoleCase):
         timestamps = np.linspace(int(start_time), int(now), num_samples, dtype=np.int64)
         values = np.sin(np.linspace(0, 4 * np.pi, num_samples)).astype(np.float32)
 
-        self.client.write(start_time, {index_name: timestamps, data_name: values})
+        self.client.write(start_time, {"time": timestamps, data_name: values})
 
-        return index_name, data_name
+        return data_name
 
     def test_move_channel_between_axes(self, plot: Plot, *, data_name: str) -> None:
         """Test adding a channel to Y2 axis."""
@@ -212,7 +204,7 @@ class LinePlot(ConsoleCase):
         """Test dragging a channel from sidebar onto the toolbar data section."""
         self.log("Testing drag channel to toolbar")
 
-        channel = "line_plot_time"
+        channel = "line_plot_uptime"
         plot.drag_channel_to_toolbar(channel, channels=self.console.channels, axis="y2")
         assert channel in plot.data["y2"], f"Channel {channel} should be on Y2"
 

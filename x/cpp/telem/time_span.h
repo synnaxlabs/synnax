@@ -45,188 +45,210 @@ class TimeSpan {
     std::int64_t value;
 
 public:
-    TimeSpan(): value(0) {}
+    constexpr TimeSpan(): value(0) {}
 
     /// @brief returns the absolute value of the timespan.
-    [[nodiscard]] TimeSpan abs() const { return TimeSpan(std::abs(value)); }
+    [[nodiscard]] constexpr TimeSpan abs() const {
+        return TimeSpan(value < 0 ? -value : value);
+    }
 
     /// @brief Constructs a timespan from the given int64, interpreting it as a
     /// nanosecond-precision timespan.
-    explicit TimeSpan(const std::int64_t i): value(i) {}
+    constexpr explicit TimeSpan(const std::int64_t i): value(i) {}
 
     /// @brief returns a new TimeSpan from the given chrono duration.
-    explicit TimeSpan(const std::chrono::duration<std::int64_t, std::nano> &duration):
+    constexpr explicit TimeSpan(
+        const std::chrono::duration<std::int64_t, std::nano> &duration
+    ):
         value(duration.count()) {}
 
     /// @brief returns the number of nanoseconds in the timespan.
-    [[nodiscard]] std::int64_t nanoseconds() const { return this->value; }
+    [[nodiscard]] constexpr std::int64_t nanoseconds() const { return this->value; }
 
-    bool operator==(const std::int64_t &other) const { return value == other; }
+    constexpr bool operator==(const std::int64_t &other) const {
+        return value == other;
+    }
 
-    bool operator!=(const std::int64_t &other) const { return value != other; }
+    constexpr bool operator!=(const std::int64_t &other) const {
+        return value != other;
+    }
 
-    bool operator<(const int64_t &other) const { return value < other; }
+    constexpr bool operator<(const int64_t &other) const { return value < other; }
 
-    bool operator>(const int64_t &other) const { return value > other; }
+    constexpr bool operator>(const int64_t &other) const { return value > other; }
 
-    TimeSpan operator+(const std::int64_t &other) const {
+    constexpr TimeSpan operator+(const std::int64_t &other) const {
         return TimeSpan(value + other);
     }
 
-    friend TimeSpan operator-(const std::int64_t &lhs, const TimeSpan &rhs) {
+    friend constexpr TimeSpan operator-(const std::int64_t &lhs, const TimeSpan &rhs) {
         return TimeSpan(lhs - rhs.value);
     }
 
-    friend TimeSpan operator+(const std::int64_t &lhs, const TimeSpan &rhs) {
+    friend constexpr TimeSpan operator+(const std::int64_t &lhs, const TimeSpan &rhs) {
         return TimeSpan(lhs + rhs.value);
     }
 
-    TimeSpan operator-(const std::int64_t &other) const {
+    constexpr TimeSpan operator-(const std::int64_t &other) const {
         return TimeSpan(value - other);
     }
 
-    friend TimeSpan operator*(const std::int64_t &lhs, const TimeSpan &rhs) {
+    friend constexpr TimeSpan operator*(const std::int64_t &lhs, const TimeSpan &rhs) {
         return TimeSpan(rhs.value * lhs);
     }
 
-    TimeSpan operator*(const std::int64_t &other) const {
+    constexpr TimeSpan operator*(const std::int64_t &other) const {
         return TimeSpan(other * value);
     }
 
-    friend TimeSpan operator%(const std::int64_t &lhs, const TimeSpan &rhs) {
+    friend constexpr TimeSpan operator%(const std::int64_t &lhs, const TimeSpan &rhs) {
         return TimeSpan(lhs % rhs.value);
     }
 
-    TimeSpan operator%(const std::int64_t &other) const {
+    constexpr TimeSpan operator%(const std::int64_t &other) const {
         return TimeSpan(value % other);
     }
 
-    TimeSpan operator+=(const int64_t &other) {
+    constexpr TimeSpan operator+=(const int64_t &other) {
         this->value += other;
         return *this;
     }
 
-    TimeSpan operator-=(const int64_t &other) {
+    constexpr TimeSpan operator-=(const int64_t &other) {
         this->value -= other;
         return *this;
     }
 
-    TimeSpan operator*=(const int64_t &other) {
+    constexpr TimeSpan operator*=(const int64_t &other) {
         this->value *= other;
         return *this;
     }
 
-    TimeSpan operator/=(const int64_t &other) {
+    constexpr TimeSpan operator/=(const int64_t &other) {
         this->value /= other;
         return *this;
     }
 
-    TimeSpan operator%=(const int64_t &other) {
+    constexpr TimeSpan operator%=(const int64_t &other) {
         this->value %= other;
         return *this;
     }
 
-    friend TimeSpan operator/(const std::int64_t &lhs, const TimeSpan &rhs) {
+    friend constexpr TimeSpan operator/(const std::int64_t &lhs, const TimeSpan &rhs) {
         return TimeSpan(lhs / rhs.value);
     }
 
-    TimeSpan operator/(const std::int64_t &other) const {
+    constexpr TimeSpan operator/(const std::int64_t &other) const {
         return TimeSpan(value / other);
     }
 
-    bool operator==(const TimeSpan &other) const { return value == other.value; }
-    bool operator!=(const TimeSpan &other) const { return value != other.value; }
-    bool operator<(const TimeSpan &other) const { return value < other.value; }
-    bool operator>(const TimeSpan &other) const { return value > other.value; }
-    bool operator<=(const TimeSpan &other) const { return value <= other.value; }
-    bool operator>=(const TimeSpan &other) const { return value >= other.value; }
+    constexpr bool operator==(const TimeSpan &other) const {
+        return value == other.value;
+    }
+    constexpr bool operator!=(const TimeSpan &other) const {
+        return value != other.value;
+    }
+    constexpr bool operator<(const TimeSpan &other) const {
+        return value < other.value;
+    }
+    constexpr bool operator>(const TimeSpan &other) const {
+        return value > other.value;
+    }
+    constexpr bool operator<=(const TimeSpan &other) const {
+        return value <= other.value;
+    }
+    constexpr bool operator>=(const TimeSpan &other) const {
+        return value >= other.value;
+    }
 
-    TimeSpan operator+(const TimeSpan &other) const {
+    constexpr TimeSpan operator+(const TimeSpan &other) const {
         return TimeSpan(value + other.value);
     }
 
-    TimeSpan operator+=(const TimeSpan &other) {
+    constexpr TimeSpan operator+=(const TimeSpan &other) {
         this->value += other.value;
         return *this;
     }
 
-    TimeSpan operator-(const TimeSpan &other) const {
+    constexpr TimeSpan operator-(const TimeSpan &other) const {
         return TimeSpan(value - other.value);
     }
 
-    TimeSpan operator/(const TimeSpan &other) const {
+    constexpr TimeSpan operator/(const TimeSpan &other) const {
         return TimeSpan(value / other.value);
     }
 
-    TimeSpan operator*(const TimeSpan &other) const {
+    constexpr TimeSpan operator*(const TimeSpan &other) const {
         return TimeSpan(value * other.value);
     }
 
-    TimeSpan operator%(const TimeSpan &other) const {
+    constexpr TimeSpan operator%(const TimeSpan &other) const {
         return TimeSpan(value % other.value);
     }
 
-    TimeSpan operator*(const size_t &other) const {
+    constexpr TimeSpan operator*(const size_t &other) const {
         return TimeSpan(value * static_cast<std::int64_t>(other));
     }
 
-    TimeSpan operator*(const float &other) const {
+    constexpr TimeSpan operator*(const float &other) const {
         return TimeSpan(static_cast<std::int64_t>(static_cast<double>(value) * other));
     }
 
-    TimeSpan operator*(const int &other) const { return TimeSpan(value * other); }
-
-    TimeSpan operator*(const unsigned int &other) const {
+    constexpr TimeSpan operator*(const int &other) const {
         return TimeSpan(value * other);
     }
 
-    TimeSpan operator*(const double &other) const {
+    constexpr TimeSpan operator*(const unsigned int &other) const {
+        return TimeSpan(value * other);
+    }
+
+    constexpr TimeSpan operator*(const double &other) const {
         return TimeSpan(static_cast<std::int64_t>(static_cast<double>(value) * other));
     }
 
-    [[nodiscard]] TimeSpan truncate(const TimeSpan &other) const {
+    [[nodiscard]] constexpr TimeSpan truncate(const TimeSpan &other) const {
         if (other == 0) return *this;
         return TimeSpan(value / other.value * other.value);
     }
 
-    [[nodiscard]] TimeSpan delta(const TimeSpan &other) const {
+    [[nodiscard]] constexpr TimeSpan delta(const TimeSpan &other) const {
         if (other > *this) return other - *this;
         return *this - other;
     }
 
     /// @brief returns the exact number of days in the timespan as double-precision
     /// floating point.
-    [[nodiscard]] double days() const {
+    [[nodiscard]] constexpr double days() const {
         return static_cast<double>(value) / details::DAY;
     }
 
     /// @brief returns the exact number of hours in the timespan as double-precision
     /// floating point value.
-    [[nodiscard]] double hours() const {
+    [[nodiscard]] constexpr double hours() const {
         return static_cast<double>(value) / details::HOUR;
     }
 
     /// @brief returns the exact number of minutes in the timespan as double-precision
     /// floating point value.
-    [[nodiscard]] double minutes() const {
+    [[nodiscard]] constexpr double minutes() const {
         return static_cast<double>(value) / details::MINUTE;
     }
 
     /// @brief returns the exact number of seconds in the timespan as double-precision
     /// floating point value.
-    [[nodiscard]] double seconds() const {
+    [[nodiscard]] constexpr double seconds() const {
         return static_cast<double>(value) / details::SECOND;
     }
 
     /// @brief returns the exact number of milliseconds in the timespan as a
     /// double-precision floating point value.
-    [[nodiscard]] double milliseconds() const {
+    [[nodiscard]] constexpr double milliseconds() const {
         return static_cast<double>(value) / details::MILLISECOND;
     }
 
     /// @brief returns the exact number of microseconds in the timespan as a double
     /// precision floating point value.
-    [[nodiscard]] double microseconds() const {
+    [[nodiscard]] constexpr double microseconds() const {
         return static_cast<double>(value) / details::MICROSECOND;
     }
 
@@ -272,18 +294,22 @@ public:
     }
 
     /// @brief returns the timespan as a chrono duration.
-    [[nodiscard]] std::chrono::nanoseconds chrono() const {
+    [[nodiscard]] constexpr std::chrono::nanoseconds chrono() const {
         return std::chrono::nanoseconds(value);
     }
 
     /// @brief a zero nanosecond timespan.
-    static TimeSpan ZERO() { return TimeSpan(0); }
+    static constexpr TimeSpan ZERO() { return TimeSpan(0); }
 
     /// @brief the maximum representable timespan.
-    static TimeSpan max() { return TimeSpan(std::numeric_limits<int64_t>::max()); }
+    static constexpr TimeSpan max() {
+        return TimeSpan(std::numeric_limits<int64_t>::max());
+    }
 
     /// @brief the minimum representable timespan.
-    static TimeSpan min() { return TimeSpan(std::numeric_limits<int64_t>::min()); }
+    static constexpr TimeSpan min() {
+        return TimeSpan(std::numeric_limits<int64_t>::min());
+    }
 
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());
@@ -303,20 +329,24 @@ public:
     static TimeSpan from_proto(std::int64_t pb) { return TimeSpan(pb); }
 };
 
+// These units and the units in rate.h must stay constexpr. An optimized Clang build
+// can read zero from a unit that startup code sets, while it computes a constant in
+// another file from that unit (llvm/llvm-project#116950).
+
 /// @brief a single nanosecond.
-inline const auto NANOSECOND = TimeSpan(1);
+inline constexpr TimeSpan NANOSECOND = TimeSpan(1);
 /// @brief a single microsecond.
-inline const TimeSpan MICROSECOND = NANOSECOND * 1000;
+inline constexpr TimeSpan MICROSECOND = NANOSECOND * 1000;
 /// @brief a single millisecond.
-inline const TimeSpan MILLISECOND = MICROSECOND * 1000;
+inline constexpr TimeSpan MILLISECOND = MICROSECOND * 1000;
 /// @brief a single second.
-inline const TimeSpan SECOND = MILLISECOND * 1000;
+inline constexpr TimeSpan SECOND = MILLISECOND * 1000;
 /// @brief a single minute.
-inline const TimeSpan MINUTE = SECOND * 60;
+inline constexpr TimeSpan MINUTE = SECOND * 60;
 /// @brief a single hour.
-inline const TimeSpan HOUR = MINUTE * 60;
+inline constexpr TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
-inline const TimeSpan DAY = HOUR * 24;
+inline constexpr TimeSpan DAY = HOUR * 24;
 namespace details {
 /// @returns text as a number of unit, or nullopt when text is not a number or the span
 /// does not fit in an int64.

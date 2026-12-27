@@ -67,7 +67,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     result.task = std::make_unique<common::WriteTask>(
         task,
         ctx,
-        common::unlimited_retry_config(task.name),
+        common::write_retry_config(task.name),
         std::make_unique<WriteTaskSink>(ctx->client, pool, reader, std::move(cfg))
     );
     return {std::move(result), x::errors::NIL};

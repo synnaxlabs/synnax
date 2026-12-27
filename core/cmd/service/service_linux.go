@@ -13,7 +13,9 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -26,9 +28,8 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
-	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -42,6 +43,10 @@ const (
 
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return cmdstart.ServiceConfigPath }
+
+func prepareConfig(_ io.Writer, path string) error {
+	return os.MkdirAll(filepath.Dir(path), 0o755)
+}
 
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
@@ -87,6 +92,26 @@ func run(program string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// recentLogs returns the last 10 warnings and errors of the service, from logFile, or
+// from journald when logFile is empty.
+func recentLogs(logFile string) ([]string, error) {
+	if logFile != "" {
+		return readRecentLogs(logFile, 10)
+	}
+	out, err := run(
+		"journalctl",
+		"--unit", name,
+		"--grep", "WARN|ERROR|FATAL|PANIC",
+		"--lines", "10",
+		"--output", "cat",
+		"--no-pager",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
+}
+
 // show returns the given properties of the service.
 func show(properties ...string) (map[string]string, error) {
 	out, err := run(
@@ -107,7 +132,7 @@ func show(properties ...string) (map[string]string, error) {
 	return values, nil
 }
 
-func install(autoStart bool) error {
+func install(out io.Writer, autoStart bool) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run synnax service install as root")
 	}
@@ -125,7 +150,7 @@ func install(autoStart bool) error {
 	if err != nil {
 		return err
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
+	if err = WriteConfig(out, ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	if err = os.Chown(ConfigPath(), 0, group); err != nil {
@@ -181,6 +206,9 @@ func createUser() (int, error) {
 	return strconv.Atoi(u.Gid)
 }
 
+// CheckHold returns nil, because Linux has no hold.
+func CheckHold() error { return nil }
+
 func uninstall() error {
 	if _, err := os.Stat(unitPath); errors.Is(err, os.ErrNotExist) {
 		return errors.Newf("service %s is not installed", name)
@@ -197,9 +225,39 @@ func uninstall() error {
 	return err
 }
 
-// Start starts the Core service.
-func Start() error {
+// start starts the Core service.
+func start() error {
 	_, err := run("systemctl", "start", name)
+	return err
+}
+
+// startAndWait starts the Core service. It does not wait until the Core serves, because
+// systemd cannot tell.
+func startAndWait(context.Context, io.Writer) error { return start() }
+
+// Launch starts the Core service after a change of it. It does not wait until the Core
+// serves, because systemd cannot tell.
+func Launch(context.Context, io.Writer) error { return start() }
+
+// StateDir returns an empty path, because the Core service of Linux has no state
+// folder.
+func StateDir() string { return "" }
+
+// AnswerTool makes execute the work of c. Linux has no management tool, so tool is
+// always nil.
+func AnswerTool(
+	c *cobra.Command,
+	execute func(c *cobra.Command, args []string, tool io.Reader) error,
+) {
+	c.RunE = func(c *cobra.Command, args []string) error {
+		return execute(c, args, nil)
+	}
+}
+
+// restart stops the Core service, waits until the Core exits, and starts it. It does
+// not wait until the Core serves, because systemd cannot tell.
+func restart(context.Context, io.Writer) error {
+	_, err := run("systemctl", "restart", name)
 	return err
 }
 
@@ -213,30 +271,53 @@ func Stop() error {
 // Lookup returns the Core service on this host, or false when none is installed or
 // systemd does not run. It reads the data directory from the flags of the service
 // command, or from the config file that the command names.
-func Lookup() (Installation, bool, error) {
+func Lookup() (installation.Installation, bool, error) {
 	offline, err := systemdOffline()
 	if errors.Is(err, exec.ErrNotFound) || (err == nil && offline) {
-		return Installation{}, false, nil
+		return installation.Installation{}, false, nil
 	}
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	props, err := show("LoadState", "WorkingDirectory")
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	if props["LoadState"] != "loaded" {
-		return Installation{}, false, nil
+		return installation.Installation{}, false, nil
 	}
 	binary, args, err := execStart()
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
-	data, err := dataDir(args, props["WorkingDirectory"])
+	data, err := startDir(
+		args,
+		props["WorkingDirectory"],
+		cmdstart.FlagData,
+		cmdstart.AddDataFlag,
+	)
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
-	return Installation{Binary: binary, Data: data}, true, nil
+	return installation.Installation{Binary: binary, Data: data}, true, nil
+}
+
+// CertsDir returns the certificate directory of the Core service on this host, or an
+// empty string when none is installed. It reads it where Lookup reads the data
+// directory.
+func CertsDir() (string, error) {
+	if _, installed, err := Lookup(); err != nil || !installed {
+		return "", err
+	}
+	props, err := show("WorkingDirectory")
+	if err != nil {
+		return "", err
+	}
+	_, args, err := execStart()
+	if err != nil {
+		return "", err
+	}
+	return startDir(args, props["WorkingDirectory"], cert.FlagCertsDir, cert.AddFlags)
 }
 
 // systemdOffline reports whether systemd does not manage this host, such as in a
@@ -327,29 +408,33 @@ func unescape(s string) (string, string, error) {
 	return "", "", strconv.ErrSyntax
 }
 
-// dataDir returns the data directory of a `synnax start` with the given arguments in
-// the working directory workDir.
-func dataDir(args []string, workDir string) (string, error) {
+// startDir returns the directory that the given flag names in a `synnax start` with the
+// given arguments in the working directory workDir. addFlag adds the flag to a command.
+func startDir(
+	args []string,
+	workDir, flag string,
+	addFlag func(*cobra.Command),
+) (string, error) {
 	cmd := &cobra.Command{
 		FParseErrWhitelist: cobra.FParseErrWhitelist{
 			UnknownFlagsHandling: pflag.IgnoreUnknownFlag,
 		},
 	}
-	cmdstart.AddDataFlag(cmd)
+	addFlag(cmd)
 	config := cmd.Flags().String("config", "", "")
 	if err := cmd.ParseFlags(args); err != nil {
 		return "", errors.Wrapf(err, "failed to read the flags of service %s", name)
 	}
-	data := cmd.Flags().Lookup(cmdstart.FlagData)
-	dir := data.Value.String()
-	if !data.Changed && *config != "" {
+	set := cmd.Flags().Lookup(flag)
+	dir := set.Value.String()
+	if !set.Changed && *config != "" {
 		v := viper.New()
 		v.SetConfigFile(*config)
-		if err := v.ReadInConfig(); err != nil {
+		if err := cmdstart.ReadConfigFile(v); err != nil {
 			return "", errors.Wrap(err, "failed to read service configuration")
 		}
-		if v.IsSet(cmdstart.FlagData) {
-			dir = v.GetString(cmdstart.FlagData)
+		if v.IsSet(flag) {
+			dir = v.GetString(flag)
 		}
 	}
 	if filepath.IsAbs(dir) {
@@ -371,37 +456,11 @@ type StatusInfo struct {
 	ProcessID int
 	// ExitStatus is the exit status of the last Core process.
 	ExitStatus int
-	// ConfigPath is the path of the config file of the service.
-	ConfigPath string
-	// DataDir is the data directory in the config file.
-	DataDir string
-	// LogFile is the log file in the config file.
-	LogFile string
-	// CertsDir is the certificate directory in the config file.
-	CertsDir string
-	// Listen is the listen address in the config file.
-	Listen string
-	// Insecure is true when the config file turns off TLS.
-	Insecure bool
-	// ConfigError is the error from reading the config file, if any.
-	ConfigError error
+	configInfo
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigPath: ConfigPath()}
-	if _, err := os.Stat(info.ConfigPath); err == nil {
-		v := viper.New()
-		v.SetConfigFile(info.ConfigPath)
-		if err = v.ReadInConfig(); err != nil {
-			info.ConfigError = err
-		} else {
-			info.DataDir = v.GetString(cmdstart.FlagData)
-			info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
-			info.CertsDir = v.GetString(cert.FlagCertsDir)
-			info.Listen = v.GetString(listener.FlagListen)
-			info.Insecure = v.GetBool(cmdstart.FlagInsecure)
-		}
-	}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	props, err := show(
 		"LoadState",
 		"ActiveState",

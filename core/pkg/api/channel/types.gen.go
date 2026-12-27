@@ -18,6 +18,7 @@ import (
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -38,13 +39,6 @@ type Channel struct {
 	// DataType is the data type of samples stored in this channel (e.g., float64,
 	// int32, timestamp).
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
-	// IsIndex is true if this is an index channel. Index channels must have int64
-	// values (TIMESTAMP data type) written in ascending order, and are most commonly
-	// Unix nanosecond timestamps.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
-	// Index is the channel used to index this channel's values, associating each value
-	// with a timestamp.
-	Index servicechannel.Key `json:"index" msgpack:"index"`
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
@@ -71,6 +65,8 @@ type Channel struct {
 	// Calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
 	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
+	// Project is the project that holds the channel. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -86,12 +82,37 @@ func (c Channel) Validate() error {
 	return v.Error()
 }
 
+// Point is a place where a task reads or writes a channel.
+type Point struct {
+	// Device is the device. Absent when the task names none, or when the caller cannot
+	// retrieve it.
+	Device *resource.ID `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Address names the place on the device, such as a port, a register, or a topic.
+	// Empty when the task names only the device.
+	Address string `json:"address" msgpack:"address"`
+	// Disabled is whether the task skips the point.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Point) Validate() error {
+	v := validate.New()
+	if p.Device != nil {
+		v.Exec(func() error { return validate.PathedError(p.Device.Validate(), "device") })
+	}
+	return v.Error()
+}
+
 // Use is a record that reads or writes a channel.
 type Use struct {
 	// ID is the record that uses the channel.
 	ID resource.ID `json:"id" msgpack:"id"`
 	// Direction is how the record uses the channel.
 	Direction servicechannel.Direction `json:"direction" msgpack:"direction"`
+	// Points are the places where the record, a task, uses the channel, in the order of
+	// its config. Empty for a record that names no place, such as a line plot.
+	Points []Point `json:"points" msgpack:"points"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -100,6 +121,9 @@ func (u Use) Validate() error {
 	v := validate.New()
 	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
 	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
+	for i := range u.Points {
+		v.Exec(func() error { return validate.PathedError(u.Points[i].Validate(), "points", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -168,11 +192,16 @@ type RetrieveRequest struct {
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// Project is the project to read each path of the where in, and each name of a
+	// strict where: from the top of the project and of the Global tier. An absent
+	// project reads them in every project. A project that does not exist fails as not
+	// found.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found.
 	// A strict where holds only key, name, and path matches, at the top level or as the
 	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit.
+	// limit. A name or path at which several projects hold a channel fails.
 	Strict bool `json:"strict" msgpack:"strict"`
 }
 

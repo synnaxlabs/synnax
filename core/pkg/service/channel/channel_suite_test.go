@@ -12,27 +12,34 @@ package channel_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var (
@@ -113,6 +120,199 @@ func openService(
 	return svc
 }
 
+// fixture is a channel service with the group service and the DB that it writes to.
+type fixture struct {
+	db     *gorp.DB
+	groups *group.Service
+	svc    *channel.Service
+}
+
+// openFixture opens a fixture on a node of its own. It closes when the spec or the
+// container ends.
+func openFixture(ctx context.Context) fixture {
+	GinkgoHelper()
+	node := testutil.NewNode(ctx)
+	cfg, groups := serviceConfig(ctx, node, node.DB)
+	return fixture{
+		db:     node.DB,
+		groups: groups,
+		svc:    MustOpen(channel.OpenService(ctx, cfg)),
+	}
+}
+
+// write calls f with a channel writer in a transaction of its own.
+func (x fixture) write(ctx context.Context, f func(channel.Writer) error) error {
+	return x.db.WithTx(ctx, func(tx gorp.Tx) error { return f(x.svc.NewWriter(tx)) })
+}
+
+func (x fixture) create(
+	ctx context.Context,
+	ch *channel.Channel,
+	opts ...channel.CreateOption,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.Create(ctx, ch, opts...)
+	})
+}
+
+func (x fixture) createMany(ctx context.Context, channels ...channel.Channel) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.CreateMany(ctx, &channels)
+	})
+}
+
+// createIn creates a virtual channel named name in the folder g, or at the top level
+// when g is nil.
+func (x fixture) createIn(
+	ctx context.Context,
+	name string,
+	g *group.Key,
+) channel.Channel {
+	GinkgoHelper()
+	ch := virtualIn(name, g)
+	Expect(x.create(ctx, &ch)).To(Succeed())
+	return ch
+}
+
+func (x fixture) rename(ctx context.Context, k channel.Key, name string) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.Rename(ctx, k, name, false)
+	})
+}
+
+func (x fixture) renameMany(
+	ctx context.Context,
+	keys []channel.Key,
+	names ...string,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.RenameMany(ctx, keys, names, false)
+	})
+}
+
+func (x fixture) move(ctx context.Context, to *group.Key, keys ...channel.Key) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.SetGroup(ctx, to, keys...)
+	})
+}
+
+func (x fixture) apply(
+	ctx context.Context,
+	k channel.Key,
+	actions ...channel.Action,
+) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		_, err := w.Apply(ctx, k, actions...)
+		return err
+	})
+}
+
+// writeGroups calls f with a group writer in a transaction of its own.
+func (x fixture) writeGroups(ctx context.Context, f func(group.Writer) error) error {
+	return x.db.WithTx(ctx, func(tx gorp.Tx) error { return f(x.groups.NewWriter(tx)) })
+}
+
+// tryFolder creates a channel folder named name under parent, or at the top level when
+// parent is nil, and returns the stored folder.
+func (x fixture) tryFolder(
+	ctx context.Context,
+	name string,
+	parent *group.Key,
+) (group.Group, error) {
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	if err := x.writeGroups(ctx, func(w group.Writer) error {
+		return w.Create(ctx, &g)
+	}); err != nil {
+		return group.Group{}, err
+	}
+	return g, nil
+}
+
+// folder creates a folder as tryFolder does, and returns its key.
+func (x fixture) folder(
+	ctx context.Context,
+	name string,
+	parent *group.Key,
+) *group.Key {
+	GinkgoHelper()
+	g := MustSucceed(x.tryFolder(ctx, name, parent))
+	return &g.Key
+}
+
+// stored returns the stored channel with key k.
+func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(x.svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, x.db)).To(Succeed())
+	return ch
+}
+
+// virtualIn returns a virtual channel named name in the folder g.
+func virtualIn(name string, g *group.Key) channel.Channel {
+	return channel.Channel{
+		Name:     name,
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Group:    g,
+	}
+}
+
+// takenText returns the text of the error for a name that holder, "channel" or "group",
+// has in the folder g.
+func takenText(holder, name string, g *group.Key) string {
+	text := "a " + holder + " named " + name + " already exists"
+	if g != nil {
+		text += " in the same group"
+	}
+	return text
+}
+
+// refusedAt matches a validation error on the name at position i of a request.
+func refusedAt(i int) OmegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation),
+		WithTransform(func(err error) []string {
+			pathErr, _ := errors.AsType[validate.PathError](err)
+			return pathErr.Path
+		}, Equal([]string{strconv.Itoa(i), "name"})),
+	)
+}
+
+// openNodeWithClock opens a Node on the pointer log whose storage holds samples of a
+// recorded channel on clock, a clock with no channel. It also returns the config that
+// opened the node's channel service, whose group, label, and status services stay open.
+func openNodeWithClock(
+	ctx context.Context,
+	clock channel.Key,
+) (testutil.Node, channel.ServiceConfig) {
+	GinkgoHelper()
+	store := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			ClockKeys: clockKeys(clock),
+		},
+	))
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+	cfg, _ := serviceConfig(ctx, node, node.DB)
+	svc := MustSucceed(channel.OpenService(ctx, cfg))
+	data := channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float64T,
+	}
+	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Create(ctx, &data)
+	})).To(Succeed())
+	Expect(svc.Close()).To(Succeed())
+	Expect(writeSamples(ctx, store.TS, data.Key())).To(Equal(clock))
+	return node, cfg
+}
+
 // createStored writes channels in their current shape straight to the channel table of
 // db, after the stored channel migrations, so a service that opens later reads them.
 func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel) {
@@ -120,7 +320,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
 		Namespace:  types.Name[channel.Channel](),
-		Migrations: versions.NewMigrations(1, parser.Config{}),
+		Migrations: versions.NewMigrations(1),
 	})).To(Succeed())
 	Expect(
 		gorp.WrapWriter[channel.Key, *channel.Channel](
@@ -134,7 +334,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 // migration before the first one of v0.63, which run when a service opens db.
 func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
 	GinkgoHelper()
-	chain := versions.NewMigrations(1, parser.Config{})
+	chain := versions.NewMigrations(1)
 	upgrade := slices.IndexFunc(chain, func(m gorp.Migration) bool {
 		return strings.HasPrefix(m.Key(), "v63_")
 	})
@@ -154,7 +354,46 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
+	MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	svc = openService(ctx, node)
 })
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// storeName writes name to the channel with key k past the writer, as an older Core
+// could store it.
+func storeName(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	k channel.Key,
+	name string,
+) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, db)).To(Succeed())
+	ch.Name = name
+	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+		To(Succeed())
+}
+
+// createFolder creates a channel folder named name in tx and returns its key. The
+// folder sits under parent, or at the top when parent is nil.
+func createFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups *group.Service,
+	name string,
+	parent *group.Key,
+) group.Key {
+	GinkgoHelper()
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+	return g.Key
+}

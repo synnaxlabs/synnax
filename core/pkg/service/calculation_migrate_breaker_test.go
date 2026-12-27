@@ -29,15 +29,15 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+			{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 		}))
 		// v0.62 checks no reset channel on a create or a dispatch, so a client can
 		// store a key that the Core never issued.
-		unissued := distchannel.NewKey(node.KeyFree, keys[0].LocalKey+100)
+		unissued := distchannel.NewKey(node.KeyFree, keys[0].Key().LocalKey()+100)
 		windowed := channelv1.Channel{
 			Name:        keys[0].Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
+			LocalKey:    keys[0].Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Expression:  "return 3",
@@ -65,14 +65,14 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 		) {
 			n := testutil.NewNode(ctx)
 			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "untyped", Leaseholder: node.KeyFree, Virtual: true},
+				{Name: "untyped", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			// The legacy decode of channel v0 leaves the type empty when a stored
 			// operation has none, and no chain step checks it.
 			untyped := channelv1.Channel{
 				Name:        keys[0].Name,
 				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
+				LocalKey:    keys[0].Key().LocalKey(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Expression:  "return 3",

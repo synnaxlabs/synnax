@@ -84,6 +84,16 @@ describe("Task.createNotificationRule", () => {
       expect(await checkInUse(client, RULE, tsk.key)).toBe(true);
     });
 
+    it("should hold a scanner on no rack in use", async () => {
+      const scanner = await client.tasks.create({
+        name: uniqueName("task"),
+        type: SCANNER.scanType,
+        config: {},
+        internal: true,
+      });
+      expect(await checkInUse(client, RULE, scanner.key)).toBe(true);
+    });
+
     it("should not hold a task that no longer exists in use", async () => {
       expect(await checkInUse(client, RULE, uuid.create())).toBe(false);
     });

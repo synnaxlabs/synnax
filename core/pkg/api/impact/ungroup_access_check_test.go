@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -27,8 +26,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,6 +49,7 @@ func ungroupPlanOf[RQ freighter.Payload](
 
 var _ = Describe("Folder ungroups", Ordered, func() {
 	var (
+		r     = &records{}
 		layer *service.Layer
 		db    *gorp.DB
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
@@ -59,25 +57,14 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = ungroupPlanOf(svc.PlanHandler(binder))
 		apply = ungroupPlanOf(svc.ApplyHandler(binder))
+		*r = records{db: db, layer: layer}
 	})
 
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
+	createFolder := r.createFolder
 	createChannel := func(ctx SpecContext, g group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{

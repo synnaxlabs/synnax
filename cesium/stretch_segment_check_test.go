@@ -15,8 +15,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,6 +29,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		db                *cesium.DB
 		stop              func()
 		idx, narrow, wide cesium.ChannelKey
+		types             map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
@@ -35,14 +37,13 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
 		stop = StartRun(db.Run)
 	}
-	// create opens the database on a new file system with opts, and creates the index
-	// and two data channels: narrow, of one byte a sample, and wide, of 16.
+	// create opens the database on a new file system with opts, and picks the index and
+	// two data channels: narrow, of one byte a sample, and wide, of 16.
 	create := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		fs = xfs.NewMem()
@@ -53,12 +54,11 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		})
 		idx = GenerateChannelKey()
 		narrow, wide = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: narrow, Index: idx, DataType: telem.Uint8T},
-			cesium.Channel{Key: wide, Index: idx, DataType: telem.UUIDT},
-		)).To(Succeed())
+		types = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: narrow, Index: idx, DataType: telem.Uint8T},
+			testutil.Channel{Key: wide, Index: idx, DataType: telem.UUIDT},
+		)
 	}
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -102,6 +102,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 			Clock:    idx,
 			Start:    start,
 			Bounded:  bounded,
+			Types:    types,
 		}))
 	}
 	// commit writes a sample of each of keys at each of stamps in w, and commits.
@@ -242,8 +243,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 					Clock:    idx,
 					Start:    second(27),
 					Bounded:  true,
+					Types:    types,
 				})).Error().To(SatisfyAll(
-					MatchError(domain.ErrWriteConflict),
+					MatchError(state.ErrWriteConflict),
 					MatchError(ContainSubstring(
 						"writer of key %d starts at %d, inside its stored data",
 						wide,
@@ -276,6 +278,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{wide},
+					nil,
 					second(30).SpanRange(telem.Second),
 				)).To(Succeed())
 			} else {

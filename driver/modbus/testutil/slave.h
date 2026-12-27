@@ -18,6 +18,7 @@
 #include <mutex>
 #include <random>
 #include <set>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -157,6 +158,29 @@ class Slave {
         return max_addr;
     }
 
+    /// @brief formats each of values below count into the registers of table that
+    /// start at its address.
+    static void fill_registers(
+        const std::string &label,
+        const std::unordered_map<int, x::telem::SampleValue> &values,
+        const int count,
+        uint16_t *table
+    ) {
+        for (const auto &[addr, value]: values) {
+            if (addr >= count) continue;
+            auto dt = x::telem::DataType::infer(value);
+            LOG(INFO) << label << "[" << addr << "]: inferred type=" << dt.name()
+                      << " density=" << dt.density()
+                      << " dest_size=" << ((dt.density() + 1) / 2);
+            std::vector<uint16_t> dest((dt.density() + 1) / 2);
+            if (const auto
+                    err = util::format_register(value, dest.data(), dt, false, false))
+                LOG(FATAL) << err;
+            for (size_t i = 0; i < dest.size(); i++)
+                table[addr + i] = dest[i];
+        }
+    }
+
     /// @returns a mapping that holds the configured values, or nullptr on failure.
     modbus_mapping_t *create_mapping() {
         const int max_coil_addr = get_max_address(this->config.coils);
@@ -221,45 +245,18 @@ class Slave {
         for (const auto &[addr, value]: this->config.discrete_inputs)
             if (addr < nb_input_bits) mb_mapping->tab_input_bits[addr] = value ? 1 : 0;
 
-        for (const auto &[addr, value]: this->config.holding_registers)
-            if (addr < nb_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Holding register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_registers[addr + i] = dest[i];
-            }
-
-        for (const auto &[addr, value]: this->config.input_registers)
-            if (addr < nb_input_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Input register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_input_registers[addr + i] = dest[i];
-            }
+        fill_registers(
+            "Holding register",
+            this->config.holding_registers,
+            nb_registers,
+            mb_mapping->tab_registers
+        );
+        fill_registers(
+            "Input register",
+            this->config.input_registers,
+            nb_input_registers,
+            mb_mapping->tab_input_registers
+        );
         return mb_mapping;
     }
 

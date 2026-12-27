@@ -51,15 +51,7 @@ var _ = Describe("Compile keys check 4", func() {
 				},
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		var tsk *task.Task
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			tsk, err = svc.NewWriter(tx).UpdateTask(

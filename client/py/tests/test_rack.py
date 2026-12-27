@@ -108,6 +108,16 @@ class TestRackClient:
         finally:
             client.racks.rename(rack.key, rack.name)
 
+    def test_set_group_embedded(self, client: sy.Synnax) -> None:
+        """Should return the new group of the embedded rack after a set_group."""
+        rack = client.racks.retrieve_embedded_rack()
+        g = client.groups.create(str(uuid4()), scope="device")
+        try:
+            client.racks.set_group(rack.key, g.key)
+            assert client.racks.retrieve_embedded_rack().group == g.key
+        finally:
+            client.racks.set_group(rack.key, rack.group)
+
     def test_retrieve_by_name_multiple_found(self, client: sy.Synnax) -> None:
         """Should raise when more than one rack has the name"""
         name = str(uuid4())
@@ -125,19 +135,27 @@ class TestRackClient:
         with pytest.raises(sy.NotFoundError):
             client.racks.retrieve(key=rack.key)
 
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a rack by one key that is not in a list"""
+        rack = client.racks.create(name="test")
+        client.racks.delete(rack.key)
+        with pytest.raises(sy.NotFoundError):
+            client.racks.retrieve(key=rack.key)
+
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
         """Should raise a validation error if devices are attached to the rack"""
         rack = client.racks.create(name="test")
+        name = f"PLC {uuid4()}"
         client.tcp.servers.create(
             sy.tcp.server.Server(
                 rack=rack.key,
-                name="test",
+                name=name,
                 address=net.Endpoint(host="10.0.0.2", port=502),
             )
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete rack test because .* test uses it as its rack$",
+            match=rf"^cannot delete rack test because .* {name} uses it as its rack$",
         ):
             client.racks.delete([rack.key])
 
@@ -147,7 +165,7 @@ class TestRackClient:
         """Should raise a validation error if tasks are attached to the rack"""
         rack = client.racks.create(name="test")
         client.tasks.create(
-            name="test",
+            name=f"test {uuid4()}",
             rack=rack.key,
             type="pagerduty_alert",
             config={"routing_key": str(create_routing_key())},

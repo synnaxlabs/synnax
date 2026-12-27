@@ -12,13 +12,12 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"strconv"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,14 +35,9 @@ var _ = Describe("Pointer log delete check", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		db = DeferCloseContext(
+			openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2))),
+		)
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -51,7 +45,6 @@ var _ = Describe("Pointer log delete check", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	})
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
@@ -59,34 +52,25 @@ var _ = Describe("Pointer log delete check", func() {
 		for i, s := range seconds {
 			values[i] = int64(s)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    seconds[0] * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, seconds[0]*telem.SecondTS,
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(values),
+			}),
+		)).To(Succeed())
 	}
 	segments := func(key cesium.ChannelKey) int {
 		GinkgoHelper()
-		n := 0
-		for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				n++
-			}
-		}
-		return n
+		return len(segmentFiles(fs, key))
 	}
 
 	It("Should unlink a segment that a delete empties once a switch seals it", func(
 		ctx SpecContext,
 	) {
 		write(ctx, 10, 11, 12)
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRange{
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRange{
 			Start: 10 * telem.SecondTS,
 			End:   13 * telem.SecondTS,
 		})).To(Succeed())

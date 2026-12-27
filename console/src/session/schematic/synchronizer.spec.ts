@@ -46,7 +46,9 @@ describe("Schematic.SYNCHRONIZERS", () => {
       () => Session.Synchronizer.use(Session.Schematic.SYNCHRONIZERS),
       { client, preloadedState: preloadWith(created.key) },
     );
-    expect(documentIn(store.getState().schematic, created.key)).toBeDefined();
+    expect(documentIn(store.getState().schematic, created.key)).toEqual(
+      Session.Schematic.ZERO_STATE,
+    );
     await client.schematics.delete(created.key);
     await waitFor(() => {
       expect(documentIn(store.getState().schematic, created.key)).toBeUndefined();
@@ -63,6 +65,8 @@ describe("Schematic.SYNCHRONIZERS", () => {
     await waitFor(() => {
       expect(documentIn(store.getState().schematic, ghost)).toBeUndefined();
     });
-    expect(documentIn(store.getState().schematic, survivor.key)).toBeDefined();
+    expect(documentIn(store.getState().schematic, survivor.key)).toEqual(
+      Session.Schematic.ZERO_STATE,
+    );
   });
 });

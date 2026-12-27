@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -45,6 +46,7 @@ func diskConfig(disk xfs.FS, version string) storage.LayerConfig {
 		Version:         version,
 		KVFS:            pebblefs.New(disk),
 		TSFS:            disk,
+		LogFileSize:     LogFileSize,
 	}
 }
 
@@ -70,22 +72,29 @@ func names(fs xfs.FS, dir string) []string {
 	)
 }
 
-// updateOnDisk puts data at Core 0.59.0 on disk, then starts an update to Core 0.60.0
+// updateOnDisk puts data of the old layout at Core 0.59.0 on disk, then starts an
+// update to Core 0.60.0
 // that changes the value of the key, adds a channel, and deletes one. It commits the
 // update when commit is true. Each change on disk is durable when it returns.
 func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-	Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
+	writeOldOnDisk(disk)
 	l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
 	if commit {
 		Expect(l.Update.Commit()).To(Succeed())
 	}
+	stop := GoRun(ctx, l.Run)
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-	Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
+	write(ctx, l, 10, indexCh.Key, addedCh.Key)
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	// A stop between the Drop of the channel and the removal of its directory leaves
+	// old files, which the next open lists as a channel that is not deleted.
+	Expect(l.TS.WaitRemoved(ctx, []cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
 	disk.Writeback()
 }
@@ -102,10 +111,20 @@ func expectData(
 	l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
 	Expect(l.Update).To(BeNil())
 	Expect(readValue(l)).To(Equal(value))
-	MustSucceed(l.TS.RetrieveChannel(ctx, kept))
-	Expect(l.TS.RetrieveChannel(ctx, gone)).Error().
-		To(MatchError(cesium.ErrChannelNotFound))
+	Expect(l.TS.Keys()).To(ContainElement(live(kept)))
+	Expect(l.TS.Keys()).ToNot(ContainElement(live(gone)))
 	Expect(l.Close(ctx)).To(Succeed())
+}
+
+// writeOldOnDisk replaces the time-series data on disk with three samples of indexCh
+// and dataCh on the old layout, as a Core before 0.63 wrote them.
+func writeOldOnDisk(disk xfs.FS) {
+	GinkgoHelper()
+	ts := MustSucceed(disk.Sub(path.Join(diskDir, "cesium")))
+	for _, info := range MustSucceed(ts.List("")) {
+		Expect(ts.Remove(info.Name())).To(Succeed())
+	}
+	writeOldOn(ts, 1, indexCh.Key, dataCh.Key)
 }
 
 // expectUndone checks that disk holds the data from before the update of updateOnDisk,
@@ -233,15 +252,20 @@ var _ = Describe("Power loss", func() {
 			},
 			func(disk *fault.FS) {
 				GinkgoHelper()
-				if diskExists(disk, restoreMarkerFile) {
+				restoring := diskExists(disk, restoreMarkerFile)
+				if restoring && committed {
 					Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 						Error().To(beRefused())
-					MustSucceed(diskBackups(disk).Undo())
 				}
-				Expect(diskExists(disk, failedUpdateFile)).To(BeFalse())
 				version := MustSucceed(
 					xfs.ReadFile(disk, path.Join(diskDir, "VERSION")),
 				)
+				if restoring || (string(version) == "0.59.0" &&
+					diskExists(disk, updateMarkerFile)) {
+					MustSucceed(diskBackups(disk).Undo())
+					version = []byte("0.59.0")
+				}
+				Expect(diskExists(disk, failedUpdateFile)).To(BeFalse())
 				if string(version) == "0.60.0" {
 					Expect(diskExists(disk, updateMarkerFile)).To(Equal(!committed))
 					if committed {
@@ -296,11 +320,10 @@ var _ = Describe("Power loss", func() {
 		base := MustSucceed(fault.New(fault.Config{}))
 		updateOnDisk(ctx, base, true)
 		// The first undo stopped after it removed the old store.
-		backup, ok := strings.CutSuffix(
+		backup := MustBeOK(strings.CutSuffix(
 			names(base, path.Join(diskDir, "backups"))[0],
 			".tar",
-		)
-		Expect(ok).To(BeTrue())
+		))
 		Expect(xfs.WriteFile(
 			base,
 			path.Join(diskDir, restoreMarkerFile),
@@ -325,6 +348,45 @@ var _ = Describe("Power loss", func() {
 		Expect(stopped).To(BeNumerically(">", 20))
 	})
 
+	It("Should leave no file of an uncommitted conversion once the undo that a power "+
+		"loss cut short runs again", func(ctx SpecContext) {
+		base := MustSucceed(fault.New(fault.Config{}))
+		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.62.0")))
+		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		writeOldOnDisk(base)
+		before := oldSamples(1)
+		cfg := diskConfig(base, "0.63.0")
+		l = MustSucceed(storage.OpenLayer(ctx, cfg))
+		Expect(l.TS.Identity().Converted).To(BeTrue())
+		Expect(l.Close(ctx)).To(Succeed())
+		base.Writeback()
+		failEachSync(
+			base,
+			func(disk *fault.FS) error {
+				_, err := diskBackups(disk).Undo()
+				return err
+			},
+			func(disk *fault.FS) {
+				GinkgoHelper()
+				if diskExists(disk, updateMarkerFile) ||
+					diskExists(disk, restoreMarkerFile) {
+					MustSucceed(diskBackups(disk).Undo())
+				}
+				for _, dir := range []string{"", "1", "2"} {
+					Expect(names(disk, path.Join(diskDir, "cesium", dir))).ToNot(
+						ContainElement(MatchRegexp(
+							`\.(head|log|part|seg|chk|undone)$|^channel$`,
+						)),
+					)
+				}
+				l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.62.0")))
+				Expect(samplesOf(ctx, l)).To(Equal(before))
+				Expect(l.Close(ctx)).To(Succeed())
+			},
+		)
+	})
+
 	It("Should leave a failed update that the next start undoes, or the whole "+
 		"undo with the failed version", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))
@@ -343,9 +405,6 @@ var _ = Describe("Power loss", func() {
 			},
 			func(disk *fault.FS) {
 				GinkgoHelper()
-				if diskExists(disk, restoreMarkerFile) {
-					MustSucceed(diskBackups(disk).Undo())
-				}
 				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 					Error().To(And(
 					beRefused(),
@@ -356,6 +415,65 @@ var _ = Describe("Power loss", func() {
 				expectUndone(ctx, disk)
 			},
 		)
+	})
+
+	It("Should update again after a kill that follows a stop", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		disk.Writeback()
+		startCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		l = MustSucceed(storage.OpenLayer(startCtx, diskConfig(disk, "0.60.0")))
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
+		stop()
+		Eventually(func() ([]byte, error) {
+			return xfs.ReadFile(disk, path.Join(diskDir, updateMarkerFile))
+		}).Should(HaveSuffix("\nstopped"))
+		// WriteFile syncs the directory after the rename that Eventually sees.
+		var image *fault.FS
+		Eventually(func() ([]byte, error) {
+			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+			return xfs.ReadFile(image, path.Join(diskDir, updateMarkerFile))
+		}).Should(HaveSuffix("\nstopped"))
+		Expect(l.Close(ctx)).To(Succeed())
+		l = MustSucceed(storage.OpenLayer(ctx, diskConfig(image, "0.60.0")))
+		Expect(l.Update).ToNot(BeNil())
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(diskExists(image, failedUpdateFile)).To(BeFalse())
+	})
+
+	It("Should finish the undo of a stopped update that a kill cut short, at each of "+
+		"its changes", func(ctx SpecContext) {
+		base := MustSucceed(fault.New(fault.Config{}))
+		updateOnDisk(ctx, base, false)
+		marker := path.Join(diskDir, updateMarkerFile)
+		Expect(xfs.WriteFile(base, marker, append(
+			MustSucceed(xfs.ReadFile(base, marker)),
+			"\nstopped"...,
+		))).To(Succeed())
+		base.Writeback()
+		finished := 0
+		for left := 0; ; left++ {
+			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+			cfg := diskConfig(disk, "0.60.0")
+			cfg.TSFS = stopFS{FS: disk, left: new(left)}
+			Expect(storage.OpenLayer(ctx, cfg)).Error().To(MatchError(errStopped))
+			if !diskExists(disk, updateMarkerFile) {
+				break
+			}
+			if diskExists(disk, restoreMarkerFile) {
+				finished++
+			}
+			l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
+			Expect(l.Update).ToNot(BeNil())
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(diskExists(disk, failedUpdateFile)).To(BeFalse())
+		}
+		Expect(finished).To(BeNumerically(">", 10))
 	})
 
 	It("Should keep the backup and the mark of an update that started", func(

@@ -45,7 +45,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.EdgeSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.EdgeConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const createTag = (
   key: string,
@@ -376,7 +378,6 @@ describe("MQTT Edge form", () => {
       );
       expect(cmd.name).toBe(cmdName);
       expect(cmd.dataType.toString()).toBe("float32");
-      expect((await client.channels.retrieve(cmd.index)).name).toBe(`${cmdName}_time`);
     });
 
     it("should create a virtual command channel for a string tag", async () => {
@@ -442,7 +443,7 @@ describe("MQTT Edge form", () => {
       const failing = createTag("t2", {
         name: "b",
         channel: ch.key,
-        command: { type: "create", name: "bad name" },
+        command: { type: "create", name: "bad.name" },
       });
       const first = await renderEdge([tag, failing]);
       await clickDeploy(first.container);

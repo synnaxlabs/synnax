@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   logs: logZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ logs: logZ.array() });
 
@@ -86,7 +87,6 @@ export class Client extends actions.Retriever<
    * project also moves the log into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move logs out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
@@ -131,11 +131,11 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(log: New, opts?: query.WriteOptions<Log[]>): Promise<Log>;
-  async create(logs: New[], opts?: query.WriteOptions<Log[]>): Promise<Log[]>;
+  async create(log: New, opts?: query.CreateOptions<Log[]>): Promise<Log>;
+  async create(logs: New[], opts?: query.CreateOptions<Log[]>): Promise<Log[]>;
   async create(
     logs: New | New[],
-    opts: query.WriteOptions<Log[]> = {},
+    opts: query.CreateOptions<Log[]> = {},
   ): Promise<Log | Log[]> {
     const isMany = Array.isArray(logs);
     const optimistic = array
@@ -150,7 +150,7 @@ export class Client extends actions.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/log/create",
-              { dispatchKey, logs: optimistic },
+              { dispatchKey, logs: optimistic, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

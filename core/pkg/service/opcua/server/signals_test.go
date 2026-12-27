@@ -59,16 +59,14 @@ var _ = Describe("Signals", Ordered, func() {
 		idx := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return env.Channel.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		chs := []channel.Channel{
 			{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
 			},
 			{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -82,10 +80,10 @@ var _ = Describe("Signals", Ordered, func() {
 		s := server.Server{
 			Key:        uuid.New(),
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Node: "ns=2;s=Temp", Index: idx.Key(), Channel: chs[0].Key()},
+				{Node: "ns=2;s=Temp", Channel: chs[0].Key()},
 			},
 			Writes: []server.Write{{Node: "ns=2;s=Valve", Channel: chs[1].Key()}},
 		}
@@ -98,9 +96,7 @@ var _ = Describe("Signals", Ordered, func() {
 			env.Node.DB,
 			[]channel.Key{idx.Key(), chs[0].Key(), chs[1].Key()},
 		))
-		Expect(uses[0]).To(ContainElement(
-			channel.Use{Holder: holder, Direction: channel.DirectionWrite},
-		))
+		Expect(uses[0]).ToNot(ContainElement(HaveField("Holder", holder)))
 		Expect(uses[1]).To(ContainElement(
 			channel.Use{Holder: holder, Direction: channel.DirectionWrite},
 		))
@@ -115,7 +111,7 @@ var _ = Describe("Signals", Ordered, func() {
 		s := server.Server{
 			Key:        uuid.New(),
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -135,7 +131,7 @@ var _ = Describe("Signals", Ordered, func() {
 		acts := env.OpenStreamer(ctx, "sy_opcua_server_action_set")
 		s := server.Server{
 			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
+			Name:       "Boiler PLC " + uuid.New().String(),
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -150,7 +146,7 @@ var _ = Describe("Signals", Ordered, func() {
 		created := next()
 		Expect(created.Key).To(Equal(s.Key))
 		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Create.Server.Name).To(Equal("Boiler PLC"))
+		Expect(created.Actions[0].Create.Server.Name).To(Equal(s.Name))
 		cmd := MustSucceed(
 			channeltestutil.CreateVirtual(ctx, env.Node.DB, env.Channel, 1),
 		)[0]
@@ -169,5 +165,24 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
 		Expect(dispatched.Actions).To(HaveLen(2))
 		Expect(dispatched.Actions[1].Set.Path).To(Equal([]string{"writes"}))
+	})
+
+	It("Should publish a create when a channel that a server holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_opcua_server_action_set",
+			func(ch channel.Key) *server.Server {
+				return &server.Server{
+					Key:        uuid.New(),
+					Rack:       env.Rack.EmbeddedKey,
+					Name:       "Boiler PLC " + uuid.New().String(),
+					Connection: newConnection("opc.tcp://boiler:4840"),
+					Reads:      []server.Read{{Node: "ns=2;s=Temp", Channel: ch}},
+				}
+			},
+		)
 	})
 })

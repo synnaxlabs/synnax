@@ -9,7 +9,7 @@
 
 import "@/feature/framer/DeleteModal.css";
 
-import { channel, DisconnectedError } from "@synnaxlabs/client";
+import { channel, DisconnectedError, query } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -24,6 +24,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import {
+  DataType,
   deep,
   stringTimeRangeZ,
   type StringTimeStamp,
@@ -225,6 +226,10 @@ const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
     }, "Failed to delete data");
   };
 
+  const { data: channels } = Channel.useResultMultiple(query.keysRequest(channelKeys));
+  const canKeepVideo =
+    end !== ALL_TIME.end &&
+    channels?.some(({ dataType }) => dataType.equals(DataType.VIDEO));
   const channelStr = newChannelStr(channelKeys);
   const footer = (
     <>
@@ -258,6 +263,12 @@ const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
             This permanently deletes data from {channelStr} for the time range:{" "}
             {formatTimeRange(start, end)}.
           </Text.Text>
+          {canKeepVideo && (
+            <Text.Text weight={450}>
+              Video channels keep the frames that the video after this time range needs
+              to play.
+            </Text.Text>
+          )}
           <Text.Text weight={450} status="error">
             This action cannot be undone.
           </Text.Text>

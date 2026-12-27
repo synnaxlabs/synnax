@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -162,13 +163,11 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.Read{
 				Key:      "test_1",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Index:    channel.Key(4),
-				Channel:  channel.Key(5),
+				Channel:  channel.Key(4),
 			}),
 			Entry("zero values", v0.Read{
 				Key:      "",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-				Index:    channel.Key(0),
 				Channel:  channel.Key(0),
 			}),
 		)
@@ -255,18 +254,18 @@ var _ = Describe("Codec", func() {
 					{
 						Key:      "test_19",
 						Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Index:    channel.Key(22),
-						Channel:  channel.Key(23),
+						Channel:  channel.Key(22),
 					},
 				},
 				Writes: []v0.Write{
 					{
-						Key:      "test_24",
+						Key:      "test_23",
 						Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(27),
+						Channel:  channel.Key(26),
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:  uuid.Nil(),
@@ -292,9 +291,10 @@ var _ = Describe("Codec", func() {
 					MaskWriteSupported: false,
 					Delay:              telem.TimeSpan(0),
 				},
-				Reads:  []v0.Read{},
-				Writes: []v0.Write{},
-				Group:  nil,
+				Reads:   []v0.Read{},
+				Writes:  []v0.Write{},
+				Group:   nil,
+				Project: nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -320,9 +320,10 @@ var _ = Describe("Codec", func() {
 					MaskWriteSupported: false,
 					Delay:              telem.TimeSpan(22),
 				},
-				Reads:  []v0.Read{},
-				Writes: []v0.Write{},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
+				Reads:   []v0.Read{},
+				Writes:  []v0.Write{},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -497,8 +498,7 @@ func BenchmarkEncodeDecodeRead(b *testing.B) {
 	seed := v0.Read{
 		Key:      "test_1",
 		Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-		Index:    channel.Key(4),
-		Channel:  channel.Key(5),
+		Channel:  channel.Key(4),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -582,18 +582,18 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 			{
 				Key:      "test_19",
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Index:    channel.Key(22),
-				Channel:  channel.Key(23),
+				Channel:  channel.Key(22),
 			},
 		},
 		Writes: []v0.Write{
 			{
-				Key:      "test_24",
+				Key:      "test_23",
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(27),
+				Channel:  channel.Key(26),
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -924,8 +924,7 @@ func FuzzDecodeRead(f *testing.F) {
 		seed := v0.Read{
 			Key:      "test_1",
 			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-			Index:    channel.Key(4),
-			Channel:  channel.Key(5),
+			Channel:  channel.Key(4),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -937,7 +936,6 @@ func FuzzDecodeRead(f *testing.F) {
 		seed := v0.Read{
 			Key:      "",
 			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-			Index:    channel.Key(0),
 			Channel:  channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -1089,18 +1087,18 @@ func FuzzDecodeServer(f *testing.F) {
 				{
 					Key:      "test_19",
 					Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Index:    channel.Key(22),
-					Channel:  channel.Key(23),
+					Channel:  channel.Key(22),
 				},
 			},
 			Writes: []v0.Write{
 				{
-					Key:      "test_24",
+					Key:      "test_23",
 					Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(27),
+					Channel:  channel.Key(26),
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1133,9 +1131,10 @@ func FuzzDecodeServer(f *testing.F) {
 				MaskWriteSupported: false,
 				Delay:              telem.TimeSpan(0),
 			},
-			Reads:  []v0.Read{},
-			Writes: []v0.Write{},
-			Group:  nil,
+			Reads:   []v0.Read{},
+			Writes:  []v0.Write{},
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1168,9 +1167,10 @@ func FuzzDecodeServer(f *testing.F) {
 				MaskWriteSupported: false,
 				Delay:              telem.TimeSpan(22),
 			},
-			Reads:  []v0.Read{},
-			Writes: []v0.Write{},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
+			Reads:   []v0.Read{},
+			Writes:  []v0.Write{},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

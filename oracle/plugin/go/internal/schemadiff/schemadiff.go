@@ -281,6 +281,7 @@ func diffWalk(
 	case resolution.AliasForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Target,
 			oldTable,
 			newTable,
@@ -291,6 +292,7 @@ func diffWalk(
 	case resolution.DistinctForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Base,
 			oldTable,
 			newTable,
@@ -317,9 +319,9 @@ func diffWalk(
 	)
 }
 
-// diffStruct records old as changed when its own fields changed, or as
-// descendant-changed when a type its persisted fields or bases reference changed. When
-// old or next is not a struct, it compares them with typesEqual.
+// diffStruct records old as changed when its own fields or its list of bases changed,
+// or as descendant-changed when a type its persisted fields or bases reference changed.
+// When old or next is not a struct, it compares them with typesEqual.
 func diffStruct(
 	old, next resolution.Type,
 	oldTable, newTable *resolution.Table,
@@ -330,14 +332,10 @@ func diffStruct(
 	oldStruct, oldOk := old.Form.(resolution.StructForm)
 	newStruct, newOk := next.Form.(resolution.StructForm)
 	if !oldOk || !newOk {
-		if !typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
-			result[old.QualifiedName] = TypeDiff{
-				QualifiedName: old.QualifiedName,
-				Kind:          TypeChanged,
-			}
-			return TypeChanged
+		if typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
+			return TypeUnchanged
 		}
-		return TypeUnchanged
+		return record(result, old, TypeChanged)
 	}
 
 	selfChanged := structFieldsChanged(
@@ -348,7 +346,9 @@ func diffStruct(
 		oldTable,
 		newTable,
 		func(qn string) string { return qn },
-	)
+	) || !refsListIdentityEqual(
+		oldStruct.Extends, newStruct.Extends, oldTable, newTable, counterpart,
+	) || !typeParamsEqual(old, next, oldTable, newTable)
 
 	hasDescendantChange := false
 	for _, f := range PersistedFields(oldStruct.Fields) {
@@ -367,47 +367,49 @@ func diffStruct(
 	}
 
 	if selfChanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeChanged,
-		}
-		return TypeChanged
+		return record(result, old, TypeChanged)
 	}
 	if hasDescendantChange {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeDescendantChanged,
-		}
-		return TypeDescendantChanged
+		return record(result, old, TypeDescendantChanged)
 	}
 	return TypeUnchanged
 }
 
-// diffWrapped records old as descendant-changed when the type it wraps through target
-// changed.
+// record adds a diff of kind for t to result, and returns kind.
+func record(
+	result map[string]TypeDiff,
+	t resolution.Type,
+	kind TypeChangeKind,
+) TypeChangeKind {
+	result[t.QualifiedName] = TypeDiff{QualifiedName: t.QualifiedName, Kind: kind}
+	return kind
+}
+
+// diffWrapped records old as changed when its type parameters changed, or as
+// descendant-changed when the type it wraps through target changed.
 func diffWrapped(
-	old resolution.Type,
+	old, next resolution.Type,
 	target resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 	result map[string]TypeDiff,
 	visiting set.Set[string],
 ) TypeChangeKind {
-	if diffRefWalk(
+	descendantChanged := diffRefWalk(
 		target,
 		oldTable,
 		newTable,
 		counterpart,
 		result,
 		visiting,
-	) == TypeUnchanged {
+	) != TypeUnchanged
+	if !typeParamsEqual(old, next, oldTable, newTable) {
+		return record(result, old, TypeChanged)
+	}
+	if !descendantChanged {
 		return TypeUnchanged
 	}
-	result[old.QualifiedName] = TypeDiff{
-		QualifiedName: old.QualifiedName,
-		Kind:          TypeDescendantChanged,
-	}
-	return TypeDescendantChanged
+	return record(result, old, TypeDescendantChanged)
 }
 
 // diffUnion walks a union's bases and variant payloads, so a type that changed inside
@@ -438,13 +440,10 @@ func diffUnion(
 	} else if hasDescendantChange {
 		kind = TypeDescendantChanged
 	}
-	if kind != TypeUnchanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          kind,
-		}
+	if kind == TypeUnchanged {
+		return kind
 	}
-	return kind
+	return record(result, old, kind)
 }
 
 // unionShapeChanged reports whether a union's own shape changed: its discriminator,

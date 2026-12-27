@@ -36,17 +36,19 @@ cc_library(
         "checker.h",
         "replay.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:connectivity_grpc",
+        "@protobuf",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":versions",
         "//client/cpp/errors",
-        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
-        "@protobuf",
     ],
 )
 
@@ -63,6 +65,7 @@ cc_test(
         ":versions",
         "//client/cpp/errors",
         "//core/pkg/api/channel:channel_grpc",
+        "//core/pkg/transport/grpc:connectivity_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/telem",
         "//x/cpp/testutil",
@@ -101,6 +104,7 @@ cc_binary(
     srcs = ["replay_bench.cpp"],
     deps = [
         ":connection",
+        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark",

@@ -22,7 +22,6 @@ class RenameChangeDialog(ConsoleCase):
     calculation, Rename applies the edit, and the calculation then reads the channel by
     its new name."""
 
-    index: sy.Channel
     source: sy.Channel
     calc: sy.Channel
     new_name: str
@@ -31,15 +30,9 @@ class RenameChangeDialog(ConsoleCase):
         super().setup()
         suffix = random_name()
         self.new_name = f"renamed_source_{suffix}"
-        self.index = self.client.channels.create(
-            name=f"source_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
         self.source = self.client.channels.create(
             name=f"source_{suffix}",
             data_type=sy.DataType.FLOAT32,
-            index=self.index.key,
         )
         calculation = self.client.calculations.create(
             name=f"doubled_{suffix}",
@@ -50,9 +43,7 @@ class RenameChangeDialog(ConsoleCase):
 
     def teardown(self) -> None:
         with self._try_to("delete channels"):
-            self.client.channels.delete(
-                [self.calc.key, self.source.key, self.index.key]
-            )
+            self.client.channels.delete([self.calc.key, self.source.key])
         super().teardown()
 
     def run(self) -> None:
@@ -80,13 +71,12 @@ class RenameChangeDialog(ConsoleCase):
 
         self.log("Checking that the calculation reads the renamed channel")
         with self.client.open_streamer(self.calc.key) as streamer:
-            writer_keys = [self.index.key, self.source.key]
-            with self.client.open_writer(sy.Timestamp.now(), writer_keys) as writer:
+            with self.client.open_writer(sy.Timestamp.now(), self.source.key) as writer:
 
                 def computed() -> float | None:
                     writer.write(
                         {
-                            self.index.key: sy.Timestamp.now(),
+                            "time": sy.Timestamp.now(),
                             self.source.key: np.array([21.0], dtype=np.float32),
                         }
                     )

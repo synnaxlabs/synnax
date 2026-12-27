@@ -19,6 +19,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Synnax, User } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
+import { Picture } from "@/feature/user/Picture";
 import { Core } from "@/platform/core";
 import { Credential } from "@/platform/credential";
 import { CSS } from "@/platform/css";
@@ -95,7 +96,10 @@ const Logout = (): ReactElement => {
   );
 };
 
-/** The logged-in user's name, username, password, provider accounts, and Log out. */
+/**
+ * The logged-in user's picture, name, username, password, provider accounts, and Log
+ * out.
+ */
 export const ProfileSettings = (): ReactElement | null => {
   const { data: current } = User.useResult({});
   const core = Session.Core.useSelectSelected();
@@ -103,6 +107,7 @@ export const ProfileSettings = (): ReactElement | null => {
   return (
     <>
       <Page.Card>
+        <Picture current={current} />
         <Name current={current} />
         {core != null && core.username !== "" && (
           <PlatformSettings.Entry label="Username" description="You log in with it.">

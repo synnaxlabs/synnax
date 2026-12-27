@@ -54,6 +54,7 @@ var _ = Describe("Handle model check", func() {
 			// syncOne syncs t, and acks the bytes written before the call when the
 			// sync passes.
 			syncOne := func(t *tracked) {
+				GinkgoHelper()
 				failedBefore := t.failed.Load()
 				t.mu.Lock()
 				n := len(t.data)

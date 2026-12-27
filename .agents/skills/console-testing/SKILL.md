@@ -154,9 +154,9 @@ did not. See "Live-Core tests" in `docs/agents/testing.md`.
 Every patch to the test environment falls into exactly one of three tiers. Classify by
 **root cause**, not surface shape:
 
-- **Add a missing standard API: legitimate.** jsdom lacks `CSS.escape`, `innerText`,
-  `Blob.prototype.arrayBuffer`; the polyfills in `setuptests.ts` make jsdom _more_
-  standard. This tier is global and fine.
+- **Add a missing standard API: legitimate.** jsdom lacks `innerText`, `DragEvent`, and
+  `scrollIntoView`; the polyfills in `setuptests.ts` make jsdom _more_ standard. This
+  tier is global and fine.
 - **Change what an existing API does: banned.** If a standard API must behave
   differently than it really does for our code to pass, our input is invalid. That is a
   production defect. Fix production and delete the shim. (Real case: a `querySelector`
@@ -315,7 +315,7 @@ is dead code and gets deleted. A cast that forces the branch tests a lie. Coroll
 - Null-erasing lookup casts (`query(...) as HTMLButtonElement`) use the throwing
   variants instead (`getIconButton`, `getBySelector`, `assertDefined` in `@/testutil`).
 - The only tolerated `as unknown as` lives inside a documented testutil factory for DOM
-  types jsdom cannot construct (`fakeDataTransferItem`, `fakeSaveFileHandle`).
+  types jsdom cannot construct (`fakeSaveFileHandle`).
 - Untestable branches (needs canvas, Tauri drag, a deterministic server failure) are
   skipped silently, with no `it.todo` litter; note the constraint in the PR summary.
 

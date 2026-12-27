@@ -76,6 +76,14 @@ private:
         std::string origin;
         /// @brief origin of a redirect target the transfer refused to send to.
         std::string refused_origin;
+        /// @brief true when sending the request twice has the same effect as once.
+        bool idempotent = false;
+        /// @brief path of a 301 target that the transfer refused to send a request
+        /// that is not idempotent to.
+        std::string moved_to;
+        /// @brief true when a 302 or 303 turned a request that is not idempotent into
+        /// a GET, which a later 301 may follow.
+        bool sends_get = false;
     };
 
     /// @brief a pending request waiting to be picked up by the event loop.
@@ -107,7 +115,8 @@ private:
 
     /// @brief curl callback before each request is sent. Ends the transfer on a
     /// redirect to another origin, as curl sends custom headers, such as an API key,
-    /// to any redirect target.
+    /// to any redirect target. Also ends a request that is not idempotent on a 301,
+    /// unless an earlier 302 or 303 turned it into a GET.
     static int prereq_callback(void *data, char *, char *, int, int);
 
     /// @brief creates a curl easy handle from a Request and ActiveTransfer.

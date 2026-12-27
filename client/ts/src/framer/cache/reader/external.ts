@@ -8,3 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/framer/cache/reader/reader";
+export * from "@/framer/cache/reader/reduced";
+export * from "@/framer/cache/reader/shared";

@@ -126,7 +126,11 @@ public:
     /// @param acquire acquires the connection to the device.
     /// @param sender sends the messages of the targets.
     /// @param commands the command channels of the targets.
-    Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands);
+    Sink(
+        Acquire acquire,
+        Sender sender,
+        const std::vector<synnax::channel::Channel> &commands
+    );
 
     /// @brief acquires the connection to the device, and starts the targets with a
     /// period. Each start sends the defaults of the fields until the first commands, as
@@ -139,11 +143,11 @@ public:
     x::errors::Error stop() override;
 
     /// @brief sends the messages of the commands in frame for each target with no
-    /// period, and keeps them for each target with a period, also while the transport
-    /// is closed.
+    /// period, and keeps the commands for the next send of each target with a period.
+    /// While the transport is closed, it keeps none of them.
     /// @returns the error of the transport, of an encode, or of the framing. A closed
     /// transport returns its error only when a target with no period has a message to
-    /// send.
+    /// send, or a target with a period has a good command in frame.
     x::errors::Error write(x::telem::Frame &frame) override;
 
     /// @brief returns the warning of the last failed send of the targets with a period,
@@ -185,6 +189,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
     bool datagram,
-    const Header &header = nullptr
+    const Header &header
 );
 }

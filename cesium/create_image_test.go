@@ -11,19 +11,21 @@ package cesium_test
 
 import (
 	"fmt"
-	"path"
 	"sync"
 	"sync/atomic"
 
+	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 )
 
-// createCrashes are the crashes that each step after a create takes: one that keeps
-// nothing that is not durable, one that keeps all of it, and unordered and ordered
-// entries that each keep a part.
-var createCrashes = func() []fault.CrashConfig {
+// crashes returns the crashes that each step of a change takes: one that keeps nothing
+// that is not durable, one that keeps all of it, and unordered and ordered entries that
+// each keep a part. A crash that keeps a part keeps each block of data with the chance
+// data, and an unordered one tears a block with the chance torn.
+func crashes(data, torn float64) []fault.CrashConfig {
 	const keys = 6
 	cfgs := make([]fault.CrashConfig, 0, 2+2*keys)
 	cfgs = append(
@@ -37,19 +39,22 @@ var createCrashes = func() []fault.CrashConfig {
 			fault.CrashConfig{
 				RunKey:            key,
 				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-				TornRate:          0.2,
+				DataSurvivalRate:  data,
+				TornRate:          torn,
 			},
 			fault.CrashConfig{
 				RunKey:            key,
 				EntrySurvivalRate: 0.5,
 				EntriesOrdered:    true,
-				DataSurvivalRate:  0.5,
+				DataSurvivalRate:  data,
 			},
 		)
 	}
 	return cfgs
-}()
+}
+
+// createCrashes are the crashes that each step after a create takes.
+var createCrashes = crashes(0.5, 0.2)
 
 // createImage is a crash image of a disk at one step after a create.
 type createImage struct {
@@ -57,14 +62,16 @@ type createImage struct {
 	step string
 }
 
-// createImager takes a crash image of disk for each of createCrashes after each change
-// to it while armed.
+// createImager takes a crash image of disk for each of its crashes after each change to
+// it while armed.
 type createImager struct {
-	disk   *fault.FS
-	err    error
-	images []createImage
-	mu     sync.Mutex
-	armed  atomic.Bool
+	disk *fault.FS
+	// crashes, when set, replaces createCrashes.
+	crashes []fault.CrashConfig
+	err     error
+	images  []createImage
+	mu      sync.Mutex
+	armed   atomic.Bool
 }
 
 func (m *createImager) take(step string) {
@@ -73,7 +80,11 @@ func (m *createImager) take(step string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i, cfg := range createCrashes {
+	crashes := m.crashes
+	if crashes == nil {
+		crashes = createCrashes
+	}
+	for i, cfg := range crashes {
 		image, err := m.disk.Crash(cfg)
 		if err != nil {
 			m.err = errors.Join(m.err, err)
@@ -86,76 +97,15 @@ func (m *createImager) take(step string) {
 	}
 }
 
-// createImageFS calls its imager after each change to the disk, in each directory.
-type createImageFS struct {
-	xfs.FS
-	m   *createImager
-	dir string
-}
-
-func (f createImageFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.m.take("make of " + path.Join(f.dir, name))
-	if err != nil {
-		return nil, err
-	}
-	return createImageFS{FS: sub, m: f.m, dir: path.Join(f.dir, name)}, nil
-}
-
-func (f createImageFS) Open(name string, flag int) (xfs.File, error) {
-	full := path.Join(f.dir, name)
-	file, err := f.FS.Open(name, flag)
-	f.m.take("open of " + full)
-	if err != nil {
-		return nil, err
-	}
-	return createImageFile{File: file, m: f.m, name: full}, nil
-}
-
-func (f createImageFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.m.take("remove of " + path.Join(f.dir, name))
-	return err
-}
-
-func (f createImageFS) Rename(from, to string) error {
-	err := f.FS.Rename(from, to)
-	f.m.take("rename of " + path.Join(f.dir, from))
-	return err
-}
-
-func (f createImageFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.m.take("sync of the directory " + path.Join(f.dir, name))
-	return err
-}
-
-type createImageFile struct {
-	xfs.File
-	m    *createImager
-	name string
-}
-
-func (f createImageFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f createImageFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f createImageFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.m.take("truncate of " + f.name)
-	return err
-}
-
-func (f createImageFile) Sync() error {
-	err := f.File.Sync()
-	f.m.take("sync of " + f.name)
-	return err
+// afterSteps returns disk with a rule that calls take after each change, with the name
+// of the change.
+func afterSteps(disk xfs.FS, take func(step string)) *fstestutil.Interceptor {
+	GinkgoHelper()
+	steps := fstestutil.Intercept(disk)
+	steps.Add(fstestutil.Changes, func(c *fstestutil.Call, next func() error) error {
+		err := next()
+		take(string(c.Op) + " of " + c.Path)
+		return err
+	})
+	return steps
 }

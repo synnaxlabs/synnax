@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/ethercat_master/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/telem/v0"
@@ -562,12 +563,6 @@ Slave struct {
     startup_parameters StartupParameter[] = [] {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
     }
-    read_index         channel.Key?        {
-        @doc value "is the index channel of the channels that the slave reads into."
-    }
-    write_state_index  channel.Key?        {
-        @doc value "is the index channel of the state channels of the slave's outputs."
-    }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
     }
@@ -577,6 +572,12 @@ Slave struct {
     status             Status?             {
         @doc value  "is the current operational status of the slave."
         @go marshal omit
+    }
+    project            project.Key?        {
+        @doc value """
+            is the project that holds the slave. Absent when the slave is global. A
+            slave of a master in a project is always in that project.
+        """
     }
 
     @doc value     "is an EtherCAT slave: one module on the bus of a master."

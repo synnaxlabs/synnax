@@ -64,6 +64,14 @@ describe("Role.Select", () => {
     expect(container.querySelector(".lyra-icon--role")).not.toBeNull();
   });
 
+  it.each(["constructor", "toString", "hasOwnProperty"])(
+    "should give a role named %s the generic role icon",
+    async (name) => {
+      const { container } = await render(Role.icon({ name }));
+      expect(container.querySelector(".lyra-icon--role")).not.toBeNull();
+    },
+  );
+
   it("should keep its dropdown's width mark beside the caller's class", async () => {
     await open({ dialogProps: { className: "custom" } });
     await expect

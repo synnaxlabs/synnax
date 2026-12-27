@@ -1,0 +1,5 @@
+{
+  "extends": "@synnaxlabs/tsconfig/vite.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["vite.config.ts"]
+}

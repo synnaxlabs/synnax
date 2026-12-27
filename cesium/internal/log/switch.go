@@ -9,27 +9,47 @@
 
 package log
 
-import "github.com/synnaxlabs/x/errors"
+import (
+	"time"
+
+	"github.com/synnaxlabs/x/errors"
+)
+
+// nextFile is what a log knows of the file of the next log.
+type nextFile struct {
+	// ready is the newest generation whose file is ready.
+	ready uint64
+	// err is the last failure of the file, in its Prepare or at its header, at
+	// failedAt. It is nil before a failure and once the file is ready.
+	err      error
+	failedAt time.Time
+	// asked is true while the log waits for the answer to a Prepare that it asked again
+	// after a failure.
+	asked bool
+}
 
 // Prepared reports that the file of the log of generation next is ready, or the error
 // that kept it from being made. The log switches to a ready file before a frame that
 // would pass three quarters of the live log or that follows a Commit that did not fit,
-// or at once for a Switch that waits for it. After an error, it asks for the file again
-// on the first such frame at least PrepareRetry later.
+// or at once for a Switch that waits for it. Entries that wait for the file go on at
+// the next step. After an error, it asks for the file again on the first such frame at
+// least PrepareRetry later, and the entries that wait are refused or go as when the
+// file is full.
 func (l *Log) Prepared(next uint64, err error) {
 	l.mu.Lock()
-	l.mu.asked = false
 	if err != nil {
-		l.mu.prepared = min(l.mu.prepared, next-1)
-		l.mu.prepareErr = errors.Wrapf(err, "the file of log %d is not ready", next)
-		l.mu.failedAt = l.cfg.Clock.Now()
+		l.mu.next = nextFile{
+			ready:    min(l.mu.next.ready, next-1),
+			err:      errors.Wrapf(err, "the file of log %d is not ready", next),
+			failedAt: l.cfg.Clock.Now(),
+		}
 	} else {
-		l.mu.prepared, l.mu.prepareErr = max(l.mu.prepared, next), nil
+		l.mu.next = nextFile{ready: max(l.mu.next.ready, next)}
 	}
-	asked := l.mu.switchAsked
+	wake := l.mu.switchAsked || l.mu.held
 	l.mu.Unlock()
-	if asked {
-		l.signal()
+	if wake {
+		l.loop.Wake()
 	}
 }
 
@@ -40,7 +60,7 @@ func (l *Log) Switch() {
 	l.mu.Lock()
 	l.mu.switchAsked = true
 	l.mu.Unlock()
-	l.signal()
+	l.loop.Wake()
 }
 
 // switchIfAsked switches to the next log when a Switch waits, the live log holds an
@@ -63,12 +83,11 @@ func (l *Log) switchIfAsked() {
 func (l *Log) nextReady() (bool, error) {
 	next := l.gen + 1
 	l.mu.Lock()
-	failed, ready := l.mu.err, l.mu.prepared >= next
-	retry := !ready && l.mu.prepareErr != nil && !l.mu.asked &&
-		l.cfg.Clock.Now().Sub(l.mu.failedAt) >= l.cfg.PrepareRetry
-	if retry {
-		l.mu.asked = true
-	}
+	file := &l.mu.next
+	failed, ready := l.mu.err, file.ready >= next
+	retry := !ready && file.err != nil && !file.asked &&
+		l.cfg.Clock.Now().Sub(file.failedAt) >= l.cfg.PrepareRetry
+	file.asked = file.asked || retry
 	l.mu.Unlock()
 	if failed != nil {
 		return false, failed

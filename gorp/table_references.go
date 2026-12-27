@@ -44,6 +44,18 @@ func (t *Table[K, E]) register(named bool) error {
 		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
+		if r.ownerReference() {
+			if t.owner != nil {
+				return validate.PathedError(
+					errors.Wrap(
+						validate.ErrValidation,
+						"is the second Owner reference of the table",
+					),
+					t.name, "references", strconv.Itoa(i), "owner",
+				)
+			}
+			t.owner = r
+		}
 		names.Add(r.Name())
 		r.bind(t.name, i)
 	}
@@ -142,8 +154,17 @@ func (t *Table[K, E]) writer(tx Tx, checks writerChecks) Writer[K, E] {
 
 // canonical implements registeredTable.
 func (t *Table[K, E]) canonical(k string) bool {
+	normal, ok := t.normalize(k)
+	return ok && normal == k
+}
+
+// normalize implements registeredTable.
+func (t *Table[K, E]) normalize(k string) (string, bool) {
 	pk, err := key.Parse[K](k)
-	return err == nil && key.Format(pk) == k
+	if err != nil {
+		return "", false
+	}
+	return key.Format(pk), true
 }
 
 // exists implements registeredTable.
@@ -451,7 +472,7 @@ type Dependent struct {
 // Dependents returns the entries of every open table that hold a reference to the entry
 // with key k, as seen by snap, once for each reference that holds it. A Weak reference
 // holds k after k is deleted. It waits for each reference's index to populate, or for
-// ctx to end, and returns ErrIndexInvalid if one failed to populate.
+// ctx to end, and fails if one failed to populate.
 func (t *Table[K, E]) Dependents(
 	ctx context.Context,
 	snap Snapshot,
@@ -516,7 +537,7 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 
 // FilterReferenced selects entries held through any listed tag, or those held through
 // none of them when referenced is false. It counts staged links and commits in flight.
-// A failed reference index returns ErrIndexInvalid without scanning the holder table.
+// A failed reference index fails the query without scanning the holder table.
 func (t *Table[K, E]) FilterReferenced(
 	referenced bool,
 	tag uint8,

@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { icd } from "@/icd";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -58,8 +59,6 @@ const readZSchema = z.object({
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Message is required"),
   /** pointer is the JSON Pointer to the value in the message. */
   pointer: payload.pointerZ.default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -209,6 +208,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -222,6 +222,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the clusters in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the clusters in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -279,6 +281,10 @@ const clusterZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the cluster sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /**
+   * project is the project that holds the cluster. Absent when the cluster is global.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type ClusterZSchema = typeof clusterZSchema;
 export interface ClusterZ extends ClusterZSchema {}

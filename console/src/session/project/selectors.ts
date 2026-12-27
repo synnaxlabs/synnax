@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { type project, UnexpectedError } from "@synnaxlabs/client";
-import { useStore } from "react-redux";
+import { useSelector, useStore } from "react-redux";
 
 import { SLICE_NAME, type SliceState, type StoreState } from "@/session/project/slice";
-import { Select } from "@/session/select";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
@@ -19,7 +18,7 @@ export const selectOptionalSelected = (state: StoreState): project.Key | undefin
   selectSliceState(state).selected;
 
 export const useSelectOptionalSelected = (): project.Key | undefined =>
-  Select.useMemo(selectOptionalSelected, []);
+  useSelector(selectOptionalSelected);
 
 export const selectSelected = (state: StoreState): project.Key => {
   const selected = selectOptionalSelected(state);
@@ -28,7 +27,7 @@ export const selectSelected = (state: StoreState): project.Key => {
   return selected;
 };
 
-export const useSelectSelected = (): project.Key => Select.useMemo(selectSelected, []);
+export const useSelectSelected = (): project.Key => useSelector(selectSelected);
 
 export const useGetSelected = (): (() => project.Key) => {
   const store = useStore<StoreState>();
@@ -38,5 +37,4 @@ export const useGetSelected = (): (() => project.Key) => {
 const selectIsAnySelected = (state: StoreState): boolean =>
   selectOptionalSelected(state) != null;
 
-export const useSelectIsAnySelected = (): boolean =>
-  Select.useMemo(selectIsAnySelected, []);
+export const useSelectIsAnySelected = (): boolean => useSelector(selectIsAnySelected);

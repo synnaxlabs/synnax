@@ -168,7 +168,7 @@ var _ = Describe("Old API breaker a4", func() {
 			MustSucceed(dispatchCalculation(AuthedCtx(ctx, u), req))
 			Expect(calculationOf(ctx, c.Output).Operations).To(Equal(
 				[]calculation.Operation{{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: telem.Second},
+					Window: calculation.Window{Duration: new(telem.Second)},
 				}}},
 			))
 		})
@@ -180,7 +180,7 @@ var _ = Describe("Old API breaker a4", func() {
 			c := createOne(ctx, input)
 			expression := fmt.Sprintf("return %s * 5", input.Name)
 			ops := []calculation.Operation{{Variant: calculation.MinOperation{
-				Window: calculation.Window{Duration: telem.Second},
+				Window: calculation.Window{Duration: new(telem.Second)},
 			}}}
 			MustSucceed(dispatchCalculation(
 				AuthedCtx(ctx, u),
@@ -229,7 +229,7 @@ var _ = Describe("Old API breaker a4", func() {
 			input := createChannel(ctx, telem.Float32T)
 			taken := createChannel(ctx, telem.Float32T)
 			for at := range 4 {
-				for _, name := range []string{"", "bad name", taken.Name} {
+				for _, name := range []string{"", "bad\x00name", taken.Name} {
 					inputs := batch(input)
 					inputs[at].Name = name
 					Expect(pathOf(ctx, inputs)).To(
@@ -239,18 +239,6 @@ var _ = Describe("Old API breaker a4", func() {
 						name,
 					)
 				}
-			}
-		})
-
-		It("Should give a failed index of an output its calculation's position", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			for at := range 4 {
-				inputs := batch(input)
-				createNamedChannel(ctx, inputs[at].Name+"_time", telem.Float32T)
-				Expect(pathOf(ctx, inputs)[:2]).
-					To(Equal([]string{"calculations", strconv.Itoa(at)}))
 			}
 		})
 

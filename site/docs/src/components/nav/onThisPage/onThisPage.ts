@@ -77,17 +77,20 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     return active;
   };
 
+  const activateReading = (): HTMLElement | undefined =>
+    activate(findReading(headings, listed));
+
   const hideTabbedAway = (): void => {
     for (const item of items) {
       const heading = document.getElementById(item.dataset.itemKey ?? "");
       item.hidden = heading?.closest("[hidden]") != null;
     }
-    activate(findReading(headings, listed));
+    activateReading();
   };
 
   hideTabbedAway();
   document.addEventListener(sync.CHANGE_EVENT, hideTabbedAway, { signal });
-  window.addEventListener("scroll", () => activate(findReading(headings, listed)), {
+  window.addEventListener("scroll", activateReading, {
     passive: true,
     signal,
   });
@@ -103,7 +106,7 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     { signal },
   );
   // Opening or closing a group moves the entries below it.
-  menu.addEventListener("toggle", () => activate(findReading(headings, listed)), {
+  menu.addEventListener("toggle", activateReading, {
     capture: true,
     signal,
   });
@@ -113,7 +116,7 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     "toggle",
     (e) => {
       if (!(e instanceof ToggleEvent) || e.newState !== "open") return;
-      const active = activate(findReading(headings, listed));
+      const active = activateReading();
       if (active == null) return;
       panel.scrollTop = menu.offsetTop + active.offsetTop - panel.clientHeight / 2;
     },

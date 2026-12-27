@@ -44,13 +44,10 @@ func ResolveReadConfig(
 		return icdv1.ICD{}, false, nil
 	}
 	staged := cfg.Inline.Records
-	found, err := channels.Of(
-		ctx,
-		snap,
-		lo.FlatMap(staged, func(r InlineRecord, _ int) []icd.InlineField {
-			return lo.Map(r.Fields, toInline)
-		}),
-	)
+	fields := lo.FlatMap(staged, func(r InlineRecord, _ int) []icd.InlineField {
+		return lo.Map(r.Fields, toInline)
+	})
+	found, err := channels.Of(ctx, snap, fields)
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
@@ -59,21 +56,8 @@ func ResolveReadConfig(
 		Name:     name,
 		Messages: make([]icd.Message, len(staged)),
 	}
-	t := slices.IndexFunc(cfg.Topics, func(topic ReadTopic) bool {
-		return topic.Name == cfg.Inline.Topic
-	})
-	if t < 0 {
-		t = len(cfg.Topics)
-		cfg.Topics = append(cfg.Topics, ReadTopic{
-			Key:     uuid.New().String(),
-			Name:    cfg.Inline.Topic,
-			Records: []ReadRecord{},
-		})
-	}
-	var (
-		names = make(set.Set[string])
-		paths = make([]string, len(staged))
-	)
+	topic := inlineTopic(cfg)
+	names, paths := make(set.Set[string]), make([]string, len(staged))
 	for i, r := range staged {
 		paths[i] = "records." + strconv.Itoa(i)
 		msg, read := icd.LiftMessage(
@@ -85,11 +69,11 @@ func ResolveReadConfig(
 		)
 		msg.Name = icd.UniqueName(names, lo.CoalesceOrEmpty(r.RecordKey, "Any key"))
 		old.Messages[i] = msg
-		lifted, err := icdv1.MigrateReadMessage(ctx, read)
+		lifted, err := icdv1.LiftReadMessage(ctx, read, found)
 		if err != nil {
 			return icdv1.ICD{}, false, err
 		}
-		cfg.Topics[t].Records = append(cfg.Topics[t].Records, ReadRecord{
+		topic.Records = append(topic.Records, ReadRecord{
 			Key:       lo.CoalesceOrEmpty(r.Key, uuid.New().String()),
 			Disabled:  len(read.Bindings) == 0,
 			RecordKey: r.RecordKey,
@@ -101,11 +85,28 @@ func ResolveReadConfig(
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
-	if err = icdv1.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+	if err := icdv1.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
 		return icdv1.ICD{}, false, err
 	}
 	cfg.Inline = nil
 	return ic, true, nil
+}
+
+// inlineTopic returns the topic of cfg that its inline topic names. It adds that topic
+// when cfg lacks it.
+func inlineTopic(cfg *ReadConfig) *ReadTopic {
+	t := slices.IndexFunc(cfg.Topics, func(topic ReadTopic) bool {
+		return topic.Name == cfg.Inline.Topic
+	})
+	if t < 0 {
+		t = len(cfg.Topics)
+		cfg.Topics = append(cfg.Topics, ReadTopic{
+			Key:     uuid.New().String(),
+			Name:    cfg.Inline.Topic,
+			Records: []ReadRecord{},
+		})
+	}
+	return &cfg.Topics[t]
 }
 
 func toInline(f ReadField, _ int) icd.InlineField {

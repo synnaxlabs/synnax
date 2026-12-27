@@ -9,7 +9,7 @@
 
 import "@/feature/channel/explorer/Explorer.css";
 
-import { channel, type group, status, view } from "@synnaxlabs/client";
+import { channel, type group, impact, status, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -43,6 +43,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import type { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
@@ -172,7 +173,8 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
     calculation == null ? null : { key: calculation },
   );
   const canRename = Access.useUpdateGranted(channel.resourceID(itemKey));
-  const { update: rename } = PChannel.useRename();
+  const plan = Impact.useDialog();
+  const handleError = Status.useErrorHandler();
   const open = Open.use();
   const { term } = View.useSearch();
   if (ch == null) return null;
@@ -180,7 +182,12 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
   const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const handleRename =
     canRename && !ch.builtin
-      ? (name: string) => rename({ key: itemKey, name })
+      ? (name: string) =>
+          handleError(async () => {
+            const change = impact.renameChannel(itemKey, name);
+            const applied = await plan({ change, names: [ch.name] });
+            if (applied == null) Text.revert(List.itemNameID(itemKey), name);
+          }, `Failed to rename ${ch.name}`)
       : undefined;
   const name = (
     <Text.MaybeEditable

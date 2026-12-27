@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,6 +46,17 @@ var _ = Describe("Head", func() {
 		Entry("a small state", sample(2)),
 		Entry("a state over three chunks", sample(4000)),
 		Entry("an empty state", &state.Snapshot{Sequence: 1}),
+		Entry("a state with an old data file", &state.Snapshot{
+			Sequence: 1,
+			Limits:   state.Limits{Segments: 3, Alignments: 2},
+			Channels: []*state.Channel{state.NewChannel(5, state.Segment{
+				ID: 2, Clock: 5, File: 513, DataType: 7, Sealed: true, Length: 24,
+				Pointers: state.NewPointers(state.Pointer{
+					First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0),
+					Offset: 0, Length: 24, Samples: 3,
+				}),
+			})},
+		}),
 	)
 
 	It("Should lay out the header sector, the sections, and both tables", func() {
@@ -61,15 +73,18 @@ var _ = Describe("Head", func() {
 		chunks := binary.LittleEndian.Uint64(b[88:])
 		Expect(chunks).To(Equal(table + 9*24))
 		Expect(uint64(len(b))).To(Equal(chunks + 4))
-		Expect(b[100:508]).To(Equal(make([]byte, 408)))
-		Expect(b[512:4096]).To(Equal(make([]byte, 3584)))
+		Expect(b[100 : 100+9*24]).To(Equal(b[table:chunks]))
+		Expect(b[100+9*24 : 508]).To(Equal(make([]byte, 408-9*24)))
+		Expect(b[512 : 512+len(b)-int(chunks)]).To(Equal(b[chunks:]))
+		Expect(b[512+len(b)-int(chunks) : 4096]).
+			To(Equal(make([]byte, 3584-(len(b)-int(chunks)))))
 		Expect(binary.LittleEndian.Uint32(b[508:])).
 			To(Equal(place.Head(db, generation, 0, 1).Sum(b[:508])))
 		Expect(binary.LittleEndian.Uint32(b[96:])).
 			To(Equal(place.Head(db, generation, chunks, 1).Sum(b[chunks:])))
 		Expect(binary.LittleEndian.Uint32(b[chunks:])).
 			To(Equal(place.Head(db, generation, 4096, 1).Sum(b[4096:chunks])))
-		sizes := []uint32{48, 1, 24, 20, 32, 36, 96, 4, 4}
+		sizes := []uint32{48, 1, 24, 32, 32, 36, 96, 4, 4}
 		counts := []uint64{0, 0, 0, 3, 5, 5, 0, 2, 2}
 		for kind := 1; kind <= 9; kind++ {
 			e := b[table+uint64(kind-1)*24:]
@@ -85,7 +100,8 @@ var _ = Describe("Head", func() {
 	It("Should write each record with the fields of the format in order", func() {
 		b := MustSucceed(encode(db, generation, sample(2)))
 		chans, _ := section(b, 4)
-		Expect(b[chans+20 : chans+40]).To(Equal(le32(6, 2, 0, 0xFFFFFFFF, 0xFFFFFFFF)))
+		Expect(b[chans+32 : chans+64]).
+			To(Equal(le32(6, 2, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0, 0, 0)))
 		segs, _ := section(b, 5)
 		want := binary.LittleEndian.AppendUint64(nil, 12)
 		want = append(want, le32(5, 80, 0xABCD, 1)...)
@@ -103,6 +119,33 @@ var _ = Describe("Head", func() {
 		Expect(b[clocks : clocks+8]).To(Equal(le32(5, 7)))
 		intents, _ := section(b, 9)
 		Expect(b[intents : intents+8]).To(Equal(le32(2, 6)))
+	})
+
+	It("Should write the check flag of a segment beside its sealed flag", func() {
+		ptr := state.Pointer{
+			First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0), Length: 24,
+			Samples: 3,
+		}
+		s := &state.Snapshot{
+			Sequence: 1,
+			Limits:   state.Limits{Segments: 9, Alignments: 9},
+			Channels: []*state.Channel{state.NewChannel(5,
+				state.Segment{
+					ID: 2, Clock: 5, DataType: 7, Sealed: true, Checked: true,
+					Length: 24, Pointers: state.NewPointers(ptr),
+				},
+				state.Segment{
+					ID: 3, Clock: 5, DataType: 7, Sealed: true, Length: 24,
+					Pointers: state.NewPointers(ptr),
+				},
+			)},
+		}
+		b := MustSucceed(encode(db, generation, s))
+		segs, _ := section(b, 5)
+		Expect(b[segs+27]).To(Equal(uint8(0b11)))
+		Expect(b[segs+32+27]).To(Equal(uint8(0b01)))
+		_, got := MustSucceed2(decode(b))
+		Expect(*got.Channels[0]).To(Equal(*s.Channels[0]))
 	})
 
 	It("Should encode the segments and pointers of a snapshot to fixed bytes", func() {
@@ -126,6 +169,38 @@ var _ = Describe("Head", func() {
 		Expect(hex.EncodeToString(b[segs : segs+32*n])).To(Equal(segments))
 		ptrs, m := section(b, 6)
 		Expect(hex.EncodeToString(b[ptrs : ptrs+36*m])).To(Equal(pointers))
+	})
+
+	It("Should keep the Kept mark of a segment record in flag bit 2", func() {
+		seg := func(id uint64, kept bool) state.Segment {
+			return state.Segment{
+				ID: id, Clock: 5, Version: 1, DataType: 7, Sealed: true, Kept: kept,
+				Length: 8,
+				Pointers: state.NewPointers(state.Pointer{
+					First:     telem.TimeStamp(id),
+					Last:      telem.TimeStamp(id),
+					Alignment: telem.NewAlignment(uint32(id), 0),
+					Length:    8,
+					Samples:   1,
+				}),
+			}
+		}
+		b := MustSucceed(encode(db, generation, &state.Snapshot{
+			Sequence: 77,
+			Limits:   state.Limits{Segments: 64, Alignments: 1 << 20, Parts: 3},
+			Channels: []*state.Channel{
+				state.NewChannel(5, seg(2, true), seg(3, false)),
+			},
+		}))
+		segs, _ := section(b, 5)
+		Expect(b[segs+27]).To(Equal(byte(5)))
+		Expect(b[segs+32+27]).To(Equal(byte(1)))
+		_, got := MustSucceed2(decode(b))
+		var kept []bool
+		for s := range got.Channels[0].All() {
+			kept = append(kept, s.Kept)
+		}
+		Expect(kept).To(Equal([]bool{true, false}))
 	})
 
 	It("Should encode one state to the same bytes every time", func() {
@@ -254,6 +329,32 @@ var _ = Describe("Head checks", func() {
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("1 segment and 0 pointer records, but the "+
 				"channels name 0 and 0")),
+		))
+	})
+
+	// kill returns a kill record of key with flags, segment, and generation.
+	kill := func(key, flags uint32, segment, generation uint64) []byte {
+		return binary.LittleEndian.AppendUint64(
+			binary.LittleEndian.AppendUint64(le32(key, flags), segment),
+			generation,
+		)
+	}
+
+	It("Should read the kills of a head", func() {
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{Sequence: 1}))
+		b := withRecord(withRecord(empty, 3, kill(5, 0, 7, 2)), 3, kill(6, 1, 0, 3))
+		_, s := MustSucceed2(decode(b))
+		Expect(s.Kills).To(Equal([]state.Kill{
+			{Key: 5, Segment: 7, Generation: 2},
+			{Key: 6, All: true, Generation: 3},
+		}))
+	})
+
+	It("Should refuse a kill with a flag that the format does not define", func() {
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{Sequence: 1}))
+		Expect(decode(withRecord(empty, 3, kill(5, 2, 7, 2)))).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("kill 0 has unknown flags 0x2")),
 		))
 	})
 

@@ -28,7 +28,11 @@ You need:
 
 ## Install the client
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -87,7 +91,11 @@ dependencies that only that operating system needs, and the install fails.
 
 ## Connect to the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -106,7 +114,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -132,7 +140,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -148,26 +156,23 @@ For TLS, API keys, and other options, see
 
 <Divider.Divider x />
 
-## Create two channels
+## Create a channel
 
-The samples go in a data channel, and their timestamps go in an index channel. For more
-about channels, see [Create channels](/reference/channels/create).
+The samples and their timestamps go in a data channel. For more about channels, see
+[Create channels](/reference/channels/create).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
-time = client.channels.create(
-    name="tank_time",
-    data_type=sy.DataType.TIMESTAMP,
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
 pressure = client.channels.create(
     name="tank_pressure",
     data_type=sy.DataType.FLOAT32,
-    index=time.key,
     retrieve_if_name_exists=True,
 )
 ```
@@ -177,12 +182,8 @@ pressure = client.channels.create(
   <Fragment slot="typescript">
 
 ```typescript
-const time = await client.channels.create(
-  { name: "tank_time", dataType: DataType.TIMESTAMP, isIndex: true },
-  { retrieveIfNameExists: true },
-);
 const pressure = await client.channels.create(
-  { name: "tank_pressure", dataType: DataType.FLOAT32, index: time.key },
+  { name: "tank_pressure", dataType: DataType.FLOAT32 },
   { retrieveIfNameExists: true },
 );
 ```
@@ -197,7 +198,11 @@ const pressure = await client.channels.create(
 
 Write one sample every 100 milliseconds, starting now:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -206,9 +211,7 @@ start = sy.Timestamp.now()
 client.write(
     start,
     {
-        "tank_time": [
-            start + sy.TimeSpan.MILLISECOND * 100 * i for i in range(5)
-        ],
+        "time": [start + sy.TimeSpan.MILLISECOND * 100 * i for i in range(5)],
         "tank_pressure": [20.0, 20.5, 21.0, 21.5, 22.0],
     },
 )
@@ -222,7 +225,7 @@ client.write(
 const start = TimeStamp.now();
 const step = TimeSpan.milliseconds(100);
 await client.write(start, {
-  tank_time: [0, 1, 2, 3, 4].map((i) => start.add(step.mult(i))),
+  time: [0, 1, 2, 3, 4].map((i) => start.add(step.mult(i))),
   tank_pressure: [20.0, 20.5, 21.0, 21.5, 22.0],
 });
 ```
@@ -235,7 +238,11 @@ await client.write(start, {
 
 ## Read the samples back
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -269,7 +276,11 @@ await client.close();
 
 ## Run the script
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 

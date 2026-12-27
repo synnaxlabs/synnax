@@ -9,10 +9,11 @@
 
 import synnax as sy
 from console.task.mqtt import MQTTEdge
+from framework.utils import create_channel
 from synnax import mqtt
 from tests.console.task.mqtt_case import MQTTCase
 from tests.driver.mqtt_task import create_plain_entry, run_reader, write_until
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import delete_channels
 
 # An edge node of its own, so it does not collide with the one the simulator runs.
 GROUP = "ConsolePlant"
@@ -32,10 +33,9 @@ class MQTTEdgeTask(MQTTCase):
 
     def setup(self) -> None:
         super().setup()
-        self.index = create_index(self.client, f"{CHANNEL}_time").key
         self.channel = create_channel(
-            self.client, name=CHANNEL, data_type=sy.DataType.FLOAT64, index=self.index
-        )
+            self.client, name=CHANNEL, data_type=sy.DataType.FLOAT64
+        ).key
 
     def teardown(self) -> None:
         # The Core refuses to delete a channel that a task uses, so the task goes first.
@@ -43,7 +43,7 @@ class MQTTEdgeTask(MQTTCase):
             super().teardown()
         finally:
             with self._try_to("delete the tag channel"):
-                delete_channels(self.client, [self.channel, self.index])
+                delete_channels(self.client, [self.channel])
 
     def run(self) -> None:
         page = self.test_create_task()

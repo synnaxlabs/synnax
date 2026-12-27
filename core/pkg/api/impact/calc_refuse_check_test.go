@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -28,7 +27,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,9 +42,7 @@ var _ = Describe(
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			layer = MustOpenContext(svclayer.Open(ctx, node))
+			layer, db = openLayer(ctx)
 			svc, binder := openRoutes(db, layer)
 			apply = svc.ApplyHandler(binder)
 		})
@@ -166,7 +162,10 @@ var _ = Describe(
 				ctx,
 				"return "+x.Name+" * 2",
 				calculation.Operation{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Reset: &reset, Duration: telem.Second},
+					Window: calculation.Window{
+						Reset:    &reset,
+						Duration: new(telem.Second),
+					},
 				}},
 			)
 			return fixture{hidden: r, out: out, c: c, u: grant(ctx, x, out, c)}

@@ -51,6 +51,9 @@ inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR
 /// @brief the unit did not answer: the connection failed, timed out, or lost sync, or
 /// the unit is demoted. The next request after a lost connection reconnects.
 inline const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
+/// @brief the unit answered that it cannot do the request, such as for an output that
+/// failed. Its other addresses can still work.
+inline const x::errors::Error REFUSED = TEMPORARY_ERROR.sub("refused");
 /// @brief the device was interrupted, so its requests fail at once.
 inline const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub(
     "modbus"
@@ -65,6 +68,10 @@ const x::telem::TimeSpan PROBE_WAIT = x::telem::SECOND * 10;
 /// @brief the time that each attempt of a request may hold the turn past its timeouts,
 /// for the gaps between the bytes of a reply.
 const x::telem::TimeSpan ATTEMPT_SLACK = x::telem::SECOND;
+/// @brief the longest time from the call of a write to the send of its request. A later
+/// attempt sends nothing, so that a command that waited for its turn, a connect, or a
+/// retry never moves hardware long after it came.
+const x::telem::TimeSpan MAX_WRITE_DELAY = x::telem::SECOND * 3;
 /// @brief the longest that a wait for a connect or a reply goes before it checks
 /// whether its device was interrupted.
 const x::telem::TimeSpan WAIT_STEP = x::telem::MILLISECOND * 100;
@@ -73,8 +80,8 @@ const x::telem::TimeSpan BYTE_TIMEOUT = x::telem::MILLISECOND * 500;
 
 /// @brief classifies a libmodbus or system error number.
 /// @param errnum the value of errno after a failed libmodbus call.
-/// @returns CRITICAL_ERROR, TEMPORARY_ERROR, or UNREACHABLE, carrying the message from
-/// modbus_strerror.
+/// @returns CRITICAL_ERROR, TEMPORARY_ERROR, REFUSED, or UNREACHABLE, carrying the
+/// message from modbus_strerror.
 inline x::errors::Error classify(const int errnum) {
     const std::string message = modbus_strerror(errnum);
     switch (errnum) {
@@ -89,9 +96,10 @@ inline x::errors::Error classify(const int errnum) {
             return {CRITICAL_ERROR, message};
         case EMBXSFAIL:
         case EMBXACK:
-        case EMBXSBUSY:
         case EMBXNACK:
         case EMBXMEMPAR:
+            return {REFUSED, message};
+        case EMBXSBUSY:
         case EMBXGPATH:
         case EMBXGTAR:
         case EMBBADCRC:
@@ -282,6 +290,10 @@ int connect_tcp(
     const std::atomic<bool> &interrupted
 );
 
+/// @brief closes the socket of a TCP context and discards the bytes that the server did
+/// not acknowledge, so that a request without a reply never arrives later.
+void abort_tcp(modbus_t *ctx);
+
 /// @brief how a device plans and paces its requests.
 struct RequestConfig {
     /// @brief the most registers one read covers.
@@ -349,6 +361,11 @@ struct Request {
     std::vector<std::uint8_t> head;
     /// @brief the length of the reply, its function code included.
     std::size_t reply_size = 0;
+
+    /// @returns whether the request changes the unit.
+    [[nodiscard]] bool writes() const {
+        return this->pdu[0] > MODBUS_FC_READ_INPUT_REGISTERS;
+    }
 
     /// @brief reads nb coils or discrete inputs with function code 01 or 02, or nb
     /// registers with 03 or 04. The data of the reply holds 8 bits in each byte, or
@@ -444,6 +461,8 @@ public:
 private:
     /// @brief the state of one unit behind the endpoint.
     struct Unit {
+        /// @brief the live devices that address the unit.
+        std::size_t devices = 0;
         /// @brief the timed-out attempts since the unit last answered.
         std::size_t timeouts = 0;
         /// @brief requests to the unit fail at once until this time.
@@ -729,11 +748,18 @@ private:
         std::vector<std::uint8_t> data;
     };
 
-    /// @brief sends one attempt of a request. Each wait in it checks interrupted every
-    /// WAIT_STEP.
+    /// @returns when the last attempt of a request that starts now may send it.
+    static Clock::time_point last_send(const bool write) {
+        return write ? Clock::now() + MAX_WRITE_DELAY.chrono()
+                     : Clock::time_point::max();
+    }
+
+    /// @brief sends one attempt of a request, or nothing once latest passes. Each wait
+    /// in it checks interrupted every WAIT_STEP.
     Attempt attempt(
         const ConnectionConfig &cfg,
         const Request &request,
+        const Clock::time_point latest,
         const std::atomic<bool> &interrupted
     ) {
         if (this->connected && this->transport == Transport::RTU &&
@@ -753,12 +779,21 @@ private:
             modbus_flush(this->ctx);
             this->stale = false;
         }
+        if (Clock::now() > latest) return {ETIMEDOUT};
         if (modbus_set_slave(this->ctx, cfg.unit_id) == -1) return {errno};
         Attempt result{.sent = true};
         this->sent = Clock::now();
         result.errnum = this->exchange(cfg, request, interrupted, result.data);
-        if (result.errnum == ETIMEDOUT || result.errnum == EMBBADCRC ||
-            result.errnum == EINTR) {
+        if (this->transport == Transport::TCP && request.writes() &&
+            (result.errnum == ETIMEDOUT || result.errnum == EINTR)) {
+            // While a link is silent, the system keeps the request, and delivers it
+            // when the link returns, however late.
+            abort_tcp(this->ctx);
+            this->connected = false;
+        } else if (
+            result.errnum == ETIMEDOUT || result.errnum == EMBBADCRC ||
+            result.errnum == EINTR
+        ) {
             this->stale = true;
             // An RTU unit answers within the timeout or not at all, so only an
             // interrupted RTU request can still get its reply.
@@ -809,12 +844,16 @@ private:
     }
 
     /// @brief records a timed-out attempt and demotes the unit after DEMOTE_AFTER in a
-    /// row.
+    /// row. A demotion protects the other units that live devices address, so a unit
+    /// that is alone on the connection is never demoted.
     /// @returns true if the unit is now demoted.
     bool timed_out(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
         auto &unit = this->units[unit_id];
-        if (++unit.timeouts < DEMOTE_AFTER) return false;
+        const auto used = std::ranges::count_if(this->units, [](const auto &entry) {
+            return entry.second.devices > 0;
+        });
+        if (++unit.timeouts < DEMOTE_AFTER || used < 2) return false;
         unit.timeouts = 0;
         unit.demoted_until = Clock::now() + this->demotion.chrono();
         return true;
@@ -829,10 +868,12 @@ private:
     }
 
     /// @brief runs a request for a unit while holding the turn.
+    /// @param latest when the last attempt may send the request.
     /// @returns the bytes of the reply after its head, and the error of the request.
     std::pair<std::vector<std::uint8_t>, x::errors::Error> send(
         const ConnectionConfig &cfg,
         const x::telem::TimeSpan delay,
+        const Clock::time_point latest,
         const std::atomic<bool> &interrupted,
         const Request &request
     ) {
@@ -847,10 +888,13 @@ private:
         }
         if (auto err = this->demoted(cfg.unit_id)) return {{}, err};
         const auto gap = std::max(delay, this->frame_gap);
+        x::errors::Error err;
         for (std::size_t i = 0;; i++) {
             if (!pause(this->last_request + gap.chrono(), interrupted))
                 return {{}, INTERRUPTED};
-            auto result = this->attempt(cfg, request, interrupted);
+            // Another connect would only hold the connection.
+            if (Clock::now() > latest) return {{}, err ? err : classify(ETIMEDOUT)};
+            auto result = this->attempt(cfg, request, latest, interrupted);
             this->last_request = Clock::now();
             this->record(cfg.unit_id, i > 0, result);
             if (result.errnum == 0) return {std::move(result.data), x::errors::NIL};
@@ -858,7 +902,7 @@ private:
             if (result.sent && result.errnum == ETIMEDOUT &&
                 this->timed_out(cfg.unit_id))
                 return {{}, this->demoted(cfg.unit_id)};
-            auto err = classify(result.errnum);
+            err = classify(result.errnum);
             if (!err.matches(TEMPORARY_ERROR) || i >= cfg.retries) return {{}, err};
         }
     }
@@ -896,13 +940,15 @@ public:
     /// retries at once, up to cfg.retries times. After a timeout or a bad CRC, the next
     /// attempt first discards any late bytes. On TCP, that attempt first waits for the
     /// late reply, up to one more timeout, and holds the connection while it waits. A
-    /// reply later than that loses sync. Any other lost connection closes the socket or
-    /// port. A unit with DEMOTE_AFTER timed-out attempts in a row is demoted. A serial
+    /// reply later than that loses sync. A write that times out on TCP, and any other
+    /// lost connection, closes the socket or port. A unit with DEMOTE_AFTER timed-out
+    /// attempts in a row is demoted when the connection serves another unit. A serial
     /// port whose link moved to another file reopens first.
     /// @param cfg the unit, timeout, and retries of the request.
     /// @param delay the wait after the previous request on the connection. A serial
     /// connection waits at least its frame gap.
-    /// @param write whether the request goes before waiting reads.
+    /// @param write whether the request goes before waiting reads, and is sent within
+    /// MAX_WRITE_DELAY or not at all.
     /// @param request the request to send.
     /// @param wait how long to wait for the turn. If empty, waits while each request
     /// that holds the turn stays within the time that its timeout and retries allow.
@@ -921,9 +967,10 @@ public:
         const std::optional<x::telem::TimeSpan> &wait,
         const std::atomic<bool> &interrupted
     ) {
+        const auto latest = last_send(write);
         Turn turn(*this, write, this->turn_limit(cfg, delay), wait, interrupted);
         if (turn.err) return {{}, turn.err};
-        return this->send(cfg, delay, interrupted, request);
+        return this->send(cfg, delay, latest, interrupted, request);
     }
 
     /// @brief runs several requests for a unit in one turn, so that no other request on
@@ -942,10 +989,11 @@ public:
         const std::optional<x::telem::TimeSpan> &wait,
         const std::atomic<bool> &interrupted
     ) {
+        const auto latest = last_send(write);
         Turn turn(*this, write, this->turn_limit(cfg, delay), wait, interrupted);
         if (turn.err) return turn.err;
         return run([&](const Request &request) {
-            return this->send(cfg, delay, interrupted, request);
+            return this->send(cfg, delay, latest, interrupted, request);
         });
     }
 
@@ -955,6 +1003,18 @@ public:
         // A waiter that read the flag before the store holds mu until it waits.
         { std::lock_guard lock(this->mu); }
         this->released.notify_all();
+    }
+
+    /// @brief counts a live device that addresses the unit, until release.
+    void hold(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices++;
+    }
+
+    /// @brief ends one hold of the unit.
+    void release(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices--;
     }
 
     /// @returns when the unit last answered a request, an exception included.
@@ -1002,13 +1062,21 @@ class Device {
     }
 
 public:
-    /// @brief creates a device that sends its requests on a shared connection.
+    /// @brief creates a device that sends its requests on a shared connection, and
+    /// counts as a user of its unit until it is destroyed.
     Device(
         std::shared_ptr<Connection> conn,
         ConnectionConfig cfg,
         RequestConfig requests
     ):
-        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {}
+        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {
+        this->conn->hold(this->cfg.unit_id);
+    }
+
+    ~Device() { this->conn->release(this->cfg.unit_id); }
+
+    Device(const Device &) = delete;
+    Device &operator=(const Device &) = delete;
 
     /// @brief reads from the bit-address space of the device.
     /// @param type the table to read from.

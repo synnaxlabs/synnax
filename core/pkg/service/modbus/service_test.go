@@ -10,6 +10,7 @@
 package modbus_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"maps"
 	"uuid"
@@ -19,11 +20,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -33,6 +37,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -56,7 +61,11 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
-func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
+func openRack(
+	ctx context.Context,
+	db *gorp.DB,
+	statusSvc *status.Service,
+) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -82,7 +91,7 @@ func createServer(
 	srv := server.Server{
 		Key:  key,
 		Rack: rk,
-		Name: "Pump PLC",
+		Name: uuid.New().String(),
 		Connection: server.Connection{Variant: server.TCPConnection{
 			Timeout: telem.Second,
 			Address: net.Address{Host: "localhost"},
@@ -557,7 +566,7 @@ var _ = Describe("Service", func() {
 				ch := MustSucceed(
 					channeltestutil.CreateVirtual(ctx, stored.DB, channelSvc, 1),
 				)[0]
-				servers := MustSucceed(server.OpenService(ctx, server.ServiceConfig{
+				servers := MustSucceed(server.OpenService(ctx, hardware.Config{
 					DB:     stored.DB,
 					Status: statusSvc,
 				}))
@@ -710,4 +719,154 @@ var _ = Describe("Service", func() {
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
+
+	Describe("Points", func() {
+		var (
+			channels svcchannel.Keys
+			srv      server.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			srv = createServer(ctx, db, svc.Servers, uuid.UUID{}, racks.EmbeddedKey)
+		})
+
+		DescribeTable("Should return the address that a task reads or writes a "+
+			"channel at",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				address string,
+			) {
+				ch["address"] = 5
+				enabled := maps.Clone(ch)
+				enabled["key"], enabled["channel"] = "a", channels[0]
+				disabled := maps.Clone(ch)
+				disabled["key"], disabled["channel"] = "b", channels[1]
+				disabled["disabled"] = true
+				ch["key"] = "c"
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device":   srv,
+					"channels": []any{enabled, disabled, ch},
+				}))
+				id := server.ResourceID(srv)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: address},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  address,
+						Disabled: true,
+					},
+					{Device: id, Address: address},
+				}))
+			},
+			Entry(
+				"coil read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"discrete input read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "discrete_input"},
+				"Discrete input 5",
+			),
+			Entry(
+				"holding register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"input register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register"},
+				"Input register 5",
+			),
+			Entry(
+				"holding register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_string", "length": 4},
+				"Holding register 5",
+			),
+			Entry(
+				"input register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_string", "length": 4},
+				"Input register 5",
+			),
+			Entry(
+				"holding register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+			Entry(
+				"input register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_bit", "bit": 3},
+				"Input register 5, bit 3",
+			),
+			Entry(
+				"coil write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"holding register write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"holding register bit write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+		)
+	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		svc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		return bustestutil.Devices{
+			Services: bustestutil.Services{
+				DB:     db,
+				Status: statusSvc,
+				Rack:   openRack(ctx, db, statusSvc),
+			},
+			Stores: []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				srv := modbustestutil.NewServer(rack)
+				srv.Key = key
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := server.NewSetAction(server.SetPayload(set))
+				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"connection", "address", "host"}, Value: "10.0.0.6"},
+)

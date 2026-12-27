@@ -8,11 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import base64
-import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_ssm_powershell.sh"
 
@@ -68,15 +67,14 @@ def run(
     powershell.write_text(POWERSHELL)
     result = subprocess.run(
         [str(SCRIPT), str(powershell), *variables],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "STATUSES": str(statuses_file),
-            "INSTANCE": "i-123",
-            "COMMENT": "Back up the Core",
-            "TIMEOUT": str(timeout),
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            STATUSES=str(statuses_file),
+            INSTANCE="i-123",
+            COMMENT="Back up the Core",
+            TIMEOUT=str(timeout),
+        ),
         capture_output=True,
         text=True,
     )

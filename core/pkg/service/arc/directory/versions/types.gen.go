@@ -11,10 +11,10 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v1"
 
 // Key is a unique identifier for a directory of Arcs.
-type Key = v0.Key
+type Key = v1.Key
 
 // Directory holds Arcs and other directories below the Arcs root.
-type Directory = v0.Directory
+type Directory = v1.Directory

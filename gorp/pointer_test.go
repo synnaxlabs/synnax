@@ -366,7 +366,7 @@ var _ = Describe("Pointer entries", func() {
 				Expect(
 					rack.Get(ctx, nil, 1),
 				).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			}
 			update := db.OpenTx()
 			Expect(devices.NewUpdate().

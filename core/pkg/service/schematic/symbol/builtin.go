@@ -33,8 +33,8 @@ func static(name string) Builtin {
 	return Builtin{Name: name, States: []State{}, Commands: []Command{}}
 }
 
-// BuiltinActive returns the on/off state shared by symbols and lines.
-func BuiltinActive(enum enumeration.Key) State {
+// active returns the on/off state of a built-in.
+func active(enum enumeration.Key) State {
 	return enumerated(BaseState{Key: activeState, Name: "State"}, enum)
 }
 
@@ -51,11 +51,10 @@ func enumerated(base BaseState, enum enumeration.Key) State {
 }
 
 func command(key, name string, value float64) Command {
-	state := activeState
 	return Command{
 		Key:   key,
 		Name:  name,
-		State: &state,
+		State: new(activeState),
 		Value: CommandValue{Variant: FixedCommandValue{Value: value}},
 	}
 }
@@ -65,7 +64,7 @@ func command(key, name string, value float64) Command {
 func indicator(name string, enum enumeration.Key) Builtin {
 	return Builtin{
 		Name:     name,
-		States:   []State{BuiltinActive(enum)},
+		States:   []State{active(enum)},
 		Commands: []Command{},
 	}
 }
@@ -92,7 +91,7 @@ func reading(name string) Builtin {
 func toggle(name string, f family) Builtin {
 	return Builtin{
 		Name:   name,
-		States: []State{BuiltinActive(f.enumeration)},
+		States: []State{active(f.enumeration)},
 		Commands: []Command{
 			command(deactivate, f.deactivate, 0),
 			command(activate, f.activate, 1),
@@ -254,6 +253,59 @@ func Outlines() []string {
 	return []string{"outline_box", "outline_can", "outline_cabinet"}
 }
 
+// statics holds the names of the symbols with no states.
+var statics = []string{
+	"bell_nozzle", "bellows", "blind_flange", "cap", "drain", "filter", "flange",
+	"flow_straightener", "heater_element", "instrument_tap", "iso_cap", "iso_filter",
+	"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
+	"spray_nozzle", "thermowell", "union",
+	"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
+	"heat_exchanger_general", "heat_exchanger_m", "heat_exchanger_straight_tube",
+	"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
+	"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
+	"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
+	"heat_exchanger_ambient_vaporizer", "immersion_coil",
+	"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
+	"flame_arrestor_explosion", "flame_arrestor_fire_res",
+	"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
+	"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
+	"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
+	"mass_flow_controller", "cross_junction",
+	"t_junction", "olet_tee", "block_tee",
+	"injector", "composite_bottle", "steel_bottle", "vent_stack",
+	"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
+	"utility_source", "transformer", "bus", "ground",
+}
+
+// pumps holds the names of the symbols with the states of a pump and a rate.
+var pumps = []string{
+	"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
+	"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
+	"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
+	"turbo_compressor",
+}
+
+// machines holds the names of the symbols, other than the pumps, with the states of a
+// pump and no rate.
+var machines = []string{
+	"agitator", "cross_beam_agitator",
+	"flat_blade_agitator", "helical_agitator", "paddle_agitator",
+	"propeller_agitator", "rotary_mixer", "anchor_agitator",
+	"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",
+	"turbopump", "axial_fan",
+	"electric_machine", "dynamometer", "chiller", "temperature_bath",
+	"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
+	"cold_head", "heat_exchanger_air_cooled",
+}
+
+// switched holds the names of the symbols with the states of a switch and commands.
+var switched = []string{
+	"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
+	"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
+	"temperature_stage", "heat_switch", "dilution_unit", "contactor",
+	"circuit_breaker", "circuit_breaker_drawout", "iso_thruster",
+}
+
 // Builtins returns the symbols that the Core ships, by name, with their states and
 // commands. Pluto holds their drawings.
 func Builtins() []Builtin {
@@ -264,39 +316,13 @@ func Builtins() []Builtin {
 		switches          = family{enumeration.SwitchKey, "Turn off", "Turn on"}
 		out               []Builtin
 	)
-	for _, name := range []string{
-		"bell_nozzle", "bellows", "blind_flange", "cap", "drain", "filter", "flange",
-		"flow_straightener", "heater_element", "instrument_tap", "iso_cap", "iso_filter",
-		"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
-		"spray_nozzle", "thermowell", "union",
-		"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
-		"heat_exchanger_general", "heat_exchanger_m", "heat_exchanger_straight_tube",
-		"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
-		"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
-		"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
-		"heat_exchanger_ambient_vaporizer", "immersion_coil",
-		"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
-		"flame_arrestor_explosion", "flame_arrestor_fire_res",
-		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
-		"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
-		"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
-		"mass_flow_controller", "cross_junction",
-		"t_junction", "olet_tee", "block_tee",
-		"injector", "composite_bottle", "steel_bottle", "vent_stack",
-		"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
-		"utility_source", "transformer", "bus", "ground",
-	} {
+	for _, name := range statics {
 		out = append(out, static(name))
 	}
 	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
-	for _, name := range []string{
-		"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
-		"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
-		"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
-		"turbo_compressor",
-	} {
+	for _, name := range pumps {
 		b := toggle(name, pump)
 		b.States = append(b.States, BuiltinNumber("rate", "Rate"))
 		out = append(out, b)
@@ -313,22 +339,8 @@ func Builtins() []Builtin {
 		{normallyOpenValve, []string{
 			"normally_open_solenoid_valve", "iso_normally_open_solenoid_valve",
 		}},
-		{pump, append([]string{
-			"agitator", "cross_beam_agitator",
-			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
-			"propeller_agitator", "rotary_mixer", "anchor_agitator",
-			"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",
-			"turbopump", "axial_fan",
-			"electric_machine", "dynamometer", "chiller", "temperature_bath",
-			"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
-			"cold_head", "heat_exchanger_air_cooled",
-		}, isoMachines...)},
-		{switches, []string{
-			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
-			"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
-			"temperature_stage", "heat_switch", "dilution_unit", "contactor",
-			"circuit_breaker", "circuit_breaker_drawout", "iso_thruster",
-		}},
+		{pump, slices.Concat(machines, isoMachines)},
+		{switches, switched},
 	} {
 		for _, name := range group.names {
 			out = append(out, toggle(name, group.family))

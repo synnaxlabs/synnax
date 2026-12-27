@@ -11,8 +11,8 @@ package calculation
 
 import (
 	"context"
+	"slices"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -68,23 +68,42 @@ func (s *Service) ReadText(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
-) (string, bool, error) {
+) (resolver.Text, bool, error) {
 	c, err := s.read(ctx, snap, key)
 	if errors.Is(err, query.ErrNotFound) {
-		return "", false, nil
+		return resolver.Text{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return resolver.Text{}, false, err
 	}
-	return c.Expression, true, nil
+	output, err := s.output(ctx, snap, c)
+	if err != nil {
+		return resolver.Text{}, false, err
+	}
+	return resolver.Text{
+		Source:  c.Expression,
+		Project: output.Project,
+		Output:  c.Output,
+	}, true, nil
+}
+
+// KeptChannels returns the keys of the channels that the calculation with key reads, as
+// snap holds them. It returns query.ErrNotFound when snap holds no calculation with
+// key.
+func (s *Service) KeptChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]channel.Key, error) {
+	c, err := s.read(ctx, snap, key)
+	return c.Reads, err
 }
 
 // AnalyzeText analyzes src, an expression of the calculation with key, through the
 // analyzer that a compile of the calculation runs, against channels that snap holds,
 // and records each lookup in lookups. It returns the scope at a line of src, counted
 // from 1, and a column in runes, counted from 0, and whether src parses. For src that
-// does not parse, each position gets a root that holds only the channels, and reads a
-// bare name as resolver.BareGuard does with the reads of the calculation. A src that
+// does not parse, each position gets a root that holds only the channels. A src that
 // does not compile is not an error. AnalyzeText returns query.ErrNotFound when snap
 // holds no calculation with key.
 func (s *Service) AnalyzeText(
@@ -98,15 +117,16 @@ func (s *Service) AnalyzeText(
 	if err != nil {
 		return nil, false, err
 	}
-	var output channel.Channel
-	if err = s.channels.NewRetrieve().
-		Where(channel.MatchKeys(c.Output)).
-		Entry(&output).
-		Exec(ctx, snap); err != nil {
+	output, err := s.output(ctx, snap, c)
+	if err != nil {
 		return nil, false, err
 	}
-	symbols := resolver.NewChecked(s.channels, snap, lookups)
-	result, err := s.newAnalyzer(snap, symbols, lookups).AnalyzeExpression(
+	symbols := resolver.NewChecked(s.channels, snap, output.Project, lookups)
+	result, err := s.newAnalyzer(
+		snap,
+		resolver.ForEvery(symbols),
+		lookups,
+	).AnalyzeExpression(
 		ctx,
 		output,
 		src,
@@ -118,23 +138,7 @@ func (s *Service) AnalyzeText(
 		return nil, false, err
 	}
 	if !result.Scoped() {
-		guard, err := resolver.NewBareGuard(
-			ctx,
-			s.channels,
-			snap,
-			lookups,
-			symbols,
-			nil,
-			c.Reads,
-			nil,
-		)
-		if err != nil {
-			return nil, false, err
-		}
-		channels := symbol.NewRoot(guard, nil, symbol.WithParserConfig(parser.Config{
-			AllowDashedNames: resolver.AllowDashedNames(s.channels),
-		}))
-		guard.Bind(channels)
+		channels := symbol.NewRoot(symbols, nil)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
 	return result.ScopeAt, true, nil
@@ -149,8 +153,16 @@ func (w Writer) EditText(ctx context.Context, key Key, edits []text.Edit) error 
 	if err != nil {
 		return err
 	}
+	reads, primary := slices.Clone(c.Reads), c.Primary
 	c.Expression = text.Rewrite(c.Expression, edits)
-	return w.rewrite(ctx, c)
+	next, err := w.rewrite(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !sameKeys(next.Reads, reads) || !samePrimary(next.Primary, primary) {
+		w.svc.recomputed.Add(w.tx, next.Output)
+	}
+	return nil
 }
 
 // read returns the calculation with key as snap holds it.

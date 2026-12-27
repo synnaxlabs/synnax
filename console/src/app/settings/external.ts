@@ -9,5 +9,7 @@
 
 export * from "@/app/settings/Button";
 export * from "@/app/settings/commands";
+export { NOTIFICATIONS } from "@/app/settings/CoreNotification";
+export * from "@/app/settings/MenuItems";
 export * from "@/app/settings/Splash";
 export * from "@/app/settings/tab";

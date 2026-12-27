@@ -13,6 +13,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { channel } from "@/channel";
 import { labjack } from "@/labjack";
 import { ni } from "@/ni";
+import { query } from "@/query";
 import {
   createTestClient,
   expectUsesFetchOnlyOnMatch,
@@ -40,36 +41,13 @@ const createSchematic = async (ch: channel.Channel) => {
       {
         key: "value",
         position: { x: 0, y: 0 },
-        config: { variant: "value", channel: ch.key },
+        config: { variant: "readout", channel: ch.key },
       },
     ],
   });
 };
 
 describe("Uses", () => {
-  it("should include each channel that reads an index", async () => {
-    const index = await client.channels.create({
-      name: id.create(),
-      isIndex: true,
-      dataType: "timestamp",
-    });
-    const channels = await client.channels.create(
-      [0, 1].map(() => ({
-        name: id.create(),
-        index: index.key,
-        dataType: "float32" as const,
-      })),
-    );
-    const [result] = await client.channels.retrieve({
-      where: { key: { eq: index.key }, used: { eq: true } },
-      includeUses: true,
-    });
-    const keys = channels.map(({ key }) => String(key)).sort();
-    expect(result.uses).toEqual(
-      keys.map((key) => ({ id: { type: "channel", key }, direction: "read" })),
-    );
-  });
-
   it("should keep only used or only unused channels", async () => {
     const used = await createChannel();
     const unused = await createChannel();
@@ -99,7 +77,9 @@ describe("Uses", () => {
     const sch = await createSchematic(ch);
     await expect
       .poll(() => watch.getCached()?.records[0]?.uses)
-      .toEqual([{ id: { type: "schematic", key: sch.key }, direction: "read" }]);
+      .toEqual([
+        { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
+      ]);
     await client.schematics.delete(sch.key);
     await expect.poll(() => watch.getCached()?.records).toEqual([]);
     const unused = await client.channels.retrieve({
@@ -120,21 +100,32 @@ describe("Uses", () => {
         where: { key: { eq: ch.key }, used: { eq: true } },
         includeUses: true,
       };
-      const list = reader.channels.watch(q);
+      // Only the requests of the watch carry a limit.
+      const list = reader.channels.watch({ ...q, limit: 10 });
       const stop = list.onChange(() => {});
       onTestFinished(stop);
       expect((await list.retrieve()).records).toHaveLength(linked ? 1 : 0);
       const send = spyOnSend(reader);
-      const count = () =>
-        requestsTo(send, "/channel/retrieve").filter(
-          (r) => channel.retrieveRequestZ.parse(r).where?.key?.eq === ch.key,
-        ).length;
-      await list.retrieve();
-      expect(count()).toBe(0);
+      const count = (watched: boolean) =>
+        requestsTo(send, "/channel/retrieve")
+          .map((r) => channel.retrieveRequestZ.parse(r))
+          .filter(
+            ({ where, limit }) =>
+              where?.key?.eq === ch.key && (limit != null) === watched,
+          ).length;
+      // The watch fetches again when any session changes a channel, so poll for a read
+      // that the cache answers.
+      await expect
+        .poll(async () => {
+          const before = count(true);
+          await list.retrieve();
+          return count(true) - before;
+        })
+        .toBe(0);
       for (const n of [1, 2, 3]) {
         if (n === 3) stop();
         expect(await reader.channels.retrieve(q)).toHaveLength(linked ? 1 : 0);
-        expect(count()).toBe(n);
+        expect(count(false)).toBe(n);
       }
     },
   );
@@ -147,7 +138,7 @@ describe("Uses", () => {
       includeUses: true,
     });
     expect(retrieved.uses).toEqual([
-      { id: { type: "schematic", key: sch.key }, direction: "read" },
+      { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
   });
 
@@ -178,7 +169,7 @@ describe("Uses", () => {
       includePath: true,
     });
     expect(retrieved.uses).toEqual([
-      { id: { type: "schematic", key: sch.key }, direction: "read" },
+      { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
     expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
   });
@@ -197,7 +188,9 @@ describe("Uses", () => {
     const sch = await createSchematic(ch);
     await expect
       .poll(async () => (await client.channels.retrieve(request))[0].uses)
-      .toEqual([{ id: { type: "schematic", key: sch.key }, direction: "read" }]);
+      .toEqual([
+        { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
+      ]);
   });
 
   it("should read the uses again after an NI device starts to use the channel", async () => {
@@ -212,7 +205,11 @@ describe("Uses", () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     const cachedUses = () => live.getCached()?.records[0]?.uses;
-    const schematicUse = { id: { type: "schematic", key: sch.key }, direction: "read" };
+    const schematicUse = {
+      id: { type: "schematic", key: sch.key },
+      direction: "read",
+      points: [],
+    };
     expect(cachedUses()).toEqual([schematicUse]);
     const rack = await client.racks.create({ name: `uses-${id.create()}` });
     const dev = await client.ni.devices.create({
@@ -228,7 +225,7 @@ describe("Uses", () => {
     await expect
       .poll(cachedUses)
       .toEqual([
-        { id: { type: "ni_device", key: dev.key }, direction: "write" },
+        { id: { type: "ni_device", key: dev.key }, direction: "write", points: [] },
         schematicUse,
       ]);
   });
@@ -258,9 +255,123 @@ describe("Uses", () => {
       dev.key,
       labjack.device.set({ path: ["ports", "digital_input"], value: { DIO2: ch.key } }),
     );
-    await expect
-      .poll(cachedUses)
-      .toEqual([{ id: { type: "labjack_device", key: dev.key }, direction: "write" }]);
+    await expect.poll(cachedUses).toEqual([
+      {
+        id: { type: "labjack_device", key: dev.key },
+        direction: "write",
+        points: [],
+      },
+    ]);
+  });
+
+  describe("the points of a task", () => {
+    const createTask = async (channels: channel.Channel[]) => {
+      const rack = await client.racks.create({ name: `uses-${id.create()}` });
+      const dev = await client.labjack.devices.create({
+        rack: rack.key,
+        name: `uses-${id.create()}`,
+        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+      });
+      const configOf = (port: string) => ({
+        device: dev.key,
+        channels: channels.map((ch, i) => ({
+          type: "analog",
+          key: `${i}`,
+          channel: ch.key,
+          port: i === 0 ? port : `AIN${100 + i}`,
+        })),
+      });
+      const tsk = await rack.createTask({
+        name: `uses-${id.create()}`,
+        type: "labjack_read",
+        config: configOf("AIN0"),
+      });
+      const use = (address: string) => ({
+        id: { type: "task", key: tsk.key },
+        direction: "write",
+        points: [
+          {
+            device: { type: "labjack_device", key: dev.key },
+            address,
+            disabled: false,
+          },
+        ],
+      });
+      const move = async (port: string): Promise<void> => {
+        await client.tasks.configure({
+          key: tsk.key,
+          name: tsk.name,
+          type: "labjack_read",
+          config: configOf(port),
+        });
+      };
+      return { tsk, use, move };
+    };
+
+    const usesRequest = (ch: channel.Channel) => ({
+      where: { key: { eq: ch.key } },
+      includeUses: true,
+    });
+
+    it("should name the device and the port that a task reads", async () => {
+      const ch = await createChannel();
+      const { use } = await createTask([ch]);
+      const [retrieved] = await client.channels.retrieve(usesRequest(ch));
+      expect(retrieved.uses).toEqual([use("AIN0")]);
+    });
+
+    it("should follow a port change that keeps the channel", async () => {
+      await client.connect();
+      await waitForStreamLive(client.connection);
+      const ch = await createChannel();
+      const { use, move } = await createTask([ch]);
+      const live = client.channels.watch(usesRequest(ch));
+      onTestFinished(live.onChange(() => {}));
+      await live.retrieve();
+      const cachedUses = () => live.getCached()?.records[0]?.uses;
+      expect(cachedUses()).toEqual([use("AIN0")]);
+      await move("AIN5");
+      await expect.poll(cachedUses).toEqual([use("AIN5")]);
+    });
+
+    it("should fetch no uses after a rename of the task", async () => {
+      // The reader connects after the create, whose own news would refetch the uses.
+      const ch = await createChannel();
+      const { tsk, use, move } = await createTask([ch]);
+      const reader = createTestClient();
+      onTestFinished(async () => await reader.close());
+      await reader.connect();
+      await waitForStreamLive(reader.connection);
+      const live = reader.channels.watch(usesRequest(ch));
+      onTestFinished(live.onChange(() => {}));
+      await live.retrieve();
+      const send = spyOnSend(reader);
+      const reads = () =>
+        requestsTo(send, "/channel/retrieve")
+          .map((r) => channel.retrieveRequestZ.parse(r))
+          .filter(({ includeUses }) => includeUses).length;
+      const task = reader.tasks.watch(tsk.key);
+      onTestFinished(task.onChange(() => {}));
+      await task.retrieve();
+      const name = `renamed-${id.create()}`;
+      await client.tasks.rename(tsk.key, name);
+      await expect
+        .poll(() => {
+          const cached = task.getCached();
+          return query.isLive(cached) ? cached.name : undefined;
+        })
+        .toBe(name);
+      expect(reads()).toBe(0);
+      // The port change proves that the reader would have fetched by now.
+      await move("AIN5");
+      await expect
+        .poll(() => live.getCached()?.records[0]?.uses)
+        .toEqual([use("AIN5")]);
+      expect(reads()).toBe(1);
+    });
   });
 
   it(

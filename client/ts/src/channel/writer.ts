@@ -11,12 +11,12 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import type { DataType } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import type { New } from "@/channel/payload";
+import { type New, newZ } from "@/channel/payload";
 import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
+import { project } from "@/project";
 
 const createReqZ = z.object({
-  // A path is never written: the Core computes it from the folders.
-  channels: payloadZ.omit({ path: true }).array(),
+  channels: newZ.array(),
   retrieveIfNameExists: z.boolean(),
 });
 const createResZ = z.object({ channels: payloadZ.array() });
@@ -24,6 +24,7 @@ const createResZ = z.object({ channels: payloadZ.array() });
 const deleteReqZ = z.object({
   keys: keyZ.array().optional(),
   names: nameZ.array().optional(),
+  project: project.keyZ.optional(),
 });
 const deleteResZ = z.object({ keys: keyZ.array().default(() => []) });
 
@@ -54,8 +55,7 @@ export class Writer {
 
   /**
    * Deletes the channels at the keys and the paths of props, which the Core reads.
-   * @returns the key of each channel that the Core deleted, the unused index of each
-   * deleted calculated channel included.
+   * @returns the key of each channel that the Core deleted.
    */
   async delete(props: DeleteProps): Promise<Key[]> {
     const { keys } = await this.client.send(

@@ -47,7 +47,6 @@ var _ = Describe("Broker", func() {
 		return v0.PlainRead{
 			Topic:   "plant/temp",
 			Message: uuid.New(),
-			Index:   1,
 			Channel: 2,
 		}
 	}
@@ -57,7 +56,6 @@ var _ = Describe("Broker", func() {
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}
 	}
@@ -112,6 +110,7 @@ var _ = Describe("Broker", func() {
 				Field:   uuid.New(),
 				Channel: 3,
 			}},
+			{Variant: v0.MessageWrite{Topic: "plant/valve", Channel: 5}},
 			{Variant: v0.SparkplugWrite{
 				Group:    "Plant",
 				EdgeNode: "Line1",
@@ -191,6 +190,14 @@ var _ = Describe("Broker", func() {
 				Channel: 3,
 			}}}
 		}, "topic"),
+		Entry("a whole message write topic with a wildcard", func(b *v0.Broker) {
+			b.Writes = []v0.Write{{Variant: v0.MessageWrite{
+				Topic: "plant/+", Channel: 3,
+			}}}
+		}, "topic"),
+		Entry("a whole message write with no channel", func(b *v0.Broker) {
+			b.Writes = []v0.Write{{Variant: v0.MessageWrite{Topic: "plant/valve"}}}
+		}, "channel"),
 		Entry("a Sparkplug tag with NUL", func(b *v0.Broker) {
 			r := sparkplugRead()
 			r.Tag = "Pressure\x00"
@@ -211,11 +218,6 @@ var _ = Describe("Broker", func() {
 			r.Pointer = "temp"
 			b.Reads = []v0.Read{{Variant: r}}
 		}, "pointer"),
-		Entry("a plain read with no index", func(b *v0.Broker) {
-			r := plainRead()
-			r.Index = 0
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "index"),
 		Entry("a Sparkplug read with no group", func(b *v0.Broker) {
 			r := sparkplugRead()
 			r.Group = ""
@@ -336,7 +338,6 @@ var _ = Describe("msgpack", func() {
 			Topic:   "plant/temp",
 			Message: uuid.New(),
 			Pointer: "/t",
-			Index:   1,
 			Channel: 2,
 		}}),
 		Entry("Sparkplug", v0.Read{Variant: v0.SparkplugRead{
@@ -344,7 +345,6 @@ var _ = Describe("msgpack", func() {
 			EdgeNode: "Line1",
 			Device:   "Pump",
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}}),
 		Entry("no variant", v0.Read{}),
@@ -359,6 +359,10 @@ var _ = Describe("msgpack", func() {
 		Entry("plain", v0.Write{Variant: v0.PlainWrite{
 			Topic:   "plant/valve",
 			Field:   uuid.New(),
+			Channel: 3,
+		}}),
+		Entry("whole message", v0.Write{Variant: v0.MessageWrite{
+			Topic:   "plant/valve",
 			Channel: 3,
 		}}),
 		Entry("Sparkplug", v0.Write{Variant: v0.SparkplugWrite{
@@ -408,6 +412,9 @@ var _ = Describe("msgpack", func() {
 			"group": 1,
 		}),
 		Entry("plain write", &v0.Write{}, map[string]any{"type": "plain", "topic": 1}),
+		Entry("whole message write", &v0.Write{}, map[string]any{
+			"type": "message", "topic": 1,
+		}),
 		Entry("auth type", &v0.Auth{}, map[string]any{"type": []int{1}}),
 		Entry(
 			"Sparkplug mode type",

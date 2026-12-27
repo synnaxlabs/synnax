@@ -14,17 +14,15 @@ import type { xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
 import { Color } from "@/color";
+import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
+import { control as aetherControl } from "@/telem/control/aether";
 import { Input as InputTelem } from "@/vis/input";
-import { Staleness } from "@/vis/staleness";
 import { StringValue } from "@/vis/stringValue";
 
 interface UseReadbackProps {
@@ -37,6 +35,7 @@ interface UseReadbackProps {
 
 interface UseReadbackReturn {
   stale: boolean;
+  received: boolean;
   valueRef: RefCallback<HTMLParagraphElement>;
 }
 
@@ -49,63 +48,52 @@ const useReadback = ({
 }: UseReadbackProps): UseReadbackReturn => {
   const theme = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
-  const { stale } = StringValue.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = StringValue.use({
     aetherKey: `${nodeKey}-readback`,
+    faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
     level: BasePrimitive.READOUT_LEVELS[size],
     color: theme.colors.gray.l10,
     stalenessTimeout,
   });
-  return { stale, valueRef: cell.ref };
+  return { stale, received, valueRef: cell.ref };
 };
 
-export const Symbol = ({
-  nodeKey,
-  position,
-  onConfigChange,
-  selected,
-  config: {
-    label,
-    control,
-    commandChannel,
-    stateChannel,
-    stalenessTimeout,
-    size,
-    inlineSize,
-    fillColor,
-    ...rest
-  },
-}: NodeProps<schematic.InputNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElement => {
+  const {
+    nodeKey,
+    position,
+    config: {
+      label: _label,
+      control: _control,
+      places: _places,
+      commandChannel,
+      stateChannel,
+      stalenessTimeout,
+      size,
+      inlineSize,
+      fillColor,
+      ...rest
+    },
+  } = props;
   const resolve = Color.useResolve();
-  const sink = Telem.stringSink(commandChannel);
+  const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Deleted.useEither(stateChannel, commandChannel);
-  const { stale, valueRef } = useReadback({
+  const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
     size,
     stalenessTimeout,
   });
-  const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
-    onConfigChange({ inlineSize }),
-  );
+  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
   return (
-    <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
-      <Control.State
-        config={control}
-        channels={[commandChannel]}
-        onChange={onConfigChange}
-        deleted={deleted}
-      >
-        {stale ? <Staleness.Badge /> : null}
-      </Control.State>
-      {deleted && <Deleted.Item />}
-      <Label.Label config={label} onChange={onConfigChange} />
+    <Control.Field {...props} {...field}>
       <Primitive.Input
-        onSend={set}
+        onSend={guard(set)}
         fillColor={resolve(fillColor)}
         value={value}
         size={size}
@@ -116,8 +104,27 @@ export const Symbol = ({
           )
         }
         {...rest}
-        disabled={rest.disabled || deleted}
+        disabled={disabled}
       />
-    </Grid.Grid>
+    </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  orientation,
+  size,
+}: schematic.InputNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Input
+      value="send message"
+      fillColor={resolve(fillColor)}
+      orientation={orientation}
+      size={size}
+      disabled
+      className={CSS.BM("input-symbol", "preview")}
+    />
   );
 };

@@ -54,18 +54,12 @@ func (w Writer) xDataType(ctx context.Context, lp LinePlot) (*telem.DataType, er
 }
 
 // checkKind returns an error wrapping validate.ErrValidation when the x1 kind of lp
-// does not match the data type of its x1 channel, or when that channel does not exist.
+// does not match the data type of its x1 channel. A deleted x1 channel has no data
+// type, so any kind matches it.
 func (w Writer) checkKind(ctx context.Context, lp LinePlot) error {
 	dt, err := w.xDataType(ctx, lp)
 	if errors.Is(err, query.ErrNotFound) {
-		return validate.PathedError(
-			errors.Wrapf(
-				validate.ErrValidation,
-				"channel %d does not exist",
-				*lp.Channels.X1,
-			),
-			"channels.x1",
-		)
+		return nil
 	}
 	if err != nil {
 		return err
@@ -88,8 +82,8 @@ func xChanged(prev, next LinePlot) bool {
 }
 
 // synced returns lp with the x1 kind that matches the data type of its x1 channel, and
-// whether that changed lp. A missing x1 channel becomes no channel with absolute time
-// and auto bounds. A kind change resets the x1 bounds to auto when resetBounds is true.
+// whether that changed lp. A plot with a deleted x1 channel keeps its kind. A kind
+// change resets the x1 bounds to auto when resetBounds is true.
 func (w Writer) synced(
 	ctx context.Context,
 	lp LinePlot,
@@ -97,8 +91,7 @@ func (w Writer) synced(
 ) (LinePlot, bool, error) {
 	dt, err := w.xDataType(ctx, lp)
 	if errors.Is(err, query.ErrNotFound) {
-		detachChannel(&lp, *lp.Channels.X1)
-		return lp, true, nil
+		return lp, false, nil
 	}
 	if err != nil {
 		return lp, false, err
@@ -118,8 +111,8 @@ func (w Writer) synced(
 
 // SyncKinds sets the x1 kind of each line plot whose x1 channel is among keys to match
 // the data type of the channel, and resets the x1 bounds of each plot whose kind
-// changes. A missing x1 channel becomes no channel. SyncKinds runs none of the other
-// checks of a write, so a plot that an older rule allowed still syncs.
+// changes. A plot with a deleted x1 channel keeps its kind. SyncKinds runs none of the
+// other checks of a write, so a plot that an older rule allowed still syncs.
 func (w Writer) SyncKinds(ctx context.Context, keys ...channel.Key) error {
 	return w.syncKinds(ctx, keys, func(channel.Key) bool { return true })
 }

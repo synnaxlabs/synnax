@@ -17,49 +17,6 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
-func (rc *ReadChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&rc.BaseChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&rc.BaseChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&rc.BaseChannel.Disabled, c.Next())
-	case "node_id":
-		return patch.Value(&rc.BaseChannel.NodeID, c.Next())
-	case "node_name":
-		return patch.Value(&rc.BaseChannel.NodeName, c.Next())
-	case "data_type":
-		return patch.Defaulted(&rc.BaseChannel.DataType, c.Next(), func(def *ReadChannel) {
-			rc.BaseChannel.DataType = def.BaseChannel.DataType
-		})
-	case "channel":
-		return patch.Value(&rc.Channel, c.Next())
-	case "is_index":
-		return patch.Value(&rc.IsIndex, c.Next())
-	case "field":
-		return patch.Value(&rc.Field, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (rc *ReadChannel) PatchKey() string { return rc.BaseChannel.Key }
-
-// HashContent writes the content of the value to h, without its keys.
-func (rc *ReadChannel) HashContent(h *content.Hash) {
-	h.String(rc.BaseChannel.Name)
-	h.Bool(rc.BaseChannel.Disabled)
-	h.String(rc.BaseChannel.NodeID)
-	h.String(rc.BaseChannel.NodeName)
-	h.String(string(rc.BaseChannel.DataType))
-	h.Uint(uint64(rc.Channel))
-	h.Bool(rc.IsIndex)
-	h.String(rc.Field)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (s *Sampling) Patch(c patch.Cursor) error {
 	switch v := s.Variant.(type) {
 	case UnarySampling:

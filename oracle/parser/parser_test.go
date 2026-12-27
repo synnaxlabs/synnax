@@ -17,12 +17,14 @@ import (
 )
 
 func asStructFull(structDef parser.IStructDefContext) *parser.StructFullContext {
+	GinkgoHelper()
 	full, ok := structDef.(*parser.StructFullContext)
 	Expect(ok).To(BeTrue())
 	return full
 }
 
 func asTypeRefNormal(typeRef parser.ITypeRefContext) *parser.TypeRefNormalContext {
+	GinkgoHelper()
 	normal, ok := typeRef.(*parser.TypeRefNormalContext)
 	Expect(ok).To(BeTrue())
 	return normal

@@ -69,11 +69,7 @@ const TIERS = [
 
 const tierClass = (key: string): string => `pluto-control__${key}`;
 
-const { round: n, dot, part, front: F } = Sketch;
-
-/** box is a rectangle with its top left at (x, y), with corners of radius r. */
-const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
-  Sketch.rounded(x + w / 2, y + h / 2, w, h, Math.min(r, w / 2, h / 2));
+const { round: n, dot, rect, front: F, create: sketch, marked } = Sketch;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -84,10 +80,6 @@ const circle = (r: number, attrs: string): string => `<circle r="${n(r)}"${attrs
  * more attributes, each with a leading space. */
 const edged = (c: string, e: string, w: number, extra: string = ""): string =>
   ` fill="${c}" stroke="${e}" stroke-width="${n(w)}" stroke-linejoin="round"${extra}`;
-
-/** show wraps body in a group of the class, which shows only in one state. */
-const show = (className: string, body: string): string =>
-  Sketch.group(` class="${className}"`, body);
 
 /** faded fills d in the color c at opacity. */
 const faded = (d: string, c: string, opacity: number, className?: string): string =>
@@ -128,7 +120,7 @@ const word = (
 /** lit is a word that reads in REST while its device is off and in KEY while on. */
 const lit = (x: number, y: number, s: string, options: Omit<WordOptions, "color">) =>
   word(x, y, s, { ...options, color: Sketch.REST }) +
-  show(ON, word(x, y, s, { ...options, color: Sketch.KEY }));
+  marked(ON, word(x, y, s, { ...options, color: Sketch.KEY }));
 
 /** Lit names the lamps of a device that light, and when: while it is on, or off. */
 interface Lit {
@@ -167,23 +159,23 @@ const jack = (
   switch (side) {
     case "left":
       return {
-        hole: box(x - 0.5, y - w / 2, d + 0.5, w, 0.8),
-        plug: box(x, y - w / 2 + 1.3, d - 1.5, w - 2.6, 0.5),
+        hole: rect(x - 0.5, y - w / 2, d + 0.5, w, 0.8),
+        plug: rect(x, y - w / 2 + 1.3, d - 1.5, w - 2.6, 0.5),
       };
     case "right":
       return {
-        hole: box(x - d, y - w / 2, d + 0.5, w, 0.8),
-        plug: box(x - d + 1.5, y - w / 2 + 1.3, d - 1.5, w - 2.6, 0.5),
+        hole: rect(x - d, y - w / 2, d + 0.5, w, 0.8),
+        plug: rect(x - d + 1.5, y - w / 2 + 1.3, d - 1.5, w - 2.6, 0.5),
       };
     case "top":
       return {
-        hole: box(x - w / 2, y - 0.5, w, d + 0.5, 0.8),
-        plug: box(x - w / 2 + 1.3, y, w - 2.6, d - 1.5, 0.5),
+        hole: rect(x - w / 2, y - 0.5, w, d + 0.5, 0.8),
+        plug: rect(x - w / 2 + 1.3, y, w - 2.6, d - 1.5, 0.5),
       };
     case "bottom":
       return {
-        hole: box(x - w / 2, y - d, w, d + 0.5, 0.8),
-        plug: box(x - w / 2 + 1.3, y - d + 1.5, w - 2.6, d - 1.5, 0.5),
+        hole: rect(x - w / 2, y - d, w, d + 0.5, 0.8),
+        plug: rect(x - w / 2 + 1.3, y - d + 1.5, w - 2.6, d - 1.5, 0.5),
       };
   }
 };
@@ -192,22 +184,6 @@ const jack = (
 const jacks = (...all: Jack[]): string =>
   Sketch.fill(all.map((j) => j.hole).join(""), Sketch.GROUND) +
   Sketch.fill(all.map((j) => j.plug).join(""), Sketch.REST);
-
-/** MARGIN is the room around a drawing for half its widest stroke. */
-const MARGIN = 1;
-
-const sketch = (
-  shapes: string,
-  [x0, y0, x1, y1]: [number, number, number, number],
-  handles: Sketch.Handle[],
-): Sketch.Sketch => ({
-  shapes,
-  x0: x0 - MARGIN,
-  y0: y0 - MARGIN,
-  x1: x1 + MARGIN,
-  y1: y1 + MARGIN,
-  handles,
-});
 
 const CHASSIS = { end: 16, pitch: 11.5, cap: 4, h: 38, slots: 8, modules: 5 };
 
@@ -235,7 +211,7 @@ const chassis = (): Sketch.Sketch => {
     F(Sketch.plate(x0, y0, w, h, 3)) +
     jacks(data, power) +
     Sketch.fill(
-      at.map((x) => box(x + 0.5, y0 + 3, pitch - 1, h - 6, 1)).join(""),
+      at.map((x) => rect(x + 0.5, y0 + 3, pitch - 1, h - 6, 1)).join(""),
       Sketch.GROUND,
     ) +
     Sketch.paint(
@@ -243,7 +219,7 @@ const chassis = (): Sketch.Sketch => {
       ...filled.map((x) => Sketch.plate(x + 1, y0 + 3.5, pitch - 2, h - 7, 1)),
     ) +
     Sketch.fill(
-      filled.map((x) => box(x + pitch / 2 - 2.2, y0 + 13, 4.4, h - 19, 1)).join(""),
+      filled.map((x) => rect(x + pitch / 2 - 2.2, y0 + 13, 4.4, h - 19, 1)).join(""),
       Sketch.GROUND,
     ) +
     Sketch.fill(screws, MODULE.lit) +
@@ -273,7 +249,7 @@ const module = (): Sketch.Sketch => {
   const shapes =
     Sketch.paint(MODULE, Sketch.plate(x0, y0, w, h, 2.5)) +
     word(x0 + w - 4.5, y0 + 7.8, "AI", { size: 7.5, color: TYPE, anchor: "end" }) +
-    Sketch.fill(box(x0 + 3, y0 + 14, w - 6, h - 17, 1.5), Sketch.GROUND) +
+    Sketch.fill(rect(x0 + 3, y0 + 14, w - 6, h - 17, 1.5), Sketch.GROUND) +
     Sketch.stroke(
       ys.map((y) => `M${n(x0)} ${n(y)}H${n(x0 + 5.6)}`).join(""),
       Sketch.REST,
@@ -315,10 +291,10 @@ const plc = (): Sketch.Sketch => {
     ...io.map((x) => Sketch.plate(x, y0, ioWidth, h, 1.5)),
   );
   const panels =
-    box(px + 3, y0 + 28, pw - 6, 18, 1) +
-    box(cx + 3, y0 + 4, cw - 6, 11, 1.5) +
-    box(cx + cw - 7, y0 + 19, 4, 10, 2) +
-    io.map((x) => box(x + 2.5, y0 + 23, ioWidth - 5, 28, 1)).join("");
+    rect(px + 3, y0 + 28, pw - 6, 18, 1) +
+    rect(cx + 3, y0 + 4, cw - 6, 11, 1.5) +
+    rect(cx + cw - 7, y0 + 19, 4, 10, 2) +
+    io.map((x) => rect(x + 2.5, y0 + 23, ioWidth - 5, 28, 1)).join("");
   const screws = io
     .flatMap((x) =>
       [0, 1, 2, 3, 4].map((i) => dot(x + ioWidth / 2, y0 + 27 + i * 5, 1.4)),
@@ -388,8 +364,8 @@ const remote = (): Sketch.Sketch => {
       Sketch.plate(end, y0, cap, h, 1),
     ) +
     Sketch.fill(
-      box(x + 4, y0 + 12, w - 8, 6, 1) +
-        sx.map((s) => box(center(s) - 1.4, y0 + 14, 2.8, h - 18, 1)).join(""),
+      rect(x + 4, y0 + 12, w - 8, 6, 1) +
+        sx.map((s) => rect(center(s) - 1.4, y0 + 14, 2.8, h - 18, 1)).join(""),
       Sketch.GROUND,
     ) +
     jacks(jack(x, -2, "left", 7, 8), jack(x, 9, "left", 7, 8)) +
@@ -438,7 +414,7 @@ const computer = (): Sketch.Sketch => {
   const shapes =
     F(Sketch.plate(-3.5, 11, 7, 9, 0.5), Sketch.plate(-14, 20, 28, 3.5, 1.5)) +
     F(Sketch.plate(-30, -24, 60, 36, 2.5)) +
-    Sketch.fill(box(-27.5, -21.5, 55, 31, 1.2), Sketch.GROUND) +
+    Sketch.fill(rect(-27.5, -21.5, 55, 31, 1.2), Sketch.GROUND) +
     SERVICES.map((s, i) => lit(-15, ys[i] + 0.3, s, { size: 6.5, mono: false })).join(
       "",
     ) +
@@ -453,9 +429,9 @@ const computer = (): Sketch.Sketch => {
  */
 const estop = (): Sketch.Sketch => {
   const head = (hb: number, released: boolean): string =>
-    Sketch.paint(STEM, { d: box(-4.5, hb, 9, -3 - hb, 0.5) }) +
-    (released ? Sketch.fill(box(-4.5, hb + 2, 9, 2.6, 0.4), LAMPS.green) : "") +
-    Sketch.fill(box(-12.5, hb - 2.6, 25, 2.6, 1), SAFETY.shade) +
+    Sketch.paint(STEM, { d: rect(-4.5, hb, 9, -3 - hb, 0.5) }) +
+    (released ? Sketch.fill(rect(-4.5, hb + 2, 9, 2.6, 0.4), LAMPS.green) : "") +
+    Sketch.fill(rect(-12.5, hb - 2.6, 25, 2.6, 1), SAFETY.shade) +
     Sketch.fill(
       `M-12.5 ${n(hb - 2.2)}A12.5 8.5 0 0 1 12.5 ${n(hb - 2.2)}Z`,
       SAFETY.red,
@@ -467,10 +443,10 @@ const estop = (): Sketch.Sketch => {
     );
   const shapes =
     F(Sketch.plate(-15, 0, 30, 19, 2.5)) +
-    Sketch.fill(box(-14, -3, 28, 3.2, 1), SAFETY.yellow) +
+    Sketch.fill(rect(-14, -3, 28, 3.2, 1), SAFETY.yellow) +
     Sketch.stroke("M-12.6 -2.5H12.6", SAFETY.glint, 0.8) +
-    show(OFF, head(-12, true)) +
-    show(ON, head(-5, false));
+    marked(OFF, head(-12, true)) +
+    marked(ON, head(-5, false));
   return sketch(
     shapes,
     [-15, -22.7, 15, 19],
@@ -491,7 +467,7 @@ const interlock = (): Sketch.Sketch => {
   const shapes =
     path(DIAMOND, edged(Sketch.GROUND, Sketch.REST, 1.5)) +
     mark(Sketch.REST) +
-    show(OFF, Sketch.stroke(DIAMOND, Sketch.KEY, 1.5) + mark(Sketch.KEY));
+    marked(OFF, Sketch.stroke(DIAMOND, Sketch.KEY, 1.5) + mark(Sketch.KEY));
   return sketch(
     shapes,
     [-13.75, -13.75, 13.75, 13.75],
@@ -514,11 +490,11 @@ const mount = (): string =>
   );
 
 /** lens is the glass of a tier whose top is at y. */
-const lens = (y: number): string => box(-TIER.w / 2, y, TIER.w, TIER.h, 0.5);
+const lens = (y: number): string => rect(-TIER.w / 2, y, TIER.w, TIER.h, 0.5);
 
 /** glint is the highlight on the glass of a tier whose top is at y. */
 const glint = (y: number): string =>
-  faded(box(-5, y + 2, 2.6, TIER.h - 4, 1.3), Sketch.WHITE, 0.6);
+  faded(rect(-5, y + 2, 2.6, TIER.h - 4, 1.3), Sketch.WHITE, 0.6);
 
 /** cap draws the cap of a stack light whose top tier's top is at y0, and the seams
  * at the given heights between its tiers. */
@@ -543,7 +519,7 @@ const stack = (): Sketch.Sketch => {
     Sketch.fill(ys.map(lens).join(""), Sketch.GROUND) +
     TIERS.map(({ lamp }, i) => faded(lens(ys[i]), LAMPS[lamp], 0.4)).join("") +
     TIERS.map(({ key, lamp }, i) =>
-      show(tierClass(key), Sketch.fill(lens(ys[i]), LAMPS[lamp]) + glint(ys[i])),
+      marked(tierClass(key), Sketch.fill(lens(ys[i]), LAMPS[lamp]) + glint(ys[i])),
     ).join("") +
     cap(y0, ys.slice(1));
   return sketch(
@@ -563,7 +539,7 @@ const light = (): Sketch.Sketch => {
     mount() +
     Sketch.fill(lens(y0), Sketch.GROUND) +
     faded(lens(y0), Sketch.REST, 0.35, GLASS) +
-    show(ON, Sketch.fill(lens(y0), Sketch.REST, GLOW) + glint(y0)) +
+    marked(ON, Sketch.fill(lens(y0), Sketch.REST, GLOW) + glint(y0)) +
     cap(y0);
   return sketch(
     shapes,
@@ -588,10 +564,10 @@ const beacon = (): Sketch.Sketch => {
   const shapes =
     Sketch.fill(BEACON, Sketch.GROUND) +
     path(BEACON, edged(amber, amber, 1.25, DARK_GLASS)) +
-    show(
+    marked(
       ON,
       path(BEACON, edged(amber, amber, 1.25, ' fill-opacity="0.42"')) +
-        faded(box(-3, -14, 6, 17, 3), Sketch.WHITE, 0.55) +
+        faded(rect(-3, -14, 6, 17, 3), Sketch.WHITE, 0.55) +
         faded(dot(0, -3, 2.4), Sketch.WHITE, 0.8),
     ) +
     F(Sketch.plate(-12.5, 3, 25, 9, 2.5));
@@ -624,7 +600,7 @@ const horn = (): Sketch.Sketch => {
       lit: "M-4.4 -2.8C3 -3.2 8.2 -5.8 12.4 -10.6",
     }) +
     path(MOUTH, edged(Sketch.GROUND, Sketch.STEEL.edge, 1)) +
-    show(ON, waves);
+    marked(ON, waves);
   const reach = 34.2;
   return {
     ...sketch(shapes, [-17, -11.5, reach, 16], [["1", "left", [-17, 0]]]),
@@ -633,14 +609,14 @@ const horn = (): Sketch.Sketch => {
 };
 
 const tick = (deg: number): string => {
-  const r = ((deg - 90) * Math.PI) / 180;
+  const r = Sketch.rad(deg - 90);
   const [c, s] = [Math.cos(r), Math.sin(r)];
   return `M${n(12.8 * c)} ${n(12.8 * s)}L${n(15.3 * c)} ${n(15.3 * s)}`;
 };
 
 /** bow is the bow of a key turned deg, with the hole through it, in the color c. */
 const bow = (deg: number, c: string): string =>
-  `<path d="${box(-2.6, -10.5, 5.2, 21, 2.6)}${dot(0, -7.4, 1.1)}" fill="${c}" ` +
+  `<path d="${rect(-2.6, -10.5, 5.2, 21, 2.6)}${dot(0, -7.4, 1.1)}" fill="${c}" ` +
   `fill-rule="evenodd" stroke="none" transform="rotate(${deg})" />`;
 
 /**
@@ -658,13 +634,13 @@ const arm = (): Sketch.Sketch => {
     Sketch.stroke(tick(-45) + tick(45), Sketch.QUIET, 1.3) +
     legend("SAFE", -13.5, "end", Sketch.QUIET) +
     legend("ARM", 13.5, "start", Sketch.QUIET) +
-    show(
+    marked(
       OFF,
       Sketch.stroke(tick(-45), Sketch.KEY, 1.3) +
         legend("SAFE", -13.5, "end", Sketch.KEY) +
         bow(-45, Sketch.REST),
     ) +
-    show(
+    marked(
       ON,
       Sketch.stroke(tick(45), Sketch.KEY, 1.3) +
         legend("ARM", 13.5, "start", Sketch.KEY) +
@@ -695,7 +671,7 @@ const safety = (): Sketch.Sketch => {
   const shapes =
     F(Sketch.plate(x0, y0, w, h, 3)) +
     Sketch.fill(
-      strips.map((y) => box(x0 + 2.5, y, w - 5, 6, 1)).join(""),
+      strips.map((y) => rect(x0 + 2.5, y, w - 5, 6, 1)).join(""),
       Sketch.GROUND,
     ) +
     Sketch.stroke(
@@ -703,12 +679,12 @@ const safety = (): Sketch.Sketch => {
       Sketch.STEEL.lit,
       0.9,
     ) +
-    Sketch.fill(box(-14, -19, 28, 38, 2), SAFETY.yellow) +
+    Sketch.fill(rect(-14, -19, 28, 38, 2), SAFETY.yellow) +
     Sketch.stroke("M-12.6 -18.4H12.6", SAFETY.glint, 0.8) +
-    Sketch.fill(box(-10.5, -15.5, 6, 22, 1.5), Sketch.GROUND) +
+    Sketch.fill(rect(-10.5, -15.5, 6, 22, 1.5), Sketch.GROUND) +
     lamps(at, [{ at, when: OFF }]) +
     Sketch.stroke(
-      `${box(0.5, -13, 10, 10, 0.5)}M5.5 -12L9.5 -8L5.5 -4L1.5 -8Z`,
+      `${rect(0.5, -13, 10, 10, 0.5)}M5.5 -12L9.5 -8L5.5 -4L1.5 -8Z`,
       SAFETY.print,
       1.1,
     );
@@ -737,17 +713,17 @@ const GAP = 14;
 const guard = (): Sketch.Sketch => {
   const door = (x: number): string =>
     F(Sketch.plate(x, -34, 4, 60, 1), Sketch.plate(x - 3, -24.5, 3, 9, 0.5)) +
-    Sketch.fill(box(x - 12, -21.2, 10, 2.4, 0.8), MODULE.lit);
+    Sketch.fill(rect(x - 12, -21.2, 10, 2.4, 0.8), MODULE.lit);
   const at: Point[] = [[-9, -7]];
   const shapes =
     F(Sketch.plate(-16, -14, 14, 34, 2), Sketch.plate(-17, -26, 17, 12, 2)) +
-    Sketch.fill(box(-9, -22.2, 9.6, 4.4, 0.8), Sketch.GROUND) +
+    Sketch.fill(rect(-9, -22.2, 9.6, 4.4, 0.8), Sketch.GROUND) +
     lamps(at, [
       { at, when: OFF },
       { at, lamp: "amber" },
     ]) +
-    show(OFF, door(4)) +
-    show(ON, door(4 + GAP));
+    marked(OFF, door(4)) +
+    marked(ON, door(4 + GAP));
   return sketch(
     shapes,
     [-17, -34, 8 + GAP, 26],
@@ -758,17 +734,10 @@ const guard = (): Sketch.Sketch => {
   );
 };
 
-/**
- * Behavior names the state a device shows: a state of the switch enumeration that it
- * reports, a state of the light enumeration, or a state for each tier of a stack
- * light.
- */
-type Behavior = "report" | "light" | "tiers";
-
 /** Kind draws a device and names the parts that show only while it is on or off. */
 interface Kind {
   draw: () => Sketch.Sketch;
-  behavior: Behavior;
+  behavior: Sketch.Behavior | "tiers";
   /** on and off name the parts that show only while the device is on, or off. */
   on?: string;
   off?: string;
@@ -795,67 +764,36 @@ const KINDS = {
 /** KindName names a kind of control device. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
-
-const whenAt = (state: string, value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state,
-  values: [value],
-});
-
 /**
- * looksOf returns the parts and looks of a device whose drawing is shapes. What shows
- * only while on hides while its state is off, and the other way round. A light's glass
- * takes the color of its state, and each tier of a stack light lights by its own state.
+ * rolesOf returns the roles of a device that names its on and off parts. A light's
+ * glass takes the color of its state, and each tier of a stack light lights by its own
+ * state.
  */
-const looksOf = (
-  shapes: string,
-  { on = "On", off = "Off" }: Pick<Kind, "on" | "off">,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(GLASS)) {
-    parts.push(part("glass", "Glass", GLASS));
-    looks.push({ key: "glass", part: "glass", fill: Custom.ENTRY });
-  }
-  if (has(GLOW)) {
-    parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", fill: Custom.ENTRY });
-  }
-  if (has(ON)) {
-    parts.push(part("on", on, ON));
-    looks.push({ key: "on", part: "on", when: whenAt(ACTIVE, 0), hidden: true });
-  }
-  if (has(OFF)) {
-    parts.push(part("off", off, OFF));
-    looks.push({ key: "off", part: "off", when: whenAt(ACTIVE, 1), hidden: true });
-  }
-  for (const { key, name } of TIERS)
-    if (has(tierClass(key))) {
-      parts.push(part(key, name, tierClass(key)));
-      looks.push({ key, part: key, when: whenAt(key, 0), hidden: true });
-    }
-  return { parts, looks };
-};
+const rolesOf = ({ on = "On", off = "Off" }: Kind): Sketch.Role[] => [
+  [GLASS, "glass", "Glass", { fill: Custom.ENTRY }],
+  [GLOW, "glow", "Glow", { fill: Custom.ENTRY }],
+  [ON, "on", on, Sketch.SHOWN_WHILE_ON],
+  [OFF, "off", off, Sketch.SHOWN_WHILE_OFF],
+  ...TIERS.map(({ key, name }): Sketch.Role => [
+    tierClass(key),
+    key,
+    name,
+    { when: { type: "equals", state: key, values: [0] }, hidden: true },
+  ]),
+];
 
 const TIER_STATES: schematic.symbol.State[] = TIERS.map(({ key, name }) =>
   Custom.createFamilyState("light", key, name),
 );
 
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<Behavior, Pick<Sketch.BuiltinParams, "family" | "states">> = {
-  report: { family: "contact" },
-  light: { family: "light" },
-  tiers: { states: TIER_STATES },
-};
+const BEHAVIORS = { ...Sketch.BEHAVIORS, tiers: { states: TIER_STATES } };
 
 /** draw returns the spec of a control device of kind, which keeps one size. */
 export const draw = (kind: KindName): schematic.symbol.Spec => {
   const k: Kind = KINDS[kind];
-  const drawn = k.draw();
-  return Sketch.createBuiltin(Sketch.layout(drawn), {
+  const laid = Sketch.layout(k.draw());
+  return Sketch.createBuiltin(laid, {
     ...BEHAVIORS[k.behavior],
-    ...looksOf(drawn.shapes, k),
+    ...Sketch.looksOf(laid.svg, rolesOf(k)),
   });
 };

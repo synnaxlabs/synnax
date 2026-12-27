@@ -117,10 +117,8 @@ message Read {
   string key = 1;
   // location is the value that the channel holds.
   Location location = 2;
-  // index is the index channel of the channel.
-  uint32 index = 3;
   // channel is the channel that holds the samples of the value.
-  uint32 channel = 4;
+  uint32 channel = 3;
 }
 
 // Write binds a value that write tasks write to its command channel.
@@ -163,6 +161,7 @@ message StatusDetails {
 
 // Server is a Modbus server that a rack's Driver connects to.
 message Server {
+  reserved 10;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -215,6 +214,7 @@ message GroupKeyList {
 
 // Where is a filter that selects Modbus servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

@@ -60,10 +60,10 @@ gets no error.
 A writer at 255 keeps control against every writer that opened after it.
 
 </Rule.Item>
-<Rule.Item title="The index channel decides for its data channels">
+<Rule.Item title="Each channel has its own control">
 
-A writer that loses control of an index channel loses its writes to every channel on
-that index, even the channels it controls.
+A writer can lose control of one channel and keep control of its others. The Core drops
+only its values for the channel that it lost.
 
 </Rule.Item>
 <Rule.Item title="A persist writer never takes control">
@@ -86,9 +86,8 @@ virtual `press_vlv_cmd` at 255, the values from both reach the channel.
 
 ## Example: operator and abort
 
-A Press sequence controls `press_vlv_cmd`, a command channel with an index. It writes at
-100, and at 255 in its abort stage. An operator watches the test on a schematic that
-writes at 200, and at 255 from a control chip.
+A Press sequence controls `press_vlv_cmd`, a command channel. It writes at 100, and at
+255 in its abort stage. An operator watches the test on a schematic that writes at 200.
 
 <Diagram.Handoff
   title="Control of press_vlv_cmd over six events. The Press sequence controls it at events 1, 3, 5, and 6. The schematic controls it at events 2 and 4."
@@ -101,7 +100,7 @@ writes at 200, and at 255 from a control chip.
     {
       name: "Schematic",
       caption: "Operator",
-      authority: [null, 200, null, 200, 200, 255],
+      authority: [null, 200, null, 200, 200, 200],
     },
   ]}
   events={[
@@ -114,8 +113,8 @@ writes at 200, and at 255 from a control chip.
       reason: "255 is higher than 200.",
     },
     {
-      label: "The operator clicks the control chip (255).",
-      reason: "Equal authority, and it opened first.",
+      label: "The operator clicks the control icon of the valve.",
+      reason: "Nobody can take control from a writer at 255.",
     },
   ]}
 />
@@ -138,7 +137,8 @@ controls the valve at each step.
   <Fragment slot="console">
 
 Each schematic writes at one authority, 1 by default. To change it, see
-[set the schematic authority](/reference/control/manual#set-the-schematic-authority).
+[set the schematic authority](/reference/control/manual#set-the-schematic-authority). A
+table always writes at 1.
 
   </Fragment>
 
@@ -151,7 +151,7 @@ Pass one authority for every channel, or one authority for each channel:
 
 ```python
 writer = client.open_writer(
-    channels=["press_time", "press_vlv_cmd"],
+    channels=["press_vlv_cmd"],
     authorities=100,
 )
 ```
@@ -160,7 +160,7 @@ Change the authority of every channel, or of the channels you name:
 
 ```python
 writer.set_authority(200)
-writer.set_authority({"press_time": 255, "press_vlv_cmd": 255})
+writer.set_authority({"press_vlv_cmd": 255})
 ```
 
 Set `err_on_unauthorized=True` to make `open_writer` raise an error when a different
@@ -193,7 +193,7 @@ Pass one authority for every channel, or one authority for each channel:
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["press_time", "press_vlv_cmd"],
+  channels: ["press_vlv_cmd"],
   authorities: 100,
 });
 ```
@@ -202,7 +202,7 @@ Change the authority of every channel, or of the channels you name:
 
 ```typescript
 await writer.setAuthority(200);
-await writer.setAuthority({ press_time: 255, press_vlv_cmd: 255 });
+await writer.setAuthority({ press_vlv_cmd: 255 });
 ```
 
 Set `errOnUnauthorized: true` to make `openWriter` throw an error when a different
@@ -266,9 +266,7 @@ starts.
 
 To set a different authority on one channel, list it after the default:
 `authority (100 vent_vlv_cmd 200)`. Always give a default. Without one, the channels you
-do not list stay at 255, and so do their index channels. An operator who takes a listed
-channel then loses every write to it, because the automation keeps the index (see
-[the index channel rule](#the-index-channel-decides-for-its-data-channels)). See the
+do not list stay at 255, and an operator cannot take them from the automation. See the
 [`control` module](/reference/control/arc/standard-library/control).
 
   </Fragment>
@@ -278,10 +276,15 @@ channel then loses every write to it, because the automation keeps the index (se
 
 ## See which writer controls a channel
 
-On a schematic, the [control chips](/reference/control/manual#control-chips) and the
-control legend show which writer controls each channel. In code:
+On a schematic, the [control icons](/reference/control/manual#control-icons) and the
+control legend show which writer controls each channel. On a table, the control icons
+show it. In code:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "On a schematic or a table, the control icons show this.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -315,14 +318,16 @@ channel.
 
 ## Default authorities
 
-| Writer                                     | Default | Where to change it                                                                                                                              |
-| ------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schematic                                  | 1       | [Schematic authority](/reference/control/manual#set-the-schematic-authority). Each Console keeps its own value. The schematic does not save it. |
-| Schematic, after a click on a control chip | 255     | Not in the Console. A schematic made in code can set `control.authority` on a symbol.                                                           |
-| Arc automation                             | 255     | [`authority` line](#set-authority)                                                                                                              |
-| Python or TypeScript writer                | 255     | [`authorities` parameter](#set-authority)                                                                                                       |
-| Python or TypeScript `client.write`        | None    | Cannot change. It [never takes control](#how-authority-works).                                                                                  |
-| Read task and write task                   | 255     | Cannot change                                                                                                                                   |
+| Writer                                                                                | Default                                                                                        | Where to change it                                                                                                                              |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schematic                                                                             | 1                                                                                              | [Schematic authority](/reference/control/manual#set-the-schematic-authority). Each Console keeps its own value. The schematic does not save it. |
+| Schematic, after a click on a [control icon](/reference/control/manual#control-icons) | One above the writer that has control, or the schematic authority if that is higher, up to 254 | Cannot change                                                                                                                                   |
+| Schematic, after **Take absolute control**                                            | 255                                                                                            | Cannot change                                                                                                                                   |
+| Table                                                                                 | 1, and the same as a schematic after a click on a control icon                                 | Cannot change                                                                                                                                   |
+| Arc automation                                                                        | 255                                                                                            | [`authority` line](#set-authority)                                                                                                              |
+| Python or TypeScript writer                                                           | 255                                                                                            | [`authorities` parameter](#set-authority)                                                                                                       |
+| Python or TypeScript `client.write`                                                   | None                                                                                           | Cannot change. It [never takes control](#how-authority-works).                                                                                  |
+| Read task and write task                                                              | 255                                                                                            | Cannot change                                                                                                                                   |
 
 A read task writes the channels it reads at 255, so a script cannot take control of them
 while the task runs. A write task writes its

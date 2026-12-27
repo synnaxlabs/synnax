@@ -35,10 +35,9 @@ from pathlib import Path
 from typing import Any
 
 import gh
-from flake_agent import ACTIONS, MARKER, Api, Event, open_prs
+from flake_agent import ACTIONS, MARKER, Api, Event, open_prs, write_prompt, writes
 
 LABEL = "agent/start"
-WRITERS = ("admin", "write")
 RUN = re.compile(r"/actions/runs/(\d+)")
 # The prompt reaches the agent as one environment variable, which Linux caps at 128 KiB.
 MAX_BODY = 48_000
@@ -144,15 +143,6 @@ def visible(api: Api, repo: str, text: str | None, limit: int) -> str:
     page.close()
     shown = re.sub(r"\n\s*\n+", "\n\n", plain("".join(page.parts)))
     return cut(shown.strip(), limit)
-
-
-def writes(api: Api, repo: str, user: dict[str, Any]) -> bool:
-    """Returns True if user is a person with write access. An agent can add a label
-    too, and the text that it reads must not start another agent."""
-    if user["type"] != "User":
-        return False
-    path = f"repos/{repo}/collaborators/{user['login']}/permission"
-    return api(path, "--jq", ".permission").strip() in WRITERS
 
 
 def writer_comments(
@@ -277,9 +267,7 @@ def main() -> None:
     )
     print(verdict)
     if args.output and text:
-        delimiter = os.urandom(16).hex()
-        with args.output.open("a") as f:
-            f.write(f"run=true\nprompt<<{delimiter}\n{text}{delimiter}\n")
+        write_prompt(args.output, text)
 
 
 if __name__ == "__main__":

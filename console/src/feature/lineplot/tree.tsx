@@ -22,7 +22,7 @@ const tree = Group.createPanelTree({
   resourceID: lineplot.resourceID,
   useUpdate: Base.useRename,
   ContextMenu,
-  retriever: (client) => client.lineplots,
+  retriever: (client) => client.linePlots,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

@@ -10,23 +10,18 @@
 import { schematic } from "@synnaxlabs/client";
 import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
-import { depthOf } from "@/schematic/group/depth";
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
-const { PADDING, TOP_PADDING } = Node.GroupBox;
-
-const isConfig = (c: schematic.ElementConfig | undefined): c is Node.GroupBox.Config =>
-  c?.variant === Node.GroupBox.VARIANT;
-
-/** Container is the config of a group box that a wall makes a container. */
-export interface Container extends Node.GroupBox.Config {
-  wall: schematic.Wall;
-}
-
-/** isContainer returns whether a wall makes the config a container. */
-export const isContainer = (c: schematic.ElementConfig | undefined): c is Container =>
-  isConfig(c) && c.wall != null;
+const {
+  PADDING,
+  TOP_PADDING,
+  ancestorsOf,
+  depthOf,
+  isAssembly,
+  isConfig,
+  isContainer,
+} = Node.GroupBox;
 
 /** buildParentOf maps the key of each grouped node to the key of its group. */
 export const buildParentOf = (
@@ -49,11 +44,30 @@ export const childrenOf = (parentOf: Map<string, string>): Map<string, string[]>
 };
 
 /** rootOf returns the key of the outermost group that holds a key, or the key. */
-export const rootOf = (parentOf: Map<string, string>, key: string): string => {
-  let current = key;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) current = p;
-  return current;
+export const rootOf = (parentOf: Map<string, string>, key: string): string =>
+  ancestorsOf(key, parentOf).at(-1) ?? key;
+
+/**
+ * itemOf returns the item of the group that is the key or holds it: a node directly
+ * inside the group. For a key outside the group, or with no group, it returns the
+ * outermost group that holds the key, or the key.
+ */
+export const itemOf = (
+  key: string,
+  group: string | null,
+  parentOf: Map<string, string>,
+): string => {
+  const chain = [key, ...ancestorsOf(key, parentOf)];
+  const at = group == null ? -1 : chain.indexOf(group, 1);
+  return chain[(at === -1 ? chain.length : at) - 1];
 };
+
+/** isInsideAny returns whether one of the groups holds the key at any depth. */
+export const isInsideAny = (
+  key: string,
+  groups: ReadonlySet<string>,
+  parentOf: Map<string, string>,
+): boolean => ancestorsOf(key, parentOf).some((g) => groups.has(g));
 
 // Selected keys resolve to their outermost group (or themselves when ungrouped):
 // grouping nests whole groups, and no symbol ever gains two parents.
@@ -199,29 +213,23 @@ export interface Line {
   target: { node: string };
 }
 
-/**
- * ownerOf returns the innermost group that holds both ends of a line, or null when no
- * group holds both.
- */
-export const ownerOf = (line: Line, parentOf: Map<string, string>): string | null => {
-  const above = new Set<string>();
-  for (let p = parentOf.get(line.source.node); p != null; p = parentOf.get(p))
-    above.add(p);
-  for (let p = parentOf.get(line.target.node); p != null; p = parentOf.get(p))
-    if (above.has(p)) return p;
-  return null;
+/** holdersOf returns the groups that hold both ends of a line, innermost first. */
+export const holdersOf = (
+  { source, target }: Pick<Line, "source" | "target">,
+  parentOf: ReadonlyMap<string, string>,
+): string[] => {
+  const above = new Set(ancestorsOf(source.node, parentOf));
+  return ancestorsOf(target.node, parentOf).filter((g) => above.has(g));
 };
 
-/** holdersOf returns the groups that hold a line: its owner and each group above it. */
-export const holdersOf = (line: Line, parentOf: Map<string, string>): string[] => {
-  const holders: string[] = [];
-  for (let g = ownerOf(line, parentOf); g != null; g = parentOf.get(g) ?? null)
-    holders.push(g);
-  return holders;
-};
+/** ownerOf returns the innermost group that holds a line, or null when none does. */
+export const ownerOf = (
+  line: Line,
+  parentOf: ReadonlyMap<string, string>,
+): string | null => holdersOf(line, parentOf)[0] ?? null;
 
-/** coveredLines returns the keys of the lines that a group among the keys holds. */
-export const coveredLines = (
+// The keys of the lines that a group among the keys holds.
+const coveredLines = (
   keys: Iterable<string>,
   parentOf: Map<string, string>,
   lines: readonly Line[],
@@ -243,8 +251,8 @@ export const withLines = (
 
 /**
  * straightenableOf returns the lines that straightening a selection acts on: the
- * selected lines, and the lines with one end in the selection. Keys that a lock holds
- * in place count as outside the selection.
+ * selected lines, and the lines with an end in the selection, except those inside one
+ * selected group. Keys that a lock holds in place count as outside the selection.
  */
 export const straightenableOf = <L extends Line>(
   keys: readonly string[],
@@ -252,14 +260,14 @@ export const straightenableOf = <L extends Line>(
   parentOf: Map<string, string>,
   pinned: ReadonlySet<string>,
 ): L[] => {
-  const free = keys.filter((k) => !pinned.has(k));
-  const roots = new Set(free.map((k) => rootOf(parentOf, k)));
-  return lines.filter(
-    (l) =>
-      free.includes(l.key) ||
-      roots.has(rootOf(parentOf, l.source.node)) !==
-        roots.has(rootOf(parentOf, l.target.node)),
-  );
+  const free = new Set(keys.filter((k) => !pinned.has(k)));
+  const roots = new Set([...free].map((k) => rootOf(parentOf, k)));
+  return lines.filter((l) => {
+    if (free.has(l.key)) return true;
+    const source = rootOf(parentOf, l.source.node);
+    const target = rootOf(parentOf, l.target.node);
+    return source !== target && (roots.has(source) || roots.has(target));
+  });
 };
 
 /**
@@ -294,9 +302,29 @@ export const pinnedOf = (
   if (locked.size === 0) return locked;
   const parentOf = buildParentOf(nodes);
   const pinned = new Set(locked);
-  for (const n of nodes) if (underLocked(n.key, parentOf, locked)) pinned.add(n.key);
+  for (const n of nodes) if (isInsideAny(n.key, locked, parentOf)) pinned.add(n.key);
   for (const k of coveredLines(locked, parentOf, lines)) pinned.add(k);
   return pinned;
+};
+
+/**
+ * removeActions returns the actions that remove the nodes and lines among the keys, but
+ * for what a lock holds in place.
+ */
+export const removeActions = (
+  { nodes, edges }: Pick<schematic.Schematic, "nodes" | "edges">,
+  keys: readonly string[],
+): schematic.Action[] => {
+  const pinned = pinnedOf(nodes, edges);
+  const removed = new Set(keys.filter((key) => !pinned.has(key)));
+  return [
+    ...nodes
+      .filter((n) => removed.has(n.key))
+      .map(({ key }) => schematic.removeNode({ key })),
+    ...edges
+      .filter((e) => removed.has(e.key))
+      .map(({ key }) => schematic.removeEdge({ key })),
+  ];
 };
 
 /** pinNodes marks each pinned node as neither draggable nor selectable. */
@@ -319,17 +347,6 @@ export const pinLines = (
   return edges.map((e) => (pinned.has(e.key) ? { ...e, selectable: false } : e));
 };
 
-// Whether any group containing the key is locked.
-const underLocked = (
-  key: string,
-  parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
-): boolean => {
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-    if (locked.has(p)) return true;
-  return false;
-};
-
 /**
  * drillIn returns the member and, for a nested group, its members. Null when the key is
  * in no group or a containing group is locked.
@@ -339,7 +356,7 @@ export const drillIn = (
   parentOf: Map<string, string>,
   locked: ReadonlySet<string>,
 ): string[] | null => {
-  if (!parentOf.has(key) || underLocked(key, parentOf, locked)) return null;
+  if (!parentOf.has(key) || isInsideAny(key, locked, parentOf)) return null;
   return withMembers([key], parentOf);
 };
 
@@ -351,12 +368,7 @@ export const lockHolderOf = (
   key: string,
   parentOf: Map<string, string>,
   locked: ReadonlySet<string>,
-): string => {
-  let holder = key;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-    if (locked.has(p)) holder = p;
-  return holder;
-};
+): string => ancestorsOf(key, parentOf).findLast((g) => locked.has(g)) ?? key;
 
 /** lockedOf returns the keys of the locked nodes. */
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
@@ -436,11 +448,7 @@ export const isInside = (
   key: string,
   group: string,
   parentOf: Map<string, string>,
-): boolean => {
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-    if (p === group) return true;
-  return false;
-};
+): boolean => ancestorsOf(key, parentOf).includes(group);
 
 /**
  * focusOf returns the focus while the selection is inside it, or null once the
@@ -457,19 +465,6 @@ export const focusOf = (
     ? focus
     : null;
 
-// The item of the focus that holds the key, or the key when the focus holds it
-// directly.
-const childOfFocus = (
-  key: string,
-  focus: string,
-  parentOf: Map<string, string>,
-): string => {
-  let current = key;
-  for (let p = parentOf.get(key); p != null && p !== focus; p = parentOf.get(p))
-    current = p;
-  return current;
-};
-
 /**
  * closure resolves each key to its outermost group and includes its members. Inside a
  * focus group, a key that the focus holds resolves to the item of the focus that holds
@@ -479,17 +474,11 @@ export const closure = (
   keys: readonly string[],
   parentOf: Map<string, string>,
   focus: string | null = null,
-): string[] => {
-  const roots = keys.map((k) =>
-    focus != null && isInside(k, focus, parentOf)
-      ? childOfFocus(k, focus, parentOf)
-      : rootOf(parentOf, k),
-  );
-  return withMembers(unique.unique(roots), parentOf);
-};
+): string[] =>
+  withMembers(unique.unique(keys.map((k) => itemOf(k, focus, parentOf))), parentOf);
 
 export interface RetargetParams {
-  changes: Diagram.NodeChange[];
+  moves: Diagram.Move[];
   nodes: readonly schematic.Node[];
   parentOf: Map<string, string>;
   selected: ReadonlySet<string>;
@@ -502,59 +491,49 @@ export interface RetargetParams {
  * outermost selected group around it, or else its outermost group below the focus. A
  * symbol moves alone only when the focus holds it directly, and a selected junction
  * always moves alone. Only a mounted agitator can move alone in a focused assembly.
- * A selected group counts as a group around itself. The change of a group that moves
- * by itself wins over the changes of its members.
+ * A selected group counts as a group around itself. The move of a group that moves by
+ * itself wins over the moves of its members.
  */
 export const retargetMoves = ({
-  changes,
+  moves,
   nodes,
   parentOf,
   selected,
   focus,
-}: RetargetParams): Diagram.NodeChange[] => {
-  if (parentOf.size === 0) return changes;
+}: RetargetParams): Diagram.Move[] => {
+  if (parentOf.size === 0) return moves;
   const groups = new Set(parentOf.values());
   const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const focused = focus == null ? undefined : byKey.get(focus)?.config;
-  const assembly = isConfig(focused) && focused.assembly ? focus : null;
-  const direct = new Set(
-    changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
-  );
+  const assembly = focus != null && isAssembly(byKey.get(focus)?.config) ? focus : null;
+  const direct = new Set(moves.map((m) => m.key));
   const retargeted = new Set<string>();
-  return changes.flatMap((change) => {
-    if (change.type !== "position" || !parentOf.has(change.key)) return [change];
-    const chain = [change.key];
-    for (
-      let p = parentOf.get(change.key);
-      p != null && p !== focus;
-      p = parentOf.get(p)
-    )
-      chain.push(p);
-    const member = byKey.get(change.key);
+  return moves.flatMap((move) => {
+    if (!parentOf.has(move.key)) return [move];
+    const above = ancestorsOf(move.key, parentOf);
+    const end = focus == null ? -1 : above.indexOf(focus);
+    const chain = [move.key, ...(end === -1 ? above : above.slice(0, end))];
+    const member = byKey.get(move.key);
     if (
       assembly != null &&
-      parentOf.get(change.key) === assembly &&
+      parentOf.get(move.key) === assembly &&
       !(
         member?.config.variant === "symbol" &&
-        member.config.spec.type === "builtin" &&
-        Node.mounted(member.config.spec.name)
+        Node.definitionOf(member.config.spec)?.mounted === true
       )
     )
       chain.push(assembly);
-    const junction =
-      member != null && Node.isConfig(member.config) && Node.isJunction(member.config);
+    const junction = Node.isJunction(member?.config);
     const picked = chain.filter(
       (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );
     const target = picked.at(-1) ?? chain[chain.length - 1];
-    if (target === change.key) return [change];
+    if (target === move.key) return [move];
     if (direct.has(target) || retargeted.has(target)) return [];
     const from = member?.position;
     const base = byKey.get(target)?.position;
     if (from == null || base == null) return [];
     retargeted.add(target);
-    const position = xy.translate(base, xy.sub(change.position, from));
-    return [{ ...change, key: target, position }];
+    return [{ key: target, position: xy.translate(base, xy.sub(move.position, from)) }];
   });
 };
 
@@ -623,17 +602,18 @@ export const refitBoxes = (
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
   }
+  // A removed node leaves its group, and the members of a removed group move up to the
+  // nearest group that stays.
   if (removed.size > 0) {
-    const assemblies = new Map(
-      current.nodes
-        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
-        .map((n) => [n.key, n.parent]),
-    );
+    const parentOf = buildParentOf(current.nodes);
     for (const { key, parent } of current.nodes) {
-      if (parent == null || !assemblies.has(parent)) continue;
+      if (parent == null) continue;
       if (removed.has(key)) reparented.set(key, null);
       else if (removed.has(parent) && !reparented.has(key))
-        reparented.set(key, assemblies.get(parent) ?? null);
+        reparented.set(
+          key,
+          ancestorsOf(parent, parentOf).find((g) => !removed.has(g)) ?? null,
+        );
     }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
@@ -650,7 +630,8 @@ export const refitBoxes = (
   const boxes = new Set<string>();
   // A container keeps its place and size, so it and the boxes above it stay.
   const climb = (start: string | undefined): void => {
-    for (let g = start; g != null; g = nextParentOf.get(g)) {
+    if (start == null) return;
+    for (const g of [start, ...ancestorsOf(start, nextParentOf)]) {
       if (moved.has(g) || !existing.has(g) || containers.has(g)) return;
       if (!removed.has(g)) boxes.add(g);
     }
@@ -719,7 +700,7 @@ export const containerAt = (
     const { config, key } = node;
     if (!isContainer(config) || key === skip) continue;
     if (skip != null && isInside(key, skip, parentOf)) continue;
-    if (locked.has(key) || underLocked(key, parentOf, locked)) continue;
+    if (locked.has(key) || isInsideAny(key, locked, parentOf)) continue;
     if (!holds(node.position, config.wall, at)) continue;
     const depth = depthOf(key, parentOf);
     const area = config.wall.dimensions.width * config.wall.dimensions.height;
@@ -781,9 +762,9 @@ const CONVERTED_KIND: schematic.WallKind = "scope";
 
 /**
  * convertActions returns the actions that make a box or a group box a container of the
- * size it draws at now, in place. A box becomes a group box with its label as its
- * name. A group keeps its members. The container takes in each node beside it whose
- * center its wall holds, as a drop inside it would. Returns null for any other node.
+ * size it draws at now, in place. A box becomes a group box and keeps its name. A group
+ * keeps its members. The container takes in each node beside it whose center its wall
+ * holds, as a drop inside it would. Returns null for any other node.
  */
 export const convertActions = ({
   nodes,
@@ -803,16 +784,15 @@ export const convertActions = ({
   if (isConfig(config)) {
     if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
-  } else if (config.variant === "box") {
-    const name = config.label.label;
+  } else if (config.variant === "box")
     converted = schematic.setNode({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, name, wall },
+        config: { variant: Node.GroupBox.VARIANT, wall },
       },
     });
-  } else return null;
+  else return null;
   const parent = node.parent ?? null;
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;
@@ -854,16 +834,11 @@ export const ungroupActions = (
     }
   if (targets.size === 0) return null;
   // A selected group's nested groups are selected too; ungroup only the outermost.
-  for (const key of [...targets])
-    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-      if (targets.has(p)) {
-        targets.delete(key);
-        break;
-      }
+  const outermost = [...targets].filter((key) => !isInsideAny(key, targets, parentOf));
   const children = childrenOf(parentOf);
-  const freed = [...targets].flatMap((key) => children.get(key) ?? []);
+  const freed = outermost.flatMap((key) => children.get(key) ?? []);
   return {
-    actions: [...targets].map((key) => schematic.removeNode({ key })),
+    actions: outermost.map((key) => schematic.removeNode({ key })),
     freed: withMembers(freed, parentOf),
   };
 };

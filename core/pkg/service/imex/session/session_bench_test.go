@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -209,7 +210,7 @@ func createBenchSchematic(
 			return err
 		}
 		for i := range n {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = keys[i%sharedKeys]
 			sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -280,7 +281,7 @@ func importBenchFile(
 		err   error
 	)
 	if paths {
-		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 		if write, err = imp.Decode(env, "Bench.json"); err == nil {
 			err = imp.Err()
 		}

@@ -58,7 +58,6 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 	svc, err := calculation.OpenService(b.Context(), calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
-		Framer:  node.Framer,
 	})
 	if err != nil {
 		b.Fatalf("failed to open calculation service: %v", err)
@@ -166,7 +165,7 @@ func setOperations(ops []calculation.Operation) calculation.Action {
 // calculations in one transaction, and an edit that changes neither. Each iteration
 // alternates between two values.
 func BenchmarkApply(b *testing.B) {
-	avg := calculation.AvgOperation{Duration: telem.Second}
+	avg := calculation.AvgOperation{Duration: new(telem.Second)}
 	edits := map[string][2]calculation.Action{
 		"expression": {
 			setExpression("return bench_input * 3"),

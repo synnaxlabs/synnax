@@ -21,7 +21,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { canvas } from "@synnaxlabs/pluto/ether";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import {
   box,
   color,
@@ -35,6 +35,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -47,9 +48,9 @@ import {
   getElement,
   getPane,
   isControlPinned,
+  mountCanvasText,
+  pickSymbol,
   preloadTab,
-  readMenu,
-  readMenuLabels,
   renderSchematic,
   retrieveConfigs,
   SchematicBench,
@@ -57,18 +58,23 @@ import {
   TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
+import { getHexInput } from "@/platform/multiedit/testutil";
 import { Nav } from "@/platform/nav";
 import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
+import { createControlRegistry } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
   createTestClientWithGrants,
   dragHandle,
   getIconButton,
   type Grants,
   HaulProvider,
   installMissingGPU,
+  readMenu,
+  readMenuLabels,
 } from "@/testutil";
 
 const EDIT: Grants = {
@@ -82,10 +88,18 @@ const EDIT: Grants = {
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 
-const openMenu = async (grants: Grants): Promise<void> => {
+const heldStatesZ = z.looseObject({ states: z.unknown().array().default([]) });
+
+const openMenu = async (
+  grants: Grants,
+  ...commandChannels: number[]
+): Promise<void> => {
   await renderSchematic(Content, {
     as: await createTestClientWithGrants(client, grants),
-    additionalRegistry: STUB_REGISTRY,
+    additionalRegistry: {
+      ...STUB_REGISTRY,
+      ...createControlRegistry(...commandChannels),
+    },
     sessionState: { editable: false },
     visible: true,
   });
@@ -130,12 +144,17 @@ describe("Schematic tab content", () => {
 
   describe("control menu", () => {
     it("should offer control to a user who can command", async () => {
-      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] }, 1);
       expect(await screen.findByText("Take control")).toBeTruthy();
     });
 
     it("should not offer control to a user who cannot command", async () => {
-      await openMenu(EDIT);
+      await openMenu(EDIT, 1);
+      expect(screen.queryByText("Take control")).toBeNull();
+    });
+
+    it("should not offer control of a schematic that sends no command", async () => {
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
       expect(screen.queryByText("Take control")).toBeNull();
     });
   });
@@ -186,7 +205,10 @@ describe("Schematic tab content", () => {
         visible: true,
         os,
       });
-      await waitFor(() => getElement(nodes[0].key));
+      // A node stays hidden until React Flow measures it, and some items need its size.
+      await waitFor(() =>
+        nodes.forEach(({ key }) => expect(getElement(key)).toBeVisible()),
+      );
       return rendered;
     };
 
@@ -273,7 +295,7 @@ describe("Schematic tab content", () => {
       ]);
     });
 
-    const createValue = async (label: string) => {
+    const createReadout = async (name: string) => {
       const ch = await client.channels.create({
         name: uniqueName("pressure"),
         dataType: DataType.FLOAT32,
@@ -281,12 +303,9 @@ describe("Schematic tab content", () => {
       });
       const node = schematic.nodeZ.parse({
         key: "v",
+        name,
         position: { x: 0, y: 0 },
-        config: PSchematic.Node.createConfig({
-          variant: "value",
-          channel: ch.key,
-          label: { label },
-        }),
+        config: PSchematic.Node.createConfig({ variant: "readout", channel: ch.key }),
       });
       return { ch, node };
     };
@@ -297,7 +316,7 @@ describe("Schematic tab content", () => {
 
     it("should lead with Open line plot for a symbol that reads a channel", async () => {
       const label = uniqueName("Pressure");
-      const { ch, node } = await createValue(label);
+      const { ch, node } = await createReadout(label);
       const { store } = await renderMenu(["v"], { nodes: [node], edges: [] });
       store.dispatch(Session.Project.select(await testProjectKey()));
       await open(getElement("v"));
@@ -305,7 +324,7 @@ describe("Schematic tab content", () => {
       expect(readMenuLabels()[0]).toEqual(["Open line plot"]);
       fireEvent.click(item);
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: label });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: label });
         expect(plot?.name).toBe(label);
         expect(plot?.channels.y1).toEqual([ch.key]);
       });
@@ -321,7 +340,7 @@ describe("Schematic tab content", () => {
         key: "s",
         position: { x: 0, y: 0 },
         config: PSchematic.Node.createConfig({
-          variant: "string_display",
+          variant: "readout",
           channel: ch.key,
         }),
       });
@@ -446,11 +465,11 @@ describe("Schematic tab content", () => {
       const shape = (x: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "box",
+          name: "Skid",
           position: { x, y: 0 },
           config: PSchematic.Node.createConfig({
             variant: "box",
             dimensions: { width: 600, height: 300 },
-            label: { label: "Skid" },
           }),
         });
 
@@ -465,9 +484,9 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { nodes } = await client.schematics.retrieve(key);
           const box = nodes.find((n) => n.key === "box");
+          expect(box?.name).toBe("Skid");
           expect(box?.config).toMatchObject({
             variant: "group_box",
-            name: "Skid",
             wall: {
               kind: "scope",
               outline: { type: "builtin", name: "outline_box" },
@@ -719,6 +738,46 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should say so when there is no line to straighten", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const onStatuses = vi.fn();
+      const WithStatuses = (): ReactElement => (
+        <>
+          <Content />
+          <CaptureStatuses onStatuses={onStatuses} />
+        </>
+      );
+      const { key } = await renderSchematic(WithStatuses, {
+        schematic: { nodes: [tank("a", 0), tank("b", 200)], edges: [line] },
+        sessionState: { editable: true, selected: ["b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("b");
+      await open(getElement("b"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(() =>
+        expect(onStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            variant: "info",
+            message: "No lines to straighten",
+          }),
+        ]),
+      );
+      expect(await positionsOf(key)).toEqual({
+        a: { x: 0, y: 0 },
+        b: { x: 200, y: 0 },
+      });
+    });
+
     it("should straighten a line by its free end when the other end is locked", async () => {
       const line = schematic.edgeZ.parse({
         key: "ab",
@@ -914,6 +973,62 @@ describe("Schematic tab content", () => {
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
 
+      it("should paste a nominal rate only onto the lines that show a rate", async () => {
+        const createFlow = async (dataType: DataType) => {
+          const { key } = await client.channels.create({
+            name: uniqueName("flow"),
+            dataType,
+            virtual: true,
+          });
+          return schematic.stateBindingZ.parse({
+            key: "flow",
+            source: { type: "channel", key },
+          });
+        };
+        const [copied, rate, state] = await Promise.all([
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.BOOLEAN),
+        ]);
+        const line = (
+          key: string,
+          [source, target]: [string, string],
+          flow: schematic.StateBinding,
+        ) =>
+          schematic.edgeZ.parse({
+            key,
+            source: { node: source, param: "8" },
+            target: { node: target, param: "7" },
+            config: { variant: "pipe", states: [flow] },
+          });
+        const { key, store } = await renderMenu(["rate", "state"], {
+          nodes: NODES_WITH_RED,
+          edges: [line("rate", ["a", "b"], rate), line("state", ["b", "c"], state)],
+        });
+        const config = schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config }));
+        });
+        getCanvas().focus();
+        await act(async () => {
+          const held = { code: "KeyV", ctrlKey: true, altKey: true };
+          fireEvent.keyDown(getCanvas(), held);
+          fireEvent.keyUp(getCanvas(), held);
+        });
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.rate, configs.state]).toEqual([
+            expect.objectContaining({
+              states: [{ ...rate, bounds: { lower: 0, upper: 20 } }],
+            }),
+            expect.objectContaining({ states: [state] }),
+          ]);
+        });
+      });
+
       it("should leave Mod+Alt+C to the browser outside the canvas", async () => {
         await renderMenu(["a"], { nodes: NODES_WITH_RED, edges: [] });
         act(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -928,15 +1043,14 @@ describe("Schematic tab content", () => {
     });
 
     it("should act on the symbol under the pointer in view mode", async () => {
-      const { node } = await createValue(uniqueName("Pressure"));
+      const { node } = await createReadout(uniqueName("Pressure"));
       await renderMenu([], { nodes: [node, NODES[0]], edges: [], editable: false });
-      const VIEW_MODES = ["Enable editing", "Take control"];
       await open(getElement("v"));
       await findOpenLinePlot();
-      expect(readMenuLabels()).toEqual([["Open line plot"], VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Open line plot"], ["Enable editing"]]);
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
       await open(getElement("a"));
-      expect(readMenuLabels()).toEqual([VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Enable editing"]]);
     });
 
     it("should open the view-mode menu on Shift+F10 in the canvas", async () => {
@@ -995,6 +1109,145 @@ describe("Schematic tab content", () => {
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.snap;
     };
 
+    describe("lens picker", () => {
+      const renderPicker = async () => {
+        const { key, store, result } = await renderSchematic(Content, {
+          schematic: { nodes: [TANK] },
+          sessionState: { editable: false },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        const active = await screen.findByRole("button", { name: "Active" });
+        return {
+          key,
+          store,
+          active,
+          controls: screen.getByRole("button", { name: "Controls" }),
+          lensOf: () =>
+            documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.lens,
+          faded: () =>
+            result.container.querySelector(".pluto-schematic__node--faded") != null,
+        };
+      };
+
+      it("should keep a clicked lens and stay shown until Escape", async () => {
+        const { active, lensOf, faded } = await renderPicker();
+        expect(faded()).toBe(false);
+        expect(isControlPinned(active)).toBe(false);
+        fireEvent.click(active);
+        await waitFor(() => expect(lensOf()).toBe("active"));
+        await waitFor(() => expect(faded()).toBe(true));
+        expect(isControlPinned(active)).toBe(true);
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+        await waitFor(() => expect(lensOf()).toBe("all"));
+        await waitFor(() => expect(faded()).toBe(false));
+      });
+
+      it("should preview a lens under the pointer and keep nothing", async () => {
+        const { active, controls, lensOf, faded } = await renderPicker();
+        fireEvent.pointerEnter(active, { pointerType: "mouse" });
+        expect(faded()).toBe(false);
+        await waitFor(() => expect(faded()).toBe(true));
+        expect(lensOf()).toBe("all");
+        const buttons = controls.parentElement;
+        assertDefined(buttons);
+        fireEvent.pointerLeave(buttons, { pointerType: "mouse" });
+        await waitFor(() => expect(faded()).toBe(false));
+        expect(lensOf()).toBe("all");
+      });
+
+      it("should preview the next button at once", async () => {
+        const { active, controls, faded } = await renderPicker();
+        const all = screen.getByRole("button", { name: "All" });
+        fireEvent.pointerEnter(active, { pointerType: "mouse" });
+        await waitFor(() => expect(faded()).toBe(true));
+        fireEvent.pointerEnter(all, { pointerType: "mouse" });
+        expect(faded()).toBe(false);
+        fireEvent.pointerEnter(controls, { pointerType: "mouse" });
+        expect(faded()).toBe(true);
+      });
+
+      it("should end a preview when editing hides the picker", async () => {
+        const { key, store, active, faded } = await renderPicker();
+        fireEvent.pointerEnter(active, { pointerType: "mouse" });
+        await waitFor(() => expect(faded()).toBe(true));
+        act(() => {
+          store.dispatch(Session.Schematic.setEditable({ key, editable: true }));
+        });
+        await waitFor(() =>
+          expect(screen.queryByRole("button", { name: "Active" })).toBeNull(),
+        );
+        act(() => {
+          store.dispatch(Session.Schematic.setEditable({ key, editable: false }));
+        });
+        await screen.findByRole("button", { name: "Active" });
+        expect(faded()).toBe(false);
+      });
+
+      it("should fade a line with no source, except under the pointer", async () => {
+        const { store, key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [TANK, { ...TANK, key: "b", position: { x: 300, y: 0 } }],
+            edges: [
+              schematic.edgeZ.parse({
+                key: "ab",
+                source: { node: "a", param: "8" },
+                target: { node: "b", param: "7" },
+                config: { variant: "pipe" },
+              }),
+            ],
+          },
+          sessionState: { editable: false },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        await waitForMeasured("a", "b");
+        const wall = (): SVGPathElement => {
+          const el = document.querySelector<SVGPathElement>(
+            ".pluto-lines path[stroke]",
+          );
+          assertDefined(el);
+          return el;
+        };
+        const faded = (): boolean =>
+          wall().getAttribute("stroke")?.startsWith("color-mix(") === true;
+        await waitFor(() => expect(faded()).toBe(false));
+        act(() => {
+          store.dispatch(Session.Schematic.setLens({ key, lens: "active" }));
+        });
+        await waitFor(() => expect(faded()).toBe(true));
+        const { x, y } = box.center(box.construct(wall().getBoundingClientRect()));
+        const at = { clientX: x, clientY: y, bubbles: true };
+        fireEvent.pointerMove(getPane(), at);
+        await waitFor(() => expect(faded()).toBe(false));
+        fireEvent.pointerMove(getPane(), { ...at, clientY: y + 40 });
+        await waitFor(() => expect(faded()).toBe(true));
+      });
+
+      it("should not preview on a touch", async () => {
+        const { active, faded } = await renderPicker();
+        fireEvent.pointerEnter(active, { pointerType: "touch" });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(faded()).toBe(false);
+      });
+
+      it("should hide while the schematic is edited", async () => {
+        await renderControls(true);
+        expect(screen.queryByRole("button", { name: "Active" })).toBeNull();
+      });
+    });
+
+    it("should draw over the text of the canvas", async () => {
+      await renderControls(false);
+      mountCanvasText();
+      const zoom = screen.getByRole("button", { name: "Zoom" });
+      zoom.scrollIntoView();
+      const { left, top, width, height } = zoom.getBoundingClientRect();
+      const covered = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(covered).not.toBeNull();
+      expect(zoom.contains(covered)).toBe(true);
+    });
+
     it("should leave the snap controls out of view mode", async () => {
       await renderControls(false);
       expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();
@@ -1041,6 +1294,72 @@ describe("Schematic tab content", () => {
       });
       await waitFor(() => expect(snapOf()?.disabled).toBe(true));
       expect(isControlPinned(toggle)).toBe(false);
+    });
+  });
+
+  describe("control legend", () => {
+    it("should hide while the schematic is edited", async () => {
+      const command = await client.channels.create({
+        name: uniqueName("command"),
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const holder = "Press sequence";
+
+      // Reports that a sequence has control of the channel.
+      class HeldStates extends aether.Leaf<typeof heldStatesZ> {
+        static readonly TYPE = "ControlStates";
+        override schema = heldStatesZ;
+
+        override afterUpdate(): void {
+          if (this.state.states.length > 0) return;
+          this.setState((prev) => ({
+            ...prev,
+            states: [
+              {
+                subject: { key: "press", name: holder },
+                resource: command.key,
+                authority: 100,
+                subjectColor: [255, 0, 0, 1],
+                mine: false,
+                ownAuthority: 1,
+              },
+            ],
+          }));
+        }
+      }
+
+      const { key, store } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            schematic.nodeZ.parse({
+              key: "a",
+              position: { x: 0, y: 0 },
+              config: createValveNode({
+                states: [
+                  { key: "active", source: { type: "channel", command: command.key } },
+                ],
+              }),
+            }),
+          ],
+        },
+        sessionState: { editable: false },
+        additionalRegistry: {
+          ...STUB_REGISTRY,
+          ...createControlRegistry(command.key),
+          [HeldStates.TYPE]: HeldStates,
+        },
+        visible: true,
+      });
+      const setEditable = (editable: boolean): void =>
+        act(() => {
+          store.dispatch(Session.Schematic.setEditable({ key, editable }));
+        });
+      expect(await screen.findByText(holder)).toBeTruthy();
+      setEditable(true);
+      await waitFor(() => expect(screen.queryByText(holder)).toBeNull());
+      setEditable(false);
+      expect(await screen.findByText(holder)).toBeTruthy();
     });
   });
 
@@ -1784,6 +2103,66 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
+    // The boxes of the two tanks differ in size, so only one line of the two boxes can
+    // meet at a time.
+    it.each<[name: string, still: string, at: (b: DOMRect) => number]>([
+      ["Align symbols left", "a", (b) => b.left],
+      ["Align symbols top", "a", (b) => b.top],
+      ["Align symbols right", "b", (b) => b.right],
+      ["Align symbols bottom", "b", (b) => b.bottom],
+      ["Align symbols vertically", "a", (b) => (b.top + b.bottom) / 2],
+      ["Align symbols horizontally", "a", (b) => (b.left + b.right) / 2],
+    ])("should align the tanks with %s", async (name, still, at) => {
+      const large = PSchematic.Node.createConfig({
+        variant: "tank",
+        dimensions: { width: 160, height: 200 },
+      });
+      await renderArrange(
+        [
+          ACROSS[0],
+          schematic.nodeZ.parse({
+            key: "b",
+            position: { x: 240, y: 90 },
+            config: large,
+          }),
+        ],
+        "Gap across",
+        false,
+      );
+      await waitForMeasured("a", "b");
+      const line = at(getElement(still).getBoundingClientRect());
+      fireEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => {
+        expect(at(getElement("a").getBoundingClientRect())).toBeCloseTo(line, 0);
+        expect(at(getElement("b").getBoundingClientRect())).toBeCloseTo(line, 0);
+      });
+    });
+
+    it.each([
+      ["clockwise", { a: { x: 120, y: 120 }, b: { x: -120, y: 120 } }],
+      ["counterclockwise", { a: { x: -120, y: 120 }, b: { x: 120, y: 120 } }],
+    ] as const)(
+      "should turn a column of two %s into a row",
+      async (direction, positions) => {
+        const column = ["a", "b"].map((key, i) =>
+          schematic.nodeZ.parse({
+            key,
+            position: { x: 0, y: i * 240 },
+            config: createValveNode(),
+          }),
+        );
+        const { key } = await renderArrange(column, "Gap down");
+        await waitForMeasured("a", "b");
+        fireEvent.click(
+          screen.getByRole("button", { name: `Rotate selection ${direction}` }),
+        );
+        await waitFor(async () => expect(await positionsOf(key)).toEqual(positions));
+        const { a, b } = await retrieveConfigs(key);
+        const orientation = location.rotate("left", direction);
+        expect([a, b]).toMatchObject([{ orientation }, { orientation }]);
+      },
+    );
+
     it("should show the gap between the tanks", async () => {
       const { shown } = await renderArrange();
       const a = getElement("a").getBoundingClientRect();
@@ -1887,11 +2266,9 @@ describe("Schematic tab content", () => {
       const labeled = (y: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "b",
+          name: "Lower tank",
           position: { x: 0, y },
-          config: PSchematic.Node.createConfig({
-            variant: "tank",
-            label: { label: "Lower tank", orientation: "top" },
-          }),
+          config: PSchematic.Node.createConfig({ variant: "tank" }),
         });
       const top = schematic.nodeZ.parse({
         key: "a",
@@ -1929,6 +2306,24 @@ describe("Schematic tab content", () => {
         expect(shown).toBe(Math.round(gap));
       });
 
+      it("should measure the gap down to a label that is nudged up", async () => {
+        const places = schematic.placesZ.parse({
+          items: [{ item: "label", side: "top", nudge: { x: 0, y: -40 } }],
+        });
+        const node = labeled(300);
+        const config = schematic.nodeConfigZ.parse({ ...node.config, places });
+        const { shown } = await renderArrange([top, { ...node, config }], "Gap down");
+        const label = within(getElement("b"))
+          .getByText("Lower tank")
+          .closest(".pluto-grid__item > *");
+        assertDefined(label);
+        const gap =
+          label.getBoundingClientRect().top -
+          getElement("a").getBoundingClientRect().bottom;
+        expect(shown).toBe(Math.round(gap / zoomOf()));
+        expect(shown).toBeLessThan(Math.round(measure().gap));
+      });
+
       it("should place the label of the lower tank at a typed gap", async () => {
         const { key, gap } = await renderArrange(DOWN, "Gap down");
         const { aHeight, lift } = measure();
@@ -1959,6 +2354,84 @@ describe("Schematic tab content", () => {
         const grid = Diagram.snap.GRID;
         expect(Math.abs(y - Math.round(y / grid) * grid)).toBeLessThan(0.5);
       });
+    });
+  });
+
+  describe("edits of several symbols", () => {
+    const Bench = (): ReactElement => (
+      <>
+        <Content />
+        <TabToolbar />
+      </>
+    );
+
+    const PORTS = {
+      source: { node: "a", param: "2" },
+      target: { node: "b", param: "1" },
+    };
+
+    // Two symbols of different kinds with a line between them, both selected.
+    const renderPair = async (a: string, b: string) => {
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [a, b].map((name, i) => ({
+            key: "ab"[i],
+            position: { x: i * 240, y: 0 },
+            config: createValveNode({ spec: { type: "builtin", name } }),
+          })),
+          edges: [{ key: "line", ...PORTS, config: { variant: "pipe" } }],
+        },
+        sessionState: {
+          editable: true,
+          selected: ["a", "b"],
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            symbolSet: "full",
+            changing: false,
+          },
+        },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("a", "b");
+      await waitFor(() => getElement("line"));
+      return rendered;
+    };
+
+    it("should take back a change of two symbols in one undo step and keep their line", async () => {
+      const { key } = await renderPair("solenoid_valve", "valve");
+      const specsOf = async () => {
+        const { a, b } = await retrieveConfigs(key);
+        return [a, b].map((config) => ("spec" in config ? config.spec : undefined));
+      };
+      const before = await specsOf();
+      await pickSymbol("Ball");
+      const ball = { type: "builtin", name: "ball_valve" };
+      await waitFor(async () => expect(await specsOf()).toEqual([ball, ball]));
+      expect(getElement("line")).toBeDefined();
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await waitFor(async () => expect(await specsOf()).toEqual(before));
+      expect(getElement("line")).toBeDefined();
+    });
+
+    it("should draw one pick of Color on both symbols", async () => {
+      await renderPair("filter", "strainer");
+      fireEvent.click(await screen.findByRole("tab", { name: "Style" }));
+      const strokeOf = (key: string): string => {
+        const shape = getElement(key).querySelector(
+          ".pluto-symbol__drawing [style*='stroke']",
+        );
+        assertDefined(shape);
+        return getComputedStyle(shape).stroke;
+      };
+      const input = await waitFor(() => getHexInput("Color"));
+      fireEvent.change(input, { target: { value: "ff0000" } });
+      await waitFor(() =>
+        expect(["a", "b"].map(strokeOf)).toEqual(["rgb(255, 0, 0)", "rgb(255, 0, 0)"]),
+      );
     });
   });
 
@@ -2034,7 +2507,7 @@ describe("Schematic tab content", () => {
       );
     };
 
-    it("should make a text display for a built-in JSON channel", async () => {
+    it("should make a readout for a built-in JSON channel", async () => {
       const builtins = await client.channels.retrieve({ builtin: true });
       const ch = builtins.find((c) => c.dataType.equals(DataType.JSON));
       assertDefined(ch, "the Core has no built-in JSON channel");
@@ -2070,7 +2543,7 @@ describe("Schematic tab content", () => {
         const { nodes } = await client.schematics.retrieve(key);
         expect(nodes).toHaveLength(1);
         expect(nodes[0].config).toMatchObject({
-          variant: "string_display",
+          variant: "readout",
           channel: ch.key,
         });
       });

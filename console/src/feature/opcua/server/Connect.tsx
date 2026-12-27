@@ -29,7 +29,7 @@ import {
 } from "@/feature/opcua/device/scan";
 import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { INTEGRATION_KEY } from "@/feature/opcua/device/types";
-import { commandTimeout, retrieveGrantItems } from "@/feature/opcua/server/command";
+import { commandTimeout, grantSources } from "@/feature/opcua/server/command";
 import {
   type FormQuery,
   type formSchema,
@@ -94,7 +94,10 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
     name: "server certificate",
     verbs: verbs.SAVE,
     update: async ({ client, data: { name, pem } }) =>
-      await client.certificates.create({ name, source: "stored", pem }),
+      await client.certificates.create(
+        { name, source: "stored", pem },
+        { renameIfTaken: true },
+      ),
   },
 );
 
@@ -125,7 +128,7 @@ const Connect = ({
       type: TEST_CONNECTION_COMMAND_TYPE,
       timeout: commandTimeout(connection),
       args: { serverConnection: connection },
-      ...(await retrieveGrantItems(client, connection)),
+      ...(await Secret.retrieveGrantItems(client, grantSources(connection))),
     });
     if (res.variant !== "error") {
       if (
@@ -275,7 +278,7 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
 
 /** Picks how the Driver logs in, with the fields of that login beside it. */
 const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   return (
     <>

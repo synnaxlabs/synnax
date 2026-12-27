@@ -16,21 +16,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -84,32 +79,16 @@ func channelReference[E gorp.Entry[string]](
 
 var _ = Describe("Move", func() {
 	var (
-		db       *gorp.DB
-		channels *channel.Service
-		groups   *group.Service
-		svc      *tree.Service
+		e        env
 		panels   *gorp.Table[string, *panel]
 		bindings *gorp.Table[string, *binding]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		// The holders have no generated codec, so the store encodes with msgpack.
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		StartRun(db.Run)
-		groups = OpenGroups(ctx, db)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel:   node.Channel,
-			Framer:    node.Framer,
-			TS:        node.Storage.TS,
-			DB:        db,
-			HostKey:   node.Identity.HostKey,
-			Status:    statuses,
-			Group:     groups,
+		e = openEnv(ctx, channel.ServiceConfig{
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
-		}))
+		})
 		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *panel]{
-			DB:   db,
+			DB:   e.db,
 			Name: "panel",
 			References: []gorp.Reference[string, *panel]{
 				channelReference(func(p *panel) []*channel.Key {
@@ -122,7 +101,7 @@ var _ = Describe("Move", func() {
 			},
 		}))
 		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
-			DB:   db,
+			DB:   e.db,
 			Name: "binding",
 			References: []gorp.Reference[string, *binding]{
 				channelReference(func(b *binding) []*channel.Key {
@@ -130,87 +109,15 @@ var _ = Describe("Move", func() {
 				}),
 			},
 		}))
-		Expect(channels.Heal(ctx)).To(Succeed())
-		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
-			Channel:     channels,
-			Group:       groups,
-			RecordOf:    recordOf,
-			DB:          db,
-			TextHolders: map[resource.Type]tree.TextHolder{},
-		}))
+		Expect(e.channels.Heal(ctx)).To(Succeed())
 	})
 
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	create := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		if g != nil {
-			ch.Group = &g.Key
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	createCalculated := func(
-		ctx SpecContext,
-		name string,
-		g *group.Group,
-	) channel.Channel {
-		GinkgoHelper()
-		calc := channel.Channel{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-		}
-		if g != nil {
-			calc.Group = &g.Key
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
-		})).To(Succeed())
-		return calc
-	}
-	// createFree creates a free index of name in g that no record holds, as an older
-	// release left behind.
-	createFree := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
-		GinkgoHelper()
-		free := channel.Channel{
-			Name:        name,
-			Group:       &g.Key,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &free)
-		})).To(Succeed())
-		return free
-	}
-	exists := func(ctx SpecContext, k channel.Key) bool {
-		GinkgoHelper()
-		return MustSucceed(channels.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Exists(ctx, db))
-	}
 	show := func(ctx SpecContext, keys ...channel.Key) string {
 		GinkgoHelper()
 		key := UniqueChannelName()
 		Expect(panels.NewCreate().
 			Entry(&panel{Key: key, Channels: keys}).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, e.db)).To(Succeed())
 		return key
 	}
 	shown := func(ctx SpecContext, key string) []channel.Key {
@@ -218,7 +125,7 @@ var _ = Describe("Move", func() {
 		var p panel
 		Expect(gorp.BindValue(panels.NewRetrieve().
 			Where(gorp.MatchKeys[string, *panel](key)), &p).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, e.db)).To(Succeed())
 		return p.Channels
 	}
 	bind := func(ctx SpecContext, k channel.Key) string {
@@ -226,41 +133,29 @@ var _ = Describe("Move", func() {
 		key := UniqueChannelName()
 		Expect(bindings.NewCreate().
 			Entry(&binding{Key: key, Channel: k}).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, e.db)).To(Succeed())
 		return key
 	}
 	del := func(ctx SpecContext, k channel.Key) {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Delete(ctx, k, false)
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channels.NewWriter(tx).Delete(ctx, k, false)
 		})).To(Succeed())
 	}
 	tombstoneExists := func(ctx SpecContext, k channel.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
 			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](k)).
-			Exists(ctx, db))
+			Exists(ctx, e.db))
 	}
 	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
 		GinkgoHelper()
 		var ch channel.Channel
-		Expect(channels.NewRetrieve().
+		Expect(e.channels.NewRetrieve().
 			Where(channel.MatchKeys(k)).
 			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, e.db)).To(Succeed())
 		return ch.Group
-	}
-	renameChannel := func(ctx SpecContext, k channel.Key) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Rename(ctx, k, UniqueChannelName(), false)
-		})).To(Succeed())
-	}
-	renameFolder := func(ctx SpecContext, k group.Key) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Rename(ctx, k, UniqueChannelName())
-		})).To(Succeed())
 	}
 	panelID := func(key string) resource.ID {
 		return resource.ID{Type: "panel", Key: key}
@@ -280,6 +175,12 @@ var _ = Describe("Move", func() {
 			Path:   new(path),
 		}
 	}
+	moveTo := func(keys []channel.Key, to *group.Group) tree.Edit {
+		if to == nil {
+			return e.svc.Move(keys, nil)
+		}
+		return e.svc.Move(keys, &to.Key)
+	}
 	plan := func(
 		ctx SpecContext,
 		keys []channel.Key,
@@ -287,11 +188,7 @@ var _ = Describe("Move", func() {
 		opts impact.PlanOptions,
 	) impact.Plan {
 		GinkgoHelper()
-		var g *group.Key
-		if to != nil {
-			g = &to.Key
-		}
-		return MustSucceed(svc.PlanMove(ctx, db, keys, g, nil, opts))
+		return MustSucceed(e.plan(ctx, moveTo(keys, to), opts))
 	}
 	move := func(
 		ctx SpecContext,
@@ -299,18 +196,7 @@ var _ = Describe("Move", func() {
 		to *group.Group,
 		opts impact.ApplyOptions,
 	) (impact.Plan, error) {
-		var (
-			g       *group.Key
-			applied impact.Plan
-		)
-		if to != nil {
-			g = &to.Key
-		}
-		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = svc.ApplyMove(ctx, tx, keys, g, nil, opts)
-			return err
-		})
-		return applied, err
+		return e.apply(ctx, moveTo(keys, to), opts)
 	}
 	// deletedAt creates a channel in g that a panel shows and a binding holds, and
 	// deletes it, so a tombstone keeps its path. It returns the channel and the keys of
@@ -320,7 +206,7 @@ var _ = Describe("Move", func() {
 		g *group.Group,
 	) (channel.Channel, string, string) {
 		GinkgoHelper()
-		dead := create(ctx, UniqueChannelName(), g)
+		dead := e.createChannel(ctx, UniqueChannelName(), g)
 		p, b := show(ctx, dead.Key()), bind(ctx, dead.Key())
 		del(ctx, dead.Key())
 		return dead, p, b
@@ -335,13 +221,13 @@ var _ = Describe("Move", func() {
 	// everyRecord is an Allowed that accepts each record.
 	everyRecord := allowing(func(resource.ID) bool { return true })
 
-	Describe("PlanMove", func() {
+	Describe("Plan of Move", func() {
 		It("Should not count a kept holder that the caller cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -361,9 +247,9 @@ var _ = Describe("Move", func() {
 		It("Should count a kept holder that the caller can retrieve", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -374,28 +260,28 @@ var _ = Describe("Move", func() {
 		})
 
 		It("Should fail with the error of Allowed", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			failed := errors.New("cannot check")
-			Expect(svc.PlanMove(
-				ctx,
-				db,
-				[]channel.Key{live.Key()},
-				&g.Key,
-				nil,
-				impact.PlanOptions{
-					Allowed: func(resource.ID) (bool, error) { return false, failed },
-				},
-			)).Error().To(MatchError(failed))
+			Expect(
+				e.plan(
+					ctx,
+					e.svc.Move([]channel.Key{live.Key()}, &g.Key),
+					impact.PlanOptions{
+						Allowed: func(resource.ID) (bool, error) { return false, failed },
+					},
+				),
+			).Error().
+				To(MatchError(failed))
 		})
 
 		It("Should list each holder that a heal moves and the healed tombstone", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			planned := plan(ctx, []channel.Key{live.Key()}, &g, impact.PlanOptions{})
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, g.Name+"."+dead.Name),
@@ -412,14 +298,14 @@ var _ = Describe("Move", func() {
 		It("Should list one entry for a record that holds two healed tombstones", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
-			a := create(ctx, UniqueChannelName(), &g)
-			b := create(ctx, UniqueChannelName(), &g)
+			g := e.createFolder(ctx, nil)
+			a := e.createChannel(ctx, UniqueChannelName(), &g)
+			b := e.createChannel(ctx, UniqueChannelName(), &g)
 			p := show(ctx, a.Key(), b.Key())
 			del(ctx, a.Key())
 			del(ctx, b.Key())
-			liveA := create(ctx, a.Name, nil)
-			liveB := create(ctx, b.Name, nil)
+			liveA := e.createChannel(ctx, a.Name, nil)
+			liveB := e.createChannel(ctx, b.Name, nil)
 			planned := plan(
 				ctx,
 				[]channel.Key{liveA.Key(), liveB.Key()},
@@ -437,9 +323,9 @@ var _ = Describe("Move", func() {
 		It("Should give a picked keep to its entry and a token of its own", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			keys := []channel.Key{live.Key()}
 			byDefault := plan(ctx, keys, &g, impact.PlanOptions{})
 			kept := plan(ctx, keys, &g, impact.PlanOptions{
@@ -452,16 +338,13 @@ var _ = Describe("Move", func() {
 		DescribeTable(
 			"Should refuse a pick that an entry does not offer",
 			func(ctx SpecContext, pick impact.Effect, message string) {
-				g := createFolder(ctx, nil)
+				g := e.createFolder(ctx, nil)
 				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, dead.Name, nil)
+				live := e.createChannel(ctx, dead.Name, nil)
 				Expect(
-					svc.PlanMove(
+					e.plan(
 						ctx,
-						db,
-						[]channel.Key{live.Key()},
-						&g.Key,
-						nil,
+						e.svc.Move([]channel.Key{live.Key()}, &g.Key),
 						impact.PlanOptions{
 							Picks: map[resource.ID]impact.Effect{panelID(p): pick},
 						},
@@ -487,32 +370,34 @@ var _ = Describe("Move", func() {
 		It("Should refuse a pick of the healed tombstone, which offers no choice", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			tombstone := channel.ResourceID(dead.Key())
-			Expect(svc.PlanMove(
-				ctx,
-				db,
-				[]channel.Key{live.Key()},
-				&g.Key,
-				nil,
-				impact.PlanOptions{
-					Picks: map[resource.ID]impact.Effect{tombstone: impact.EffectKeep},
-				},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"entry "+tombstone.String()+" cannot take keep",
-				)),
-			))
+			Expect(
+				e.plan(
+					ctx,
+					e.svc.Move([]channel.Key{live.Key()}, &g.Key),
+					impact.PlanOptions{
+						Picks: map[resource.ID]impact.Effect{
+							tombstone: impact.EffectKeep,
+						},
+					},
+				),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"entry "+tombstone.String()+" cannot take keep",
+					)),
+				))
 		})
 
 		It("Should list no entries for a move onto a free path", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
-			live := create(ctx, UniqueChannelName(), nil)
+			g := e.createFolder(ctx, nil)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			planned := plan(ctx, []channel.Key{live.Key()}, &g, impact.PlanOptions{})
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(planned.Kept).To(BeZero())
@@ -520,7 +405,7 @@ var _ = Describe("Move", func() {
 
 		It("Should list the heal of a move out of any folder", func(ctx SpecContext) {
 			dead, p, _ := deletedAt(ctx, nil)
-			live := create(ctx, dead.Name, new(createFolder(ctx, nil)))
+			live := e.createChannel(ctx, dead.Name, new(e.createFolder(ctx, nil)))
 			planned := plan(ctx, []channel.Key{live.Key()}, nil, impact.PlanOptions{})
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, dead.Name),
@@ -530,52 +415,15 @@ var _ = Describe("Move", func() {
 				channel.ResourceID(live.Key()),
 			}))
 		})
-
-		It("Should list the delete of a free index that the index of a moved "+
-			"calculated channel takes the path of", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
-			name := UniqueChannelName()
-			free := createFree(ctx, name+"_time", &g)
-			calc := createCalculated(ctx, name, nil)
-			planned := plan(ctx, []channel.Key{calc.Key()}, &g, impact.PlanOptions{})
-			Expect(planned.Entries).To(Equal([]impact.Entry{{
-				Record: channel.ResourceID(free.Key()),
-				Effect: impact.EffectDelete,
-			}}))
-		})
-
-		It("Should refuse a group that is not a channel folder", func(
-			ctx SpecContext,
-		) {
-			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeRange}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			live := create(ctx, UniqueChannelName(), nil)
-			Expect(
-				svc.PlanMove(
-					ctx,
-					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
-					nil,
-					impact.PlanOptions{},
-				),
-			).Error().
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("is not a channel folder")),
-				))
-		})
 	})
 
-	Describe("ApplyMove", func() {
+	Describe("Apply of Move", func() {
 		It("Should move the channels and heal as the plan lists", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, b := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			keys := []channel.Key{live.Key()}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			applied := MustSucceed(move(ctx, keys, &g, impact.ApplyOptions{
@@ -587,7 +435,7 @@ var _ = Describe("Move", func() {
 			var held binding
 			Expect(gorp.BindValue(bindings.NewRetrieve().
 				Where(gorp.MatchKeys[string, *binding](b)), &held).
-				Exec(ctx, db)).To(Succeed())
+				Exec(ctx, e.db)).To(Succeed())
 			Expect(held.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
 		})
@@ -595,13 +443,13 @@ var _ = Describe("Move", func() {
 		It("Should leave a holder that the caller picks to keep", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			other := create(ctx, UniqueChannelName(), &g)
+			other := e.createChannel(ctx, UniqueChannelName(), &g)
 			q := show(ctx, other.Key())
 			del(ctx, other.Key())
-			live := create(ctx, dead.Name, nil)
-			liveOther := create(ctx, other.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
+			liveOther := e.createChannel(ctx, other.Name, nil)
 			keys := []channel.Key{live.Key(), liveOther.Key()}
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{Picks: picks})
@@ -618,14 +466,14 @@ var _ = Describe("Move", func() {
 		It("Should fail with the new plan when the token names another one", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			keys := []channel.Key{live.Key()}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			later := show(ctx, dead.Key())
 			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				retargetOf(later, impact.EffectRetarget),
 			))
@@ -634,92 +482,11 @@ var _ = Describe("Move", func() {
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
 		})
 
-		It("Should delete the free index that the plan lists", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
-			name := UniqueChannelName()
-			free := createFree(ctx, name+"_time", &g)
-			calc := createCalculated(ctx, name, nil)
-			keys := []channel.Key{calc.Index(), calc.Key()}
-			planned := plan(ctx, keys, &g, impact.PlanOptions{})
-			applied := MustSucceed(move(ctx, keys, &g, impact.ApplyOptions{
-				Token: planned.Token,
-			}))
-			Expect(applied).To(Equal(planned))
-			Expect(applied.Entries).To(HaveLen(1))
-			Expect(exists(ctx, free.Key())).To(BeFalse())
-			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
-		})
-
-		It("Should fail with the new plan when a record holds the free index after "+
-			"the plan", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
-			name := UniqueChannelName()
-			free := createFree(ctx, name+"_time", &g)
-			calc := createCalculated(ctx, name, nil)
-			keys := []channel.Key{calc.Key()}
-			planned := plan(ctx, keys, &g, impact.PlanOptions{})
-			show(ctx, free.Key())
-			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
-			Expect(changed.Plan.Entries).To(BeEmpty())
-			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-			Expect(exists(ctx, free.Key())).To(BeTrue())
-			Expect(groupOf(ctx, calc.Key())).To(BeNil())
-		})
-
-		DescribeTable(
-			"Should fail with the plan as it is now when another viewer changes a path",
-			func(
-				ctx SpecContext,
-				change func(ctx SpecContext, ch channel.Channel, from, to group.Group),
-			) {
-				from := createFolder(ctx, nil)
-				to := createFolder(ctx, nil)
-				ch := create(ctx, UniqueChannelName(), &from)
-				keys := []channel.Key{ch.Key()}
-				planned := plan(ctx, keys, &to, impact.PlanOptions{})
-				change(ctx, ch, from, to)
-				_, err := move(
-					ctx,
-					keys,
-					&to,
-					impact.ApplyOptions{Token: planned.Token},
-				)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
-				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-				Expect(
-					changed.Plan,
-				).To(Equal(plan(ctx, keys, &to, impact.PlanOptions{})))
-				Expect(groupOf(ctx, ch.Key())).To(Equal(&from.Key))
-			},
-			Entry("a rename of the channel", func(
-				ctx SpecContext,
-				ch channel.Channel,
-				_, _ group.Group,
-			) {
-				renameChannel(ctx, ch.Key())
-			}),
-			Entry("a rename of its folder", func(
-				ctx SpecContext,
-				_ channel.Channel,
-				from, _ group.Group,
-			) {
-				renameFolder(ctx, from.Key)
-			}),
-			Entry("a rename of the folder that it moves to", func(
-				ctx SpecContext,
-				_ channel.Channel,
-				_, to group.Group,
-			) {
-				renameFolder(ctx, to.Key)
-			}),
-		)
-
 		It("Should keep the token when no path changes before the apply", func(
 			ctx SpecContext,
 		) {
-			to := createFolder(ctx, nil)
-			ch := create(ctx, UniqueChannelName(), nil)
+			to := e.createFolder(ctx, nil)
+			ch := e.createChannel(ctx, UniqueChannelName(), nil)
 			keys := []channel.Key{ch.Key()}
 			planned := plan(ctx, keys, &to, impact.PlanOptions{})
 			Expect(plan(ctx, keys, &to, impact.PlanOptions{}).Token).
@@ -731,9 +498,9 @@ var _ = Describe("Move", func() {
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			applied := MustSucceed(move(
 				ctx,
 				[]channel.Key{live.Key()},
@@ -750,9 +517,9 @@ var _ = Describe("Move", func() {
 		It("Should return the entries that it applied for picks with no token", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			keys := []channel.Key{live.Key()}
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
 			planned := plan(ctx, keys, &g, impact.PlanOptions{Picks: picks})
@@ -769,7 +536,7 @@ var _ = Describe("Move", func() {
 		})
 
 		It("Should refuse a folder that does not exist", func(ctx SpecContext) {
-			live := create(ctx, UniqueChannelName(), nil)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			missing := group.Group{Key: uuid.New()}
 			Expect(move(
 				ctx,
@@ -781,52 +548,37 @@ var _ = Describe("Move", func() {
 		})
 	})
 
-	Describe("PlanRename", func() {
+	Describe("Plan of Rename", func() {
 		It("Should not count a kept holder that the caller cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, _, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				nil,
-				impact.PlanOptions{Allowed: panelsOnly},
-			))
-			Expect(planned.Kept).To(BeZero())
-			var applied impact.Plan
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyRename(
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
+			planned := MustSucceed(
+				e.plan(
 					ctx,
-					tx,
-					live.Key(),
-					dead.Name,
-					nil,
-					impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
-				)
-				return err
-			})).To(Succeed())
+					e.svc.Rename(live.Key(), dead.Name),
+					impact.PlanOptions{Allowed: panelsOnly},
+				),
+			)
+			Expect(planned.Kept).To(BeZero())
+			applied := MustSucceed(e.apply(
+				ctx,
+				e.svc.Rename(live.Key(), dead.Name),
+				impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
+			))
 			Expect(applied.Kept).To(BeZero())
 		})
 
 		It("Should list each holder that a heal moves and the healed tombstone", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			planned := MustSucceed(
-				svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					dead.Name,
-					nil,
-					impact.PlanOptions{},
-				),
+				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{}),
 			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, g.Name+"."+dead.Name),
@@ -842,14 +594,11 @@ var _ = Describe("Move", func() {
 		It("Should list no entries for a rename onto a free path", func(
 			ctx SpecContext,
 		) {
-			live := create(ctx, UniqueChannelName(), nil)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			planned := MustSucceed(
-				svc.PlanRename(
+				e.plan(
 					ctx,
-					db,
-					live.Key(),
-					UniqueChannelName(),
-					nil,
+					e.svc.Rename(live.Key(), UniqueChannelName()),
 					impact.PlanOptions{},
 				),
 			)
@@ -858,30 +607,23 @@ var _ = Describe("Move", func() {
 		})
 
 		It("Should give each name a token of its own", func(ctx SpecContext) {
-			live := create(ctx, UniqueChannelName(), nil)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			tokenOf := func(name string) string {
+				GinkgoHelper()
 				return MustSucceed(
-					svc.PlanRename(
-						ctx,
-						db,
-						live.Key(),
-						name,
-						nil,
-						impact.PlanOptions{},
-					),
+					e.plan(ctx, e.svc.Rename(live.Key(), name), impact.PlanOptions{}),
 				).Token
 			}
-			Expect(
-				tokenOf(UniqueChannelName()),
-			).ToNot(Equal(tokenOf(UniqueChannelName())))
+			first, second := UniqueChannelName(), UniqueChannelName()
+			Expect(tokenOf(first)).ToNot(Equal(tokenOf(second)))
 		})
 
 		It("Should refuse a pick that an entry does not offer", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			Expect(
-				svc.PlanRename(ctx, db, live.Key(), dead.Name, nil, impact.PlanOptions{
+				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{
 					Picks: map[resource.ID]impact.Effect{
 						panelID(p): impact.EffectDelete,
 					},
@@ -892,84 +634,35 @@ var _ = Describe("Move", func() {
 					MatchError(ContainSubstring("cannot take delete")),
 				))
 		})
-
-		It("Should list no heal for the index of a renamed calculated channel", func(
-			ctx SpecContext,
-		) {
-			dead := create(ctx, UniqueChannelName(), nil)
-			show(ctx, dead.Key())
-			del(ctx, dead.Key())
-			g := createFolder(ctx, nil)
-			calc := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channels.NewWriter(tx)
-				if err := w.Create(ctx, &calc, channel.FreeIndex()); err != nil {
-					return err
-				}
-				if err := w.SetGroup(ctx, &g.Key, calc.Key()); err != nil {
-					return err
-				}
-				return w.Rename(ctx, calc.Index(), dead.Name, false)
-			})).To(Succeed())
-			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
-			planned := MustSucceed(
-				svc.PlanRename(
-					ctx,
-					db,
-					calc.Key(),
-					UniqueChannelName(),
-					nil,
-					impact.PlanOptions{},
-				),
-			)
-			Expect(planned.Entries).To(BeEmpty())
-		})
 	})
 
-	Describe("ApplyRename", func() {
+	Describe("Apply of Rename", func() {
 		rename := func(
 			ctx SpecContext,
 			k channel.Key,
 			name string,
 			opts impact.ApplyOptions,
 		) (impact.Plan, error) {
-			var applied impact.Plan
-			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyRename(ctx, tx, k, name, nil, opts)
-				return err
-			})
-			return applied, err
+			return e.apply(ctx, e.svc.Rename(k, name), opts)
 		}
 		nameOf := func(ctx SpecContext, k channel.Key) string {
 			GinkgoHelper()
 			var ch channel.Channel
-			Expect(channels.NewRetrieve().
+			Expect(e.channels.NewRetrieve().
 				Where(channel.MatchKeys(k)).
 				Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
+				Exec(ctx, e.db)).To(Succeed())
 			return ch.Name
 		}
 
 		It("Should rename the channel and heal as the plan lists", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			planned := MustSucceed(
-				svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					dead.Name,
-					nil,
-					impact.PlanOptions{},
-				),
+				e.plan(ctx, e.svc.Rename(live.Key(), dead.Name), impact.PlanOptions{}),
 			)
 			applied := MustSucceed(
 				rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{
@@ -985,17 +678,14 @@ var _ = Describe("Move", func() {
 		It("Should leave a holder that the caller picks to keep", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
 			planned := MustSucceed(
-				svc.PlanRename(
+				e.plan(
 					ctx,
-					db,
-					live.Key(),
-					dead.Name,
-					nil,
+					e.svc.Rename(live.Key(), dead.Name),
 					impact.PlanOptions{Picks: picks},
 				),
 			)
@@ -1007,81 +697,12 @@ var _ = Describe("Move", func() {
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
 		})
 
-		It("Should fail with the new plan when the token is of another name", func(
-			ctx SpecContext,
-		) {
-			live := create(ctx, UniqueChannelName(), nil)
-			planned := MustSucceed(
-				svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					UniqueChannelName(),
-					nil,
-					impact.PlanOptions{},
-				),
-			)
-			name := UniqueChannelName()
-			_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
-				Token: planned.Token,
-			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
-			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
-		})
-
-		DescribeTable(
-			"Should fail with the plan as it is now when another viewer changes its path",
-			func(
-				ctx SpecContext,
-				change func(ctx SpecContext, ch channel.Channel, g group.Group),
-			) {
-				g := createFolder(ctx, nil)
-				live := create(ctx, UniqueChannelName(), &g)
-				name := UniqueChannelName()
-				planRename := func() impact.Plan {
-					GinkgoHelper()
-					return MustSucceed(svc.PlanRename(
-						ctx,
-						db,
-						live.Key(),
-						name,
-						nil,
-						impact.PlanOptions{},
-					))
-				}
-				planned := planRename()
-				change(ctx, live, g)
-				_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
-					Token: planned.Token,
-				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
-				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-				Expect(changed.Plan).To(Equal(planRename()))
-				Expect(nameOf(ctx, live.Key())).ToNot(Equal(name))
-			},
-			Entry("a rename of the channel", func(
-				ctx SpecContext,
-				ch channel.Channel,
-				_ group.Group,
-			) {
-				renameChannel(ctx, ch.Key())
-			}),
-			Entry("a rename of its folder", func(
-				ctx SpecContext,
-				_ channel.Channel,
-				g group.Group,
-			) {
-				renameFolder(ctx, g.Key)
-			}),
-		)
-
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			applied := MustSucceed(
 				rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{}),
 			)
@@ -1094,18 +715,17 @@ var _ = Describe("Move", func() {
 		It("Should return the entries that it applied for picks with no token", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				nil,
-				impact.PlanOptions{Picks: picks},
-			))
+			planned := MustSucceed(
+				e.plan(
+					ctx,
+					e.svc.Rename(live.Key(), dead.Name),
+					impact.PlanOptions{Picks: picks},
+				),
+			)
 			planned.Token = ""
 			applied := MustSucceed(rename(
 				ctx,
@@ -1118,14 +738,90 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 		})
 
+		Describe("Edits", func() {
+			var (
+				folder group.Group
+				live   channel.Channel
+			)
+			edits := []channel.Action{
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"description"},
+					Value: "Inlet pressure",
+				}),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"data_type"},
+					Value: telem.Float64T,
+				}),
+			}
+			renameAndEdit := func(
+				ctx SpecContext,
+				name string,
+				acts ...channel.Action,
+			) error {
+				_, err := e.apply(
+					ctx, e.svc.Rename(live.Key(), name, acts...), impact.ApplyOptions{},
+				)
+				return err
+			}
+			read := func(ctx SpecContext) channel.Channel {
+				GinkgoHelper()
+				var ch channel.Channel
+				Expect(e.channels.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&ch).
+					Exec(ctx, e.db)).To(Succeed())
+				return ch
+			}
+			BeforeEach(func(ctx SpecContext) {
+				folder = e.createFolder(ctx, nil)
+				live = e.createChannel(ctx, UniqueChannelName(), &folder)
+				live = read(ctx)
+				Expect(live.DataType).ToNot(Equal(telem.Float64T))
+			})
+
+			It("Should apply the edits with the rename", func(ctx SpecContext) {
+				name := UniqueChannelName()
+				Expect(renameAndEdit(ctx, name, edits...)).To(Succeed())
+				want := live
+				want.Name = name
+				want.Description = "Inlet pressure"
+				want.DataType = telem.Float64T
+				Expect(read(ctx)).To(Equal(want))
+			})
+
+			It("Should keep every value when the data type is refused", func(
+				ctx SpecContext,
+			) {
+				Expect(renameAndEdit(
+					ctx,
+					UniqueChannelName(),
+					edits[0],
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.DataType("nope"),
+					}),
+				)).To(MatchError(ContainSubstring("unknown data type")))
+				Expect(read(ctx)).To(Equal(live))
+			})
+
+			It("Should keep every value when the name is refused", func(
+				ctx SpecContext,
+			) {
+				taken := e.createChannel(ctx, UniqueChannelName(), &folder)
+				Expect(renameAndEdit(ctx, taken.Name, edits...)).
+					To(MatchError(validate.ErrValidation))
+				Expect(read(ctx)).To(Equal(live))
+			})
+		})
+
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Declare(ctx, &builtin)
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.channels.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			Expect(rename(
 				ctx,
@@ -1140,8 +836,8 @@ var _ = Describe("Move", func() {
 		})
 
 		It("Should refuse a name that another channel holds", func(ctx SpecContext) {
-			other := create(ctx, UniqueChannelName(), nil)
-			live := create(ctx, UniqueChannelName(), nil)
+			other := e.createChannel(ctx, UniqueChannelName(), nil)
+			live := e.createChannel(ctx, UniqueChannelName(), nil)
 			Expect(rename(
 				ctx,
 				live.Key(),
@@ -1150,13 +846,69 @@ var _ = Describe("Move", func() {
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 		})
+
+		Describe("The plan of a refused name", func() {
+			planRename := func(
+				ctx SpecContext,
+				key channel.Key,
+				name string,
+			) (impact.Plan, error) {
+				return e.plan(ctx, e.svc.Rename(key, name), impact.PlanOptions{})
+			}
+
+			It("Should refuse a name that another channel holds", func(
+				ctx SpecContext,
+			) {
+				other := e.createChannel(ctx, UniqueChannelName(), nil)
+				live := e.createChannel(ctx, UniqueChannelName(), nil)
+				Expect(planRename(ctx, live.Key(), other.Name)).Error().To(
+					MatchError(
+						"0.name: a channel named " + other.Name + " already exists",
+					),
+				)
+			})
+
+			It("Should refuse a name that a folder beside the channel holds", func(
+				ctx SpecContext,
+			) {
+				parent := e.createFolder(ctx, nil)
+				holder := e.createFolder(ctx, &parent)
+				live := e.createChannel(ctx, UniqueChannelName(), &parent)
+				Expect(planRename(ctx, live.Key(), holder.Name)).Error().To(
+					MatchError(
+						"0.name: a group named " + holder.Name +
+							" already exists in the same group",
+					),
+				)
+			})
+
+			It("Should refuse an empty name", func(ctx SpecContext) {
+				live := e.createChannel(ctx, UniqueChannelName(), nil)
+				Expect(planRename(ctx, live.Key(), "")).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should plan the name that the channel holds", func(ctx SpecContext) {
+				live := e.createChannel(ctx, UniqueChannelName(), nil)
+				MustSucceed(planRename(ctx, live.Key(), live.Name))
+			})
+
+			It("Should plan a name that a channel in another folder holds", func(
+				ctx SpecContext,
+			) {
+				g := e.createFolder(ctx, nil)
+				other := e.createChannel(ctx, UniqueChannelName(), &g)
+				live := e.createChannel(ctx, UniqueChannelName(), nil)
+				MustSucceed(planRename(ctx, live.Key(), other.Name))
+			})
+		})
 	})
 
 	Describe("Dispatch", func() {
 		dispatch := func(ctx SpecContext, key channel.Key, acts ...channel.Action) {
 			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.Dispatch(ctx, tx, "", key, nil, acts...)
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := e.svc.Dispatch(ctx, tx, "", key, nil, acts...)
 				return err
 			})).To(Succeed())
 		}
@@ -1170,9 +922,9 @@ var _ = Describe("Move", func() {
 		It("Should heal the tombstone that a dispatched move lands on", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, dead.Name, nil)
+			live := e.createChannel(ctx, dead.Name, nil)
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(groupOf(ctx, live.Key())).To(Equal(&g.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
@@ -1182,9 +934,9 @@ var _ = Describe("Move", func() {
 		It("Should heal the tombstone that a dispatched rename lands on", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
 			dispatch(ctx, live.Key(), channel.NewRenameAction(
 				channel.RenamePayload{Name: dead.Name},
 			))
@@ -1192,30 +944,13 @@ var _ = Describe("Move", func() {
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
 		})
 
-		It("Should heal the tombstone that the index of a moved calculation lands on",
-			func(ctx SpecContext) {
-				g := createFolder(ctx, nil)
-				name := UniqueChannelName()
-				dead := create(ctx, name+"_time", &g)
-				p := show(ctx, dead.Key())
-				del(ctx, dead.Key())
-				calc := createCalculated(ctx, name, nil)
-				dispatch(ctx, calc.Key(), setGroup(g))
-				Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
-				Expect(shown(ctx, p)).To(Equal([]channel.Key{calc.Index()}))
-				Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
-			},
-		)
-
 		It("Should leave a waiting tombstone when the path does not change", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, nil)
+			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
-			live := create(ctx, UniqueChannelName(), &g)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
-			})).To(Succeed())
+			live := e.createChannel(ctx, UniqueChannelName(), &g)
+			e.renameChannel(ctx, live.Key(), dead.Name)
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
@@ -1226,16 +961,16 @@ var _ = Describe("Move", func() {
 		It("Should not count a kept holder that the caller cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			parent := createFolder(ctx, nil)
-			f := createFolder(ctx, &parent)
+			parent := e.createFolder(ctx, nil)
+			f := e.createFolder(ctx, &parent)
 			dead, _, _ := deletedAt(ctx, &parent)
-			create(ctx, dead.Name, &f)
+			e.createChannel(ctx, dead.Name, &f)
 			keys := []group.Key{f.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, panelsOnly))
+			planned := MustSucceed(e.svc.PlanUngroup(ctx, e.db, keys, nil, panelsOnly))
 			Expect(planned.Kept).To(BeZero())
 			var applied impact.Plan
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyUngroup(
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = e.svc.ApplyUngroup(
 					ctx,
 					tx,
 					keys,
@@ -1251,20 +986,20 @@ var _ = Describe("Move", func() {
 		It("Should list and apply the heals of the members, with no choices", func(
 			ctx SpecContext,
 		) {
-			parent := createFolder(ctx, nil)
-			f := createFolder(ctx, &parent)
+			parent := e.createFolder(ctx, nil)
+			f := e.createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
-			live := create(ctx, dead.Name, &f)
+			live := e.createChannel(ctx, dead.Name, &f)
 			planned := MustSucceed(
-				svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil, nil),
+				e.svc.PlanUngroup(ctx, e.db, []group.Key{f.Key}, nil, nil),
 			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, parent.Name+"."+dead.Name),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := e.svc.ApplyUngroup(
 					ctx,
 					tx,
 					[]group.Key{f.Key},
@@ -1277,48 +1012,6 @@ var _ = Describe("Move", func() {
 			Expect(groupOf(ctx, live.Key())).To(Equal(&parent.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
-		})
-
-		ungroup := func(ctx SpecContext, groups []group.Key, token string) error {
-			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(ctx, tx, groups, nil, nil, token)
-				return err
-			})
-		}
-
-		It("Should list and apply the delete of a free index that the index of a "+
-			"member takes the path of", func(ctx SpecContext) {
-			parent := createFolder(ctx, nil)
-			f := createFolder(ctx, &parent)
-			name := UniqueChannelName()
-			free := createFree(ctx, name+"_time", &parent)
-			calc := createCalculated(ctx, name, &f)
-			groups := []group.Key{f.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
-			Expect(planned.Entries).To(Equal([]impact.Entry{{
-				Record: channel.ResourceID(free.Key()),
-				Effect: impact.EffectDelete,
-			}}))
-			Expect(ungroup(ctx, groups, planned.Token)).To(Succeed())
-			Expect(exists(ctx, free.Key())).To(BeFalse())
-			Expect(groupOf(ctx, calc.Key())).To(Equal(&parent.Key))
-			Expect(groupOf(ctx, calc.Index())).To(Equal(&parent.Key))
-		})
-
-		It("Should keep a free index that the ungroup moves to the path of a "+
-			"member's index", func(ctx SpecContext) {
-			parent := createFolder(ctx, nil)
-			outer := createFolder(ctx, &parent)
-			inner := createFolder(ctx, &outer)
-			name := UniqueChannelName()
-			free := createFree(ctx, name+"_time", &outer)
-			createCalculated(ctx, name, &inner)
-			groups := []group.Key{outer.Key, inner.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
-			Expect(planned.Entries).To(BeEmpty())
-			Expect(ungroup(ctx, groups, planned.Token)).
-				To(MatchError(ContainSubstring(free.Name)))
-			Expect(exists(ctx, free.Key())).To(BeTrue())
 		})
 	})
 })

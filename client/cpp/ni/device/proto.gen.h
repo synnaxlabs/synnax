@@ -672,7 +672,6 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
 inline std::pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::to_proto() const {
     ::service::ni_device::pb::AnalogInputPorts pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     if (this->temperature.has_value()) pb.set_temperature(*this->temperature);
     for (const auto &[k, v]: this->channels)
         (*pb.mutable_channels())[k] = v;
@@ -682,7 +681,6 @@ AnalogInputPorts::to_proto() const {
 inline std::pair<AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::from_proto(const ::service::ni_device::pb::AnalogInputPorts &pb) {
     AnalogInputPorts cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     if (pb.has_temperature()) cpp.temperature = pb.temperature();
     for (const auto &[k, v]: pb.channels()) {
         auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
@@ -695,7 +693,6 @@ AnalogInputPorts::from_proto(const ::service::ni_device::pb::AnalogInputPorts &p
 inline std::pair<::service::ni_device::pb::AnalogOutputChannels, x::errors::Error>
 AnalogOutputChannels::to_proto() const {
     ::service::ni_device::pb::AnalogOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
     if (this->command.has_value()) pb.set_command(*this->command);
     if (this->state.has_value()) pb.set_state(*this->state);
     return {pb, x::errors::NIL};
@@ -706,7 +703,6 @@ AnalogOutputChannels::from_proto(
     const ::service::ni_device::pb::AnalogOutputChannels &pb
 ) {
     AnalogOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
     if (pb.has_command()) cpp.command = pb.command();
     if (pb.has_state()) cpp.state = pb.state();
     return {cpp, x::errors::NIL};
@@ -715,7 +711,6 @@ AnalogOutputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::CounterInputChannels, x::errors::Error>
 CounterInputChannels::to_proto() const {
     ::service::ni_device::pb::CounterInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     if (this->channel.has_value()) pb.set_channel(*this->channel);
     return {pb, x::errors::NIL};
 }
@@ -725,7 +720,6 @@ CounterInputChannels::from_proto(
     const ::service::ni_device::pb::CounterInputChannels &pb
 ) {
     CounterInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     if (pb.has_channel()) cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }
@@ -733,7 +727,6 @@ CounterInputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::DigitalInputChannels, x::errors::Error>
 DigitalInputChannels::to_proto() const {
     ::service::ni_device::pb::DigitalInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     for (const auto &[k, v]: this->lines)
         (*pb.mutable_lines())[k] = v;
     return {pb, x::errors::NIL};
@@ -744,7 +737,6 @@ DigitalInputChannels::from_proto(
     const ::service::ni_device::pb::DigitalInputChannels &pb
 ) {
     DigitalInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};
@@ -756,7 +748,6 @@ DigitalInputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
 DigitalOutputChannels::to_proto() const {
     ::service::ni_device::pb::DigitalOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
     for (const auto &[k, v]: this->lines) {
         auto [pb_v, err] = v.to_proto();
         if (err) return {{}, err};
@@ -770,7 +761,6 @@ DigitalOutputChannels::from_proto(
     const ::service::ni_device::pb::DigitalOutputChannels &pb
 ) {
     DigitalOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};
@@ -941,7 +931,11 @@ AnalogInputPort::to_proto() const {
 inline std::pair<AnalogInputPort, x::errors::Error>
 AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb) {
     AnalogInputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -961,7 +955,11 @@ AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb)
         if (err) return {{}, err};
         cpp.types.push_back(v);
     }
-    if (pb.has_negative()) cpp.negative = pb.negative();
+    if (pb.has_negative()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.negative());
+        if (err) return {{}, err};
+        cpp.negative = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -985,7 +983,11 @@ AnalogOutputPort::to_proto() const {
 inline std::pair<AnalogOutputPort, x::errors::Error>
 AnalogOutputPort::from_proto(const ::service::ni_device::pb::AnalogOutputPort &pb) {
     AnalogOutputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -1018,7 +1020,11 @@ CounterPort::to_proto() const {
 inline std::pair<CounterPort, x::errors::Error>
 CounterPort::from_proto(const ::service::ni_device::pb::CounterPort &pb) {
     CounterPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.types()) {
         auto [v, err] = ci_channel_type_from_pb(
             static_cast<::service::ni_device::pb::CIChannelType>(item)
@@ -1042,8 +1048,16 @@ DigitalPort::to_proto() const {
 inline std::pair<DigitalPort, x::errors::Error>
 DigitalPort::from_proto(const ::service::ni_device::pb::DigitalPort &pb) {
     DigitalPort cpp;
-    cpp.port = pb.port();
-    cpp.lines = pb.lines();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.lines());
+        if (err) return {{}, err};
+        cpp.lines = v;
+    }
     cpp.input = pb.input();
     cpp.output = pb.output();
     return {cpp, x::errors::NIL};

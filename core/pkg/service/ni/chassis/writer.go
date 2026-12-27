@@ -13,9 +13,11 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -26,17 +28,26 @@ import (
 // Service.NewWriter. A rack change moves only the chassis. The scanner moves each
 // module when it finds the module on the new rack.
 type Writer struct {
-	tx         gorp.Tx
-	status     status.Writer
-	statuses   *status.Service
-	table      *gorp.Table[Key, *Chassis]
-	dispatcher actions.Dispatcher[Key, Action]
+	tx           gorp.Tx
+	status       status.Writer
+	statuses     *status.Service
+	table        *gorp.Table[Key, *Chassis]
+	named        group.NamedTable[Key, *Chassis]
+	dispatcher   actions.Dispatcher[Key, Action]
+	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a chassis whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -58,9 +69,9 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A chassis with a nil key gets a new one. It returns a
-// validation error when c is invalid, its key exists, or its rack does not exist.
-// After the transaction commits, Create broadcasts a create action that carries the
-// stored chassis.
+// validation error when c is invalid, its key exists, its name is taken, or its rack
+// does not exist. After the transaction commits, Create broadcasts a create action that
+// carries the stored chassis.
 func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -71,7 +82,7 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -83,10 +94,11 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 
 // Apply applies the actions to the chassis stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
-// action edits only its path, so concurrent edits to different fields both survive.
-// Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no chassis is
-// stored under key.
+// action edits only its path, so concurrent edits to different fields both survive. A
+// move into a project takes the modules of the chassis with it, and fails when the name
+// of one is taken there. Apply returns an error wrapping validate.ErrValidation when an
+// action is a create or the result is invalid or has a taken name, and an error
+// wrapping query.ErrNotFound when no chassis is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.Update(ctx, key, func(c Chassis) (Chassis, error) {
 		return Reduce(c, acts...)
@@ -97,11 +109,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	return nil
 }
 
-// Update applies change to the chassis stored under key and stores the result. A
-// rename or rack move updates the status, or writes it as unknown when it is missing.
-// It returns an error wrapping query.ErrNotFound when no chassis is stored under key
-// and a validation error when the result is invalid. Gorp runs one transaction at a
-// time, so no other write lands between the read and the write.
+// Update applies change to the chassis stored under key and stores the result. A rename
+// or rack move updates the status, or writes a pending one when it is missing. A move
+// into a project takes the modules of the chassis with it, and fails when the name of
+// one is taken there. Update returns an error wrapping query.ErrNotFound when no
+// chassis is stored under key and a validation error when the result is invalid or has
+// a taken name. Gorp runs one transaction at a time, so no other write lands between
+// the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
@@ -126,20 +140,26 @@ func (w Writer) Update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := updated.Validate(); err != nil {
 				return nil, err
 			}
 			next = updated
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return err
+	}
+	if w.onProjectSet != nil && next.Project != nil &&
+		lo.FromPtr(prev.Project) != *next.Project {
+		if err := w.onProjectSet(ctx, w.tx, key, *next.Project); err != nil {
+			return err
+		}
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)

@@ -14,10 +14,8 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import { fillFallback } from "@/schematic/node/general/polygon/Primitive";
-import type { ColorFallbacks } from "@/schematic/node/spec";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 
 const path = deep.path<schematic.PolygonNodeConfig>();
 
@@ -50,12 +48,9 @@ const BORDER_RADIUS_INPUT_PROPS: Partial<Input.NumericProps> = {
   integer: true,
 };
 
-export const PolygonForm = (): ReactElement => (
+export const PolygonForm = ({ places }: FormProps): ReactElement => (
   <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
-    </Base.Section>
+    <Form.LabelSection places={places} />
     <Base.Section title="Shape">
       <Base.NumericField
         path={path.numSides}

@@ -32,13 +32,39 @@ import (
 type group struct {
 	wait             func() error
 	cancel           context.CancelFunc
+	stopped          <-chan struct{}
+	streamer         framer.Streamer
 	streamerRequests confluence.Inlet[framer.StreamerRequest]
-	Calculators      []*calculator.Calculator
+	Calculators      calculator.Group
 }
 
-func (g *group) Close() error {
+// Close stops the pipeline of g and closes its calculators. It returns no error for a
+// pipeline that the end of its context stopped.
+func (g *group) Close(ctx context.Context) error {
 	g.streamerRequests.Close()
-	err := g.wait()
+	err := errors.Skip(g.wait(), context.Canceled)
+	g.cancel()
+	return errors.Join(err, g.Calculators.Close(ctx))
+}
+
+// ended reports whether the pipeline of g stopped. A pipeline that nothing closed or
+// replaced stops only on an error or at the end of its context.
+func (g *group) ended() bool {
+	select {
+	case <-g.stopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// drain waits until g has written the outputs of its last frames, and stops its
+// pipeline. Its calculators stay open. Call it once another streamer has replaced the
+// streamer of g. It returns no error for a pipeline that the end of its context
+// stopped.
+func (g *group) drain() error {
+	err := errors.Skip(g.wait(), context.Canceled)
+	g.streamerRequests.Close()
 	g.cancel()
 	return err
 }
@@ -49,6 +75,9 @@ type groupConfig struct {
 	writer      *writer.Service
 	report      calculator.Report
 	calculators calculator.Group
+	// replaces holds the running groups that the group takes the place of. It can take
+	// calculators from them.
+	replaces []*group
 	// restartInterval is how long the group waits before it restarts a pipeline that
 	// panicked.
 	restartInterval telem.TimeSpan
@@ -61,6 +90,7 @@ func (c groupConfig) Override(other groupConfig) groupConfig {
 	c.framer = override.Nil(c.framer, other.framer)
 	c.writer = override.Nil(c.writer, other.writer)
 	c.calculators = override.Slice(c.calculators, other.calculators)
+	c.replaces = override.Slice(c.replaces, other.replaces)
 	c.report = override.Nil(c.report, other.report)
 	c.restartInterval = override.Numeric(c.restartInterval, other.restartInterval)
 	return c
@@ -84,48 +114,34 @@ const (
 	writerObserverAddr        address.Address = "writer_observer"
 )
 
-// openGroup opens a group whose pipeline runs on ctx until the group closes.
+// errNotOpened is the error of a group whose pipeline stopped before it got its source.
+var errNotOpened = errors.New("calculation group stopped before it opened")
+
+// openGroup opens a group whose pipeline runs on ctx until the group closes. Each frame
+// reaches the replaced groups or the new one, never both and never none. The new group
+// runs its first frame once the replaced ones have written their last output, so a
+// calculator that moves keeps its state and the order of its frames. When openGroup
+// fails, the calculators stay open. The replaced groups then still run, unless ctx
+// ended, the relay stopped, or the pipeline stopped after it took their place.
 func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	cfg, err := config.New(groupConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 
-	readKeys := cfg.calculators.ReadFrom()
-	writeKeys := cfg.calculators.WriteTo()
-
-	cfg.L.Debug("opening group pipeline",
-		zap.Int("calculator_count", len(cfg.calculators)),
-		zap.Int("read_channel_count", len(readKeys)),
-		zap.Int("write_channel_count", len(writeKeys)),
-	)
-
-	strm, err := cfg.framer.NewStreamer(framer.StreamerConfig{
-		Keys:        readKeys,
-		SendOpenAck: new(true),
-	})
+	strm, wrt, err := openStreams(ctx, cfg)
 	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close(ctx))
+		return nil, err
 	}
-
-	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
-		ControlSubject: control.Subject{Name: "Calculation"},
-		Keys:           writeKeys,
-		Start:          telem.Now(),
-		Aligned:        new(true),
-	})
-	if err != nil {
-		return nil, errors.Join(err, cfg.calculators.Close(ctx))
-	}
-
 	streamerRequests := confluence.NewStream[framer.StreamerRequest](10)
 	strm.InFrom(streamerRequests)
-	opened := make(chan struct{})
+	opened, start := make(chan struct{}), make(chan struct{})
 	p := newGroupPipeline(cfg, strm, wrt, &transform{
 		streamerRequests: streamerRequests,
 		calculators:      cfg.calculators,
 		report:           cfg.report,
 		opened:           opened,
+		start:            start,
 	})
 	sCtx, cancel := signal.WithCancel(
 		ctx,
@@ -141,20 +157,72 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	g := &group{
 		wait:             sCtx.Wait,
 		cancel:           cancel,
+		stopped:          sCtx.Stopped(),
+		streamer:         strm,
 		streamerRequests: streamerRequests,
 		Calculators:      cfg.calculators,
 	}
 	// Waiting for the source streamer's open ack means a source write issued after
-	// openGroup returns reaches the calculators.
+	// openGroup returns reaches the calculators, and that the replaced groups get no
+	// more frames.
 	select {
 	case <-opened:
-	case <-ctx.Done():
-		return nil, errors.Join(ctx.Err(), g.Close())
+	case <-g.stopped:
+		streamerRequests.Close()
+		cancel()
+		return nil, errors.Join(errNotOpened, g.wait())
 	}
+	for _, old := range cfg.replaces {
+		// The new group has the place of old, so an error of old does not stop it.
+		if err := old.drain(); err != nil {
+			cfg.L.Error("replaced group pipeline failed", zap.Error(err))
+		}
+	}
+	close(start)
 	cfg.L.Debug("group pipeline opened successfully",
 		zap.Int("calculator_count", len(cfg.calculators)),
 	)
 	return g, nil
+}
+
+// openStreams opens the streamer of the channels that the calculators of cfg read and
+// the writer of those that they write.
+func openStreams(
+	ctx context.Context,
+	cfg groupConfig,
+) (framer.Streamer, writer.StreamWriter, error) {
+	readKeys := cfg.calculators.ReadFrom()
+	writeKeys := cfg.calculators.WriteTo()
+
+	cfg.L.Debug("opening group pipeline",
+		zap.Int("calculator_count", len(cfg.calculators)),
+		zap.Int("read_channel_count", len(readKeys)),
+		zap.Int("write_channel_count", len(writeKeys)),
+	)
+
+	replaces := make([]framer.Streamer, len(cfg.replaces))
+	for i, old := range cfg.replaces {
+		replaces[i] = old.streamer
+	}
+	strm, err := cfg.framer.NewStreamer(framer.StreamerConfig{
+		Keys:        readKeys,
+		SendOpenAck: new(true),
+		Replaces:    replaces,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
+		ControlSubject: control.Subject{Name: "Calculation"},
+		Keys:           writeKeys,
+		Start:          telem.Now(),
+		Aligned:        new(true),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return strm, wrt, nil
 }
 
 // newGroupPipeline returns a pipeline that streams the reads of the calculators of the

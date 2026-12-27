@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/slave/proto.gen.h"
 #include "client/cpp/ethercat/slave/slave.h"
+
+#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
+#include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 
 namespace synnax::ethercat::slave {
 Client::Client(
@@ -23,13 +30,15 @@ Client::Client(
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
-x::errors::Error Client::create(std::vector<Slave> &slaves) const {
+x::errors::Error
+Client::create(std::vector<Slave> &slaves, const CreateOptions &options) const {
     grpc::ethercat_slave::CreateRequest req;
     for (const auto &s: slaves) {
         auto [pb, err] = s.to_proto();
         if (err) return err;
-        *req.add_slaves() = pb;
+        *req.add_slaves() = std::move(pb);
     }
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;
     if (res.slaves_size() != static_cast<int>(slaves.size()))
@@ -38,14 +47,16 @@ x::errors::Error Client::create(std::vector<Slave> &slaves) const {
         auto [key, key_err] = x::uuid::UUID::parse(res.slaves(i).key());
         if (key_err) return key_err;
         slaves[i].key = key;
+        slaves[i].name = res.slaves(i).name();
     }
     return x::errors::NIL;
 }
 
-x::errors::Error Client::create(Slave &slave) const {
+x::errors::Error Client::create(Slave &slave, const CreateOptions &options) const {
     std::vector list{slave};
-    if (const auto err = this->create(list)) return err;
+    if (const auto err = this->create(list, options)) return err;
     slave.key = list[0].key;
+    slave.name = list[0].name;
     return x::errors::NIL;
 }
 
@@ -79,8 +90,11 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::ethercat_slave::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(to_json(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return this->dispatch_client->send("/ethercat/slave/dispatch", req).second;
 }
 

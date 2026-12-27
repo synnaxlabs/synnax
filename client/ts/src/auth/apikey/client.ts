@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { binary, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -32,16 +32,15 @@ const TOKEN_LENGTH = 48;
  */
 export const keyOf = (token: string): Key => {
   if (!token.startsWith(TOKEN_PREFIX)) throw new InvalidTokenError("not an API key");
-  let raw: Uint8Array;
   try {
-    raw = binary.decodeBase64(token.slice(TOKEN_PREFIX.length), {
+    const raw = binary.decodeBase64(token.slice(TOKEN_PREFIX.length), {
       alphabet: "base64url",
     });
-  } catch {
-    throw new InvalidTokenError("malformed API key");
+    if (raw.length === TOKEN_LENGTH) return uuid.fromBytes(raw);
+  } catch (e) {
+    throw new InvalidTokenError("malformed API key", { cause: e });
   }
-  if (raw.length !== TOKEN_LENGTH) throw new InvalidTokenError("malformed API key");
-  return uuid.fromBytes(raw);
+  throw new InvalidTokenError("malformed API key");
 };
 
 /** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
@@ -82,7 +81,7 @@ const createReqZ = z.object({
   name: z.string(),
   expiry: expiryZ.default({ type: "longest" }),
 });
-const createResZ = z.object({ token: z.string(), key: apiKeyZ });
+const createResZ = z.object({ token: zod.sensitive(z.string()), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ keys: apiKeyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });

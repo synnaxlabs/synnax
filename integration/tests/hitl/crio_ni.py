@@ -19,12 +19,12 @@ Slot | Device | Module
 """
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIAnalogWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index
 from tests.hitl import temperature
 from tests.hitl.crio_case import CRIOCase
 from tests.hitl.loopback import run_loopback
@@ -51,7 +51,6 @@ class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_crio_ai_time")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices["Mod1"].key,
@@ -60,8 +59,7 @@ class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
                     client,
                     name=f"hitl_crio_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 # Each output connects to one input, measured against the shared COM.
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
@@ -82,8 +80,6 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOVoltageChannel]:
-        cmd_idx = create_index(client, "hitl_crio_ao_cmd_time")
-        state_idx = create_index(client, "hitl_crio_ao_state_time")
         return [
             sy.ni.AOVoltageChannel(
                 device=devices["Mod2"].key,
@@ -91,14 +87,12 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
                     client,
                     name=f"hitl_crio_ao_cmd_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"hitl_crio_ao_state_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=state_idx.key,
-                ),
+                ).key,
                 port=i,
                 range=spatial.ClosedBounds(lower=-10, upper=10),
             )
@@ -149,7 +143,6 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_crio_tc_time")
         return [
             sy.ni.AIThermocoupleChannel(
                 device=devices["Mod3"].key,
@@ -158,8 +151,7 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
                     client,
                     name="hitl_crio_tc_0",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 thermocouple_type="K",
                 range=spatial.ClosedBounds(lower=0, upper=100),
             )

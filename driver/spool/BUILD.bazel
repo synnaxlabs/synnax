@@ -53,6 +53,7 @@ cc_test(
         "//driver/journal",
         "//x/cpp/fs",
         "//x/cpp/fs:file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",
@@ -78,6 +79,7 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/auth",
         "//client/cpp/errors",
+        "//driver/common:last_stored",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/control",
@@ -99,6 +101,7 @@ cc_test(
     deps = [
         ":drainer",
         "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

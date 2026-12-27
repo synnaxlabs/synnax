@@ -37,6 +37,8 @@ INTEGRATION_KAFKA: Literal["kafka"] = "kafka"
 
 INTEGRATION_LABJACK: Literal["labjack"] = "labjack"
 
+INTEGRATION_LOGIX: Literal["logix"] = "logix"
+
 INTEGRATION_MODBUS: Literal["modbus"] = "modbus"
 
 INTEGRATION_MQTT: Literal["mqtt"] = "mqtt"
@@ -46,6 +48,8 @@ INTEGRATION_NI: Literal["ni"] = "ni"
 INTEGRATION_OPC: Literal["opc"] = "opc"
 
 INTEGRATION_PAGERDUTY: Literal["pagerduty"] = "pagerduty"
+
+INTEGRATION_RTSP: Literal["rtsp"] = "rtsp"
 
 INTEGRATION_SERIAL: Literal["serial"] = "serial"
 
@@ -66,11 +70,13 @@ Integration = Literal[
     "http",
     "kafka",
     "labjack",
+    "logix",
     "modbus",
     "mqtt",
     "ni",
     "opc",
     "pagerduty",
+    "rtsp",
     "serial",
     "sift",
     "tcp",

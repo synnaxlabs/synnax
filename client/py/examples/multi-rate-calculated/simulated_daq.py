@@ -9,37 +9,23 @@
 
 """
 This example sets up a simulated data acquisition system (DAQ) that writes data to two
-channels at different rates (along with their indexes). This example should be run in
-conjunction with the `interpolation.py` example or the `simple_average.py` example to
-demonstrate how to calculate derived values from these channels with different rates.
+channels at different rates. This example should be run in conjunction with the
+`interpolation.py` example or the `simple_average.py` example to demonstrate how to
+calculate derived values from these channels with different rates.
 """
 
 import math
 import random
 
 import synnax as sy
-from x.telem import CrudeSeries
 
 # We've logged in via the command-line interface, so there's no need to provide
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# Create an index channel that will be used to store our timestamps for the first
-# channel.
-time_ch_1 = client.channels.create(
-    name="time_ch_1", is_index=True, retrieve_if_name_exists=True
-)
-
-# Create a second index channel that will be used to store our timestamps for the second
-# channel.
-time_ch_2 = client.channels.create(
-    name="time_ch_2", is_index=True, retrieve_if_name_exists=True
-)
-
 # Data for the first channel.
 data_ch_1 = client.channels.create(
     name="data_ch_1",
-    index=time_ch_1.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -47,7 +33,6 @@ data_ch_1 = client.channels.create(
 # Data for the second channel.
 data_ch_2 = client.channels.create(
     name="data_ch_2",
-    index=time_ch_2.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -61,22 +46,24 @@ start = sy.Timestamp.now()
 rough_rate = sy.Loop(sy.Rate.HZ * 30)
 
 # Open the writer as a context manager. Using a context manager is recommended as the
-# context manager will automatically close the writer when we are done writing. We will
-# write to both the time and data channels. To choose the channels to write to, you can
-# use either the keys or the names of the channels (here, we're using the keys).
+# context manager will automatically close the writer when we are done writing. The two
+# channels do not share their times, so each one goes in a group of its own.
 with client.open_writer(
     start,
-    [time_ch_1.key, time_ch_2.key, data_ch_1.key, data_ch_2.key],
+    [data_ch_1.name, data_ch_2.name],
+    time_groups=[[data_ch_1.name], [data_ch_2.name]],
 ) as writer:
     i = 0
     while rough_rate.wait():
         now = sy.Timestamp.now()
         now_2 = now + sy.TimeSpan.MICROSECOND * 3
         # Generate data to write to the first channel.
-        data_to_write: dict[int, CrudeSeries] = {
-            time_ch_1.key: [now, now_2],
-            data_ch_1.key: [math.sin(i / 10), math.sin((i + 1) / 10)],
-        }
+        writer.write(
+            {
+                "time": [now, now_2],
+                data_ch_1.name: [math.sin(i / 10), math.sin((i + 1) / 10)],
+            }
+        )
 
         # Only write to the second channel every third iteration, so its rate is 10 Hz
         # instead of 30 Hz.
@@ -89,8 +76,10 @@ with client.open_writer(
                 + sy.TimeSpan.MICROSECOND * 3
                 + sy.TimeSpan.NANOSECOND * random.randint(-5, 5)
             )
-            data_to_write[time_ch_2.key] = [second_time, second_time_2]
-            data_to_write[data_ch_2.key] = [math.sin(i / 100), math.sin((i + 1) / 100)]
-
-        writer.write(data_to_write)
+            writer.write(
+                {
+                    "time": [second_time, second_time_2],
+                    data_ch_2.name: [math.sin(i / 100), math.sin((i + 1) / 100)],
+                }
+            )
         i += 1

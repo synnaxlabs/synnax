@@ -194,103 +194,119 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 		args.Limit = defaultBrowseLimit
 	}
 	args.Limit = min(args.Limit, maxBrowseLimit)
-	var (
-		mu  sync.Mutex
-		res heard
-		by  = make(map[string]*heardTopic)
-		// changed holds the topics that a message changed since the last check.
-		changed = make(set.Set[*heardTopic])
-		// encoded holds the answer of each topic as of the last check.
-		encoded = make(map[*heardTopic]jsontext.Value)
-	)
-	// full reports whether the answer is full. It encodes only the topics that changed
-	// since the last check, and fits their encodings outside the lock.
-	full := func() (bool, error) {
-		mu.Lock()
-		if res.truncated {
-			mu.Unlock()
-			return true, nil
-		}
-		if len(changed) == 0 {
-			mu.Unlock()
-			return false, nil
-		}
-		for t := range changed {
-			t.infer()
-			b, err := json.Marshal(t.browsedTopic)
-			if err != nil {
-				mu.Unlock()
-				return false, err
-			}
-			encoded[t] = b
-		}
-		clear(changed)
-		answers := slices.Collect(maps.Values(encoded))
-		mu.Unlock()
-		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
-		if cut {
-			// A message can shrink the answer before the browse fits it again, and
-			// the browse must still say that it ended early.
-			mu.Lock()
-			res.truncated = true
-			mu.Unlock()
-		}
-		return cut, err
+	b := browse{
+		limit:   args.Limit,
+		topics:  make(map[string]*heardTopic),
+		changed: make(set.Set[*heardTopic]),
+		encoded: make(map[*heardTopic]jsontext.Value),
 	}
 	listened, err := s.listen(
 		ctx,
 		args.Broker,
 		[]string{args.Filter},
 		browseDuration(args.Duration),
-		func(m paho.Message) bool {
-			mu.Lock()
-			defer mu.Unlock()
-			t, seen := by[m.Topic()]
-			if !seen {
-				if len(by) >= args.Limit {
-					res.truncated = true
-					return false
-				}
-				t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
-				by[m.Topic()] = t
-			}
-			t.Count++
-			if m.Retained() {
-				t.retained++
-				// The retained message was written before each live message of the
-				// subscription, but a broker can send it after one. It is then older
-				// than the last message, so the inferrer must not read it out of order.
-				if t.Count > t.retained {
-					return false
-				}
-			}
-			p := m.Payload()
-			t.LastSeen, t.Retained = telem.Now(), m.Retained()
-			t.Format, t.Payload = payload.FormatJSON, ""
-			if !t.inferrer.Add(p, t.LastSeen) {
-				t.Format = driver.FormatOf(p)
-			}
-			if t.Format != payload.FormatBinary {
-				t.Payload = driver.CutText(p, browsePayloadLimit)
-			}
-			changed.Add(t)
-			return false
-		},
-		full,
+		b.add,
+		b.full,
 	)
 	if err != nil {
 		return heard{}, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	res.listened = listened
-	for _, t := range by {
-		res.topics = append(res.topics, t)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return heard{
+		listened:  listened,
+		truncated: b.truncated,
+		topics: slices.SortedFunc(maps.Values(b.topics), func(a, b *heardTopic) int {
+			return strings.Compare(a.Topic, b.Topic)
+		}),
+	}, nil
+}
+
+// browse gathers the messages that hear receives.
+type browse struct {
+	// limit is the largest number of topics.
+	limit int
+	// mu guards topics, changed, encoded, and truncated.
+	mu     sync.Mutex
+	topics map[string]*heardTopic
+	// changed holds the topics that a message changed since the last check.
+	changed set.Set[*heardTopic]
+	// encoded holds the answer of each topic as of the last check.
+	encoded map[*heardTopic]jsontext.Value
+	// truncated reports whether the answer leaves out a topic.
+	truncated bool
+}
+
+// full reports whether the answer is full. It encodes only the topics that changed
+// since the last check, and fits their encodings outside the lock.
+func (b *browse) full() (bool, error) {
+	b.mu.Lock()
+	if b.truncated {
+		b.mu.Unlock()
+		return true, nil
 	}
-	slices.SortFunc(res.topics, func(a, b *heardTopic) int {
-		return strings.Compare(a.Topic, b.Topic)
-	})
-	return res, nil
+	if len(b.changed) == 0 {
+		b.mu.Unlock()
+		return false, nil
+	}
+	for t := range b.changed {
+		t.infer()
+		enc, err := json.Marshal(t.browsedTopic)
+		if err != nil {
+			b.mu.Unlock()
+			return false, err
+		}
+		b.encoded[t] = enc
+	}
+	clear(b.changed)
+	answers := slices.Collect(maps.Values(b.encoded))
+	b.mu.Unlock()
+	_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+	if cut {
+		// A message can shrink the answer before the browse fits it again, and the
+		// browse must still say that it ended early.
+		b.mu.Lock()
+		b.truncated = true
+		b.mu.Unlock()
+	}
+	return cut, err
+}
+
+// add keeps what the answer shows of m. It always returns false, as only full ends the
+// listen early.
+func (b *browse) add(m paho.Message) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, seen := b.topics[m.Topic()]
+	if !seen {
+		if len(b.topics) >= b.limit {
+			b.truncated = true
+			return false
+		}
+		t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
+		b.topics[m.Topic()] = t
+	}
+	t.Count++
+	if m.Retained() {
+		t.retained++
+		// The retained message was written before each live message of the
+		// subscription, but a broker can send it after one. It is then older than the
+		// last message, so the inferrer must not read it out of order.
+		if t.Count > t.retained {
+			return false
+		}
+	}
+	p := m.Payload()
+	t.LastSeen, t.Retained = telem.Now(), m.Retained()
+	t.Format, t.Payload = payload.FormatJSON, ""
+	if !t.inferrer.Add(p, t.LastSeen) {
+		t.Format = driver.FormatOf(p)
+	}
+	if t.Format != payload.FormatBinary {
+		t.Payload = driver.CutText(p, browsePayloadLimit)
+	}
+	b.changed.Add(t)
+	return false
 }
 
 // sampleArgs select the messages that a sample reads.
@@ -379,8 +395,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	by, truncated := h.by, h.truncated
-	res, sampled := newSampleResult(by)
+	res, sampled := newSampleResult(h.by)
 	kept, cut, err := driver.Fit(res, sampled)
 	if err != nil {
 		return sampleResult{}, err
@@ -388,7 +403,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	for i := range res.Topics {
 		res.Topics[i].Messages = kept[i]
 	}
-	res.Truncated = truncated || cut
+	res.Truncated = h.truncated || cut
 	return res, nil
 }
 
@@ -506,14 +521,12 @@ func (s *scanner) listen(
 	if err != nil {
 		return 0, err
 	}
-	var (
-		stopped = make(chan struct{})
-		once    sync.Once
-	)
+	stopped := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopped) })
 	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
-			once.Do(func() { close(stopped) })
+			stop()
 		}
 	})
 	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
@@ -527,7 +540,7 @@ func (s *scanner) listen(
 	}
 	start := time.Now()
 	token := client.SubscribeMultiple(subs, nil)
-	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, s.operationTimeout); err != nil {
 		return 0, err
 	}
 	subscribed := time.Now()

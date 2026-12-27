@@ -16,8 +16,10 @@ const BODY = "pluto-iso__body";
 /** STEP is the distance, in drawing units, between the points read along a stroke. */
 const STEP = 0.25;
 
-const strokeWidth = (el: Element): number =>
-  parseFloat(getComputedStyle(el).strokeWidth);
+const strokeWidth = (el: Element): number => {
+  const style = getComputedStyle(el);
+  return style.stroke === "none" ? 0 : parseFloat(style.strokeWidth);
+};
 
 /** @returns whether the body paints over the point when it draws. */
 const covers = (body: SVGGeometryElement, point: DOMPoint): boolean =>
@@ -55,9 +57,9 @@ const hiddenStrokes = (markup: string): string[] => {
 };
 
 describe("Iso drawings", () => {
-  it.each(Object.entries(Iso.BUILTINS))(
+  it.each(Object.entries(Iso.DEFINITIONS))(
     "should draw no stroke of %s under a body drawn after it",
-    (_, spec) => {
+    (_, { spec }) => {
       expect(hiddenStrokes(spec.drawing.markup)).toEqual([]);
     },
   );

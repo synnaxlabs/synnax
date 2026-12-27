@@ -16,4 +16,5 @@ export {
   useDragReport,
 } from "@/cursor/DragScope";
 export * from "@/cursor/modifiers";
+export * from "@/cursor/normalized";
 export * from "@/cursor/virtual";

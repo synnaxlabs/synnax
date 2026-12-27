@@ -15,22 +15,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
 const renderSelect = async (onConfigure: (key: string) => void) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        icon={LabJack.Device.HARDWARE.icon}
-        onConfigure={onConfigure}
-        source={LabJack.Device.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      icon: LabJack.Device.HARDWARE.icon,
+      onConfigure,
+      source: LabJack.Device.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the device out.

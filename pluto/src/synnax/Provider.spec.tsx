@@ -62,69 +62,62 @@ const AetherProvider = createAetherProvider({
   ...status.REGISTRY,
 });
 
+interface Clients {
+  page: Client;
+  worker: Client;
+  unmount: () => void;
+}
+
+/** Renders a page client and the worker client that joins it, and waits for both. */
+const renderClients = async (
+  connParams: SynnaxParams,
+  strictWriters = false,
+): Promise<Clients> => {
+  const seen: Array<Client | null> = [];
+  const { mainSide } = aetherTest.createDriver({
+    ...synnax.REGISTRY,
+    ...status.REGISTRY,
+    [PROBE_TYPE]: createProbe(seen),
+  });
+  let page: Client | null = null;
+  const { unmount } = render(
+    <Aether.Provider worker={mainSide} strictWriters={strictWriters}>
+      <Status.Aggregator log={() => {}}>
+        <Synnax.Provider connParams={connParams}>
+          <PageClient onClient={(c) => (page = c)} />
+          <ProbeComponent />
+        </Synnax.Provider>
+      </Status.Aggregator>
+    </Aether.Provider>,
+  );
+  await waitFor(() => expect(seen.at(-1)).toBeDefined());
+  await waitFor(() => expect(seen.at(-1)).not.toBeNull());
+  const worker = seen.at(-1);
+  if (worker == null || page == null) throw new Error("expected both clients");
+  const pageClient: Client = page;
+  return { page: pageClient, worker, unmount };
+};
+
 describe("Synnax.Provider", () => {
   it("should have the worker join the page client's session", async () => {
     disableActEnvironment();
-    const seen: Array<Client | null> = [];
-    const { mainSide } = aetherTest.createDriver({
-      ...synnax.REGISTRY,
-      ...status.REGISTRY,
-      [PROBE_TYPE]: createProbe(seen),
-    });
-    let page: Client | null = null;
-    const connParams = testClientParams();
-    const Tree = (): ReactElement => (
-      <Aether.Provider worker={mainSide} strictWriters>
-        <Status.Aggregator log={() => {}}>
-          <Synnax.Provider connParams={connParams}>
-            <PageClient onClient={(c) => (page = c)} />
-            <ProbeComponent />
-          </Synnax.Provider>
-        </Status.Aggregator>
-      </Aether.Provider>
-    );
-    const { unmount } = render(<Tree />);
-    await waitFor(() => expect(seen.at(-1)).toBeDefined());
-    await waitFor(() => expect(seen.at(-1)).not.toBeNull());
-    const worker = seen.at(-1);
-    if (worker == null || page == null) throw new Error("expected both clients");
-    const pageClient: Client = page;
+    const { page, worker, unmount } = await renderClients(testClientParams(), true);
     await worker.connect();
-    expect(worker.auth.session?.key).toEqual(pageClient.auth.session?.key);
+    expect(worker.auth.session?.key).toEqual(page.auth.session?.key);
     unmount();
   });
 
   it("should share the session with a page client built with secure false", async () => {
     disableActEnvironment();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const seen: Array<Client | null> = [];
-    const { mainSide } = aetherTest.createDriver({
-      ...synnax.REGISTRY,
-      ...status.REGISTRY,
-      [PROBE_TYPE]: createProbe(seen),
-    });
-    let page: Client | null = null;
     const { insecure: _, ...address } = testClientParams();
-    const connParams = { ...address, secure: false };
-    const Tree = (): ReactElement => (
-      <Aether.Provider worker={mainSide}>
-        <Status.Aggregator log={() => {}}>
-          <Synnax.Provider connParams={connParams}>
-            <PageClient onClient={(c) => (page = c)} />
-            <ProbeComponent />
-          </Synnax.Provider>
-        </Status.Aggregator>
-      </Aether.Provider>
-    );
-    const { unmount } = render(<Tree />);
-    await waitFor(() => expect(seen.at(-1)).toBeDefined());
-    await waitFor(() => expect(seen.at(-1)).not.toBeNull());
-    const worker = seen.at(-1);
-    if (worker == null || page == null) throw new Error("expected both clients");
-    const pageClient: Client = page;
+    const { page, worker, unmount } = await renderClients({
+      ...address,
+      secure: false,
+    });
     expect(worker.params.insecure).toBe(true);
     await worker.connect();
-    expect(worker.auth.session?.key).toEqual(pageClient.auth.session?.key);
+    expect(worker.auth.session?.key).toEqual(page.auth.session?.key);
     unmount();
     warn.mockRestore();
   });
@@ -295,6 +288,17 @@ describe("Synnax.Provider", () => {
   });
 
   describe("connected status", () => {
+    // The proxy listens on this machine, even when the Core runs on another.
+    const viaProxy = (port: number): Partial<SynnaxParams> => ({
+      host: "localhost",
+      port,
+      retry: {
+        baseInterval: TimeSpan.milliseconds(10),
+        maxInterval: TimeSpan.milliseconds(50),
+        scale: 1.5,
+      },
+    });
+
     const renderLive = (params: SynnaxParams) => {
       const control = { params };
       const wrapper = ({ children }: PropsWithChildren): ReactElement => (
@@ -392,15 +396,8 @@ describe("Synnax.Provider", () => {
       const { connected, result, unmount } = renderLive({
         ...params,
         sessionCookie: true,
-        // The proxy listens on this machine, even when the Core runs on another.
-        host: "localhost",
-        port: proxy.port,
+        ...viaProxy(proxy.port),
         connectivityPollFrequency: TimeSpan.milliseconds(20),
-        retry: {
-          baseInterval: TimeSpan.milliseconds(10),
-          maxInterval: TimeSpan.milliseconds(50),
-          scale: 1.5,
-        },
       });
       try {
         await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
@@ -435,15 +432,8 @@ describe("Synnax.Provider", () => {
       await proxy.sever();
       const { connected, waitForSuccess, result, unmount } = renderLive({
         ...testClientParams(),
-        // The proxy listens on this machine, even when the Core runs on another.
-        host: "localhost",
-        port: proxy.port,
+        ...viaProxy(proxy.port),
         connectivityPollFrequency: TimeSpan.milliseconds(20),
-        retry: {
-          baseInterval: TimeSpan.milliseconds(10),
-          maxInterval: TimeSpan.milliseconds(50),
-          scale: 1.5,
-        },
       });
       try {
         await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
@@ -463,14 +453,7 @@ describe("Synnax.Provider", () => {
       const proxy = await createSeverableProxy();
       const { connected, waitForSuccess, result, unmount } = renderLive({
         ...testClientParams(),
-        // The proxy listens on this machine, even when the Core runs on another.
-        host: "localhost",
-        port: proxy.port,
-        retry: {
-          baseInterval: TimeSpan.milliseconds(10),
-          maxInterval: TimeSpan.milliseconds(50),
-          scale: 1.5,
-        },
+        ...viaProxy(proxy.port),
       });
       try {
         await waitForSuccess();

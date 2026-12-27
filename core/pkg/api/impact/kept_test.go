@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -44,16 +43,11 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = planOf(svc.PlanHandler(binder))
 		apply = planOf(svc.ApplyHandler(binder))
-		proj = project.Project{Name: "kept"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "kept")
 	})
 
 	all := []access.Action{
@@ -75,11 +69,11 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 	}
 	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Key {
 		GinkgoHelper()
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch
 		s := schematic.Schematic{
-			Name:    "pid",
+			Name:    uuid.New().String(),
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
 				Key:    "value",
@@ -206,16 +200,11 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = treePlanOf(svc.PlanHandler(binder))
 		apply = treePlanOf(svc.ApplyHandler(binder))
-		proj = project.Project{Name: "kept"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "kept")
 	})
 
 	all := []access.Action{
@@ -258,7 +247,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		button.SetDefaults()
 		button.CommandChannel = dead.Key()
 		s := schematic.Schematic{
-			Name:    "pid",
+			Name:    uuid.New().String(),
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
 				Key:    "button",

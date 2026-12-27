@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	xtypes "github.com/synnaxlabs/x/types"
 )
@@ -248,9 +249,10 @@ func parseIntegerValue(
 }
 
 // convertInteger converts an integer in the unit from to the integer targetType with
-// integer math, so a value above 2^53 keeps each digit. It returns false when the
-// conversion needs floating point: a target that is not an integer, a factor that is
-// not whole, a rate to a period, or a product that overflows int64.
+// integer math, so a value above 2^53 keeps each digit and a larger unit truncates. It
+// returns false when the conversion needs floating point: a target that is not an
+// integer, a factor that is not whole and not one over a whole, a rate to a period, or
+// a product that overflows int64.
 func convertInteger(
 	value int64,
 	from *types.Unit,
@@ -274,12 +276,17 @@ func convertInteger(
 	if err != nil {
 		return ParsedValue{}, true, err
 	}
-	if factor != math.Trunc(factor) || factor < 1 || factor >= math.MaxInt64 {
-		return ParsedValue{}, false, nil
-	}
-	scale := int64(factor)
-	scaled := value * scale
-	if scaled/scale != value {
+	var (
+		scaled    int64
+		truncated bool
+	)
+	if divisor, ok := wholeFactor(types.UnitFactor(to, from)); factor < 1 && ok {
+		scaled, truncated = value/divisor, value%divisor != 0
+	} else if scale, ok := wholeFactor(factor); ok {
+		if scaled = value * scale; scaled/scale != value {
+			return ParsedValue{}, false, nil
+		}
+	} else {
 		return ParsedValue{}, false, nil
 	}
 	resultType := types.Type{Kind: targetType.Kind, Unit: to}
@@ -288,7 +295,16 @@ func convertInteger(
 		return ParsedValue{}, true, err
 	}
 	parsed.Type = resultType
+	parsed.Truncated = truncated
 	return parsed, true, nil
+}
+
+// wholeFactor returns factor as an int64 when it is a whole number in [1, 2^63).
+func wholeFactor(factor float64) (int64, bool) {
+	if factor != math.Trunc(factor) || factor < 1 || factor >= math.MaxInt64 {
+		return 0, false
+	}
+	return int64(factor), true
 }
 
 func parseFloatMagnitude(
@@ -394,16 +410,23 @@ func convertFloat(
 		return ParsedValue{}, err
 	}
 	value *= factor
-	// IsExactInteger takes a value under 1e-9 as an exact zero.
-	dropped := value != 0 && math.Round(value) == 0
 	truncated := targetType.IsInteger() && factor != math.Trunc(factor) &&
-		(dropped || !IsExactInteger(value))
+		!nearInteger(value)
 	if truncated {
 		value = math.Trunc(value)
 	}
 	parsed, err := convertToTargetKind(value, targetType, targetType.Unit)
 	parsed.Truncated = truncated
 	return parsed, err
+}
+
+// productTolerance is the relative error that one product with a unit factor can
+// leave on a whole value.
+const productTolerance = 4 * 0x1p-52
+
+// nearInteger reports whether value is a whole number up to the error of one product.
+func nearInteger(value float64) bool {
+	return math.Abs(value-math.Round(value)) <= productTolerance*math.Abs(value)
 }
 
 // parseIntegerLiteral converts an integer value to the target type.
@@ -415,67 +438,22 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 
 	switch targetType.Kind {
 	case types.KindI8:
-		if intValue < math.MinInt8 || intValue > math.MaxInt8 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i8 (must be in [%d, %d])",
-				intValue,
-				math.MinInt8,
-				math.MaxInt8,
-			)
-		}
-		return ParsedValue{Value: int8(intValue), Type: types.I8()}, nil
+		return narrowInteger[int8](intValue, types.I8(), math.MinInt8, math.MaxInt8)
 	case types.KindI16:
-		if intValue < math.MinInt16 || intValue > math.MaxInt16 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i16 (must be in [%d, %d])",
-				intValue,
-				math.MinInt16,
-				math.MaxInt16,
-			)
-		}
-		return ParsedValue{Value: int16(intValue), Type: types.I16()}, nil
+		return narrowInteger[int16](intValue, types.I16(), math.MinInt16, math.MaxInt16)
 	case types.KindI32:
-		if intValue < math.MinInt32 || intValue > math.MaxInt32 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for i32 (must be in [%d, %d])",
-				intValue,
-				math.MinInt32,
-				math.MaxInt32,
-			)
-		}
-		return ParsedValue{Value: int32(intValue), Type: types.I32()}, nil
+		return narrowInteger[int32](intValue, types.I32(), math.MinInt32, math.MaxInt32)
 	case types.KindI64:
 		if isTime(targetType.Unit) {
 			return ParsedValue{Value: telem.TimeSpan(intValue), Type: types.I64()}, nil
 		}
 		return ParsedValue{Value: intValue, Type: types.I64()}, nil
 	case types.KindU8:
-		if intValue < 0 || intValue > math.MaxUint8 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u8 (must be in [0, %d])",
-				intValue,
-				math.MaxUint8,
-			)
-		}
-		return ParsedValue{Value: uint8(intValue), Type: types.U8()}, nil
+		return narrowInteger[uint8](intValue, types.U8(), 0, math.MaxUint8)
 	case types.KindU16:
-		if intValue < 0 || intValue > math.MaxUint16 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u16 (must be in [0, %d])",
-				intValue,
-				math.MaxUint16,
-			)
-		}
-		return ParsedValue{Value: uint16(intValue), Type: types.U16()}, nil
+		return narrowInteger[uint16](intValue, types.U16(), 0, math.MaxUint16)
 	case types.KindU32:
-		if intValue < 0 || intValue > math.MaxUint32 {
-			return ParsedValue{}, codes.ConstantOverflow.Errorf(
-				"value %d out of range for u32 (must be in [0, %d])",
-				intValue,
-				math.MaxUint32,
-			)
-		}
-		return ParsedValue{Value: uint32(intValue), Type: types.U32()}, nil
+		return narrowInteger[uint32](intValue, types.U32(), 0, math.MaxUint32)
 	case types.KindU64:
 		if intValue < 0 {
 			return ParsedValue{}, codes.ConstantOverflow.Errorf(
@@ -497,6 +475,26 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		panic("unknown type kind " + targetType.Kind.String())
 	}
 	return ParsedValue{Value: intValue, Type: types.I64()}, nil
+}
+
+// narrowInteger converts value to N, the Go type of t, which holds the integers from
+// lower to upper. It returns an error for a value outside of them.
+func narrowInteger[N xtypes.Integer](
+	value int64,
+	t types.Type,
+	lower, upper int64,
+) (ParsedValue, error) {
+	n, err := xmath.Narrow[N](value)
+	if err != nil {
+		return ParsedValue{}, codes.ConstantOverflow.Errorf(
+			"value %d out of range for %s (must be in [%d, %d])",
+			value,
+			t,
+			lower,
+			upper,
+		)
+	}
+	return ParsedValue{Value: n, Type: t}, nil
 }
 
 // parseFloatLiteral converts a float value to the target type.
@@ -664,8 +662,8 @@ func IsExactInteger(value float64) bool {
 	return math.Abs(value-rounded)/math.Abs(rounded) < 1e-9
 }
 
-// ParseConst parses a bare or single-negated literal against targetType, applying the
-// sign before the range check so type minimums like -128 for i8 fit. Errors on anything
+// ParseConst parses a bare or negated literal against targetType, applying the sign
+// before the range check so type minimums like -128 for i8 fit. Errors on anything
 // else.
 func ParseConst(
 	expr parser.IExpressionContext,
@@ -682,7 +680,8 @@ func ParseConst(
 	if parser.IsNegatedLiteral(expr) {
 		if lit := parser.GetLiteral(expr); lit != nil {
 			if numLit := lit.NumericLiteral(); numLit != nil {
-				return ParseNumericSigned(numLit, true, targetType)
+				_, negated := parser.SoleOperand(expr)
+				return ParseNumericSigned(numLit, negated, targetType)
 			}
 		}
 	}

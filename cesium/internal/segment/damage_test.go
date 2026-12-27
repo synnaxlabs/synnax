@@ -43,8 +43,9 @@ var _ = Describe("Damage", func() {
 	zeroEnd := func(c segment.Config, length int64) {
 		GinkgoHelper()
 		end := c.FileOffset(length)
+		start := (end - 1) &^ 4095
 		f := MustSucceed(fs.Open("3.seg", os.O_RDWR))
-		MustSucceed(f.WriteAt(make([]byte, end-end&^4095), end&^4095))
+		MustSucceed(f.WriteAt(make([]byte, end-start), start))
 		Expect(f.Close()).To(Succeed())
 	}
 	damage := func(c segment.Config, length int64, crc uint32) (int64, bool, bool) {
@@ -52,9 +53,9 @@ var _ = Describe("Damage", func() {
 		h := budget.Open(fs, "3.seg")
 		defer func() { Expect(h.Close()).To(Succeed()) }()
 		s := segment.Committed{Config: c, Length: length, TailCRC: crc}
-		from, damaged, lost, err := s.Damage(h)
+		from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), h)
 		Expect(err).ToNot(HaveOccurred())
-		return from, damaged, lost
+		return from, damaged, fullFailed
 	}
 	variable, _ := samples(10, 3*segment.BlockSize, 7, 2*segment.BlockSize+60, 5)
 
@@ -71,35 +72,42 @@ var _ = Describe("Damage", func() {
 	)
 
 	DescribeTable(
-		"Should find damage from the first data byte of the disk block of the end",
-		func(c segment.Config, n int, from int64, lost bool) {
+		"Should find damage from the start of the first block that fails",
+		func(c segment.Config, n int, from int64, fullFailed bool) {
 			length, crc := commit(c, pattern(n))
 			zeroEnd(c, length)
-			gotFrom, damaged, gotLost := damage(c, length, crc)
+			gotFrom, damaged, gotFull := damage(c, length, crc)
 			Expect(damaged).To(BeTrue())
 			Expect(gotFrom).To(Equal(from))
-			Expect(gotLost).To(Equal(lost))
+			Expect(gotFull).To(Equal(fullFailed))
 		},
-		Entry("in the tail", cfg, 5000, int64(4096), false),
+		Entry("in the tail", cfg, 5000, int64(0), false),
 		Entry(
 			"in the trailer of the last full block, which is lost",
 			cfg,
 			segment.BlockSize+50,
-			int64(segment.BlockSize),
+			int64(0),
 			true,
 		),
 		Entry(
 			"in the data of the last full block, whose trailer is lost",
 			cfg,
 			2*segment.BlockSize+50,
-			int64(2*segment.BlockSize-fixedTrailer),
+			int64(segment.BlockSize),
+			true,
+		),
+		Entry(
+			"in the last trailer, when the end is on a disk block edge",
+			cfg,
+			segment.BlockSize+4092,
+			int64(0),
 			true,
 		),
 		Entry(
 			"in the last full block, when the tail is empty",
 			cfg,
 			2*segment.BlockSize,
-			int64(2*segment.BlockSize-fixedTrailer),
+			int64(segment.BlockSize),
 			true,
 		),
 	)

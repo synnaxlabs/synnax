@@ -33,7 +33,7 @@ class TestReadJSONObject:
     ) -> None:
         path = tmp_path / "export.json"
         path.write_text(content)
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="Input should be an object"):
             utils.read_json_object(str(path))
 
 

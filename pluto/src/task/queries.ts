@@ -47,10 +47,6 @@ export const createRetrieve = <S extends task.Schemas = task.Schemas>(schemas?: 
 export const { use, useEnsure, useResult, useTombstone, createSelector } =
   createRetrieve();
 
-export interface KeyParams {
-  key: task.Key;
-}
-
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = task.RetrieveMultipleParams;
@@ -95,7 +91,7 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
   z.object({
     key: task.keyZ.optional(),
     name: z.string(),
-    rack: rack.keyZ,
+    rack: rack.keyZ.optional(),
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
@@ -106,7 +102,7 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
 export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.ZodType<{
   key?: task.Key;
   name: string;
-  rack: rack.Key;
+  rack?: rack.Key;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
@@ -172,19 +168,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
 });
 
 export type CommandParams = task.NewCommand | task.NewCommand[];
-
-const START_STOP_COMMANDS = new Set(["stop", "start"]);
-
-export const shouldExecuteCommand = <StatusData extends z.ZodType = z.ZodNever>(
-  status: task.Status<StatusData>,
-  command: string,
-): boolean => {
-  if (!START_STOP_COMMANDS.has(command)) return true;
-  return (
-    (status.details.running && command === "stop") ||
-    (!status.details.running && command === "start")
-  );
-};
 
 const SEND_VERBS: verbs.Verbs = {
   present: "send",

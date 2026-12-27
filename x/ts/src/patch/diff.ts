@@ -24,7 +24,7 @@ const isKeyedList = (value: unknown): value is Entry[] => {
   const keys = new Set<string>();
   for (const entry of value) {
     if (!narrow.isPlainObject(entry) || typeof entry.key !== "string") return false;
-    if (keys.has(entry.key)) return false;
+    if (entry.key === "" || keys.has(entry.key)) return false;
     keys.add(entry.key);
   }
   return true;
@@ -59,12 +59,12 @@ const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
  * Lists the actions that turn base into next and touch only what differs, so a
  * concurrent edit to another field survives. Objects compare field by field, and a
  * field that next does not hold is removed. A keyed list, whose entries are objects
- * with unique string keys, compares entry by entry: it removes and inserts entries by
- * key, moves only the entries outside the longest run that keeps its order, and
- * compares a kept entry field by field at its key. A record compares entry by entry,
- * and sets each entry that differs whole, since a path cannot go into one. Any other
- * value that differs is set whole, as is an object whose discriminated union changes
- * member.
+ * with unique, non-empty string keys, compares entry by entry: it removes and inserts
+ * entries by key, moves only the entries outside the longest run that keeps its
+ * order, and compares a kept entry field by field at its key. A record compares entry
+ * by entry, and sets each entry that differs whole, since a path cannot go into one.
+ * Any other value that differs is set whole, as is an object whose discriminated union
+ * changes member.
  *
  * @param schema - The schema of base and next, which decides the guards of each action.
  * @throws {Error} if the schema does not contain a path that differs.

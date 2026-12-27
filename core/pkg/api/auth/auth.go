@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -30,7 +31,7 @@ import (
 )
 
 // HeldTables returns the tables of the records that a user or rack holds: its API keys,
-// password, provider links, invites, and sessions, for bind.ServiceConfig.Held.
+// password, provider links, invites, sessions, and avatar, for bind.ServiceConfig.Held.
 func HeldTables() []string {
 	return []string{
 		types.Name[apikey.APIKey](),
@@ -38,6 +39,7 @@ func HeldTables() []string {
 		types.Name[auth.Session](),
 		types.Name[oidc.Link](),
 		types.Name[invite.Invite](),
+		types.Name[avatar.Avatar](),
 	}
 }
 

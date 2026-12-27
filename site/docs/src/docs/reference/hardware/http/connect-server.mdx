@@ -51,8 +51,10 @@ Synnax, an HTTP server is one base address with its authentication and health ch
    [connection options](#connection-options).
 8. Click **Connect**.
 
-The Console saves the server. The Driver then sends the health check, and the status of
-the server in the devices toolbar shows the result.
+Before it saves, the Console has the Driver send the health check once. If the check
+fails, the Console still saves the server and shows the warning "Failed to connect to
+server" with the reason. The status of the server in the devices toolbar then shows the
+result of each health check.
 
 <Video
   id="device-drivers/http/connect-server/connect-server"
@@ -150,6 +152,10 @@ With **Transport** set to **TLS**, the Driver connects over HTTPS. Set **Server 
 - **No validation** -> the Driver accepts any certificate, such as a self-signed one.
   Use this only to troubleshoot.
 
+Unless you select **No validation**, the certificate of the server must list the host
+name or IP address of its URL as a subject alternative name. The Driver ignores the
+Common Name of the certificate.
+
 When the server requires a client certificate, turn on **Client certificate** and select
 a certificate that has a private key.
 
@@ -169,10 +175,11 @@ In the **Authentication** section, select the **Type**.
 | None           | No credentials.                                                                                         |
 | Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                            |
 | API key        | The **Key** in the **Header** or the query **Parameter** that you name. Select one in **Key location**. |
-| Basic          | The **Username** and **Password** in the `Authorization` header.                                        |
+| Basic          | The **Username**, and the **Password** if you set one, in the `Authorization` header.                   |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
-keys, not plain text. `username` is plain text.
+keys, not plain text. `username` is plain text. `password` is optional. With no
+password, the Driver sends the username with an empty password.
 
 | Console option     | Python type                      | Fields                 |
 | ------------------ | -------------------------------- | ---------------------- |
@@ -227,6 +234,8 @@ than the **Timeout** (1 s by default) can cause it.
 4. For a server with a certificate from a private authority, set **Server trust** to
    **Certificate authority**. See [TLS](#tls).
 5. For a slow server, increase **Timeout** in the **Requests** section.
+6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
+   each running task on the server.
 
 </Problem.Fix>
 </Problem.Item>
@@ -234,7 +243,9 @@ than the **Timeout** (1 s by default) can cause it.
 <Problem.Item message={"Failed to connect to server"}>
 <Problem.Cause>
 
-The Driver could not reach the address. The description shows the reason.
+The health check that the Console sends before it saves the server failed. The
+description shows the reason, such as an address that the Driver cannot reach or an
+HTTP 401.
 
 </Problem.Cause>
 <Problem.Fix>

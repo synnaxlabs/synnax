@@ -20,8 +20,17 @@
 #include "x/cpp/json/json.gen.h"
 #include "x/cpp/payload/json.gen.h"
 
-#include "core/pkg/api/icd/pb/icd.pb.h"
-#include "core/pkg/transport/grpc/icd/icd.pb.h"
+namespace api::icd::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+class ShapesRequest;
+class ShapesResponse;
+}
+
+namespace grpc::icd {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::icd {
 /// @brief the transport used to create ICDs.

@@ -104,6 +104,22 @@ jobs:
             "$(grep '^crypto/tls ' <<< "$overlay")" ]
           echo "The overlay keeps $(module "$plain" | wc -l) packages of the module."
 
+      # When the installed Go is older than go.mod, Go downloads the toolchain into
+      # GOMODCACHE, and it refuses an overlay of a file there. Go sets the execute bits
+      # of a toolchain it downloads, so this step does too.
+      - name: Test the overlay with a toolchain in the module cache
+        working-directory: core
+        run: |
+          platform=$(go env GOOS)-$(go env GOARCH)
+          mod=golang.org/toolchain@v0.0.1-$(go env GOVERSION).$platform
+          go mod download "$mod"
+          root=$(go env GOMODCACHE)/$mod
+          if command -v cygpath > /dev/null; then root=$(cygpath -u "$root"); fi
+          chmod +x "$root"/bin/* "$root"/pkg/tool/*/*
+          export PATH=$root/bin:$PATH GOTOOLCHAIN=local
+          [[ $(go env GOROOT) == *toolchain@v0.0.1-* ]]
+          ./go.sh test -count=1 ./pkg/security
+
   test:
     name: Test (${{ matrix.os }})
     strategy:

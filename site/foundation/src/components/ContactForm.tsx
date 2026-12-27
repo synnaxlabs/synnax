@@ -129,12 +129,13 @@ export const ContactForm = (): ReactElement => {
     inFlight.current = true;
     setPending(true);
     setError(false);
-    void (async () => {
+    const post = async (): Promise<void> => {
       if (await send(data)) setSuccess(true);
       else setError(true);
       inFlight.current = false;
       setPending(false);
-    })();
+    };
+    post().catch(console.error);
   };
 
   const reset = (): void => {

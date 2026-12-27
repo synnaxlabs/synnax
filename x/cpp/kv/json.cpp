@@ -135,6 +135,8 @@ JSONFile::open_file(const JSONFileConfig &config) {
                 errors::Error("failed to parse JSON: " + std::string(e.what()))
             };
         }
+        if (!data.is_object())
+            return {empty(), errors::Error("failed to parse JSON: not a JSON object")};
         return {
             std::make_shared<JSONFile>(config.path.string(), data, config.file_mode),
             errors::NIL

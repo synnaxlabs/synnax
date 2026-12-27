@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions/v0"
@@ -42,12 +43,9 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.ReadChannels{
-				Index:    channel.Key(2),
-				Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-			}),
-			Entry("zero values", v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}),
-			Entry("empty collections", v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}),
+			Entry("fully populated", v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}),
+			Entry("zero values", v0.ReadChannels{Channels: map[string]channel.Key{}}),
+			Entry("empty collections", v0.ReadChannels{Channels: map[string]channel.Key{}}),
 		)
 	})
 	Describe("Server", func() {
@@ -72,14 +70,10 @@ var _ = Describe("Codec", func() {
 				Auth:           auth.Auth{Variant: auth.NoneAuth{}},
 				Headers:        []http.Header{{Name: "test_14", Value: "test_15"}},
 				MaxMessageSize: 17,
-				Reads: map[string]v0.ReadChannels{
-					"test_17": {
-						Index:    channel.Key(19),
-						Channels: map[string]channel.Key{"test_19": channel.Key(20)},
-					},
-				},
-				Writes: map[string]v0.WriteChannel{"test_20": {Channel: channel.Key(22)}},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+				Reads:          map[string]v0.ReadChannels{"test_17": {Channels: map[string]channel.Key{"test_18": channel.Key(19)}}},
+				Writes:         map[string]v0.WriteChannel{"test_19": {Channel: channel.Key(21)}},
+				Group:          new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+				Project:        new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:            uuid.Nil(),
@@ -95,6 +89,7 @@ var _ = Describe("Codec", func() {
 				Reads:          map[string]v0.ReadChannels{},
 				Writes:         map[string]v0.WriteChannel{},
 				Group:          nil,
+				Project:        nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:            uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -110,6 +105,7 @@ var _ = Describe("Codec", func() {
 				Reads:          map[string]v0.ReadChannels{},
 				Writes:         map[string]v0.WriteChannel{},
 				Group:          new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Project:        new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -135,10 +131,7 @@ var _ = Describe("Codec", func() {
 })
 
 func BenchmarkEncodeDecodeReadChannels(b *testing.B) {
-	seed := v0.ReadChannels{
-		Index:    channel.Key(2),
-		Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-	}
+	seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -166,14 +159,10 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Auth:           auth.Auth{Variant: auth.NoneAuth{}},
 		Headers:        []http.Header{{Name: "test_14", Value: "test_15"}},
 		MaxMessageSize: 17,
-		Reads: map[string]v0.ReadChannels{
-			"test_17": {
-				Index:    channel.Key(19),
-				Channels: map[string]channel.Key{"test_19": channel.Key(20)},
-			},
-		},
-		Writes: map[string]v0.WriteChannel{"test_20": {Channel: channel.Key(22)}},
-		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+		Reads:          map[string]v0.ReadChannels{"test_17": {Channels: map[string]channel.Key{"test_18": channel.Key(19)}}},
+		Writes:         map[string]v0.WriteChannel{"test_19": {Channel: channel.Key(21)}},
+		Group:          new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+		Project:        new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -209,10 +198,7 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 
 func FuzzDecodeReadChannels(f *testing.F) {
 	{
-		seed := v0.ReadChannels{
-			Index:    channel.Key(2),
-			Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-		}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -220,7 +206,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -228,7 +214,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -270,14 +256,10 @@ func FuzzDecodeServer(f *testing.F) {
 			Auth:           auth.Auth{Variant: auth.NoneAuth{}},
 			Headers:        []http.Header{{Name: "test_14", Value: "test_15"}},
 			MaxMessageSize: 17,
-			Reads: map[string]v0.ReadChannels{
-				"test_17": {
-					Index:    channel.Key(19),
-					Channels: map[string]channel.Key{"test_19": channel.Key(20)},
-				},
-			},
-			Writes: map[string]v0.WriteChannel{"test_20": {Channel: channel.Key(22)}},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+			Reads:          map[string]v0.ReadChannels{"test_17": {Channels: map[string]channel.Key{"test_18": channel.Key(19)}}},
+			Writes:         map[string]v0.WriteChannel{"test_19": {Channel: channel.Key(21)}},
+			Group:          new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+			Project:        new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -300,6 +282,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Reads:          map[string]v0.ReadChannels{},
 			Writes:         map[string]v0.WriteChannel{},
 			Group:          nil,
+			Project:        nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -322,6 +305,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Reads:          map[string]v0.ReadChannels{},
 			Writes:         map[string]v0.WriteChannel{},
 			Group:          new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+			Project:        new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

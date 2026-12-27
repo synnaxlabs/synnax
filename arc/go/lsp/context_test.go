@@ -132,14 +132,14 @@ var _ = Describe("Context Detection", func() {
 		// suppression that ContextNone applies after `{`.
 		Entry(
 			"statement-level comma inside sequence body (same line)",
-			"inline sequence {\n    0 -> \"hello\",",
+			"sequence {\n    0 -> \"hello\",",
 			uint32(1),
 			uint32(17),
 			lsp.ContextStatementStart,
 		),
 		Entry(
 			"statement-level comma inside sequence body (next line)",
-			"inline sequence {\n    0 -> \"hello\",\n",
+			"sequence {\n    0 -> \"hello\",\n",
 			uint32(2),
 			uint32(0),
 			lsp.ContextStatementStart,

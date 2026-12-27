@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -74,58 +75,25 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 	case nil:
 		return NodeConfig{}, nil
 	case v13.BoxNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: BoxNodeConfig{
-			LabeledConfig: variant.LabeledConfig,
+			LabeledConfig: labeledConfig,
 			Dimensions:    variant.Dimensions,
 			BorderRadius:  variant.BorderRadius,
 			StrokeWidth:   variant.StrokeWidth,
 		}}, nil
-	case v13.ButtonNodeConfig:
-		return NodeConfig{Variant: ButtonNodeConfig{
-			LabeledConfig:  variant.LabeledConfig,
-			Size:           variant.Size,
-			OnClickDelay:   variant.OnClickDelay,
-			CommandChannel: variant.CommandChannel,
-			Mode:           variant.Mode,
-			Control:        variant.Control,
-		}}, nil
 	case v13.CircleNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: CircleNodeConfig{
-			LabeledConfig: variant.LabeledConfig,
+			LabeledConfig: labeledConfig,
 			Radius:        variant.Radius,
 			StrokeWidth:   variant.StrokeWidth,
-		}}, nil
-	case v13.GaugeNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: GaugeNodeConfig{
-			LabeledConfig:      variant.LabeledConfig,
-			NumericTelemConfig: variant.NumericTelemConfig,
-			StalenessConfig:    stalenessConfig,
-			Position:           variant.Position,
-			BarWidth:           variant.BarWidth,
-			Location:           variant.Location,
-			Units:              variant.Units,
-			Level:              variant.Level,
-		}}, nil
-	case v13.InputNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: InputNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
-			StalenessConfig: stalenessConfig,
-			Size:            variant.Size,
-			CommandChannel:  variant.CommandChannel,
-			StateChannel:    variant.StateChannel,
-			Dimensions:      variant.Dimensions,
-			Disabled:        variant.Disabled,
-			InlineSize:      variant.InlineSize,
-			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
 		}}, nil
 	case v13.LineNodeConfig:
 		return NodeConfig{Variant: LineNodeConfig{
@@ -134,126 +102,73 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			StrokeWidth: variant.StrokeWidth,
 		}}, nil
 	case v13.OffPageReferenceNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: OffPageReferenceNodeConfig{
-			LabeledConfig:                 variant.LabeledConfig,
+			LabeledConfig:                 labeledConfig,
 			Page:                          variant.Page,
 			DoubleClickNavigationDisabled: variant.DoubleClickNavigationDisabled,
 		}}, nil
 	case v13.PolygonNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: PolygonNodeConfig{
-			LabeledConfig: variant.LabeledConfig,
+			LabeledConfig: labeledConfig,
 			NumSides:      variant.NumSides,
 			SideLength:    variant.SideLength,
 			Rotation:      variant.Rotation,
 			BorderRadius:  variant.BorderRadius,
 			StrokeWidth:   variant.StrokeWidth,
 		}}, nil
-	case v13.SelectNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
+	case v13.ScaleNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
 		if err != nil {
 			return NodeConfig{}, err
 		}
-		return NodeConfig{Variant: SelectNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
-			StalenessConfig: stalenessConfig,
-			Size:            variant.Size,
-			CommandChannel:  variant.CommandChannel,
-			StateChannel:    variant.StateChannel,
-			InlineSize:      variant.InlineSize,
-			Disabled:        variant.Disabled,
-			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
-		}}, nil
-	case v13.ScaleNodeConfig:
 		scaleIndicatorConfig, err := MigrateScaleIndicatorConfig(ctx, variant.ScaleIndicatorConfig)
 		if err != nil {
 			return NodeConfig{}, err
 		}
 		return NodeConfig{Variant: ScaleNodeConfig{
-			LabeledConfig:        variant.LabeledConfig,
+			LabeledConfig:        labeledConfig,
 			ScaleIndicatorConfig: scaleIndicatorConfig,
-			Position:             variant.Position,
 			Dimensions:           variant.Dimensions,
 		}}, nil
-	case v13.SetpointNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: SetpointNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
-			StalenessConfig: stalenessConfig,
-			Size:            variant.Size,
-			CommandChannel:  variant.CommandChannel,
-			StateChannel:    variant.StateChannel,
-			Dimensions:      variant.Dimensions,
-			Units:           variant.Units,
-			Disabled:        variant.Disabled,
-			InlineSize:      variant.InlineSize,
-			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
-		}}, nil
-	case v13.StateIndicatorNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: StateIndicatorNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
-			StalenessConfig: stalenessConfig,
-			Channel:         variant.Channel,
-			InlineSize:      variant.InlineSize,
-			Size:            variant.Size,
-		}}, nil
-	case v13.StringDisplayNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: StringDisplayNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
-			StalenessConfig: stalenessConfig,
-			Tooltip:         variant.Tooltip,
-			InlineSize:      variant.InlineSize,
-			Channel:         variant.Channel,
-			Level:           variant.Level,
-		}}, nil
 	case v13.TextBoxNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: TextBoxNodeConfig{
-			LabeledConfig:   variant.LabeledConfig,
+			LabeledConfig:   labeledConfig,
 			InlineSize:      variant.InlineSize,
 			Align:           variant.Align,
 			AutoFitDisabled: variant.AutoFitDisabled,
 			Level:           variant.Level,
 			Value:           variant.Value,
 		}}, nil
-	case v13.ValueNodeConfig:
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
+	case v13.CylinderNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
 		if err != nil {
 			return NodeConfig{}, err
 		}
-		return NodeConfig{Variant: ValueNodeConfig{
-			LabeledConfig:      variant.LabeledConfig,
-			NumericTelemConfig: variant.NumericTelemConfig,
-			StalenessConfig:    stalenessConfig,
-			Position:           variant.Position,
-			Tooltip:            variant.Tooltip,
-			Redline:            variant.Redline,
-			Units:              variant.Units,
-			InlineSize:         variant.InlineSize,
-			Level:              variant.Level,
-			Location:           variant.Location,
-		}}, nil
-	case v13.CylinderNodeConfig:
 		return NodeConfig{Variant: CylinderNodeConfig{
-			LabeledConfig: variant.LabeledConfig,
+			LabeledConfig: labeledConfig,
 			ScaledConfig:  variant.ScaledConfig,
 			Dimensions:    variant.Dimensions,
 			BorderRadius:  variant.BorderRadius,
 		}}, nil
 	case v13.TankNodeConfig:
+		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: TankNodeConfig{
-			LabeledConfig:    variant.LabeledConfig,
+			LabeledConfig:    labeledConfig,
 			Channel:          variant.Channel,
 			RollingAverage:   variant.RollingAverage,
 			Precision:        variant.Precision,
@@ -263,7 +178,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			LevelHidden:      variant.LevelHidden,
 			CaretSide:        variant.CaretSide,
 			Level:            variant.Level,
-			Position:         variant.Position,
 			Dimensions:       variant.Dimensions,
 			BorderRadius:     variant.BorderRadius,
 			CaretVisible:     variant.CaretVisible,
@@ -334,19 +248,34 @@ func autoMigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig,
 	}
 }
 
-func autoMigrateStalenessConfig(_ context.Context, old v13.StalenessConfig) (StalenessConfig, error) {
-	return StalenessConfig{
-		StalenessTimeout: old.StalenessTimeout,
+func autoMigrateLabeledConfig(ctx context.Context, old v13.LabeledConfig) (LabeledConfig, error) {
+	label, err := MigrateLabelConfig(ctx, old.Label)
+	if err != nil {
+		return LabeledConfig{}, err
+	}
+	return LabeledConfig{
+		Label:       label,
+		Orientation: old.Orientation,
+	}, nil
+}
+
+func autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(_ context.Context, old v13.NumericTelemConfig) (vis.NumericTelemConfig, error) {
+	return vis.NumericTelemConfig{
+		Channel:        old.Channel,
+		RollingAverage: old.RollingAverage,
+		Precision:      old.Precision,
+		Notation:       old.Notation,
 	}, nil
 }
 
 func autoMigrateScaleIndicatorConfig(ctx context.Context, old v13.ScaleIndicatorConfig) (ScaleIndicatorConfig, error) {
-	stalenessConfig, err := MigrateStalenessConfig(ctx, old.StalenessConfig)
+	numericTelemConfig, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(ctx, old.NumericTelemConfig)
 	if err != nil {
 		return ScaleIndicatorConfig{}, err
 	}
+	stalenessConfig := migrateScaleIndicatorConfigStalenessConfig(ctx, old.StalenessConfig)
 	return ScaleIndicatorConfig{
-		NumericTelemConfig: old.NumericTelemConfig,
+		NumericTelemConfig: numericTelemConfig,
 		StalenessConfig:    stalenessConfig,
 		Units:              old.Units,
 		LevelHidden:        old.LevelHidden,
@@ -362,5 +291,14 @@ func autoMigrateSegmentedEdgeConfig(_ context.Context, old v13.SegmentedEdgeConf
 	return SegmentedEdgeConfig{
 		Segments:    old.Segments,
 		StrokeWidth: old.StrokeWidth,
+	}, nil
+}
+
+func autoMigrateLabelConfig(_ context.Context, old v13.LabelConfig) (LabelConfig, error) {
+	return LabelConfig{
+		Level:         old.Level,
+		Direction:     old.Direction,
+		MaxInlineSize: old.MaxInlineSize,
+		Align:         old.Align,
 	}, nil
 }

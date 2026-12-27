@@ -264,7 +264,6 @@ Read::to_proto() const {
     pb.set_key(this->key);
     pb.set_node(this->node);
     pb.set_field(this->field);
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -275,7 +274,6 @@ Read::from_proto(const ::service::opcua_server::pb::Read &pb) {
     cpp.key = pb.key();
     cpp.node = pb.node();
     cpp.field = pb.field();
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }
@@ -772,7 +770,6 @@ ReadUnresolved::to_proto() const {
     pb.set_key(this->key);
     pb.set_node(this->node);
     pb.set_field(this->field);
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -784,7 +781,6 @@ inline std::pair<ReadUnresolved, x::errors::Error> ReadUnresolved::from_proto(
     cpp.key = pb.key();
     cpp.node = pb.node();
     cpp.field = pb.field();
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }

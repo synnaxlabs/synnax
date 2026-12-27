@@ -20,12 +20,13 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
-import { cycleOf, paddingOf } from "@/schematic/node/common/custom/builtin";
+import { type Cycle, paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
-import { moves, type Reading } from "@/schematic/node/common/custom/motion";
+import { moves } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
 import type { Paint } from "@/schematic/node/common/custom/paint";
 import { useRender } from "@/schematic/node/common/custom/render";
+import { NO_READINGS, type Readings } from "@/schematic/node/common/custom/state";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
@@ -35,9 +36,11 @@ import { Region } from "@/schematic/node/common/region";
  * when it sets a fill.
  */
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
+const MOVING_CLASS = CSS.BEM("symbol", "drawing", "moving");
 
-export interface DrawingProps extends Primitive.SVGBasedProps {
+export interface DrawingProps extends Primitive.OrientableProps {
   spec: schematic.symbol.Spec;
+  scale?: number;
   /**
    * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer, and
    * shapes with no stroke of their own take the symbol color.
@@ -45,11 +48,8 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
   builtin?: boolean;
   /** paints are the paints of the spec's looks, from usePaints. */
   paints?: Paint[];
-  /**
-   * readings holds the reading of each state of the spec by key. Copy it on change.
-   * A state with no reading reads as a state with no source.
-   */
-  readings?: Record<string, Reading>;
+  /** readings are what the states of the spec read. Copy them on change. */
+  readings?: Readings;
   /**
    * motionDisabled stops spin, flow, and blink, and makes level, rotate, and move jump
    * to each new fraction.
@@ -74,6 +74,8 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * where pipes meet the symbol stay where they were. Absent, the box is the drawing's.
    */
   frame?: Frame;
+  /** cycle moves the working parts of a built-in pump. */
+  cycle?: Cycle;
 }
 
 /** Frame is the box a symbol keeps, in the units of its drawing. */
@@ -98,7 +100,6 @@ const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 
 /** Placement is where a drawing sits in its frame, in pixels, as a symbol shows it. */
 export interface Placement {
-  /** frame is the size of the frame. */
   frame: dimensions.Dimensions;
   /** padded passes presses outside the body through to the canvas while editing. */
   padded?: boolean;
@@ -206,7 +207,6 @@ export const bodyInFrame = ({
   };
 };
 
-const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
 
 // A reading copies the spec. Memoize the measurement by markup alone.
@@ -223,7 +223,6 @@ export const Drawing = ({
   builtin = false,
   orientation = "left",
   scale = 1,
-  strokeColor,
   readings = NO_READINGS,
   motionDisabled = false,
   still = false,
@@ -231,18 +230,19 @@ export const Drawing = ({
   onClickDelay,
   mirrored = false,
   frame,
+  cycle,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  if (context == null && !still && (spec.looks.some(moves) || cycleOf(spec) != null))
+  const moving = !still && (spec.looks.some(moves) || cycle != null);
+  if (context == null && moving)
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null || still
       ? undefined
-      : { ...context, readings, disabled: motionDisabled };
+      : { ...context, readings, disabled: motionDisabled, cycle };
   const setDrawing = useRender({
     spec,
     paints,
-    strokeColor,
     builtin,
     motion,
     mirrored,
@@ -292,8 +292,11 @@ export const Drawing = ({
       dimensions={dims}
       orientation={orientation}
       scale={svgScale}
-      strokeColor={strokeColor}
-      className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
+      className={CSS.cls(
+        DRAWING_CLASS,
+        moving && MOVING_CLASS,
+        !builtin && CSS.B("custom-drawing"),
+      )}
     >
       <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
         <g ref={hostRef} {...parts} />

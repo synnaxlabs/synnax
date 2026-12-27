@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -50,7 +53,7 @@ struct OutputChan {
 };
 
 struct WriteTaskConfig : ::synnax::task::PersistConfig {
-    /// @brief the key of the device to write to.
+    /// @brief the key of the OPC UA server to write to.
     std::string device_key;
     /// @brief the enabled channels to write to the server.
     std::unordered_map<synnax::channel::Key, std::unique_ptr<OutputChan>> channels;
@@ -108,6 +111,15 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         return keys;
     }
 
+    /// @returns the command channels.
+    [[nodiscard]] std::vector<synnax::channel::Channel> cmd_channels() const {
+        std::vector<synnax::channel::Channel> cmds;
+        cmds.reserve(channels.size());
+        for (const auto &[_, ch]: channels)
+            cmds.push_back(ch->ch);
+        return cmds;
+    }
+
     static std::pair<WriteTaskConfig, x::errors::Error> parse(
         const std::shared_ptr<synnax::Synnax> &client,
         const synnax::task::Task &task
@@ -118,6 +130,11 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
 };
 
 class WriteTaskSink final : public common::Sink {
+    /// @brief the longest time that write() waits for a connection and then still sends
+    /// its command. After a longer wait, the pipeline checks the age of the command
+    /// again.
+    static constexpr std::chrono::seconds MAX_CONNECT_WAIT{1};
+
     const WriteTaskConfig cfg;
     device::Connector connector;
     connection::Pool::Connection connection;
@@ -126,6 +143,7 @@ class WriteTaskSink final : public common::Sink {
     std::unordered_map<synnax::channel::Key, const UA_DataType *> targets;
     types::WriteRequestBuilder builder;
     std::vector<synnax::channel::Key> written_keys;
+    std::function<std::chrono::steady_clock::time_point()> now;
 
     /// @brief writes on conn from now on.
     /// @returns the error of reading the types of the nodes, after which the sink has
@@ -166,19 +184,22 @@ class WriteTaskSink final : public common::Sink {
     }
 
     x::errors::Error connect() {
-        auto [conn, err] = this->connector.connect();
+        auto [conn, err] = this->connector.connect(true);
         if (err) return err;
         return this->use(std::move(conn));
     }
 
 public:
+    /// @param now the clock that times the wait for a connection in write().
     WriteTaskSink(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
         std::shared_ptr<secret::Reader> reader,
-        WriteTaskConfig cfg
+        WriteTaskConfig cfg,
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     ):
-        Sink(cfg.cmd_keys()),
+        Sink(cfg.cmd_channels()),
         cfg(std::move(cfg)),
         connector(
             std::move(client),
@@ -187,7 +208,8 @@ public:
             this->cfg.device_key,
             "[opc.write] "
         ),
-        connection(nullptr, nullptr, "") {}
+        connection(nullptr, nullptr, ""),
+        now(std::move(now)) {}
 
     /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
@@ -207,16 +229,26 @@ public:
 
     /// @brief writes the command to the server. A connection that breaks gets one new
     /// connection and one more attempt, so a Session the server closed while idle does
-    /// not drop the command.
+    /// not delay the command.
+    /// @returns errors::UNREACHABLE, with the connection open and nothing sent, when
+    /// the command waited past MAX_CONNECT_WAIT.
     x::errors::Error write(::x::telem::Frame &frame) override {
-        if (!this->connection)
+        const auto latest = this->now() + MAX_CONNECT_WAIT;
+        const x::errors::Error waited(
+            errors::UNREACHABLE,
+            "The server took too long to connect."
+        );
+        if (!this->connection) {
             if (const auto err = this->connect()) return err;
+            if (this->now() > latest) return waited;
+        }
         auto err = this->perform_write(frame);
         if (!err.matches(errors::UNREACHABLE)) return err;
         LOG(WARNING) << "[opc.write_task] lost the connection, connecting again: "
                      << err;
         this->connection = connection::Pool::Connection(nullptr, nullptr, "");
         if (const auto conn_err = this->connect()) return conn_err;
+        if (this->now() > latest) return waited;
         return this->perform_write(frame);
     }
 
@@ -320,9 +352,12 @@ private:
         std::vector<std::string> problems;
         auto [res, send_err] = this->send(frame, problems);
         if (send_err) return send_err;
+        for (const auto &[key, _]: frame)
+            if (!std::ranges::contains(this->written_keys, key)) this->refuse(key);
         for (std::size_t i = 0; i < res.get().resultsSize; ++i) {
             const auto status = res.get().results[i];
             if (!UA_StatusCode_isBad(status)) continue;
+            this->refuse(this->written_keys[i]);
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
             problems.push_back(errors::channel_status(ch->ch.name, status));
         }

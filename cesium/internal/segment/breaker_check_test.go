@@ -84,7 +84,8 @@ var _ = Describe("Breaker check", func() {
 				at += n
 				w.Commit()
 				if budget.Sync([]*segment.Handle{h}) == nil {
-					durable = w.Len()
+					length, _ := w.Pending()
+					durable = int64(length)
 				}
 			}
 			live := liveBytes(disk)

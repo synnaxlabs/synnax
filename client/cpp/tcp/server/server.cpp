@@ -15,6 +15,9 @@
 #include "client/cpp/tcp/server/proto.gen.h"
 #include "client/cpp/tcp/server/server.h"
 
+#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.pb.h"
+
 namespace synnax::tcp::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

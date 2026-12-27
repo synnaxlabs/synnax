@@ -12,6 +12,7 @@ package channel_test
 import (
 	"encoding/json/v2"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -38,20 +38,6 @@ var _ = Describe("Link checks", func() {
 		groupSvc *group.Service
 		svc      *channel.Service
 	)
-	folder := func(
-		ctx SpecContext,
-		tx gorp.Tx,
-		name string,
-		parent *group.Key,
-	) group.Key {
-		GinkgoHelper()
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		return g.Key
-	}
 	create := func(
 		ctx SpecContext,
 		tx gorp.Tx,
@@ -74,25 +60,24 @@ var _ = Describe("Link checks", func() {
 	}
 	load := func(ctx SpecContext, data []byte) (checkFile, error) {
 		GinkgoHelper()
-		r := svc.NewLinkReader(ctx, db, nil)
+		r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 		var f checkFile
 		Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
 		return f, r.Err()
 	}
-	open := func(ctx SpecContext, validateNames bool) {
+	open := func(ctx SpecContext) {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		var cfg channel.ServiceConfig
 		cfg, groupSvc = serviceConfig(ctx, node, node.DB)
-		cfg.ValidateNames = new(validateNames)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	}
 
-	Describe("With the default name rules", Ordered, func() {
+	Describe("Paths of exported links", Ordered, func() {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			open(ctx, true)
+			open(ctx)
 		})
 
 		It("Should read the channels of folders of one name back to their keys",
@@ -101,16 +86,16 @@ var _ = Describe("Link checks", func() {
 				b := UniqueChannelName()
 				var top, inA, inB channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					aKey := folder(ctx, tx, a, nil)
-					bKey := folder(ctx, tx, b, nil)
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
+					bKey := createFolder(ctx, tx, groupSvc, b, nil)
 					top = create(ctx, tx, UniqueChannelName(), new(
-						folder(ctx, tx, shared, nil),
+						createFolder(ctx, tx, groupSvc, shared, nil),
 					))
 					inA = create(ctx, tx, UniqueChannelName(), new(
-						folder(ctx, tx, shared, &aKey),
+						createFolder(ctx, tx, groupSvc, shared, &aKey),
 					))
 					inB = create(ctx, tx, UniqueChannelName(), new(
-						folder(ctx, tx, shared, &bKey),
+						createFolder(ctx, tx, groupSvc, shared, &bKey),
 					))
 					return nil
 				})).To(Succeed())
@@ -129,7 +114,7 @@ var _ = Describe("Link checks", func() {
 				a := UniqueChannelName()
 				var ch channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					aKey := folder(ctx, tx, a, nil)
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
 					ch = create(ctx, tx, UniqueChannelName(), &aKey)
 					return nil
 				})).To(Succeed())
@@ -155,9 +140,9 @@ var _ = Describe("Link checks", func() {
 					bKey group.Key
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					aKey := folder(ctx, tx, a, nil)
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
 					ch = create(ctx, tx, UniqueChannelName(), &aKey)
-					bKey = folder(ctx, tx, b, nil)
+					bKey = createFolder(ctx, tx, groupSvc, b, nil)
 					return nil
 				})).To(Succeed())
 				data := export(ctx, db, checkFile{Channel: ch.Key()})
@@ -179,10 +164,10 @@ var _ = Describe("Link checks", func() {
 				a := UniqueChannelName()
 				var outer, inner channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					outerKey := folder(ctx, tx, a, nil)
+					outerKey := createFolder(ctx, tx, groupSvc, a, nil)
 					outer = create(ctx, tx, UniqueChannelName(), &outerKey)
 					inner = create(ctx, tx, UniqueChannelName(), new(
-						folder(ctx, tx, a, &outerKey),
+						createFolder(ctx, tx, groupSvc, a, &outerKey),
 					))
 					return nil
 				})).To(Succeed())
@@ -204,8 +189,8 @@ var _ = Describe("Link checks", func() {
 				aKey, bKey group.Key
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				aKey = folder(ctx, tx, a, nil)
-				bKey = folder(ctx, tx, b, nil)
+				aKey = createFolder(ctx, tx, groupSvc, a, nil)
+				bKey = createFolder(ctx, tx, groupSvc, b, nil)
 				inA = create(ctx, tx, UniqueChannelName(), &aKey)
 				toB = create(ctx, tx, UniqueChannelName(), &aKey)
 				return nil
@@ -221,13 +206,6 @@ var _ = Describe("Link checks", func() {
 			Expect(export(ctx, db, f)).To(MatchJSON(`{"channel": 0, "list": [` +
 				strconv.Quote(a+"."+inA.Name) + `, ` +
 				strconv.Quote(a+"."+toB.Name) + `]}`))
-		})
-	})
-
-	Describe("With channel name validation off", Ordered, func() {
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			open(ctx, false)
 		})
 
 		It("Should read a top-level channel named by digits only back to its key",

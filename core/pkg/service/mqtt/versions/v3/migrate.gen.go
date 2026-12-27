@@ -133,8 +133,6 @@ func autoMigrateWriteTarget(_ context.Context, old v2.WriteTarget) (WriteTarget,
 			Device:          variant.Device,
 			Tag:             variant.Tag,
 			TagType:         variant.TagType,
-			Channel:         variant.Channel,
-			Name:            variant.Name,
 		}}, nil
 	default:
 		return WriteTarget{}, errors.Newf("unknown WriteTarget variant %T", variant)

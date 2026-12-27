@@ -17,6 +17,46 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
+func (rc *ReadChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&rc.BaseChannel.Key, c.Next())
+	case "name":
+		return patch.Value(&rc.BaseChannel.Name, c.Next())
+	case "disabled":
+		return patch.Value(&rc.BaseChannel.Disabled, c.Next())
+	case "node_id":
+		return patch.Value(&rc.BaseChannel.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&rc.BaseChannel.NodeName, c.Next())
+	case "data_type":
+		return patch.Defaulted(&rc.BaseChannel.DataType, c.Next(), func(def *ReadChannel) {
+			rc.BaseChannel.DataType = def.BaseChannel.DataType
+		})
+	case "channel":
+		return patch.Value(&rc.Channel, c.Next())
+	case "field":
+		return patch.Value(&rc.Field, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (rc *ReadChannel) PatchKey() string { return rc.BaseChannel.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (rc *ReadChannel) HashContent(h *content.Hash) {
+	h.String(rc.BaseChannel.Name)
+	h.Bool(rc.BaseChannel.Disabled)
+	h.String(rc.BaseChannel.NodeID)
+	h.String(rc.BaseChannel.NodeName)
+	h.String(string(rc.BaseChannel.DataType))
+	h.Uint(uint64(rc.Channel))
+	h.String(rc.Field)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
@@ -44,6 +84,16 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return rc.Sampling.Patch(c)
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
+	case "time":
+		if c = c.Next(); c.Done() || rc.Time == nil {
+			return patch.OptionalValue(&rc.Time, c)
+		}
+		next := *rc.Time
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Time = &next
+		return nil
 	case "nan_fill_enabled":
 		return patch.Value(&rc.NaNFillEnabled, c.Next())
 	default:
@@ -68,7 +118,34 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	for i0 := range rc.Channels {
 		rc.Channels[i0].HashContent(h)
 	}
+	if rc.Time == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Time.HashContent(h)
+	}
 	h.Bool(rc.NaNFillEnabled)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (tn *TimeNode) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "node_id":
+		return patch.Value(&tn.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&tn.NodeName, c.Next())
+	case "field":
+		return patch.Value(&tn.Field, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (tn *TimeNode) HashContent(h *content.Hash) {
+	h.String(tn.NodeID)
+	h.String(tn.NodeName)
+	h.String(tn.Field)
 }
 
 // Patch applies the path action at c, which is not done, to the value.

@@ -9,4 +9,5 @@
 
 export { canBus as bus } from "@/can/bus";
 export * from "@/can/client";
+export * from "@/can/scan";
 export * from "@/can/types.gen";

@@ -173,6 +173,40 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
+	DescribeTable("Should bind no channel that the upgrade removed",
+		func(ctx SpecContext, index string, want ...channel.Key) {
+			found = map[channel.Key]icd.Channel{
+				6: {
+					Name:     "time",
+					DataType: telem.TimestampT,
+					Index:    true,
+					IndexKey: 6,
+					Removed:  true,
+				},
+				7: {Name: "level", DataType: telem.Float64T, IndexKey: 6},
+			}
+			stamp := storedField("time", telem.TimestampT)
+			stamp.Key, stamp.Channel = "t", 6
+			level := storedField("level", telem.Float64T)
+			level.Key, level.Channel = "f", 7
+			cfg := inlineConfig(v1.InlineRecord{
+				Key: "r1", Index: index, Fields: []v1.ReadField{stamp, level},
+			})
+			ic := resolve(ctx, &cfg)
+			read := cfg.Topics[0].Records[0].Messages[0]
+			Expect(lo.Map(read.Bindings, func(b icdv1.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})).To(Equal(want))
+			if index == "" {
+				Expect(read.Time).To(BeNil())
+				return
+			}
+			Expect(read.Time).To(HaveValue(Equal(fields(ic.Messages[0])[0].Base().Key)))
+		},
+		Entry("when it is the index of the record", "t", channel.Key(7)),
+		Entry("when the record has no index", "", channel.Key(0), channel.Key(7)),
+	)
+
 	It("Should bind the channel of a field and take the kind of the channel",
 		func(ctx SpecContext) {
 			found = map[channel.Key]icd.Channel{
@@ -231,7 +265,7 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
-	It("Should lift the index field to a timestamp and point the index at it",
+	It("Should lift the index field to a timestamp and make it the time field",
 		func(ctx SpecContext) {
 			ts := storedField("ts", telem.TimestampT)
 			format := payload.TimeFormatUnixMs
@@ -247,7 +281,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(ok).To(BeTrue())
 			Expect(stamp.TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 			Expect(
-				cfg.Topics[0].Records[0].Messages[0].Index,
+				cfg.Topics[0].Records[0].Messages[0].Time,
 			).To(Equal(new(f.Base().Key)))
 		},
 	)
@@ -259,7 +293,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Fields: []v1.ReadField{storedField("level", telem.Float64T)},
 		})
 		resolve(ctx, &cfg)
-		Expect(cfg.Topics[0].Records[0].Messages[0].Index).To(BeNil())
+		Expect(cfg.Topics[0].Records[0].Messages[0].Time).To(BeNil())
 		Expect(
 			changes,
 		).To(Equal([]string{"index field gone does not exist and was dropped"}))
