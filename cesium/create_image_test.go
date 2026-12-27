@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
