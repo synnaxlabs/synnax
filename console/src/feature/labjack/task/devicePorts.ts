@@ -36,7 +36,7 @@ const banksOf = (model: Device.Model): PlatformDevice.PortBank[] => {
 };
 
 // A differential input also holds the port it reads against, and a thermocouple can
-// take its reference temperature from a port. A ground or an internal sensor names none.
+// take its reference temperature from a port. A ground or internal sensor names none.
 const portsRead = (channel: ReadChannel): string[] => {
   const ports = [channel.port];
   if ("negChan" in channel && channel.negChan != null)
