@@ -261,6 +261,7 @@ driftv
 dsamples
 dsymutil
 dtestutil
+dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -846,6 +847,7 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
