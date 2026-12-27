@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 // laterTime is the time of an old sample that an order can hold after every other one.
@@ -147,7 +147,7 @@ func (m *timeOfModel) fault(kind string) {
 // open opens the DB on the disk of the order, and returns the function that closes it.
 func (m *timeOfModel) open(ctx context.Context) func() {
 	GinkgoHelper()
-	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000), m.options...)
+	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000), xtime.Real, m.options...)
 	stop := StartRun(m.db.Run)
 	return func() {
 		GinkgoHelper()
@@ -962,7 +962,7 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 		now:        9 * telem.SecondTS,
 	}
 	if o.failing {
-		m.disk = segmentSyncFS{FS: m.disk, failing: m.syncFails}
+		m.disk = &segmentSyncFaultFS{FS: m.disk, failing: m.syncFails}
 	}
 	if o.small {
 		m.options = append(m.options, cesium.WithFileSizeCap(
@@ -996,40 +996,6 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 	m.checkStored(ctx)
 	closeDB()
 	return m.found, m.log
-}
-
-// segmentSyncFS fails each Sync of a segment file with EIO while failing holds.
-type segmentSyncFS struct {
-	xfs.FS
-	failing *atomic.Bool
-}
-
-func (f segmentSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segmentSyncFile{File: file, failing: f.failing}, nil
-}
-
-func (f segmentSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return segmentSyncFS{FS: sub, failing: f.failing}, nil
-}
-
-type segmentSyncFile struct {
-	xfs.File
-	failing *atomic.Bool
-}
-
-func (f segmentSyncFile) Sync() error {
-	if f.failing.Load() {
-		return syscall.EIO
-	}
-	return f.File.Sync()
 }
 
 var _ = Describe("Check: the time of a value in random orders of a chain", func() {

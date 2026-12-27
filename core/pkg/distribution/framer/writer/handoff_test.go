@@ -13,10 +13,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
-	"sync/atomic"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -470,26 +466,6 @@ var _ = Describe("Writes across a handoff", func() {
 		},
 	)
 
-	It("Should make durable at its close the samples of the last holder of a channel "+
-		"that a commit refused before a handoff", func(ctx SpecContext) {
-		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenDBOnFS(ctx, fsys)
-		keys := newKey()
-		create(ctx, db, keys)
-		last := MustSucceed(open(ctx, db, "last", 1, keys))
-		for s := telem.TimeStamp(10); s <= 13; s++ {
-			Expect(last.Write(frameOf(last, keys, s, int64(s)))).To(BeTrue())
-		}
-		next := MustSucceed(open(ctx, db, "next", 2, keys))
-		Expect(last.Commit()).To(BeZero())
-		Expect(next.Write(frameOf(next, keys, 14, 14))).To(BeTrue())
-		Expect(last.Close()).To(Succeed())
-		image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
-		Expect(next.Close()).To(Succeed())
-		reopened := mustOpenDBOnFS(ctx, image)
-		Expect(storedValues(ctx, reopened, keys[0])).To(Equal([]int64{10, 11, 12, 13}))
-	})
-
 	DescribeTable(
 		"Should make the holder's samples durable at its sync, and keep its other "+
 			"channel in one piece, when another session takes one of its channels",
@@ -639,27 +615,18 @@ var _ = Describe("Writes across a handoff", func() {
 					Sync:           new(true),
 				}
 			}
-			goWrite := func(w *writer.Writer, fr frame.Frame) <-chan error {
-				done := make(chan error, 1)
-				go func() {
-					defer GinkgoRecover()
-					Expect(w.Write(fr)).To(BeTrue())
-					done <- nil
-				}()
-				return done
-			}
 			low := MustSucceed(db.svc.Open(
 				ctx,
 				cfg("low", 11*telem.SecondTS, source, 0),
 			))
 			fs.armed.Store(true)
-			lowWrites := goWrite(low, frameOf(low, source, 11, 1))
+			lowWrites := writeBeside(low, frameOf(low, source, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
 			highCfg := cfg("high", 11*telem.SecondTS, key, source[0])
 			Expect(db.svc.Open(ctx, highCfg)).Error().
 				To(MatchError(ContainSubstring("has no stored sample at the start")))
 			fs.free()
-			Expect(receive(ctx, lowWrites)).To(Succeed())
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
 			high := MustSucceed(db.svc.Open(ctx, highCfg))
 			Expect(high.Write(frameOf(high, key, 11, 2))).To(BeTrue())
 			Expect(high.Close()).To(Succeed())
@@ -671,49 +638,9 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 })
 
-// errSegmentSyncFault is the error of a Sync of a segment file that a
-// segmentSyncFaultFS fails.
-var errSegmentSyncFault = errors.New("segment sync fault")
-
-// segmentSyncFaultFS fails each Sync of a segment file while failing is set.
-type segmentSyncFaultFS struct {
-	xfs.FS
-	failing *atomic.Bool
-}
-
-func (f *segmentSyncFaultFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &segmentSyncFaultFS{FS: sub, failing: f.failing}, nil
-}
-
-func (f *segmentSyncFaultFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segmentSyncFaultFile{File: file, failing: f.failing}, nil
-}
-
-type segmentSyncFaultFile struct {
-	xfs.File
-	failing *atomic.Bool
-}
-
-func (f segmentSyncFaultFile) Sync() error {
-	if f.failing.Load() {
-		return errSegmentSyncFault
-	}
-	return f.File.Sync()
-}
-
 var _ = Describe("Stored samples across a handoff", func() {
 	var s *storeSpec
 	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
-	eio := MatchError(syscall.EIO)
-	auto := func(cfg writer.Config) writer.Config { return autoCommits(cfg, telem.Hour) }
 	// The holder is a, and b takes its channels.
 	a, b := keysConfig("a", 5, groupA...), keysConfig("b", 6, groupA...)
 
@@ -740,14 +667,14 @@ var _ = Describe("Stored samples across a handoff", func() {
 		),
 		Entry(
 			"it committed them with no sync",
-			openStep(auto(a)),
+			openStep(autoHourly(a)),
 			writeStep("a", 10, keyA).holds("A 10").syncs(),
 			openStep(b),
 			writeStep("b", 11, keyA).syncs("A 10"),
 		),
 		Entry(
 			"an earlier commit of a third writer waits for a sync",
-			openStep(auto(keysConfig("early", 4, groupA...))),
+			openStep(autoHourly(keysConfig("early", 4, groupA...))),
 			writeStep("early", 10, keyA).holds("A 10").syncs(),
 			openStep(a),
 			writeStep("a", 11, keyA).syncs("A 10"),
@@ -807,8 +734,8 @@ var _ = Describe("Stored samples across a handoff", func() {
 		),
 		Entry(
 			"two channels move between a writer that groups them and one that does not",
-			openStep(auto(groupsConfig("apart", 1, groupA, channel.Keys{keyA2}))),
-			openStep(auto(groupsConfig("joined", 2, groupAA))),
+			openStep(autoHourly(groupsConfig("apart", 1, groupA, channel.Keys{keyA2}))),
+			openStep(autoHourly(groupsConfig("joined", 2, groupAA))),
 			writeStep("joined", 10, groupAA...).holds("A 10", "A2 10"),
 			setStep("apart", 3),
 			writeStep("apart", 11, groupAA...).holds("A 10 | 11", "A2 10 | 11"),
@@ -839,7 +766,8 @@ var _ = Describe("Stored samples across a handoff", func() {
 			commitStep("b", after(11), true).holds("A 11"),
 		),
 		Entry(
-			"control refused its commit, and it closes before that write",
+			"control refused its commit, and it closes before the first write of the "+
+				"next holder",
 			openStep(a),
 			writeStep("a", 10, keyA),
 			openStep(b),
@@ -933,9 +861,10 @@ var _ = Describe("Stored samples across a handoff", func() {
 			closeStep("b"),
 			failedClose("a", eio).syncs("A 12"),
 		),
-		// The samples of a span the seven days that a segment holds at most.
+		// The two writes of a lie seven days apart, the most that a segment holds.
 		Entry(
-			"that write follows a sealed segment",
+			"the last holder has a sealed segment, and the first write of the next "+
+				"holder cannot sync",
 			openStep(a),
 			writeStep("a", 10, keyA),
 			writeStep("a", 10+weekOfWrites, keyA),
@@ -959,7 +888,7 @@ var _ = Describe("Stored samples across a handoff", func() {
 		),
 		Entry(
 			"the close of the last holder cannot sync its auto commits",
-			openStep(auto(a)),
+			openStep(autoHourly(a)),
 			writeStep("a", 10, keyA).holds("A 10"),
 			openStep(b),
 			whileSyncsFail(failedClose("a", eio)).holds(),
@@ -969,5 +898,5 @@ var _ = Describe("Stored samples across a handoff", func() {
 	)
 })
 
-// weekOfWrites is seven days in the unit of the time of a write.
+// weekOfWrites is seven days in the unit of the time of a write, which is 60480.
 const weekOfWrites = telem.TimeStamp(7 * telem.Day / (10 * telem.Second))

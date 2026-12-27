@@ -12,7 +12,6 @@ package writer_test
 import (
 	"context"
 	"slices"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -43,7 +42,7 @@ var _ = Describe("Channels that sessions take from each other", func() {
 	open := func(ctx context.Context, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		cfg.Start = telem.SecondTS
-		return s.open(ctx, autoCommits(cfg, telem.Hour))
+		return s.open(ctx, autoHourly(cfg))
 	}
 	grouped := func(cfg writer.Config) writer.Config {
 		cfg.TimeGroups = []channel.Keys{cfg.Keys}
@@ -59,25 +58,8 @@ var _ = Describe("Channels that sessions take from each other", func() {
 	upTo := func(n int) []telem.TimeStamp {
 		return lo.RangeFrom(telem.TimeStamp(1), n)
 	}
-	// expectIn expects ts to hold a sample of key at each of seconds, and no other.
-	expectIn := func(
-		ctx context.Context,
-		ts *cesium.DB,
-		key channel.Key,
-		seconds []telem.TimeStamp,
-	) {
-		GinkgoHelper()
-		k := cesium.ChannelKey(key)
-		Expect(storedValues(ctx, ts, telem.TimeRangeMax, k)).To(Equal(
-			lo.Map(seconds, func(t telem.TimeStamp, _ int) int64 { return int64(t) }),
-		))
-		Expect(storedTimes(ctx, ts, k)).To(Equal(
-			lo.Map(seconds, func(t telem.TimeStamp, _ int) telem.TimeStamp {
-				return t * telem.SecondTS
-			}),
-		))
-	}
-	// expectStored expects the same of the store, and of a restart after a crash.
+	// expectStored expects the store, and a restart after a crash, to hold a sample of
+	// each of keys at each of seconds, and no other.
 	expectStored := func(
 		ctx context.Context,
 		seconds []telem.TimeStamp,
@@ -85,11 +67,12 @@ var _ = Describe("Channels that sessions take from each other", func() {
 	) {
 		GinkgoHelper()
 		for _, key := range keys {
-			expectIn(ctx, s.db.DB, key, seconds)
+			expectSeconds(ctx, s.db.DB, key, seconds)
 		}
 		s.afterCrash(ctx, func(ts *cesium.DB) {
+			GinkgoHelper()
 			for _, key := range keys {
-				expectIn(ctx, ts, key, seconds)
+				expectSeconds(ctx, ts, key, seconds)
 			}
 		})
 	}
@@ -130,7 +113,7 @@ var _ = Describe("Channels that sessions take from each other", func() {
 				}
 				lead(ws[leader], low, shared)
 			}
-			expectIn(ctx, s.db.DB, shared, want)
+			expectSeconds(ctx, s.db.DB, shared, want)
 			for _, w := range ws {
 				Expect(w.Close()).To(Succeed())
 			}
@@ -187,7 +170,7 @@ var _ = Describe("Channels that sessions take from each other", func() {
 				// A frame with the channel that the other session leads is not
 				// authorized.
 				for range ws {
-					Eventually(answers).WithTimeout(10*time.Second).Should(
+					Eventually(answers, callLimit).Should(
 						Receive(Equal(answer{authorized: partial})), "round %d", round,
 					)
 				}
@@ -279,10 +262,7 @@ var _ = Describe("Channels that sessions take from each other", func() {
 					go func() { closed <- w.Close() }()
 				}
 				for range ws {
-					Eventually(
-						closed,
-					).WithTimeout(10 * time.Second).
-						Should(Receive(Succeed()))
+					Eventually(closed, callLimit).Should(Receive(Succeed()))
 				}
 				expectStored(ctx, upTo(2), keys...)
 			}

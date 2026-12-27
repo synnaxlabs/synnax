@@ -144,7 +144,7 @@ var _ = Describe("Background sync", func() {
 			Eventually(ctx, db.writes.Outlet()).Should(Receive())
 		}
 		write(10)
-		hold := gates.Hold(segmentSync())
+		hold := gates.Hold(segmentSync)
 		now.Advance(2 * time.Second)
 		write(13)
 		Eventually(ctx, hold.Held).Should(BeClosed())

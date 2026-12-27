@@ -10,11 +10,9 @@
 package writer_test
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,12 +32,11 @@ import (
 var _ = Describe("Data at the stamps of a source", func() {
 	var s *storeSpec
 	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
-	auto := func(cfg writer.Config) writer.Config { return autoCommits(cfg, telem.Hour) }
 	inMode := func(cfg writer.Config, mode writer.Mode) writer.Config {
 		cfg.Mode = mode
 		return cfg
 	}
-	// data returns a writer of data on keys, which starts at the write at 10.
+	// data returns the configuration of a writer of data on keys that starts at 10.
 	data := func(
 		name string,
 		auth control.Authority,
@@ -47,52 +45,52 @@ var _ = Describe("Data at the stamps of a source", func() {
 		return timeOf(keysConfig(name, auth, keys...), keyA)
 	}
 	src := keysConfig("src", 5, groupA...)
+	noStart := SatisfyAll(
+		MatchError(validate.ErrValidation),
+		MatchError(ContainSubstring("has no stored sample at the start")),
+	)
 	notStored := SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring("has no stored sample at")),
 	)
-	// goOn is a session on the source and the data after the others closed.
-	goOn := []storeStep{
-		openStep(from(keysConfig("next", 5, keyA, keyB), 20)),
-		writeStep("next", 20, keyA, keyB),
-		commitStep("next", after(20), true),
-		closeStep("next"),
-	}
-	// goesOn returns goOn, after which the store holds samples, live and after a crash.
+	// goesOn is a session on the source and the data after the others closed, after
+	// which the store holds samples, live and after a crash.
 	goesOn := func(samples ...string) []storeStep {
-		steps := slices.Clone(goOn)
-		steps[2] = steps[2].holds(samples...)
-		steps[3] = steps[3].syncs(samples...)
-		return steps
+		return []storeStep{
+			openStep(from(keysConfig("next", 5, keyA, keyB), 20)),
+			writeStep("next", 20, keyA, keyB),
+			commitStep("next", after(20), true).holds(samples...),
+			closeStep("next").syncs(samples...),
+		}
 	}
 
 	DescribeTable("Should store each sample at its stamp when",
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
 		Entry(
 			"two writers wrote the source, and the first one came back",
-			openStep(auto(keysConfig("first", 5, groupA...))),
+			openStep(autoHourly(keysConfig("first", 5, groupA...))),
 			writeStep("first", 10, keyA).holds("A 10"),
 			writeStep("first", 11, keyA).holds("A 10 11"),
-			openStep(auto(from(keysConfig("live", 6, groupA...), 20))),
+			openStep(autoHourly(from(keysConfig("live", 6, groupA...), 20))),
 			writeStep("live", 20, keyA).holds("A 10 11 | 20"),
 			closeStep("live"),
 			writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
 			closeStep("first"),
-			openStep(auto(data("d", 5, keyB))),
-			spanStep("d", nil, groupB, 10, 11, 20).
+			openStep(autoHourly(data("d", 5, keyB))),
+			spanStep("d", groupB, 10, 11, 20).
 				holds("A 10 11 | 20 | 30", "B 10 11 | 20"),
 			closeStep("d"),
-			openStep(auto(from(data("e", 5, keyB), 30))),
+			openStep(autoHourly(from(data("e", 5, keyB), 30))),
 			writeStep("e", 30, keyB).
 				holds("A 10 11 | 20 | 30", "B 10 11 | 20 | 30"),
 			closeStep("e"),
 		),
 		Entry(
 			"a higher writer of the source commits the last stamp",
-			openStep(auto(src)),
+			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
 			writeStep("src", 11, keyA).holds("A 10 11"),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11", "B 10 11"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
@@ -102,14 +100,15 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("d"),
 		),
 		Entry(
-			"the same writer commits it in front of old samples",
-			openStep(auto(from(keysConfig("old", 5, groupA...), 100))),
+			"a higher writer of the source commits the last stamp in front of old "+
+				"samples",
+			openStep(autoHourly(from(keysConfig("old", 5, groupA...), 100))),
 			writeStep("old", 100, keyA).holds("A 100"),
 			closeStep("old"),
-			openStep(auto(src)),
+			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10 | 100"),
 			writeStep("src", 11, keyA).holds("A 10 11 | 100"),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11 | 100", "B 10"),
 			writeStep("d", 11, keyB).holds("A 10 11 | 100", "B 10 11"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
@@ -119,25 +118,25 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("d"),
 		),
 		Entry(
-			"it closes before the writer of the source syncs",
-			openStep(auto(src)),
+			"the writer of the data closes before the writer of the source syncs",
+			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
 			writeStep("src", 11, keyA).holds("A 10 11").syncs(),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 11", "B 10"),
 			writeStep("src", 12, keyA).holds("A 10 11 12", "B 10"),
-			spanStep("d", nil, groupB, 11, 12).holds("A 10 11 12", "B 10 11 12"),
+			spanStep("d", groupB, 11, 12).holds("A 10 11 12", "B 10 11 12"),
 			closeStep("d").syncs("A 10 11 12", "B 10 11 12"),
 			closeStep("src"),
 		),
 		Entry(
 			"another writer takes the channel after a write that it did not commit",
 			openStep(src),
-			spanStep("src", nil, groupA, 10, 11, 12, 13),
+			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
 			openStep(data("d", 5, keyB)),
 			openStep(data("e", 4, keyB)),
-			spanStep("d", nil, groupB, 10, 11, 12),
+			spanStep("d", groupB, 10, 11, 12),
 			commitStep("d", after(12), true).holds("A 10 11 12 13", "B 10 11 12"),
 			writeStep("d", 13, keyB),
 			setStep("e", 6),
@@ -146,11 +145,11 @@ var _ = Describe("Data at the stamps of a source", func() {
 		Entry(
 			"another writer takes the channel after a write that committed",
 			openStep(src),
-			spanStep("src", nil, groupA, 10, 11, 12, 13),
+			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			openStep(data("e", 4, keyB)),
-			spanStep("d", nil, groupB, 10, 11, 12).
+			spanStep("d", groupB, 10, 11, 12).
 				holds("A 10 11 12 13", "B 10 11 12"),
 			commitStep("d", after(12), true),
 			writeStep("d", 13, keyB).holds("A 10 11 12 13", "B 10 11 12 13"),
@@ -160,11 +159,11 @@ var _ = Describe("Data at the stamps of a source", func() {
 		Entry(
 			"another writer takes the channel before a write",
 			openStep(src),
-			spanStep("src", nil, groupA, 10, 11, 12, 13),
+			spanStep("src", groupA, 10, 11, 12, 13),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
 			openStep(data("d", 5, keyB)),
 			openStep(data("e", 4, keyB)),
-			spanStep("d", nil, groupB, 10, 11, 12),
+			spanStep("d", groupB, 10, 11, 12),
 			commitStep("d", after(12), true).holds("A 10 11 12 13", "B 10 11 12"),
 			setStep("e", 6),
 			refusedStep("d", 13, groupB, keyB),
@@ -174,7 +173,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			"a sample of a channel waits for its commit, which keeps its time from a "+
 				"session that only persists",
 			openStep(src),
-			spanStep("src", nil, groupA, 10, 11),
+			spanStep("src", groupA, 10, 11),
 			endStep("src", true, keyA).holds("A 10 11"),
 			writeStep("src", 20, keyA),
 			commitStep("src", after(20), true).holds("A 10 11 | 20"),
@@ -185,7 +184,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				streamsOnly(keysConfig("viewer", 9, keyA2)),
 			),
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10"),
-			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 11, 20),
+			refusedSpan("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 11, 20),
 			commitStep("d", 0, false).holds("A 10 11 | 20", "B 10 11 | 20"),
 			failedOpen(persistOnly(data("backfill", 9, keyA2)), SatisfyAll(
 				MatchError(control.ErrUnauthorized),
@@ -200,7 +199,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			"no sample of a channel waits, which leaves the time before the last commit "+
 				"to a session that only persists",
 			openStep(src),
-			spanStep("src", nil, groupA, 10, 11),
+			spanStep("src", groupA, 10, 11),
 			endStep("src", true, keyA).holds("A 10 11"),
 			writeStep("src", 20, keyA),
 			commitStep("src", after(20), true).holds("A 10 11 | 20"),
@@ -209,10 +208,17 @@ var _ = Describe("Data at the stamps of a source", func() {
 			openStep(
 				streamsOnly(keysConfig("viewer", 9, keyA2)),
 			),
-			spanStep("d", channel.Keys{keyA2}, channel.Keys{keyB, keyA2}, 10, 11, 20),
+			refusedSpan(
+				"d",
+				channel.Keys{keyA2},
+				channel.Keys{keyB, keyA2},
+				10,
+				11,
+				20,
+			),
 			commitStep("d", after(20), false).holds("A 10 11 | 20", "B 10 11 | 20"),
 			openStep(persistOnly(data("backfill", 9, keyA2))),
-			spanStep("backfill", nil, channel.Keys{keyA2}, 10, 11),
+			spanStep("backfill", channel.Keys{keyA2}, 10, 11),
 			commitStep("backfill", after(11), true).
 				holds("A 10 11 | 20", "A2 10 11", "B 10 11 | 20"),
 			closeStep("backfill"),
@@ -228,7 +234,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 		func(ctx SpecContext, source, mode writer.Mode) {
 			s.play(
 				ctx, s.visible,
-				openStep(inMode(auto(src), source)),
+				openStep(inMode(autoHourly(src), source)),
 				writeStep("src", 10, keyA).holds("A 10"),
 				writeStep("src", 11, keyA).holds("A 10 11").syncs(),
 				openStep(inMode(from(data("d", 5, keyB), 11), mode)),
@@ -249,22 +255,21 @@ var _ = Describe("Data at the stamps of a source", func() {
 	)
 
 	It(
-		"Should store the samples of one commit at the stamps of two writers in several "+
-			"files",
+		"Should store data at the stamps of two writers in several files",
 		func(ctx SpecContext) {
 			s = newStoreSpec(ctx, cesium.WithFileSizeCap(16*telem.Byte))
 			s.play(
 				ctx, s.visible,
-				openStep(auto(keysConfig("first", 5, groupA...))),
+				openStep(autoHourly(keysConfig("first", 5, groupA...))),
 				writeStep("first", 10, keyA).holds("A 10"),
 				writeStep("first", 11, keyA).holds("A 10 11"),
-				openStep(auto(from(keysConfig("live", 6, groupA...), 20))),
+				openStep(autoHourly(from(keysConfig("live", 6, groupA...), 20))),
 				writeStep("live", 20, keyA).holds("A 10 11 | 20"),
 				closeStep("live"),
 				writeStep("first", 30, keyA).holds("A 10 11 | 20 | 30"),
 				closeStep("first"),
 				openStep(data("d", 5, keyB)),
-				spanStep("d", nil, groupB, 10, 11),
+				spanStep("d", groupB, 10, 11),
 				// A write at the stamps of another writer commits those before it.
 				writeStep("d", 20, keyB).holds("A 10 11 | 20 | 30", "B 10 11"),
 				writeStep("d", 30, keyB).holds("A 10 11 | 20 | 30", "B 10 11 | 20"),
@@ -279,9 +284,9 @@ var _ = Describe("Data at the stamps of a source", func() {
 		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
 		Entry(
 			"a higher writer of the source did not commit it",
-			openStep(auto(src)),
+			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10"),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10", "B 10"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
@@ -291,13 +296,13 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("src"),
 		),
 		Entry(
-			"the same writer did not commit it in front of old samples",
-			openStep(auto(from(keysConfig("old", 5, groupA...), 100))),
+			"a higher writer of the source did not commit it in front of old samples",
+			openStep(autoHourly(from(keysConfig("old", 5, groupA...), 100))),
 			writeStep("old", 100, keyA).holds("A 100"),
 			closeStep("old"),
-			openStep(auto(src)),
+			openStep(autoHourly(src)),
 			writeStep("src", 10, keyA).holds("A 10 | 100"),
-			openStep(auto(data("d", 5, keyB))),
+			openStep(autoHourly(data("d", 5, keyB))),
 			writeStep("d", 10, keyB).holds("A 10 | 100", "B 10"),
 			openStep(from(keysConfig("live", 6, groupA...), 12)),
 			writeStep("live", 12, keyA),
@@ -312,7 +317,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			writeStep("src", 10, keyA),
 			failedOpen(data("early", 5, keyB), noStart),
 			commitStep("src", after(10), true).holds("A 10"),
-			spanStep("src", nil, groupA, 11, 12, 13),
+			spanStep("src", groupA, 11, 12, 13),
 			openStep(from(keysConfig("other", 6, groupA...), 14)),
 			commitStep("src", 0, false),
 			failedOpen(from(data("early", 5, keyB), 11), noStart),
@@ -322,7 +327,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 			closeStep("other"),
 			commitStep("src", after(13), true).holds("A 10 11 12 13"),
 			openStep(data("late", 5, keyB)),
-			spanStep("late", nil, groupB, 10, 11, 12, 13),
+			spanStep("late", groupB, 10, 11, 12, 13),
 			commitStep("late", after(13), true).
 				holds("A 10 11 12 13", "B 10 11 12 13"),
 			closeStep("late"),
@@ -338,7 +343,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				openStep(persistOnly(src)),
 				writeStep("src", 10, keyA),
 				commitStep("src", after(10), true).holds("A 10"),
-				openStep(auto(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
 				writeStep("src", 11, keyA),
 				failedWrite("d", 11, notStored, keyB),
 				failedClose("d", MatchError(validate.ErrValidation)),
@@ -363,7 +368,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 	// 11.
 	synced := func(mode writer.Mode) []storeStep {
 		return []storeStep{
-			openStep(auto(persistOnly(src))),
+			openStep(autoHourly(persistOnly(src))),
 			writeStep("src", 10, keyA).holds("A 10"),
 			openStep(inMode(data("d", 5, keyB), mode)),
 			writeStep("d", 10, keyB),
@@ -377,7 +382,6 @@ var _ = Describe("Data at the stamps of a source", func() {
 			writeStep("d", 11, keyB),
 		}
 	}
-	eio := MatchError(syscall.EIO)
 	tookBack := MatchError(ContainSubstring("took back the stamps"))
 
 	DescribeTable(
@@ -398,16 +402,14 @@ var _ = Describe("Data at the stamps of a source", func() {
 	DescribeTable("Should wait at a commit for the close of the source",
 		func(ctx SpecContext, mode writer.Mode, fault error) {
 			s.play(ctx, s.visible, synced(mode)...)
+			d, source := s.opened["d"], s.opened["src"]
 			if fault != nil {
-				s.gates.Add(segmentSync(keyA), func(*Call, func() error) error {
+				d.doomed, source.doomed = true, true
+				s.gates.Add(dataSync(keyA), func(*Call, func() error) error {
 					return fault
 				})
 			}
-			hold := s.gates.Hold(segmentSync(keyA))
-			d, source := s.opened["d"], s.opened["src"]
-			if fault != nil {
-				s.doomed.Add("d", "src")
-			}
+			hold := s.gates.Hold(dataSync(keyA))
 			closed, committed := make(chan error, 1), make(chan error, 1)
 			go func() { closed <- source.Close() }()
 			Eventually(ctx, hold.Held).Should(BeClosed())
@@ -446,21 +448,23 @@ var _ = Describe("Data at the stamps of a source", func() {
 			"next session, when a failed close of the source lost its stamps",
 		func(ctx SpecContext, mode writer.Mode, syncs, again bool) {
 			steps := []storeStep{
-				openStep(auto(persistOnly(src))),
+				openStep(autoHourly(persistOnly(src))),
 				writeStep("src", 10, keyA).holds("A 10"),
-				openStep(auto(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
 				writeStep("d", 10, keyB).holds("A 10", "B 10"),
 				writeStep("src", 11, keyA).holds("A 10 11", "B 10"),
 				writeStep("d", 11, keyB).holds("A 10 11", "B 10 11").syncs(),
 				whileSyncsFail(failedClose("src", eio)).holds(),
 			}
-			var source string
+			source := "A 20"
 			if again {
-				source = "A 10 11"
+				source = "A 10 11 | 20"
 				steps = append(
 					steps,
-					openStep(auto(persistOnly(keysConfig("again", 5, groupA...)))),
-					spanStep("again", nil, groupA, 10, 11).holds(source),
+					openStep(
+						autoHourly(persistOnly(keysConfig("again", 5, groupA...))),
+					),
+					spanStep("again", groupA, 10, 11).holds("A 10 11"),
 				)
 			}
 			if syncs {
@@ -475,15 +479,9 @@ var _ = Describe("Data at the stamps of a source", func() {
 			}
 			steps = append(steps, failedClose("d", tookBack))
 			if again {
-				steps = append(steps, closeStep("again").syncs(source))
-				s.play(
-					ctx,
-					s.visible,
-					append(steps, goesOn(source+" | 20", "B 20")...)...,
-				)
-				return
+				steps = append(steps, closeStep("again").syncs("A 10 11"))
 			}
-			s.play(ctx, s.visible, append(steps, goesOn("A 20", "B 20")...)...)
+			s.play(ctx, s.visible, append(steps, goesOn(source, "B 20")...)...)
 		},
 		Entry("at the close", writer.ModePersistStream, false, false),
 		Entry("at a commit that syncs", writer.ModePersistStream, true, false),
@@ -505,9 +503,9 @@ var _ = Describe("Data at the stamps of a source", func() {
 		func(ctx SpecContext, mode writer.Mode) {
 			s.play(
 				ctx, s.visible,
-				openStep(auto(persistOnly(src))),
+				openStep(autoHourly(persistOnly(src))),
 				writeStep("src", 10, keyA).holds("A 10"),
-				openStep(auto(inMode(data("d", 5, keyB), mode))),
+				openStep(autoHourly(inMode(data("d", 5, keyB), mode))),
 				writeStep("d", 10, keyB).holds("A 10", "B 10"),
 				writeStep("src", 11, keyA).holds("A 10 11", "B 10"),
 				writeStep("d", 11, keyB).holds("A 10 11", "B 10 11"),
@@ -559,22 +557,24 @@ var _ = Describe("Data at the stamps of a source", func() {
 		"Should store its samples when it closes together with a source that only persists",
 		func(ctx SpecContext) {
 			for range 50 {
-				s = newStoreSpec(ctx)
-				s.play(
-					ctx, s.visible,
-					openStep(auto(persistOnly(src))),
-					writeStep("src", 10, keyA).holds("A 10"),
-					writeStep("src", 11, keyA).holds("A 10 11"),
-					openStep(auto(from(data("d", 5, keyB), 11))),
-					writeStep("d", 11, keyB).holds("A 10 11", "B 11"),
+				source := channel.Key(GenerateChannelKey())
+				key := channel.Key(GenerateChannelKey())
+				Expect(s.db.CreateChannel(
+					ctx, storedChannel(source), storedChannel(key),
+				)).To(Succeed())
+				w := s.open(ctx, autoHourly(persistOnly(keysConfig("src", 5, source))))
+				Expect(w.Write(pairs(w, channel.Keys{source}, 10))).To(BeTrue())
+				Expect(w.Write(pairs(w, channel.Keys{source}, 11))).To(BeTrue())
+				d := s.open(
+					ctx, autoHourly(from(timeOf(keysConfig("d", 5, key), source), 11)),
 				)
+				Expect(d.Write(pairs(d, channel.Keys{key}, 11))).To(BeTrue())
 				closed := make(chan error, 1)
-				go func() { closed <- s.opened["src"].Close() }()
-				Expect(
-					within("the close of the data", s.opened["d"].Close),
-				).To(Succeed())
+				go func() { closed <- w.Close() }()
+				Expect(within("the close of the data", d.Close)).To(Succeed())
 				Eventually(closed, callLimit).Should(Receive(BeNil()))
-				Expect(s.visible(ctx)).To(Equal([]string{"A 10 11", "B 11"}))
+				expectSeconds(ctx, s.db.DB, source, pairSeconds(10, 11))
+				expectSeconds(ctx, s.db.DB, key, pairSeconds(11))
 			}
 		},
 	)
@@ -584,15 +584,16 @@ var _ = Describe("Data at the stamps of a source", func() {
 		func(ctx SpecContext, source writer.Mode, autoCommit bool) {
 			const n = 50
 			seconds := lo.RangeFrom(telem.TimeStamp(100), n)
-			w := s.open(ctx, auto(inMode(src, source)))
+			w := s.open(ctx, autoHourly(inMode(src, source)))
 			Expect(w.Write(clockedFrame(w, groupA, seconds...))).To(BeTrue())
 			cfg := data("d", 5, keyB)
 			if autoCommit {
-				cfg = auto(cfg)
+				cfg = autoHourly(cfg)
 			}
 			d := s.open(ctx, cfg)
 			stop, sourced := make(chan struct{}), make(chan error, 1)
 			go func() {
+				defer GinkgoRecover()
 				for next := seconds[n-1] + 1; ; next++ {
 					select {
 					case <-stop:
@@ -653,7 +654,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 			old := s.open(ctx, controlConfig("old", 5, both...))
 			olds := lo.RangeFrom(telem.TimeStamp(10), 200)
 			Expect(old.Write(clockedFrame(old, both, olds...))).To(BeTrue())
-			Expect(old.Commit()).Error().ToNot(HaveOccurred())
+			_, authorized := MustSucceed2(old.Commit())
+			Expect(authorized).To(BeTrue())
 			Expect(old.Close()).To(Succeed())
 			gone, kept := lo.FilterReject(olds, func(t telem.TimeStamp, _ int) bool {
 				return t%2 == 0
@@ -683,7 +685,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				}
 				wantA = append(wantA, lo.RangeFrom(first, (sourceBatches+1)*batch)...)
 				wantB = append(wantB, lo.RangeFrom(first, (dataBatches+1)*batch)...)
-				w := s.open(ctx, startsHere(auto(persistOnly(src))))
+				w := s.open(ctx, startsHere(autoHourly(persistOnly(src))))
 				write := func(w *writer.Writer, keys channel.Keys, b int) error {
 					ok, err := w.Write(clockedFrame(w, keys, secondsOf(b)...))
 					return allowed("a write", ok, err)
@@ -699,6 +701,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 				// ready counts the batches of the source that committed.
 				ready := make(chan struct{}, sourceBatches)
 				go func() {
+					defer GinkgoRecover()
 					err := func() error {
 						defer close(ready)
 						for b := 1; b <= sourceBatches; b++ {
@@ -718,6 +721,7 @@ var _ = Describe("Data at the stamps of a source", func() {
 					ends <- errors.Join(err, w.Close())
 				}()
 				go func() {
+					defer GinkgoRecover()
 					err := func() error {
 						for b := 1; b <= dataBatches; b++ {
 							<-ready
@@ -733,10 +737,10 @@ var _ = Describe("Data at the stamps of a source", func() {
 					ends <- errors.Join(err, d.Close())
 				}()
 				for range 2 {
-					Eventually(ends, 30*time.Second).Should(Receive(BeNil()))
+					Eventually(ends).Should(Receive(BeNil()))
 				}
 			}
-			Eventually(deleted, 30*time.Second).Should(Receive(BeNil()))
+			Eventually(deleted).Should(Receive(BeNil()))
 			s.afterCrash(ctx, func(ts *cesium.DB) {
 				GinkgoHelper()
 				expectSeconds(ctx, ts, keyA, wantA)
@@ -755,35 +759,11 @@ var _ = Describe("Data at the stamps of a source", func() {
 	)
 })
 
-// noStart matches the refusal of an open at a time where the source has no sample.
-var noStart = SatisfyAll(
-	MatchError(validate.ErrValidation),
-	MatchError(ContainSubstring("sample at the start")),
-)
-
 // commitWaits reports whether a commit of a session waits in storage for the stamps of
 // its source.
 func commitWaits() bool {
 	return countStacks(func(stack string) bool {
 		return strings.Contains(stack, ".(*session).commit(") &&
-			strings.Contains(stack, "waitStamps")
+			strings.Contains(stack, ".(*logWriter).waitStamps(")
 	}) > 0
-}
-
-// expectSeconds expects ts to hold a sample of key at each of seconds, whose value is
-// the second.
-func expectSeconds(
-	ctx context.Context,
-	ts *cesium.DB,
-	key channel.Key,
-	seconds []telem.TimeStamp,
-) {
-	GinkgoHelper()
-	Expect(storedValues(ctx, ts, telem.TimeRangeMax, uint32(key))).To(Equal(lo.Map(
-		seconds, func(t telem.TimeStamp, _ int) int64 { return int64(t) },
-	)))
-	Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(lo.Map(
-		seconds,
-		func(t telem.TimeStamp, _ int) telem.TimeStamp { return t * telem.SecondTS },
-	)))
 }
