@@ -1287,11 +1287,15 @@ describe("Table", () => {
   });
 
   describe("selecting cells", () => {
-    const BINDINGS = { [Table.SELECT_ALL_COMMAND]: ["Mod+A"] };
+    const BINDINGS = {
+      [Table.SELECT_ALL_COMMAND]: ["Mod+A"],
+      [Table.ERASE_COMMAND]: ["Delete"],
+      [Table.CLEAR_SELECTION_COMMAND]: ["Escape"],
+    };
 
     // renderSelectable renders a table of four rows and three columns that keeps its
     // selection. The cell in column b of row 2 has the key b2.
-    const renderSelectable = async () => {
+    const renderSelectable = async (start: string[] = []) => {
       const project = await client.projects.create({ name: `select ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
@@ -1309,15 +1313,18 @@ describe("Table", () => {
       await loadTable(wrapper, tableKey);
       const onSelectionChange = vi.fn();
       const Stateful = (): ReactElement => {
-        const [selected, setSelected] = useState<string[]>([]);
+        const [selected, setSelected] = useState(start);
         onSelectionChange.mockImplementation(setSelected);
         return (
-          <Table.Table
-            editable
-            visible
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
+          <>
+            <button onClick={() => setSelected([])}>clear</button>
+            <Table.Table
+              editable
+              visible
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </>
         );
       };
       const c = render(
@@ -1334,10 +1341,11 @@ describe("Table", () => {
       };
       const expectSelected = (...cells: string[]): void =>
         expect(onSelectionChange).toHaveBeenLastCalledWith(cells);
-      return { ...c, press, expectSelected, onSelectionChange };
+      return { ...c, tableKey, press, expectSelected, onSelectionChange };
     };
 
     const SHIFT = { shiftKey: true };
+    const CTRL = { ctrlKey: true };
 
     it("should grow and shrink the block with Shift and the arrow keys", async () => {
       const c = await renderSelectable();
@@ -1418,6 +1426,151 @@ describe("Table", () => {
       expect(c.onSelectionChange.mock.lastCall?.[0]).toHaveLength(12);
       c.press("ArrowDown");
       c.expectSelected("a2");
+    });
+
+    it("should extend a selection that the caller gave", async () => {
+      const c = await renderSelectable(["a2", "b2"]);
+      fireEvent.click(c.getByText("cell b3"), SHIFT);
+      c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    it("should start a new block once the caller clears the selection", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      fireEvent.click(c.getByText("clear"));
+      fireEvent.click(c.getByText("cell b3"), SHIFT);
+      c.expectSelected("b3");
+    });
+
+    it("should move from a selected cell after a click takes another one out", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      fireEvent.click(c.getByText("cell c3"), CTRL);
+      fireEvent.click(c.getByText("cell c3"), CTRL);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+
+    it("should move from the cells that are left when a selected row goes away", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      fireEvent.click(c.getByText("3"), SHIFT);
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a4");
+    });
+
+    it.each([
+      ["a row", "2", "a3"],
+      ["the last row", "4", "a3"],
+      ["a column", "B", "c1"],
+      ["the last column", "C", "b1"],
+    ])(
+      "should go on from the place of %s that Delete removes",
+      async (_, name, cell) => {
+        const c = await renderSelectable();
+        fireEvent.click(c.getByText(name));
+        c.press("Delete", { code: "Delete" });
+        c.press("ArrowDown");
+        c.expectSelected(cell);
+      },
+    );
+
+    it("should remove one row when Delete is pressed twice", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("Delete", { code: "Delete" });
+      await act(async () => {});
+      expect(c.queryByText("cell a3")).not.toBeNull();
+    });
+
+    it("should go on from the place of a row that another person removes", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
+      await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
+      c.press("ArrowUp");
+      c.expectSelected("b3");
+      c.press("ArrowUp");
+      c.expectSelected("b1");
+    });
+
+    it("should go on from the place that a row moved to before Delete", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.moveRow({ key: "r2", to: 2 }));
+      });
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a4");
+    });
+
+    it("should go on from the place of cells that the caller selected", async () => {
+      const c = await renderSelectable(["a2", "b2", "c2"]);
+      fireEvent.contextMenu(c.getByText("cell a2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("a3");
+    });
+
+    it("should select nothing on an arrow key once cleared cells are removed", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      fireEvent.click(c.getByText("clear"));
+      await act(async () => {
+        await client.tables.dispatch(c.tableKey, table.removeRow({ key: "r2" }));
+      });
+      await waitFor(() => expect(c.queryByText("cell b2")).toBeNull());
+      c.press("ArrowDown");
+      c.expectSelected("b2");
+    });
+
+    it("should follow the place of a removed row as others change the table", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a2"));
+      const remove = async (row: number): Promise<void> => {
+        await act(async () => {
+          await client.tables.dispatch(c.tableKey, table.removeRow({ key: `r${row}` }));
+        });
+        await waitFor(() => expect(c.queryByText(`cell a${row}`)).toBeNull());
+      };
+      await remove(2);
+      await remove(1);
+      c.press("ArrowDown");
+      c.expectSelected("a3");
+      await remove(3);
+      c.press("ArrowDown");
+      c.expectSelected("a4");
+    });
+
+    it("should clear the cells and their place on Escape after Delete", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("Escape", { code: "Escape" });
+      c.expectSelected();
+      c.press("ArrowDown");
+      c.expectSelected();
+    });
+
+    it("should select nothing on an arrow key once Escape clears the cells", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("Escape", { code: "Escape" });
+      c.expectSelected();
+      c.press("ArrowDown");
+      c.expectSelected();
     });
 
     it("should light the corner only while every cell is selected", async () => {

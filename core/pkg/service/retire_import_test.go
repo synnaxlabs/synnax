@@ -217,7 +217,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		readable := func(id resource.ID) bool {
 			return allows(access.ActionRetrieve, id)
 		}
-		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, readable)
+		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readable)
 		write, err := imp.Decode(env, "file.json")
 		if err = errors.Combine(err, imp.Err()); err != nil {
 			return resource.ID{}, err
@@ -836,7 +836,7 @@ var _ = Describe(
 			)), &env)).To(Succeed())
 			var id resource.ID
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 				write, err := imp.Decode(env, "log.json")
 				if err = errors.Combine(err, imp.Err()); err != nil {
 					return err

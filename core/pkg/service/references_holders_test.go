@@ -316,7 +316,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			return w.Create(ctx, &user)
 		})).To(Succeed())
-		r := resolver.New(layer.Channel, db)
+		r := resolver.New(layer.Channel, db, nil)
 		Eventually(func(g Gomega) {
 			g.Expect(r.Search(ctx, prefix)).
 				To(ContainElement(HaveField("ID", int(user.Key()))))

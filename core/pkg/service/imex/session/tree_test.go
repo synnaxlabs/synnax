@@ -349,6 +349,43 @@ var _ = Describe("Tree files", func() {
 			Expect(got.ConfigHash).ToNot(Equal(t.ConfigHash))
 		})
 
+		It("Should find a channel of the project that a task file names", func(
+			ctx SpecContext,
+		) {
+			own := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+				Project: &proj.Key,
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Create(ctx, &own)
+			})
+			t := task.Task{
+				Name:    "Read valves",
+				Type:    "modbus_read",
+				Project: &proj.Key,
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"key": "valve", "type": "coil", "address": 1,
+					"channel": own.Key(),
+				}}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			text := treeText(ctx, task.ResourceID(t.Key), nil)
+			Expect(text).To(ContainSubstring(`"channel":"` + own.Name + `"`))
+			f := fileIn(nil, strings.Replace(text, `"address":1`, `"address":2`, 1))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
+			var got task.Task
+			Expect(l.Task.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Project).To(Equal(&proj.Key))
+			Expect(got.Config["channels"]).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("address", BeNumerically("==", 2)),
+				HaveKeyWithValue("channel", BeNumerically("==", own.Key())),
+			)))
+		})
+
 		It("Should find the secret that a task file names", func(ctx SpecContext) {
 			sec := secret.Secret{Variant: secret.StoredSecret{
 				Base: secret.Base{Name: "PagerDuty key"},
