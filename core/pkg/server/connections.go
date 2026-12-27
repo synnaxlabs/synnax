@@ -24,9 +24,10 @@ import (
 // serveConnections serves the connections of Connections on the Branches that a
 // connection of a Listener can reach after its handshake.
 func (s *Server) serveConnections(sCtx signal.Context) {
-	s.listeners = append(s.listeners, s.Connections)
+	given := &sharedListener{Listener: s.Connections}
+	s.listeners = append(s.listeners, given)
 	lis := &drainedListener{
-		Listener: s.Connections,
+		Listener: given,
 		conns:    make(chan net.Conn),
 		done:     make(chan struct{}),
 	}
