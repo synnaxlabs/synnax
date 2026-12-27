@@ -259,10 +259,10 @@ func bundlePanel(name string, paths ...string) []byte {
 
 func retrievePanel(ctx SpecContext, id resource.ID) panel.Panel {
 	GinkgoHelper()
-	keys := MustSucceed(panel.KeysFromResourceIDs([]resource.ID{id}))
+	key := MustSucceed(resource.ParseUUIDKey(id))
 	var p panel.Panel
 	Expect(panelSvc.NewRetrieve().
-		Where(panel.MatchKeys(keys...)).
+		Where(panel.MatchKeys(key)).
 		Entry(&p).
 		Exec(ctx, tx)).To(Succeed())
 	return p
@@ -703,6 +703,19 @@ var _ = Describe("Import", func() {
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(1))
 	})
 
+	It("Should read a file synnax.json beside a manifest as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importProject(ctx, zip.Files{
+			"manifest.json": bundleManifest("Stand 3"),
+			"synnax.json":   bundleLog("synnax"),
+		})
+		Expect(proj.Name).To(Equal("Stand 3"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"),
+		))
+	})
+
 	It("Should allow equal member names in different directories", func(
 		ctx SpecContext,
 	) {
@@ -1034,6 +1047,22 @@ var _ = Describe("Legacy tiling", func() {
 			Expect(ok).To(BeTrue())
 			Expect(children).To(ContainElement(HaveField("ID", r.Resource)))
 		}
+	})
+
+	It("Should read a file synnax.json beside the layout as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importTiling(ctx, zip.Files{
+			"synnax.json": legacyLogState(nil),
+			"LAYOUT.json": legacyTilingFile(map[string]map[string]any{
+				"main": {"key": "main", "type": "main", "name": "Main"},
+				"k1":   {"key": "k1", "type": "log", "name": "synnax"},
+			}, map[string]any{"main": map[string]any{"root": legacyLeaf("k1")}}),
+		})
+		Expect(proj.Name).To(Equal("Legacy Project"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"), HaveField("Name", "Main"),
+		))
 	})
 
 	It("Should preserve split direction and fractional size", func(ctx SpecContext) {

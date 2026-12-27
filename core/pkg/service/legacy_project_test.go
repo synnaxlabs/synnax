@@ -116,12 +116,10 @@ var _ = Describe("Legacy project bundles", func() {
 				}
 			}
 			Expect(panels).To(HaveLen(1))
-			keys := MustSucceed(panel.KeysFromResourceIDs(
-				[]resource.ID{panels[0].ID},
-			))
+			key := MustSucceed(resource.ParseUUIDKey(panels[0].ID))
 			var pnl panel.Panel
 			Expect(l.Panel.NewRetrieve().
-				Where(panel.MatchKeys(keys...)).
+				Where(panel.MatchKeys(key)).
 				Entry(&pnl).
 				Exec(ctx, db)).To(Succeed())
 			Expect(string(MustSucceed(json.Marshal(pnl.Root)))).

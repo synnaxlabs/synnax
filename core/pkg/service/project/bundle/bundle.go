@@ -232,15 +232,15 @@ type legacyMember struct {
 // Decode reads the bundle in files and migrates each member, except panels, to its
 // current shape. The manifest, or the extension-stripped filename, names the project. A
 // root LAYOUT.json with no manifest is the legacy (version 0) format. A synnax.json at
-// the root is a tree of one project, whose links Import resolves. A channel path of a
-// bundle resolves only through the groups and channels that readable allows. Invalid
-// bundles return validation errors naming the offending file, and paths that match no
-// such channel return one validation error that lists every such path. Decode migrates
-// the members and resolves every channel path against one snapshot of the DB, which
-// waits for each open transaction and holds off each new one until Decode returns, so a
-// caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx. The Import of the bundle takes allows as the
-// imex.ImportOptions.Allows of each member.
+// the root with neither is a tree of one project, whose links Import resolves. A
+// channel path of a bundle resolves only through the groups and channels that readable
+// allows. Invalid bundles return validation errors naming the offending file, and paths
+// that match no such channel return one validation error that lists every such path.
+// Decode migrates the members and resolves every channel path against one snapshot of
+// the DB, which waits for each open transaction and holds off each new one until Decode
+// returns, so a caller runs Decode before its own transaction. Decode stops between
+// members once ctx ends, and returns the error of ctx. The Import of the bundle takes
+// allows as the imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
@@ -264,13 +264,14 @@ func (s *Service) Decode(
 // read reads the manifest or the legacy layout of the bundle in files, and the envelope
 // of each member, with no read of the DB.
 func (s *Service) read(files zip.Files, file string) (Bundle, error) {
-	if _, ok := files[imex.FormatFilename]; ok {
-		return s.readTree(files)
-	}
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
 	if !ok {
 		layout, ok := files[legacy.LayoutFilename]
+		// A member of an older format can have the name "synnax" and take this path.
+		if _, isTree := files[imex.FormatFilename]; isTree && !ok {
+			return s.readTree(files)
+		}
 		if !ok {
 			return Bundle{}, errors.Wrapf(
 				validate.ErrValidation, "bundle holds no %s", imex.FormatFilename,
@@ -351,9 +352,10 @@ func (s *Service) decodeMembers(
 // Import creates a fresh project from b on tx: directories become groups, members
 // import through the leaf registry, and panels are recreated at the project top with
 // their resource tabs resolved to the minted IDs. A group or member whose name is taken
-// gets a free one. A tree also makes the tasks, the Arcs, and each global item that is
-// not on this Core. The tasks of its Arcs go to the only rack that runs Arc programs.
-// Import stores a status that lists each link of a tree that it left empty.
+// gets a free one, but a taken Arc name is an error. A tree also makes the tasks, the
+// Arcs, and each global item that is not on this Core. The tasks of its Arcs go to the
+// only rack that runs Arc programs. Import stores a status that lists each link of a
+// tree that it left empty.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
