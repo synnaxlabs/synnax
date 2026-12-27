@@ -171,8 +171,7 @@ func (c *keyEntry) mayTime() bool {
 // inParts reports whether record, which its part does not mark dead, is live in c: the
 // part range of c holds its part, and no kill of c names it. A Drop takes the range.
 func (c *keyEntry) inParts(record Segment) bool {
-	return c.next.Oldest != 0 && c.next.Oldest <= record.Part &&
-		record.Part <= c.next.Newest &&
+	return c.next.MayHold(record.Part) &&
 		!slices.ContainsFunc(
 			c.next.Kills,
 			func(k Kill) bool { return k.Segment == record.ID },

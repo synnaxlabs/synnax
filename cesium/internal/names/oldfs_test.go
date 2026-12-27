@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package convert_test
+package names_test
 
 import (
 	"io"
@@ -15,7 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium/internal/convert"
+	"github.com/synnaxlabs/cesium/internal/names"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,7 +58,7 @@ var _ = Describe("OldFS", func() {
 		GinkgoHelper()
 		Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
 	}
-	readAll := func(old convert.OldFS) []byte {
+	readAll := func(old names.OldFS) []byte {
 		GinkgoHelper()
 		f := MustSucceed(old.Open("1.domain", os.O_RDONLY))
 		b := MustSucceed(io.ReadAll(io.NewSectionReader(f, 0, 1<<20)))
@@ -71,7 +71,7 @@ var _ = Describe("OldFS", func() {
 		for _, name := range files {
 			write(name, []byte(name))
 		}
-		old := convert.OldFS{FS: fs}
+		old := names.OldFS{FS: fs}
 		Expect(readAll(old)).To(Equal(want))
 		Expect(MustSucceed(old.Stat("1.domain")).Size()).To(Equal(int64(len(want))))
 	},
@@ -82,7 +82,7 @@ var _ = Describe("OldFS", func() {
 	)
 
 	It("Should report a data file that is missing under both names", func() {
-		old := convert.OldFS{FS: fs}
+		old := names.OldFS{FS: fs}
 		Expect(old.Open("1.domain", os.O_RDONLY)).Error().To(MatchError(os.ErrNotExist))
 		Expect(old.Stat("1.domain")).Error().To(MatchError(os.ErrNotExist))
 	})
@@ -92,7 +92,7 @@ var _ = Describe("OldFS", func() {
 		for _, name := range files {
 			write(name, []byte(name))
 		}
-		Expect(convert.OldFS{FS: fs}.Remove("1.domain")).To(Succeed())
+		Expect(names.OldFS{FS: fs}.Remove("1.domain")).To(Succeed())
 		Expect(fs.List("")).To(HaveLen(len(left)))
 		for _, name := range left {
 			Expect(fs.Exists(name)).To(BeTrue())
@@ -109,10 +109,10 @@ var _ = Describe("OldFS", func() {
 	)
 
 	Describe("A move into place between two tries", func() {
-		var old convert.OldFS
+		var old names.OldFS
 		BeforeEach(func() {
 			write("1.domain_temp", []byte("1.domain_temp"))
-			old = convert.OldFS{FS: movingFS{FS: fs, moved: new(bool)}}
+			old = names.OldFS{FS: movingFS{FS: fs, moved: new(bool)}}
 		})
 
 		It("Should open the moved file", func() {
