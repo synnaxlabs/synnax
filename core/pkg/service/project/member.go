@@ -209,17 +209,16 @@ func groupsEqual(a, b *group.Key) bool {
 }
 
 // TopParentProject returns the project that a record of type t belongs to when it sits
-// in a group whose top parent is top. It returns nil when top is nil and a group of t
-// can be global. It returns a validation error on the group field when top is not a
-// project, or when top is nil and a group of t must sit under a project.
+// in a group whose top parent is top, or nil when top is nil. It returns a validation
+// error on the group field when top is not a project.
 func TopParentProject(top *resource.ID, t resource.Type) (*Key, error) {
-	if top == nil && group.Tiered(t) {
+	if top == nil {
 		return nil, nil
 	}
-	if top == nil || top.Type != resource.TypeProject {
+	if top.Type != resource.TypeProject {
 		return nil, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
-			"a %s sits only in a group under a project",
+			"a %s sits only in a group with no parent or under a project",
 			t,
 		), "group")
 	}

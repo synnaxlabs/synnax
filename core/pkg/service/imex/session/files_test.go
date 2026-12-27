@@ -246,7 +246,7 @@ func (c core) apply(
 	d := folders{
 		core:  c,
 		owner: owner,
-		scope: lo.Ternary(group.InProject(typ), resource.TypeProject, typ),
+		scope: group.ScopeOf(typ),
 		names: make(map[string]string),
 		keys:  make(map[string]*group.Key),
 	}
