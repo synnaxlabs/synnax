@@ -1031,35 +1031,60 @@ var _ = Describe("Read task", func() {
 				Should(HaveField("Message", "Started task"))
 		})
 
-		It("Should report the records that are out of time order", func(
-			ctx SpecContext,
-		) {
-			r := open(ctx, 1)
-			late := record(r.topic, 0, "", 33)
-			late.Value = []byte(`{"ts": 12500000000, "v": 12.5}`)
-			openLongGap(ctx, r, time.Second, late)
-			start(ctx, r.Task, r.task)
-			expectValues(ctx, r, seconds(10, 35)...)
-			Eventually(func() task.Status { return taskStatus(ctx, r.task) }).
-				WithTimeout(15 * time.Second).
-				Should(And(
-					HaveField("Variant", status.VariantWarning),
-					HaveField("Message", "Lost records from the time of the full disk"),
-					HaveField("Description", "The task did not save up to 1 records "+
-						"that are out of time order."),
-					HaveField("Details.Running", true),
-				))
-		})
+		// deleteBefore deletes the records of r from before the offset before.
+		deleteBefore := func(ctx context.Context, r reading, before int64) {
+			GinkgoHelper()
+			var offsets kadm.Offsets
+			offsets.AddOffset(r.topic, 0, before, -1)
+			res := MustSucceed(kadm.NewClient(producer).DeleteRecords(ctx, offsets))
+			Expect(res.Error()).To(Succeed())
+		}
+
+		DescribeTable(
+			"Should report the records that are out of time order",
+			func(ctx SpecContext, before int64, message, deleted string) {
+				r := open(ctx, 1)
+				late := record(r.topic, 0, "", 33)
+				late.Value = []byte(`{"ts": 12500000000, "v": 12.5}`)
+				openLongGap(ctx, r, time.Second, late)
+				deleteBefore(ctx, r, before)
+				start(ctx, r.Task, r.task)
+				// The first record is at offset 0, and is stored.
+				values := slices.Insert(seconds(10+int(before), 35), 0, 10)
+				expectValues(ctx, r, values...)
+				Eventually(func() task.Status { return taskStatus(ctx, r.task) }).
+					WithTimeout(15 * time.Second).
+					Should(And(
+						HaveField("Variant", status.VariantWarning),
+						HaveField("Message", message),
+						HaveField(
+							"Description",
+							deleted+"The task did not save up to 1 records that are "+
+								"out of time order. It can have reported some of them "+
+								"before.",
+						),
+						HaveField("Details.Running", true),
+					))
+			},
+			Entry(
+				"alone",
+				int64(1),
+				"Skipped records from the time of the full disk",
+				"",
+			),
+			Entry("beside deleted ones", int64(2),
+				"Lost records from the time of the full disk",
+				"Kafka deleted up to 1 records before the task could save them. "+
+					"To keep records longer, raise the retention time of the topic. ",
+			),
+		)
 
 		DescribeTable("Should report the records that Kafka deleted first",
 			func(ctx SpecContext, before int64, lost int, values ...float64) {
 				r := open(ctx, 1)
 				openGap(ctx, r)
 				stopTask(ctx, r.Task, r.task)
-				var offsets kadm.Offsets
-				offsets.AddOffset(r.topic, 0, before, -1)
-				res := MustSucceed(kadm.NewClient(producer).DeleteRecords(ctx, offsets))
-				Expect(res.Error()).To(Succeed())
+				deleteBefore(ctx, r, before)
 				setFull(false)
 				start(ctx, r.Task, r.task)
 				expectValues(ctx, r, values...)

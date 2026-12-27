@@ -67,7 +67,8 @@ type filler struct {
 	missed []*missedGroup
 	// deleted counts the records that Kafka deleted before the task saved them.
 	deleted int64
-	// late counts the rows that are not after the last one saved of their group.
+	// late counts the rows that are not after the last one saved of their group. The
+	// live side can have skipped and reported some of them.
 	late int64
 	// failure is the first error of a group in the current pass.
 	failure error
@@ -122,8 +123,10 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 				". The task tries again.",
 		}
 	case f.deleted > 0 || f.late > 0:
+		w.Message = "Skipped records from the time of the full disk"
 		var causes []string
 		if f.deleted > 0 {
+			w.Message = "Lost records from the time of the full disk"
 			causes = append(causes, fmt.Sprintf(
 				"Kafka deleted up to %d records before the task could save them. "+
 					"To keep records longer, raise the retention time of the topic.",
@@ -132,14 +135,12 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 		}
 		if f.late > 0 {
 			causes = append(causes, fmt.Sprintf(
-				"The task did not save up to %d records that are out of time order.",
+				"The task did not save up to %d records that are out of time order. "+
+					"It can have reported some of them before.",
 				f.late,
 			))
 		}
-		w = driver.Warning{
-			Message:     "Lost records from the time of the full disk",
-			Description: strings.Join(causes, " "),
-		}
+		w.Description = strings.Join(causes, " ")
 	}
 	f.live.SetBackground(ctx, w)
 }
