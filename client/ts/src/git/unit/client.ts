@@ -72,7 +72,8 @@ export class Client {
   /**
    * Retrieves each project that has applied a commit and that the caller may retrieve,
    * and the Global tier when it has applied one. The states are as of the last fetch of
-   * the remote. The list is empty when the Core follows no branch.
+   * the remote. The list is empty when the Core follows no branch, or did not fetch it
+   * yet.
    */
   async retrieve(): Promise<Unit[]> {
     return await this.space.retrieve(KEY);

@@ -273,7 +273,7 @@ for (const { project, state } of await client.git.units.retrieve())
 | `current`    | The branch holds the files that the project last applied.                                               |
 | `behind`     | The branch has newer files. `commits` is how many changes it got. A merge is one change.                |
 | `off_branch` | The branch never held the files that the project last applied, as after an apply from a feature branch. |
-| `missing`    | The branch has no folder where the project last applied it. Somebody moved or deleted it.               |
+| `missing`    | The branch no longer has the folder of the project. Somebody moved or deleted it.                       |
 
 The states are as of the last fetch, so look at the status of the remote too. They
 compare files with files: a change that you make in Synnax does not show here.

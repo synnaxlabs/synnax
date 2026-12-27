@@ -32,6 +32,6 @@ class Client:
         retrieve, and the Global tier when it has applied one.
 
         :returns: The units, as of the last fetch of the remote. The list is empty when
-            the Core follows no branch.
+            the Core follows no branch, or did not fetch it yet.
         """
         return self._client.send("/git/unit/retrieve", Empty(), _RetrieveResponse).units
