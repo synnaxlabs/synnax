@@ -12,7 +12,6 @@ import "@/feature/scale/Settings.css";
 import { scale } from "@synnaxlabs/client";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -25,23 +24,19 @@ import { Access, Flux, Scale } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { type KeyboardEvent, type ReactElement, useState } from "react";
 
-import { useDeleteModal } from "@/feature/scale/Delete";
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { UsedBy } from "@/platform/used-by";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Units", width: "18rem" },
   { name: "Serial number", width: "20rem" },
   { name: "Calibration due", width: "24rem" },
-  { name: "Used by", width: "14rem" },
 ];
 
-/** Every scale with its uses, read in one request. */
-const QUERY: Scale.ListQuery = { includeUses: true };
+const QUERY: Scale.ListQuery = {};
 
 interface ItemProps extends List.ItemProps<scale.Key> {
   scale: scale.Scale;
@@ -55,7 +50,6 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
   const { update: rename } = Scale.useRename();
   const due = Scale.useDue(s);
   const itemClass = Collection.useItemClass(s.key);
-  const [element, setElement] = useState<HTMLElement | null>(null);
   const handleKeyDown = (ev: KeyboardEvent<HTMLElement>): void => {
     if (ev.target !== ev.currentTarget) return;
     if (ev.key === "ArrowRight") onOpenChange(true);
@@ -67,7 +61,6 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
     <>
       <Select.Item<scale.Key>
         {...props}
-        ref={setElement}
         checkable
         align="center"
         aria-label={s.name}
@@ -108,14 +101,6 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
                 {due.overdue ? `Overdue, ${due.date}` : due.date}
               </Text.Text>
             )}
-          </List.Cell>
-          <List.Cell>
-            <UsedBy.Popover
-              itemKey={s.key}
-              kind="scale"
-              uses={s.uses?.map((id) => ({ id }))}
-              anchor={element}
-            />
           </List.Cell>
         </List.Cells>
       </Select.Item>
@@ -180,7 +165,6 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   );
 };
 
-/** The menu of the selected scales. Several delete together when none is in use. */
 const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<scale.Key, scale.Scale>();
   const scales = getItem?.(keys) ?? [];
@@ -188,36 +172,21 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const single = scales.length === 1 ? scales[0] : undefined;
-  const openDelete = useDeleteModal();
   const confirm = Modals.useConfirmDelete({ type: "Scale" });
   const { update: remove } = Scale.useDelete({
     beforeUpdate: async () => await confirm(scales),
   });
-  const deletable =
-    scales.length > 0 && (single != null || scales.every((s) => !s.uses?.length));
-  const handleDelete = (): void => {
-    if (single != null) openDelete({ scale: single });
-    else remove(scales.map((s) => s.key));
-  };
   return (
     <ContextMenu.Menu>
-      {single != null && (
-        <Menu.Item
-          itemKey="usedBy"
-          onClick={() => Dialog.open(UsedBy.dialogID(single.key))}
-        >
-          <Icon.Link />
-          Used by
-        </Menu.Item>
-      )}
-      <Menu.Divider />
       {single != null && canUpdate && (
         <ContextMenu.RenameItem
           onClick={() => Text.edit(List.itemNameID(single.key))}
         />
       )}
       <Menu.Divider />
-      {deletable && canDelete && <ContextMenu.DeleteItem onClick={handleDelete} />}
+      {scales.length > 0 && canDelete && (
+        <ContextMenu.DeleteItem onClick={() => remove(scales.map((s) => s.key))} />
+      )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
     </ContextMenu.Menu>
@@ -227,8 +196,8 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
 const menu = Component.renderProp(SettingsMenu);
 
 /**
- * Every scale, by name, with its units, its sensor, and its uses. A click shows its
- * fields under it to edit in place.
+ * Every scale, by name, with its units and its sensor. A click shows its fields under it
+ * to edit in place.
  */
 export const Settings = (): ReactElement => {
   const list = Flux.useList((client) => client.scales, {

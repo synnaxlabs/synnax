@@ -56,6 +56,41 @@ describe("scale.reduceAll", () => {
     expect(targets).toEqual(["curve.scaled.upper"]);
   });
 
+  it.each([
+    [
+      "a map with two equal readings",
+      {
+        type: "map",
+        preScaled: { lower: 4.5, upper: 4.5 },
+        scaled: { lower: 0, upper: 500 },
+      },
+    ],
+    [
+      "a table out of order",
+      {
+        type: "table",
+        breakpoints: [
+          { preScaled: 1, scaled: 20 },
+          { preScaled: 0, scaled: 0 },
+        ],
+      },
+    ],
+    ["a polynomial with no coefficients", { type: "polynomial", coeffs: [] }],
+  ])("should hold %s, which only the Core refuses", (_, curve) => {
+    const { next } = scale.reduceAll(createPT104(), [
+      scale.set({ path: ["curve"], value: curve }),
+    ]);
+    expect(next.curve).toEqual(curve);
+  });
+
+  it("should throw for a curve of an unknown kind", () => {
+    expect(() =>
+      scale.reduceAll(createPT104(), [
+        scale.set({ path: ["curve"], value: { type: "spline" } }),
+      ]),
+    ).toThrow("Failed to parse curve");
+  });
+
   it("should set and remove the due date", () => {
     const { next } = scale.reduceAll(createPT104(), [
       scale.set({ path: ["due"], value: DUE }),
