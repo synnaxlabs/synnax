@@ -27,12 +27,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -176,6 +180,19 @@ func storedSeconds(
 	factor uint32,
 ) []float64 {
 	GinkgoHelper()
+	at, _ := storedSamples(ctx, api, ch, bounds, factor)
+	return at
+}
+
+// storedSamples is storedSeconds with the value of each sample.
+func storedSamples(
+	ctx SpecContext,
+	api *apiframer.Service,
+	ch channel.Key,
+	bounds telem.TimeRange,
+	factor uint32,
+) (out, values []float64) {
+	GinkgoHelper()
 	client, done := serve(ctx, api.Iterate)
 	req := apiframer.IteratorRequest{Keys: channel.Keys{ch}, Bounds: bounds}
 	if factor > 1 {
@@ -183,7 +200,6 @@ func storedSeconds(
 	}
 	Expect(client.Send(req)).To(Succeed())
 	Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
-	var out []float64
 	do := func(req apiframer.IteratorRequest) bool {
 		GinkgoHelper()
 		Expect(client.Send(req)).To(Succeed())
@@ -192,7 +208,8 @@ func storedSeconds(
 			if res.Variant == apiframer.IteratorResponseVariantAck {
 				return res.Ack
 			}
-			out = append(out, secondsOf(res.Frame, ch)...)
+			at, vals := secondsOf(res.Frame, ch)
+			out, values = append(out, at...), append(values, vals...)
 		}
 	}
 	if do(apiframer.IteratorRequest{Command: apiframer.IteratorCommandSeekFirst}) {
@@ -204,26 +221,46 @@ func storedSeconds(
 	}
 	Expect(client.CloseSend()).To(Succeed())
 	Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-	return out
+	return out, values
 }
 
-// secondsOf returns the time of each sample of ch in fr, in seconds.
-func secondsOf(fr apiframer.Frame, ch channel.Key) (out []float64) {
-	times := fr.Times()
-	for i, key := range fr.RawKeys() {
-		if key == ch {
-			for _, t := range times[i].Unmarshal[telem.TimeStamp]() {
-				out = append(out, float64(t)/float64(telem.SecondTS))
+// secondsOf returns the time of each sample of ch in fr, in seconds, and its value. The
+// clock of a series that a factor thinned is in the frame with the same samples kept. A
+// time of -1 marks a sample whose time the frame does not hold.
+func secondsOf(fr apiframer.Frame, ch channel.Key) (at, values []float64) {
+	keys := fr.RawKeys()
+	for i, key := range keys {
+		if key != ch {
+			continue
+		}
+		s := fr.RawSeriesAt(i)
+		clock := -1
+		for j, k := range keys {
+			c := fr.RawSeriesAt(j)
+			if uint32(k) == uint32(s.Clock) && c.Alignment == s.Alignment &&
+				c.Multiple() == s.Multiple() && c.Len() == s.Len() {
+				clock = j
 			}
 		}
+		values = append(values, s.Unmarshal[float64]()...)
+		if clock < 0 {
+			for range s.Len() {
+				at = append(at, -1)
+			}
+			continue
+		}
+		for _, t := range fr.RawSeriesAt(clock).Unmarshal[telem.TimeStamp]() {
+			at = append(at, float64(t)/float64(telem.SecondTS))
+		}
 	}
-	return out
+	return at, values
 }
 
 // liveReader collects the times of the samples that a stream delivers.
 type liveReader struct {
-	mu  sync.Mutex
-	got []float64
+	mu     sync.Mutex
+	got    []float64
+	values []float64
 }
 
 func (r *liveReader) seconds() []float64 {
@@ -253,7 +290,8 @@ func follow(
 				return
 			}
 			r.mu.Lock()
-			r.got = append(r.got, secondsOf(res.Frame, ch)...)
+			at, values := secondsOf(res.Frame, ch)
+			r.got, r.values = append(r.got, at...), append(r.values, values...)
 			r.mu.Unlock()
 		}
 	}()
@@ -369,8 +407,10 @@ var _ = Describe("Proof 3: samples", func() {
 		starts := []float64{
 			100 + 8, all[38+6],
 		}
-		whole := storedSeconds(ctx, api, ch, telem.TimeRangeMax, factor)
+		whole, values := storedSamples(ctx, api, ch, telem.TimeRangeMax, factor)
 		got := live.settled()
+		Expect(whole).ToNot(BeEmpty())
+		Expect(append(slices.Clone(whole), got...)).ToNot(ContainElement(-1.0))
 		GinkgoWriter.Printf(
 			"RESULT %s, factor %d\n  live from the start   %v\n  stored from the start %v\n",
 			title,
@@ -379,8 +419,17 @@ var _ = Describe("Proof 3: samples", func() {
 			whole,
 		)
 		isSame = slices.Equal(got, whole)
+		GinkgoWriter.Printf(
+			"  the same values: %v\n", slices.Equal(live.values, values),
+		)
+		if !slices.Equal(live.values, values) {
+			GinkgoWriter.Printf(
+				"  values live   %v\n  values stored %v\n", live.values, values,
+			)
+		}
 		for i, start := range starts {
-			midLive := mids[i].settled()
+			// A calculation can still deliver older results when a stream opens.
+			midLive := since(mids[i].settled(), start)
 			midStored := storedSeconds(ctx, api, ch, boundsFrom(start), factor)
 			GinkgoWriter.Printf(
 				"  from %v: live   %v\n  from %v: stored %v\n",
@@ -421,8 +470,16 @@ var _ = Describe("Proof 3: samples", func() {
 		}
 		StartRun(store.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		l := MustOpenContext(layer.Open(ctx, node))
-		StartRun(l.Framer.Run)
+		l := layer.Start(ctx, node, service.LayerConfig{
+			Storage:         store,
+			RootCredentials: auth.Credentials{Username: rootUsername, Password: "p"},
+			SecretsKey:      secret.NewEncryptionKey(),
+		})
+		suiteRoot := root
+		DeferCleanup(func() { root = suiteRoot })
+		root = user.User{}
+		Expect(l.User.NewRetrieve().Where(user.MatchRootUser(true)).Entry(&root).
+			Exec(ctx, node.DB)).To(Succeed())
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Channel.NewWriter(tx).Create(ctx, &ch)
