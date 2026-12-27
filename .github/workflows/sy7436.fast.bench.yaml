@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-build-bot]
+        os: [ubuntu-build-bot]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
