@@ -211,7 +211,7 @@ var _ = Describe("Tree", func() {
 			"variant": "leaf",
 			"tabs": []any{map[string]any{
 				"variant": "resource", "key": uuid.New(), "resource": map[string]any{
-					"type": "log", "key": "Feed.Pressure",
+					"type": "labjack_device", "key": "T7",
 				},
 			}},
 		}
@@ -220,7 +220,7 @@ var _ = Describe("Tree", func() {
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Imported with empty links"),
 			HaveField("Description", ContainSubstring(
-				"- log `Feed.Pressure`, in `"+view+"` at `root.",
+				"- LabJack device `T7`, in `"+view+"` at `root.",
 			)),
 		)))
 	})
@@ -298,7 +298,7 @@ var _ = Describe("Tree", func() {
 				HaveField("Description", SatisfyAll(
 					HavePrefix("Auto start is off on the tasks below"),
 					HaveSuffix(
-						"\n- `projects/stand 3/tasks/read.json`, on labjack device `T7`",
+						"\n- `projects/stand 3/tasks/read.json`, on LabJack device `T7`",
 					),
 				)),
 			)))
