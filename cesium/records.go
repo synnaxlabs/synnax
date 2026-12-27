@@ -10,6 +10,7 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -143,4 +144,54 @@ func oldFileSize(e *engine, f oldFile) (telem.Size, error) {
 		return 0, errors.Wrapf(err, "failed to read the size of old data file %s", name)
 	}
 	return telem.Size(info.Size()), nil
+}
+
+// segmentsReaching returns the segments of key that no part holds, and the live records
+// of the parts of key whose pointers reach the stamps from first to last, in rising
+// order of identity. It returns false when the state holds no key. Call it between a
+// register and its unregister, which keep the parts that it reads and the files of its
+// segments. It returns the errors of checkpoint.Cache.Reaching.
+func segmentsReaching(
+	e *engine,
+	key ChannelKey,
+	first, last telem.TimeStamp,
+) ([]state.Segment, bool, error) {
+	chs := []*state.Channel{nil}
+	e.state.Load([]uint32{key}, chs)
+	ch := chs[0]
+	if ch == nil {
+		return nil, false, nil
+	}
+	parted := ch.Oldest != 0
+	segs := make([]state.Segment, 0, ch.Len())
+	for s := range ch.All() {
+		if !parted || s.Part == 0 {
+			segs = append(segs, *s)
+		}
+	}
+	if !parted {
+		return segs, true, nil
+	}
+	p := &state.Preload{}
+	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
+		return nil, false, err
+	}
+	segs = append(segs, p.Segments...)
+	slices.SortFunc(
+		segs,
+		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
+	)
+	return segs, true, nil
+}
+
+// copySize returns the size of the file of a raw copy of live stream bytes of seg, a
+// version 0 segment of key.
+func copySize(e *engine, key ChannelKey, seg state.Segment, live int64) telem.Size {
+	if live == 0 {
+		return 0
+	}
+	com := e.files.committed(key, seg)
+	com.Bare, com.Version = false, segment.VersionOf(seg.DataType)
+	blocks := (live + segment.BlockSize - 1) / segment.BlockSize
+	return telem.Size(com.FileOffset(blocks * segment.BlockSize))
 }

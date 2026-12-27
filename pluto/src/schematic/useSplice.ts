@@ -64,7 +64,7 @@ export const useSplice = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
-  snapRef: RefObject<Base.snap.State | undefined>,
+  snapRef: RefObject<Base.snap.State>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();

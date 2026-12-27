@@ -283,8 +283,20 @@ func (f *files) readCommitted(
 	key ChannelKey,
 	seg state.Segment,
 ) (segment.Committed, error) {
+	if !f.checked() {
+		return f.committed(key, seg), nil
+	}
+	return f.checkedCommitted(key, seg)
+}
+
+// checkedCommitted returns the committed part of seg, a segment of key, with the
+// checksums of a version 0 segment whose checks are on.
+func (f *files) checkedCommitted(
+	key ChannelKey,
+	seg state.Segment,
+) (segment.Committed, error) {
 	com := f.committed(key, seg)
-	if !seg.Checked || !f.checked() {
+	if !seg.Checked {
 		return com, nil
 	}
 	checks, err := f.handlesOf(key, seg.ID, seg.File).loadChecks(f.fs, com)

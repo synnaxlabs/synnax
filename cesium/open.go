@@ -67,7 +67,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 			history:   changes.Notify,
 			guard:     guard,
 		},
-		compact: newCompactor(e, readLimit, fileLimit),
+		compact: newCompactor(e, readLimit, fileLimit, &o.rootConfig),
 		check: newChecker(
 			e,
 			o.L,

@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -530,10 +531,49 @@ type rewriteSignal struct {
 	// counts the calls of removed.
 	starved  atomic.Bool
 	removals atomic.Uint64
+	// mu guards tracked and changed.
+	mu sync.Mutex
+	// tracked holds the keys of the old data files, and changed the time range of the
+	// records of each of them that changed since the last takeChanged.
+	tracked set.Set[ChannelKey]
+	changed map[ChannelKey]telem.TimeRange
 }
 
 func newRewriteSignal() rewriteSignal {
-	return rewriteSignal{wake: make(chan struct{}, 1)}
+	return rewriteSignal{
+		wake:    make(chan struct{}, 1),
+		tracked: set.New[ChannelKey](),
+		changed: make(map[ChannelKey]telem.TimeRange),
+	}
+}
+
+// track makes r keep the changes of key.
+func (r *rewriteSignal) track(key ChannelKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tracked.Add(key)
+}
+
+// change tells r that the state changed records of key in tr, and returns at once.
+func (r *rewriteSignal) change(key ChannelKey, tr telem.TimeRange) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.tracked.Contains(key) {
+		return
+	}
+	if last, ok := r.changed[key]; ok {
+		tr = last.Union(tr)
+	}
+	r.changed[key] = tr
+}
+
+// takeChanged returns the changes of the tracked keys since the last call.
+func (r *rewriteSignal) takeChanged() map[ChannelKey]telem.TimeRange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.changed
+	r.changed = make(map[ChannelKey]telem.TimeRange)
+	return changed
 }
 
 // signal asks for a look for candidates, and returns at once.

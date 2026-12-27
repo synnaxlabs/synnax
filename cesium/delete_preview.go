@@ -15,7 +15,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -45,8 +44,7 @@ func previewDelete(
 		e:       r.e,
 		inside:  inside,
 		preview: DeletePreview{Inside: make([]telem.Size, len(inside))},
-		olds:    set.New[oldFile](),
-		left:    set.New[oldFile](),
+		olds:    make(map[oldFile]*oldDelete),
 	}
 	if len(timeRanges) == 0 {
 		return c.preview, nil
@@ -153,9 +151,17 @@ type deleteCount struct {
 	e       *engine
 	inside  []telem.TimeRange
 	preview DeletePreview
-	// olds holds the old data files of the counted records, and left those of them that
-	// keep samples after the delete.
-	olds, left set.Set[oldFile]
+	// olds holds the old data files of the counted records.
+	olds map[oldFile]*oldDelete
+}
+
+// oldDelete is what a delete does to an old data file.
+type oldDelete struct {
+	// shrinks is how much smaller the delete makes the copies of its segments.
+	shrinks telem.Size
+	// left is true when the delete leaves a sample in the file, and stays when the
+	// compactor does not copy the file.
+	left, stays bool
 }
 
 // add counts the delete of the counted time ranges of split from seg, a record of key,
@@ -164,19 +170,25 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	_, live := diskSizes(c.e, key, seg)
 	taken := split.add(seg.Pointers, live)
 	c.preview.Size += taken
-	if seg.File != 0 {
-		f := oldFile{key: key, n: seg.File}
-		c.olds.Add(f)
-		if taken < live {
-			c.left.Add(f)
-		}
-		return taken > 0
+	if seg.File == 0 && taken == 0 {
+		return false
 	}
-	if taken > 0 {
-		bytes := uint64(seg.Pointers.Size())
-		left := int64(bytes - scale(bytes, uint64(taken), uint64(live)))
+	bytes := int64(seg.Pointers.Size())
+	left := bytes - int64(scale(uint64(bytes), uint64(taken), uint64(live)))
+	if seg.File == 0 {
 		c.preview.Freed += freedBy(c.e, key, seg, left)
+		return true
 	}
+	f := oldFile{key: key, n: seg.File}
+	old := c.olds[f]
+	if old == nil {
+		old = &oldDelete{}
+		c.olds[f] = old
+	}
+	_, copied := c.e.state.OldCandidate(key, seg)
+	old.stays = old.stays || !copied
+	old.left = old.left || taken < live
+	old.shrinks += copySize(c.e, key, seg, bytes) - copySize(c.e, key, seg, left)
 	return taken > 0
 }
 
@@ -187,17 +199,21 @@ func (c *deleteCount) close(split *timeSplit) {
 	}
 }
 
-// addOldFiles counts the old data files that the delete leaves with no sample.
+// addOldFiles counts what the delete frees of the old data files: what it takes out of
+// the copy of each file that the compactor copies, and each other file that it leaves
+// with no sample.
 func (c *deleteCount) addOldFiles() error {
-	for f := range c.olds {
-		if c.left.Contains(f) {
-			continue
+	for f, old := range c.olds {
+		switch {
+		case !old.stays:
+			c.preview.Freed += old.shrinks
+		case !old.left:
+			size, err := oldFileSize(c.e, f)
+			if err != nil {
+				return err
+			}
+			c.preview.Freed += size
 		}
-		size, err := oldFileSize(c.e, f)
-		if err != nil {
-			return err
-		}
-		c.preview.Freed += size
 	}
 	return nil
 }

@@ -73,6 +73,8 @@ type engine struct {
 	links commitLinks
 	// rewrites wakes the compactor.
 	rewrites rewriteSignal
+	// rewritesOld is true with WithVersion0Rewritable.
+	rewritesOld bool
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
@@ -238,6 +240,7 @@ func newEngine(cfg *engineConfig) *engine {
 		cover:           newCover(),
 		keys:            newKeys(),
 		rewrites:        newRewriteSignal(),
+		rewritesOld:     cfg.version0Room != nil,
 		appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),
@@ -505,11 +508,11 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, and signals rewrites for a record that
-// may make a candidate. A refusal fails the state, whose later calls return the error,
-// so the hook only hands it to the error handler. Once the stop of run starts, the
-// state stops before the log and run returns its error, so the hooks of the log hand no
-// error of the state to the error handler.
+// durable hands a durable entry to the state, tells rewrites which records a delete
+// changed, and signals it for a record that may make a candidate. A refusal fails the
+// state, whose later calls return the error, so the hook only hands it to the error
+// handler. Once the stop of run starts, the state stops before the log and run returns
+// its error, so the hooks of the log hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -517,12 +520,21 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
 	}
+	rewrites := false
 	for _, r := range records {
-		switch r.(type) {
-		case *log.Tombstone, *log.Seal:
-			e.rewrites.signal()
-			return
+		switch r := r.(type) {
+		case *log.Tombstone:
+			rewrites = true
+			e.rewrites.change(r.Key, telem.TimeRange{
+				Start: telem.TimeStamp(r.Start),
+				End:   telem.TimeStamp(r.End),
+			})
+		case *log.Seal:
+			rewrites = true
 		}
+	}
+	if rewrites {
+		e.rewrites.signal()
 	}
 }
 
@@ -686,9 +698,10 @@ func (e *engine) serve(ctx context.Context, removeDeleted func(context.Context))
 }
 
 // replay applies the records of one recovered entry to the state, and keeps stored
-// current. It skips an entry of Checks whose part records it cannot read, and sends the
-// error to the error handler: their segments stay unchecked, and a later pass checks
-// them.
+// current. It sends the error of a part that it cannot read to the error handler for
+// two kinds of entry. It skips an entry of Checks: their segments stay unchecked, and a
+// later pass checks them. For an entry with a Replace, it takes the copy, and ends the
+// record of the old segment in the part.
 func (e *engine) replay(sequence uint64, records []log.Record) error {
 	for _, r := range records {
 		switch r := r.(type) {
@@ -700,11 +713,28 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.state.Replay(sequence, records)
-	if !errors.Is(err, ErrPartReadFailed) ||
-		slices.ContainsFunc(records, func(r log.Record) bool {
-			_, ok := r.(*log.Check)
-			return !ok
-		}) {
+	if !errors.Is(err, ErrPartReadFailed) {
+		return err
+	}
+	checks, replaces := true, false
+	for _, r := range records {
+		if _, ok := r.(*log.Check); !ok {
+			checks = false
+		}
+		if r, ok := r.(*log.Replace); ok {
+			e.state.Gone(r.Old)
+			replaces = true
+		}
+	}
+	if replaces {
+		e.errorHandler(errors.Wrapf(
+			err,
+			"the replay of entry %d ended the record of a copied segment unread",
+			sequence,
+		))
+		return e.state.Replay(sequence, records)
+	}
+	if !checks {
 		return err
 	}
 	e.errorHandler(errors.Wrapf(
@@ -736,8 +766,7 @@ func (e *engine) orphans(
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
-	// olds names the old data files of live segments.
-	olds := set.New[string]()
+	olds := oldNames{live: set.New[string](), dead: e.deadOldNames()}
 	name := func(key ChannelKey, seg state.Segment) {
 		each(key, seg)
 		if seg.Checked {
@@ -745,7 +774,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds.Add(names.Data(key, seg.ID, seg.File))
+			olds.live.Add(names.Data(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -783,6 +812,37 @@ func (e *engine) orphans(
 	return e.removeOld(copies, detached)
 }
 
+// oldNames holds the names of the old data files of live segments, and those of the
+// segments that were dead before the orphan pass, whose unlink can be in progress.
+type oldNames struct{ live, dead set.Set[string] }
+
+// deadOldNames returns the name of the old data file of each dead segment of cover.
+func (e *engine) deadOldNames() set.Set[string] {
+	dead := set.New[string]()
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	for _, d := range e.cover.dead {
+		if d.File != 0 {
+			dead.Add(names.Data(d.Key, d.Segment, d.File))
+		}
+	}
+	return dead
+}
+
+// warnUnnamed logs info, the file name, when it is an old data file with bytes that
+// olds does not hold. No later open removes it.
+func (e *engine) warnUnnamed(name string, info xfs.FileInfo, olds oldNames) {
+	if _, old := names.ParseOldData(info.Name()); !old || info.Size() == 0 ||
+		olds.live.Contains(name) || olds.dead.Contains(name) {
+		return
+	}
+	e.L.Warn(
+		"an old data file that no record names stays on the disk",
+		zap.String("file", name),
+		zap.Int64("size", info.Size()),
+	)
+}
+
 // sweepDirs runs orphansOf on each channel directory of a key that unread does not
 // hold, and returns the directories that an old delete renamed and the copies of old
 // truncates.
@@ -791,7 +851,7 @@ func (e *engine) sweepDirs(
 	unread set.Set[ChannelKey],
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds oldNames,
 ) (detached, copies []string, err error) {
 	infos, err := e.fs.List("")
 	if err != nil {
@@ -899,17 +959,17 @@ func (e *engine) scanSegments(
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file
 // that named does not name, and each check file of a segment that checked does not
 // hold. It cuts each other segment file to the size that named gives its identity.
-// stored is true when the head or a part holds a segment of key, and olds holds the old
-// data files that a live segment names. The conversion skipped the directory of any
-// other key, or found no sample in it, so the pass changes no leftover there, and only
-// the open that converts logs them. It returns copies with the copies of old truncates
-// in the directory added.
+// stored is true when the head or a part holds a segment of key. The conversion skipped
+// the directory of any other key, or found no sample in it, so the pass changes no
+// leftover there, and only the open that converts logs them. With
+// WithVersion0Rewritable, it logs each old data file that olds does not hold. It
+// returns copies with the copies of old truncates in the directory added.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds oldNames,
 	copies []string,
 ) ([]string, error) {
 	dir := names.Dir(key)
@@ -930,6 +990,9 @@ func (e *engine) orphansOf(
 			}
 		}
 		if !names.IsSegmentOrCheck(name) {
+			if stored && !e.opened.Converted && e.rewritesOld {
+				e.warnUnnamed(name, info, olds)
+			}
 			continue
 		}
 		id, ok := names.ParseNumber(info.Name(), ".chk")
@@ -994,10 +1057,10 @@ func (e *engine) removeCopies(copies []string) error {
 func (e *engine) oldCompaction(
 	name string,
 	infos []xfs.FileInfo,
-	olds set.Set[string],
+	olds oldNames,
 ) bool {
 	old, temp := strings.CutSuffix(name, convert.TempSuffix)
-	read := temp && olds.Contains(old) &&
+	read := temp && olds.live.Contains(old) &&
 		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
 			return info.Name() == path.Base(old)
 		})

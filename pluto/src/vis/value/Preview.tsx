@@ -22,7 +22,6 @@ import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
 import { Canvas } from "@/vis/canvas";
 import { LatestSample } from "@/vis/latestSample";
-import { Staleness } from "@/vis/staleness";
 import { value } from "@/vis/value/aether";
 import { sparklineSources } from "@/vis/value/telem";
 import { use } from "@/vis/value/use";
@@ -141,7 +140,7 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
     box: b,
     telem: telem.streamChannelValue({ channel }),
     level: "h3",
-    stalenessColor: Staleness.resolveColor(undefined, theme),
+    stalenessColor: theme.colors.warning.m1,
     location: location.TOP_LEFT,
     side: SIDE,
     sparkline: {

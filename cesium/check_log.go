@@ -180,6 +180,8 @@ func (c *checker) run(ctx context.Context) error {
 		again, err := c.round(ctx)
 		if err == nil {
 			c.l.Debug("finished a round of the check pass")
+			// The compactor waits for the checks of each segment of an old data file.
+			c.e.rewrites.signal()
 			if !again {
 				return nil
 			}
@@ -341,44 +343,6 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 		return state.Segment{}, true, err
 	}
 	return seg, true, nil
-}
-
-// segmentsReaching returns the segments of key that no part holds, and the live records
-// of the parts of key whose pointers reach the stamps from first to last, in rising
-// order of identity. It returns false when the state holds no key. Call it between a
-// register and its unregister, which keep the parts that it reads and the files of its
-// segments. It returns the errors of checkpoint.Cache.Reaching.
-func segmentsReaching(
-	e *engine,
-	key ChannelKey,
-	first, last telem.TimeStamp,
-) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.state.Load([]uint32{key}, chs)
-	ch := chs[0]
-	if ch == nil {
-		return nil, false, nil
-	}
-	parted := ch.Oldest != 0
-	segs := make([]state.Segment, 0, ch.Len())
-	for s := range ch.All() {
-		if !parted || s.Part == 0 {
-			segs = append(segs, *s)
-		}
-	}
-	if !parted {
-		return segs, true, nil
-	}
-	p := &state.Preload{}
-	if _, err := e.ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
-		return nil, false, err
-	}
-	segs = append(segs, p.Segments...)
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	return segs, true, nil
 }
 
 // usersOf returns the keys other than clock with a segment of snap, or a record in the
@@ -771,6 +735,9 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 		last = max(last, p.Last)
 	}
 	err := c.e.state.Check(&log.Check{Segment: seg.ID, Key: key, At: int64(last)})
+	if err == nil {
+		c.e.rewrites.change(key, last.SpanRange(1))
+	}
 	if errors.Is(err, state.ErrStale) {
 		if rmErr := c.e.fs.Remove(name); rmErr != nil &&
 			!errors.Is(rmErr, os.ErrNotExist) {
