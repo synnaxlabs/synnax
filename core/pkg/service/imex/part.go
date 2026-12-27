@@ -10,7 +10,6 @@
 package imex
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 
@@ -66,32 +65,25 @@ func (p Part) outside(name string) bool {
 	return isHeader(name) || slices.Contains(p.Shared, name)
 }
 
-// Split undoes Join. It returns the file of the record in text, and then the file of
-// its part when text holds one. It returns a path-scoped validation error when the part
-// is not an object, holds a field that stands outside it, or has no version.
-func (p Part) Split(text string) ([]string, error) {
-	fields, err := childrenOf(jsontext.Value(text))
-	if err != nil {
-		return nil, err
-	}
+// split undoes Join. It returns the file of the record that fields hold, and then the
+// file of its part when fields hold one. It returns a path-scoped validation error when
+// the part is not an object, holds a field that stands outside it, or has no version.
+func (p Part) split(fields []child) ([]string, error) {
 	var (
-		record = make([]child, 0, len(fields))
-		part   = []child{{}, {name: "type"}}
-		held   *child
+		record        = make([]child, 0, len(fields))
+		shared        []child
+		version, held *child
 	)
-	if part[1].value, err = json.Marshal(string(p.Type)); err != nil {
-		return nil, err
-	}
 	for _, c := range fields {
 		switch {
 		case c.name == p.versionField():
-			part[0] = child{name: "version", value: c.value}
+			version = &c
 			continue
 		case c.name == p.Field:
 			held = &c
 			continue
 		case c.name == "name" || slices.Contains(p.Shared, c.name):
-			part = append(part, c)
+			shared = append(shared, c)
 		}
 		record = append(record, c)
 	}
@@ -99,18 +91,26 @@ func (p Part) Split(text string) ([]string, error) {
 	if err != nil || held == nil {
 		return []string{string(whole)}, err
 	}
-	if part[0].name == "" {
-		return nil, validate.PathedError(validate.ErrRequired, p.versionField())
+	if version == nil {
+		return nil, validate.PathedError(errors.Wrapf(
+			validate.ErrRequired, "a file with a %s holds it at the top", p.Field,
+		), p.versionField())
 	}
 	own, err := p.ownFields(*held)
 	if err != nil {
 		return nil, validate.PathedError(err, p.Field)
 	}
-	split, err := joined('{', slices.Concat(part, own))
+	typ, err := json.Marshal(string(p.Type))
 	if err != nil {
 		return nil, err
 	}
-	return []string{string(whole), string(split)}, nil
+	part, err := joined('{', slices.Concat([]child{
+		{name: "version", value: version.value}, {name: "type", value: typ},
+	}, shared, own))
+	if err != nil {
+		return nil, err
+	}
+	return []string{string(whole), string(part)}, nil
 }
 
 // ownFields returns the fields of the part that held, the value of p.Field, holds.

@@ -74,6 +74,10 @@ type Format struct {
 	// List is the name of the list in the one file that holds the records of a folder
 	// in a tree, such as "colors". It is "" for a type with one file for each record.
 	List string
+	// Part names the record of another type that an entry of List can hold in one of
+	// its fields, such as the calculation of a channel. It is nil for a type whose
+	// entries hold no other record.
+	Part *Part
 }
 
 // BuiltinField is the field of a file of a tree that holds the name that a built-in
