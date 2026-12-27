@@ -283,4 +283,5 @@ remote. Its secrets stay, so delete them too, and revoke the credential on the h
 | `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.        |
 
 A repository can hold files of 10 MB at most, in older commits too, and a fetch can
-download 256 MB at most.
+download 256 MB at most. A fetch with nothing new only reads the list of branches, tags,
+and pull requests, which is about 1 MB for a repository with 15,000 of them.
