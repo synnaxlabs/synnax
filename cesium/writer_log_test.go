@@ -29,6 +29,7 @@ import (
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1716,6 +1717,46 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			Eventually(opened).Should(Receive(Succeed()))
 		})
 	})
+
+var _ = Describe("First directory of a channel", func() {
+	const key = cesium.ChannelKey(1)
+
+	// The directory of a second new channel would sync the root too, and hide a lost
+	// one.
+	commit := func(ctx SpecContext, db *cesium.DB, start telem.TimeStamp) error {
+		return write(
+			ctx,
+			db,
+			start*telem.SecondTS,
+			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(start, start+1)),
+			testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
+		)
+	}
+
+	DescribeTable(
+		"Should keep the samples of a new writer over a power loss, after an earlier "+
+			"writer failed",
+		func(ctx SpecContext, refused fstestutil.Match) {
+			errRefused := xerrors.New("refused")
+			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
+			fs := fstestutil.Intercept(disk)
+			db := mustOpenDBOnFS(ctx, fs)
+			failing := failEach(fs, refused, errRefused)
+			Expect(commit(ctx, db, 10)).To(MatchError(errRefused))
+			failing.Stop()
+			Expect(commit(ctx, db, 20)).To(Succeed())
+			crashed := MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
+			db = mustOpenDBOnFS(ctx, crashed)
+			Expect(readValues[telem.TimeStamp](ctx, db, key)).To(Equal(
+				[]telem.TimeStamp{20 * telem.SecondTS, 21 * telem.SecondTS},
+			))
+		},
+		Entry("to make the directory", func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpSub && c.Path == channelKeyToPath(key)
+		}),
+		Entry("to sync the root after it made the directory", rootSync),
+	)
+})
 
 var _ = Describe("WithExecutor", func() {
 	It("Should run the steps of the owners and the segment syncs on the executor", func(

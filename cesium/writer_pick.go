@@ -262,7 +262,8 @@ func takenClocks(
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
-// the root, so that the directory is durable before the log names a segment in it.
+// the root, so that the directory is durable before the state or the log names a
+// segment in it.
 func makeKeyDir(e *engine, key ChannelKey) error {
 	if _, err := e.fs.Sub(names.Dir(key)); err != nil {
 		return err
