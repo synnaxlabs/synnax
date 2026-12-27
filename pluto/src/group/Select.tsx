@@ -59,19 +59,33 @@ const Parents = ({ itemKey }: { itemKey: group.Key }): ReactElement | null => {
   );
 };
 
-const ListItem = ({
+export interface ListItemProps extends Omit<
+  Select.ItemProps<group.Key>,
+  "children" | "textValue"
+> {
+  /** Shows at the end of the item. */
+  endContent?: ReactNode;
+}
+
+/**
+ * One group in a select: its name, then the names of the groups above it, which
+ * {@link useResultAncestors} reads.
+ */
+export const ListItem = ({
   itemKey,
+  endContent,
   ...rest
-}: List.ItemRenderProps<group.Key>): ReactElement | null => {
+}: ListItemProps): ReactElement | null => {
   const item = List.useItem<group.Key, group.Group>(itemKey);
   if (item == null) return null;
   return (
-    <Select.Item itemKey={itemKey} {...rest}>
+    <Select.Item itemKey={itemKey} textValue={item.name} {...rest}>
       <Icon.Group />
       <Text.Text el="span" overflow="fade" className={CSS.BE("group", "name")}>
         {item.name}
       </Text.Text>
       <Parents itemKey={itemKey} />
+      {endContent}
     </Select.Item>
   );
 };
