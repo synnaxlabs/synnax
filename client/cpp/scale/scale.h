@@ -26,9 +26,8 @@ class RetrieveResponse;
 
 namespace synnax::scale {
 /// @brief the transport used to retrieve scales.
-using RetrieveClient = freighter::UnaryClient<
-    ::api::scale::pb::RetrieveRequest,
-    ::api::scale::pb::RetrieveResponse>;
+using RetrieveClient = freighter::
+    UnaryClient<::api::scale::pb::RetrieveRequest, ::api::scale::pb::RetrieveResponse>;
 
 /// @brief Client for retrieving scales from a Core.
 class Client {
@@ -42,8 +41,7 @@ public:
     /// @param key the key of the scale to retrieve.
     /// @returns the scale, and an error that matches NOT_FOUND when no
     /// scale has the key.
-    [[nodiscard]] std::pair<Scale, x::errors::Error>
-    retrieve(const Key &key) const;
+    [[nodiscard]] std::pair<Scale, x::errors::Error> retrieve(const Key &key) const;
 
     /// @brief retrieves the scales with the given keys.
     /// @param keys the keys of the scales to retrieve.

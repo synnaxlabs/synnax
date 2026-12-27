@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/scale/scale.h"
-#include "client/cpp/scale/proto.gen.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/scale/proto.gen.h"
+#include "client/cpp/scale/scale.h"
 
 #include "core/pkg/api/scale/pb/scale.pb.h"
 
@@ -21,12 +21,8 @@ std::pair<Scale, x::errors::Error> Client::retrieve(const Key &key) const {
     const Where where{.key = key};
     auto [scales, err] = this->retrieve(where);
     if (err) return {Scale{}, err};
-    if (const auto one_err = errors::check_one(
-            "scale",
-            where.to_json(),
-            "",
-            scales.size()
-        ))
+    if (const auto
+            one_err = errors::check_one("scale", where.to_json(), "", scales.size()))
         return {Scale{}, one_err};
     return {std::move(scales[0]), x::errors::NIL};
 }

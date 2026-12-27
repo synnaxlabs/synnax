@@ -131,8 +131,8 @@ func (s *Service) Create(
 
 var _ bind.Named = RetrieveRequest{}
 
-// Named implements bind.Named. It returns the scales that the top level of Where selects
-// by key.
+// Named implements bind.Named. It returns the scales that the top level of Where
+// selects by key.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
