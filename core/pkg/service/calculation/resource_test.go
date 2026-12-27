@@ -14,9 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -107,7 +110,46 @@ var _ = Describe("Resources", func() {
 		Expect(provider.List(ctx, node.DB, 10, nil)).To(BeEmpty())
 	})
 
-	It("Should leave every calculation out of Placed", func(ctx SpecContext) {
-		Expect(provider.Placed(ctx, node.DB)).To(BeEmpty())
+	Describe("Placed", func() {
+		It("Should return no records with no calculation", func(ctx SpecContext) {
+			Expect(provider.Placed(ctx, node.DB)).To(BeEmpty())
+		})
+
+		It("Should place each calculation where its output sits", func(
+			ctx SpecContext,
+		) {
+			stand := createProjects(ctx, node.DB, "stand_3")[0]
+			folder := createFolder(ctx, node.DB, stand, "pressure")
+			place := func(output channel.Channel) resource.ID {
+				GinkgoHelper()
+				c := calculation.Calculation{Expression: "return 1"}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := creator.Calculation.NewWriter(tx).
+						CreateOutput(ctx, &c, output)
+					return err
+				})).To(Succeed())
+				return calculation.ResourceID(c.Key)
+			}
+			global := place(channel.Channel{Name: "global_rate"})
+			top := place(channel.Channel{Name: "top_rate", Project: &stand.Key})
+			inFolder := place(channel.Channel{
+				Name: "folder_rate", Group: &folder.Key,
+			})
+			Expect(provider.Placed(ctx, node.DB)).To(ConsistOf(
+				resource.Placed{Resource: resource.Resource{
+					ID: global, Name: "global_rate",
+				}},
+				resource.Placed{
+					Resource: resource.Resource{ID: top, Name: "top_rate"},
+					Places:   []resource.ID{stand.ResourceID()},
+				},
+				resource.Placed{
+					Resource: resource.Resource{ID: inFolder, Name: "folder_rate"},
+					Places: []resource.ID{
+						group.ResourceID(folder.Key), stand.ResourceID(),
+					},
+				},
+			))
+		})
 	})
 })
