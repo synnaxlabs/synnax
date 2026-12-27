@@ -196,6 +196,21 @@ var _ = Describe("Service", func() {
 			expectUnits(unitOf(p, unit.OffBranchState{}))
 		})
 
+		It("Should lose the units of a tree that moved until the next apply", func(
+			ctx SpecContext,
+		) {
+			moved := e.push(ctx, "main", first, files{"synnax/" + a: "1"})
+			expectUnits(unitOf(p, unit.MissingState{}))
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.remote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
+					remote.SetPayload{Path: []string{"folder"}, Value: "synnax"},
+				))
+			})
+			expectUnits(unitOf(p, unit.OffBranchState{}))
+			e.apply(ctx, p, moved, stand)
+			expectUnits(unitOf(p, unit.CurrentState{}))
+		})
+
 		It("Should drop a project that is deleted", func(ctx SpecContext) {
 			e.write(ctx, func(tx gorp.Tx) error {
 				return e.projects.NewWriter(tx).Delete(ctx, *p)

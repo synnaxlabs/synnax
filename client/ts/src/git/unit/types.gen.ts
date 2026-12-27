@@ -59,8 +59,8 @@ const missingStateZSchema = z.object({
 type MissingStateZSchema = typeof missingStateZSchema;
 export interface MissingStateZ extends MissingStateZSchema {}
 /**
- * MissingState means that the branch has no folder at the path where the unit last
- * applied it. Somebody moved or deleted the folder.
+ * MissingState means that the branch no longer has the folder of the unit. Somebody
+ * moved or deleted it.
  */
 export const missingStateZ: MissingStateZ = missingStateZSchema;
 export interface MissingState extends z.infer<typeof missingStateZ> {}

@@ -40,8 +40,8 @@ State union on type {
     }
     missing {
         @doc value """
-            means that the branch has no folder at the path where the unit last applied
-            it. Somebody moved or deleted the folder.
+            means that the branch no longer has the folder of the unit. Somebody moved
+            or deleted it.
         """
     }
 

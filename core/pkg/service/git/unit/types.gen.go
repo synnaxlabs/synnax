@@ -34,8 +34,8 @@ const (
 	// last applied, as far as the Core knows. The unit applied a commit of another
 	// branch, or somebody replaced the history of the branch.
 	OffBranchStateType StateType = "off_branch"
-	// MissingStateType means that the branch has no folder at the path where the unit
-	// last applied it. Somebody moved or deleted the folder.
+	// MissingStateType means that the branch no longer has the folder of the unit.
+	// Somebody moved or deleted it.
 	MissingStateType StateType = "missing"
 )
 
@@ -69,8 +69,8 @@ type OffBranchState struct {
 
 func (OffBranchState) isStateVariant() {}
 
-// MissingState means that the branch has no folder at the path where the unit last
-// applied it. Somebody moved or deleted the folder.
+// MissingState means that the branch no longer has the folder of the unit. Somebody
+// moved or deleted it.
 type MissingState struct {
 }
 

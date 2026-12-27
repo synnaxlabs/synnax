@@ -43,8 +43,8 @@ class OffBranchState(BaseModel):
 
 
 class MissingState(BaseModel):
-    """Means that the branch has no folder at the path where the unit last applied it.
-    Somebody moved or deleted the folder.
+    """Means that the branch no longer has the folder of the unit. Somebody moved or
+    deleted it.
     """
 
     type: Literal["missing"] = "missing"
