@@ -86,6 +86,7 @@ import { table } from "@/table";
 import { task } from "@/task";
 import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
+import { tree } from "@/tree";
 import { udp } from "@/udp";
 import { user } from "@/user";
 import { video } from "@/video";
@@ -424,6 +425,8 @@ export default class Synnax extends framer.Client {
   readonly resources: resource.Client;
   readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
+  /** Reads and writes the files of the records of the Core, to keep them in Git. */
+  readonly tree: tree.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
   readonly colors: color.Client;
@@ -784,6 +787,7 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
+    this.tree = new tree.Client({ unary, file: this.transport.file });
     this.racks = new rack.Client({
       unary,
       tasks: this.tasks,

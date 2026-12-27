@@ -31,6 +31,7 @@ import {
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
+import { wirePicks } from "@/impact/picks";
 import { type Cached, sendAndWrite } from "@/impact/write";
 import type { query } from "@/query";
 import { resource } from "@/resource";
@@ -60,16 +61,6 @@ export interface ApplyOptions extends PlanOptions {
  * in the URL of its upload, and the Core takes at most 100 kB of request headers.
  */
 export const MAX_IMPORT_PICKS = 2_000;
-
-const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
-  const byRecord: Record<string, Effect> = {};
-  for (const { record, effect } of picks) {
-    const key = resource.idToString(record);
-    if (key in byRecord) throw new ValidationError(`two picks for the record ${key}`);
-    byRecord[key] = effect;
-  }
-  return byRecord;
-};
 
 /** The inputs of a {@link Client}. */
 export interface ClientConfig {

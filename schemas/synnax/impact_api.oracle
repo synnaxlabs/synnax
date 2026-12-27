@@ -252,6 +252,17 @@ ImportApplyParams struct extends ImportPlanParams {
     """
 }
 
+TreeExportRequest struct {
+    projects project.Key[] {
+        @doc value "are the projects to export, each as one unit."
+    }
+    global   bool = false {
+        @doc value "exports the records that are in no project."
+    }
+
+    @doc value "names the units of a tree to export. With none, it exports every unit."
+}
+
 UnitFindRequest struct {
     path     string              {
         @doc value """
@@ -263,6 +274,12 @@ UnitFindRequest struct {
             maps the folder of each project in the tree to the name in its project.json.
         """
         @ts preserve_keys
+    }
+    pick     project.Key?        {
+        @doc value """
+            is the project that a person picked for the files. Absent lets the Core find
+            it.
+        """
     }
 
     @doc value "asks which project the files of a unit belong to."

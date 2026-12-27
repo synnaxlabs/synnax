@@ -23,6 +23,17 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// UnitQuery asks for the project of the files of a unit.
+type UnitQuery struct {
+	// Path is the folder of the unit in the tree, or "" for the global records.
+	Path string
+	// Projects maps the folder of each project in the tree to the name that its file
+	// holds.
+	Projects map[string]string
+	// Pick is the project that a person picked for the files. Nil lets Find find it.
+	Pick *project.Key
+}
+
 // FoundUnit is the project of the files of a unit.
 type FoundUnit struct {
 	// Project is the project that the files belong to. It is nil for the global
@@ -35,22 +46,21 @@ type FoundUnit struct {
 	Commit *commit.Commit
 }
 
-// Find returns the project that the files in the folder at belong to, as snap holds it.
-// projects maps the folder of each project in the tree to the name that its file holds.
-// An empty at stands for the global records.
+// Find returns the project that the files of q belong to, as snap holds it.
 //
 // A project belongs to the folder that it last applied from, and else to the folder
 // with its name. When the two name different projects, a person must pick one of them.
 // When neither names one, the candidates are the projects whose folder is no longer in
 // the tree. Find passes over each project that readable refuses. It returns a
-// validation error when at is no folder of projects, or when two folders hold one name.
+// validation error when q.Path is no folder of q.Projects, or when two folders hold one
+// name, and query.ErrNotFound when q.Pick does not exist.
 func (a *Applier) Find(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	at string,
-	projects map[string]string,
+	q UnitQuery,
 	readable func(project.Key) bool,
 ) (FoundUnit, error) {
+	at, projects := q.Path, q.Projects
 	if at == "" {
 		last, err := lastCommit(ctx, snap, a.cfg.Commit, nil)
 		return FoundUnit{Commit: last}, err
@@ -107,6 +117,15 @@ func (a *Applier) Find(
 		} else if _, ok := projects[last.Path]; !ok {
 			candidates = append(candidates, p.Key)
 		}
+	}
+	if q.Pick != nil {
+		last, ok := commits[*q.Pick]
+		if !ok {
+			return FoundUnit{}, errors.Wrapf(
+				query.ErrNotFound, "%s", project.ResourceID(*q.Pick),
+			)
+		}
+		return FoundUnit{Project: q.Pick, Commit: last}, nil
 	}
 	switch {
 	case found.Project == nil && named == nil:

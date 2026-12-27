@@ -169,6 +169,11 @@ type Transport struct {
 	ImpactImportPlan freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
 	// ImpactImportApply imports the file of its body with the caller's picks.
 	ImpactImportApply freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
+	// ImpactTreeExport returns the files of a tree with the units of the request.
+	ImpactTreeExport freighter.UnaryServer[
+		apiimpact.TreeExportRequest,
+		apiimpact.TreeExportResponse,
+	]
 	// ImpactUnitFind returns the project that the files of a unit belong to.
 	ImpactUnitFind freighter.UnaryServer[
 		apiimpact.UnitFindRequest,
@@ -773,6 +778,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactApply,
 		t.ImpactImportPlan,
 		t.ImpactImportApply,
+		t.ImpactTreeExport,
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
@@ -1194,6 +1200,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.ImportPlanHandler(l.binder),
 	)
 	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
+	bind.Retrieve(l.binder, t.ImpactTreeExport, l.Impact.ExportTree)
 	bind.Retrieve(l.binder, t.ImpactUnitFind, l.Impact.FindUnit)
 	bind.RetrieveHandler(
 		l.binder,

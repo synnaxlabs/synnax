@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 from synnax.cli.login import log_in
 from synnax.cli.logout import log_out
+from synnax.cli.tree import add_commands
 from synnax.config import PartialOptions
 from synnax.version import VERSION
 
@@ -93,6 +94,7 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     logout.set_defaults(run=lambda _: log_out())
+    add_commands(commands)
     return root
 
 

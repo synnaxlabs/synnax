@@ -203,6 +203,7 @@ markers = [
     "signals: mark test as a signals test",
     "status: mark test as a status test",
     "table: mark test as a table test",
+    "tree: mark test as a tree test",
     "task: mark test as a task test",
     "tcp: mark test as a tcp test",
     "telem: mark test as a telem test",

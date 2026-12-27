@@ -38,9 +38,10 @@ func (s *Service) FindUnit(
 	req UnitFindRequest,
 ) (UnitFindResponse, error) {
 	found, err := s.cfg.Applier.Find(
-		ctx, snap, req.Path, req.Projects, func(k project.Key) bool {
-			return snap.Allowed(project.ResourceID(k))
-		},
+		ctx,
+		snap,
+		session.UnitQuery{Path: req.Path, Projects: req.Projects, Pick: req.Pick},
+		func(k project.Key) bool { return snap.Allowed(project.ResourceID(k)) },
 	)
 	if err != nil {
 		return UnitFindResponse{}, err

@@ -112,6 +112,7 @@ export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
 export { tls } from "@/tls";
+export { tree } from "@/tree";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { video } from "@/video";

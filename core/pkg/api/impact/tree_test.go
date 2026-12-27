@@ -1,0 +1,146 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package impact_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("ExportTree", func() {
+	const source = "func double(x f64) f64 { return x * 2 }\n"
+	var (
+		layer  *service.Layer
+		db     *gorp.DB
+		export func(
+			ctx SpecContext,
+			u user.User,
+			req apiimpact.TreeExportRequest,
+		) (apiimpact.TreeExportResponse, error)
+		proj    project.Project
+		events  log.Log
+		program arc.Arc
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		svc, binder := openRoutes(db, layer)
+		read := bind.Read(binder, svc.ExportTree)
+		export = func(
+			ctx SpecContext,
+			u user.User,
+			req apiimpact.TreeExportRequest,
+		) (apiimpact.TreeExportResponse, error) {
+			return read(AuthedCtx(ctx, u), req)
+		}
+		proj = project.Project{Name: "Stand"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			events = defaults.Fill(log.Log{Name: "Events", Project: &proj.Key})
+			if err := layer.Log.NewWriter(tx).Create(ctx, &events); err != nil {
+				return err
+			}
+			program = arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    "interlock",
+				Project: &proj.Key,
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: source},
+				}},
+			}}}
+			return layer.Arc.NewWriter(tx).Create(ctx, &program)
+		})).To(Succeed())
+	})
+	reader := func(ctx SpecContext, objects ...resource.ID) user.User {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx, db, layer.RBAC, layer.User, user.User{Name: uuid.New().String()},
+		))
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			layer.RBAC,
+			layer.User,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			objects...,
+		))
+		return u
+	}
+
+	It("Should write each record as indented JSON, and an Arc beside its text", func(
+		ctx SpecContext,
+	) {
+		u := reader(
+			ctx, proj.ResourceID(), events.ResourceID(), program.ResourceID(),
+		)
+		files := MustSucceed(export(ctx, u, apiimpact.TreeExportRequest{
+			Projects: []project.Key{proj.Key},
+		}))
+		Expect(files).To(HaveLen(5))
+		Expect(string(files["projects/stand/arc/interlock.arc"])).To(Equal(source))
+		Expect(string(files["projects/stand/logs/events.json"])).To(SatisfyAll(
+			HavePrefix("{\n  \"type\": \"log\",\n"),
+			ContainSubstring(`"name": "Events"`),
+			Not(ContainSubstring(events.Key.String())),
+		))
+		Expect(files).To(SatisfyAll(
+			HaveKey("synnax.json"),
+			HaveKey("projects/stand/project.json"),
+			HaveKey("projects/stand/arc/interlock.json"),
+		))
+	})
+
+	It("Should refuse a tree with a record that the subject cannot read", func(
+		ctx SpecContext,
+	) {
+		u := reader(ctx, proj.ResourceID(), program.ResourceID())
+		req := apiimpact.TreeExportRequest{Projects: []project.Key{proj.Key}}
+		Expect(export(ctx, u, req)).Error().To(MatchError(access.ErrDenied))
+		Expect(export(ctx, u, apiimpact.TreeExportRequest{})).
+			Error().To(MatchError(access.ErrDenied))
+	})
+
+	It("Should refuse a project that the subject cannot read", func(ctx SpecContext) {
+		u := reader(ctx, events.ResourceID(), program.ResourceID())
+		Expect(export(ctx, u, apiimpact.TreeExportRequest{
+			Projects: []project.Key{proj.Key},
+		})).Error().To(MatchError(access.ErrDenied))
+	})
+
+	It("Should refuse a project that does not exist", func(ctx SpecContext) {
+		u := reader(ctx, resource.ID{Type: resource.TypeProject})
+		Expect(export(ctx, u, apiimpact.TreeExportRequest{
+			Projects: []project.Key{uuid.New()},
+		})).Error().To(MatchError(query.ErrNotFound))
+	})
+})

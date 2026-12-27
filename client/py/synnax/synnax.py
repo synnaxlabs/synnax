@@ -70,6 +70,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    tree as tree_,
     udp as udp_,
     user,
     video,
@@ -617,6 +618,15 @@ class Synnax(framer.Client):
         return project.Client(
             client=self._transport.unary,
             file_transport=self._transport.file_transport,
+        )
+
+    @_Lazy
+    def tree(self) -> tree_.Client:
+        """The files of the records of the Core, as a person keeps them in Git."""
+        return tree_.Client(
+            client=self._transport.unary,
+            file_transport=self._transport.file_transport,
+            projects=self.projects,
         )
 
     @_Lazy

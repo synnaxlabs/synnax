@@ -73,6 +73,14 @@ func newRecords(
 	}
 }
 
+// in returns the finder of the records that the files of project name, or the global
+// files for the zero ID. It shares the records that r listed.
+func (r *records) in(project resource.ID) *records {
+	c := *r
+	c.project = project
+	return &c
+}
+
 // record is a record with its place in the tree.
 type record struct {
 	resource.Resource
