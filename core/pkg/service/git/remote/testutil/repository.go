@@ -45,15 +45,21 @@ func NewRepository() Repository {
 
 func (r Repository) dir() string { return filepath.Join(r.root, filepath.FromSlash(Path)) }
 
-// Git runs a git command on the repository with stdin and returns what it prints.
+// Git runs a git command on the repository with stdin and returns what it prints,
+// without the space around it.
 func (r Repository) Git(stdin io.Reader, args ...string) string {
 	ginkgo.GinkgoHelper()
+	return strings.TrimSpace(r.git(stdin, args...))
+}
+
+func (r Repository) git(stdin io.Reader, args ...string) string {
+	ginkgo.GinkgoHelper()
+	var stdout, stderr strings.Builder
 	cmd := exec.Command("git", args...)
-	cmd.Stdin = stdin
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &stdout, &stderr
 	cmd.Env = append(gitEnv(), "GIT_DIR="+r.dir())
-	out, err := cmd.CombinedOutput()
-	gomega.Expect(err).ToNot(gomega.HaveOccurred(), "%s", out)
-	return strings.TrimSpace(string(out))
+	gomega.Expect(cmd.Run()).To(gomega.Succeed(), "%s", &stderr)
+	return stdout.String()
 }
 
 // gitEnv returns an environment in which git reads no settings of this computer.
@@ -82,6 +88,23 @@ func (r Repository) Commit(files map[string]string) string {
 	r.Git(nil, work, "add", "--all")
 	r.Git(nil, work, "commit", "--quiet", "--allow-empty", "--message=Change the rig")
 	return r.Git(nil, "rev-parse", "HEAD")
+}
+
+// Pack returns the pack that Git makes of revisions, as git rev-list reads them.
+func (r Repository) Pack(revisions ...string) io.Reader {
+	ginkgo.GinkgoHelper()
+	return strings.NewReader(r.git(
+		strings.NewReader(strings.Join(revisions, "\n")),
+		"pack-objects", "--quiet", "--revs", "--stdout",
+	))
+}
+
+// Objects returns the hash of each object that revision reaches.
+func (r Repository) Objects(revision string) []string {
+	ginkgo.GinkgoHelper()
+	return strings.Fields(r.Git(
+		nil, "rev-list", "--objects", "--no-object-names", revision,
+	))
 }
 
 // Receive stores the objects of a pack and checks that commit and each object that it
