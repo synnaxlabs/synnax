@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -240,11 +241,13 @@ var _ = Describe("Tree of channels", func() {
 				channels,
 				func(ch channel.Channel) bool { return ch.Name == "drop" },
 			))
-			l := log.Log{
-				Name:     "Events",
-				Project:  &stand.Key,
-				Channels: []log.ChannelEntry{{Channel: drop.Key()}},
-			}
+			l := defaults.Fill(log.Log{
+				Name:    "Events",
+				Project: &stand.Key,
+				Channels: []log.ChannelEntry{
+					defaults.Fill(log.ChannelEntry{Channel: drop.Key()}),
+				},
+			})
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.Log.NewWriter(tx).Create(ctx, &l)
 			})
@@ -263,14 +266,20 @@ var _ = Describe("Tree of channels", func() {
 		It("Should make a second project on the same Core with channels of its own",
 			func(ctx SpecContext) {
 				fill(ctx)
-				before, _ := stored(ctx)
 				made := MustSucceed(copyTo(ctx, c, exported(ctx, c, stand.Key)))
-				after, _ := stored(ctx)
-				added, _ := lo.Difference(after, before)
-				Expect(added).To(HaveLen(5))
-				Expect(added).To(HaveEach(
-					HaveField("Project", HaveValue(Equal(made.Project.Key))),
+				channels, _ := stored(ctx)
+				names := func(owner project.Key) []string {
+					return lo.FilterMap(
+						channels,
+						func(ch channel.Channel, _ int) (string, bool) {
+							return ch.Name, ch.Project != nil && *ch.Project == owner
+						},
+					)
+				}
+				Expect(names(made.Project.Key)).To(ConsistOf(
+					"start", "pt_01", "pt_02", "pt_avg", "drop",
 				))
+				Expect(names(stand.Key)).To(ConsistOf(names(made.Project.Key)))
 			})
 
 		It("Should refuse a global channel that is not on the Core", func(
@@ -321,7 +330,9 @@ var _ = Describe("Tree of channels", func() {
 				Expect(copyTo(ctx, next, exported(ctx, c, stand.Key))).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring(`"pressure"`)),
+						MatchError(ContainSubstring(
+							"a group named pressure already exists in Global",
+						)),
 					))
 			})
 
