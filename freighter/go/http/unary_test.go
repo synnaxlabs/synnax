@@ -1022,15 +1022,20 @@ var _ = Describe("Unary", func() {
 							}
 						}
 					})
-					Eventually(ended).Should(Receive(MatchError(Or(
-						ContainSubstring("timeout"),
-						ContainSubstring("stream closed"),
-					))))
-					Expect(io.Copy(io.Discard, res.Body)).Error().
-						To(Or(
-							MatchError(io.ErrUnexpectedEOF),
-							MatchError(ContainSubstring("INTERNAL_ERROR")),
-						))
+					// Without a deadline, the write waits for ever.
+					Eventually(ended).WithTimeout(20 * time.Second).
+						Should(Receive(MatchError(Or(
+							ContainSubstring("timeout"),
+							ContainSubstring("stream closed"),
+						))))
+					drain := func() error {
+						_, err := io.Copy(io.Discard, res.Body)
+						return err
+					}
+					Expect(drain()).To(Or(
+						MatchError(io.ErrUnexpectedEOF),
+						MatchError(ContainSubstring("INTERNAL_ERROR")),
+					))
 				},
 				Entry("over HTTP/1", false),
 				Entry("over HTTP/2", true),
