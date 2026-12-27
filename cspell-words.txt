@@ -82,6 +82,7 @@ asname
 assetsv
 asyncua
 authenticode
+authorised
 authtestutil
 authv
 autocapture
@@ -208,6 +209,7 @@ deadcode
 dealias
 dealiased
 debouncer
+debouncers
 debugf
 debugw
 decaday
@@ -237,6 +239,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 differencer
 distchannel
@@ -255,8 +258,13 @@ dpanic
 dprinter
 drawout
 driftv
+dsamples
 dsymutil
 dtestutil
+dwfvabp
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -300,6 +308,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -406,7 +415,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -421,6 +432,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -632,6 +644,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
@@ -741,6 +754,7 @@ securitycert
 sedosaur
 seldon
 selectables
+sels
 selsrc
 servercapabilities
 serverpb
@@ -835,6 +849,7 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
@@ -845,6 +860,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom
@@ -881,6 +897,7 @@ tsfs
 tstypes
 turbopump
 twmb
+twoinput
 txitem
 typeless
 typeutil

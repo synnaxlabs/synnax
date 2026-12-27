@@ -54,8 +54,7 @@ export interface Tree {
 /** Zone is where a drop lands: over the item, under it, or inside it on top. */
 export type Zone = "before" | "after" | "inside";
 
-const isBox = (config: schematic.NodeConfig | undefined): boolean =>
-  config?.variant === Node.GroupBox.VARIANT;
+const { ancestorsOf, isAssembly, isConfig: isBox } = Node.GroupBox;
 
 export interface BuildParams {
   nodes: readonly schematic.Node[];
@@ -178,12 +177,9 @@ export const move = ({
   const parentOf = Group.buildParentOf(nodes);
   const pinned = Group.pinnedOf(nodes, []);
   const movingSet = new Set(moving);
-  const underMoving = (key: string): boolean => {
-    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-      if (movingSet.has(p)) return true;
-    return false;
-  };
-  const units = moving.filter((k) => byKey.has(k) && !underMoving(k) && !pinned.has(k));
+  const units = moving.filter(
+    (k) => byKey.has(k) && !Group.isInsideAny(k, movingSet, parentOf) && !pinned.has(k),
+  );
   if (units.length === 0 || units.includes(target)) return [];
   if (target !== LINES && !byKey.has(target)) return [];
   if (zone === "inside" && !isBox(byKey.get(target)?.config)) return [];
@@ -192,15 +188,13 @@ export const move = ({
   if (dest != null) {
     if (pinned.has(dest)) return [];
     // Only Add accessory can attach a new part. Members can still change order.
-    const config = byKey.get(dest)?.config;
     if (
-      config?.variant === "group_box" &&
-      config.assembly &&
+      isAssembly(byKey.get(dest)?.config) &&
       units.some((k) => parentOf.get(k) !== dest)
     )
       return [];
+    if (movingSet.has(dest) || Group.isInsideAny(dest, movingSet, parentOf)) return [];
   }
-  for (let p = dest; p != null; p = parentOf.get(p)) if (movingSet.has(p)) return [];
 
   const children = Group.childrenOf(parentOf);
   const leaves = (key: string): string[] =>
@@ -237,13 +231,9 @@ export const move = ({
   else {
     // The tree lists a group with nothing to stack at the bottom of its level, so a
     // drop on it lands under the lowest item of the level.
-    let parent = parentOf.get(target);
-    let floor = placeOf(levelOf(parent));
-    while (floor.length === 0 && parent != null) {
-      parent = parentOf.get(parent);
-      floor = placeOf(levelOf(parent));
-    }
-    insert = restUnder(Math.min(...floor));
+    const levels = [...ancestorsOf(target, parentOf), undefined];
+    const floor = levels.map((l) => placeOf(levelOf(l))).find((l) => l.length > 0);
+    insert = restUnder(Math.min(...(floor ?? [])));
   }
   const next = [...rest.slice(0, insert), ...block, ...rest.slice(insert)];
 

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -322,12 +323,9 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	var err error
 	for _, d := range dead {
-		segErr := e.closeHandle(d.Key, d.Segment)
+		segErr := e.files.closeSegment(d.Key, d.Segment)
 		if e.lastOfFile(d) {
-			segErr = errors.Join(
-				segErr,
-				e.dataFS(d.File).Remove(names.Data(d.Key, d.Segment, d.File)),
-			)
+			segErr = errors.Join(segErr, e.files.remove(d.Key, d.Segment, d.File))
 		}
 		if d.Checked {
 			segErr = errors.Join(segErr, e.fs.Remove(names.Check(d.Key, d.Segment)))
@@ -451,7 +449,7 @@ var errUnsynced = errors.New("files removed before a failed sync")
 // error handler. A key whose files fail to go stays dropped until a later dropDir or
 // the next Open. A failed sync after its files went is marked with errUnsynced.
 func (e *engine) removeDir(key ChannelKey) error {
-	if err := e.closeHandles(key); err != nil {
+	if err := e.files.closeKey(key); err != nil {
 		e.errorHandler(removeFailedError(key, err))
 	}
 	kept, err := removeLogDir(e.fs, names.Dir(key))
@@ -504,10 +502,49 @@ type rewriteSignal struct {
 	// counts the calls of removed.
 	starved  atomic.Bool
 	removals atomic.Uint64
+	// mu guards tracked and changed.
+	mu sync.Mutex
+	// tracked holds the keys of the old data files, and changed the time range of the
+	// records of each of them that changed since the last takeChanged.
+	tracked set.Set[ChannelKey]
+	changed map[ChannelKey]telem.TimeRange
 }
 
 func newRewriteSignal() rewriteSignal {
-	return rewriteSignal{wake: make(chan struct{}, 1)}
+	return rewriteSignal{
+		wake:    make(chan struct{}, 1),
+		tracked: set.New[ChannelKey](),
+		changed: make(map[ChannelKey]telem.TimeRange),
+	}
+}
+
+// track makes r keep the changes of key.
+func (r *rewriteSignal) track(key ChannelKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tracked.Add(key)
+}
+
+// change tells r that the state changed records of key in tr, and returns at once.
+func (r *rewriteSignal) change(key ChannelKey, tr telem.TimeRange) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.tracked.Contains(key) {
+		return
+	}
+	if last, ok := r.changed[key]; ok {
+		tr = last.Union(tr)
+	}
+	r.changed[key] = tr
+}
+
+// takeChanged returns the changes of the tracked keys since the last call.
+func (r *rewriteSignal) takeChanged() map[ChannelKey]telem.TimeRange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := r.changed
+	r.changed = make(map[ChannelKey]telem.TimeRange)
+	return changed
 }
 
 // signal asks for a look for candidates, and returns at once.

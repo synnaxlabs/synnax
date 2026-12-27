@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/resource"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
@@ -165,7 +166,7 @@ type UnreadFile struct {
 // Identity returns the identity of the database, and what its Open did.
 func (db *DB) Identity() Identity {
 	return Identity{
-		DB:        db.engine.db,
+		DB:        db.engine.files.db,
 		Converted: db.engine.converted,
 		Unread:    db.engine.unread,
 	}
@@ -217,7 +218,10 @@ func (db *DB) Run(ctx context.Context) error {
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
 	err := db.engine.run(ctx, background{
-		segment:       db.check.add,
+		segment: func(key ChannelKey, seg state.Segment) {
+			db.check.add(key, seg)
+			db.compact.addOld(key, seg)
+		},
 		start:         db.startWork,
 		removeDeleted: db.removeDeleted,
 	})

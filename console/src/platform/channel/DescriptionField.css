@@ -11,14 +11,13 @@
 
 /* A description is prose: it wraps, and a long word breaks. Its text never sets the
    width of the form. The field grows with its text and scrolls past the cap. A short
-   window lowers the cap, so the dialog fits and an error under the field stays in
-   view. */
+   window lowers the cap, so an error under the field stays in view. */
 .console-channel__description textarea {
     contain: inline-size;
     width: 100%;
     height: auto;
     min-height: 12rem;
-    max-height: min(40rem, var(--pluto-description-window-cap, 40vh));
+    max-height: min(40rem, 40vh);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     field-sizing: content;

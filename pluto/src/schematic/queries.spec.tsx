@@ -58,7 +58,7 @@ const client = createTestClient();
 const createTestSchematic = async (projectKey: string): Promise<schematic.Schematic> =>
   await client.schematics.create({
     project: projectKey,
-    name: "test_schematic",
+    name: `test_schematic_${uuid.create()}`,
     nodes: [
       { key: "n1", position: { x: 0, y: 0 }, config: { variant: "tank" } },
       { key: "n2", position: { x: 10, y: 10 }, config: { variant: "tank" } },
@@ -114,7 +114,7 @@ describe("schematic queries", () => {
       const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
-        expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
+        expect(utils.queryByTestId("name")?.textContent).toBe(schem.name),
       );
     });
 
@@ -134,7 +134,7 @@ describe("schematic queries", () => {
       );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
+      expect(utils.queryByTestId("name")?.textContent).toBe(schem.name);
     });
   });
 
@@ -184,7 +184,7 @@ describe("schematic queries", () => {
       expect(result.current).toBeNull();
 
       await client.schematics.delete(doomed.key);
-      await waitFor(() => expect(result.current?.name).toBe("test_schematic"));
+      await waitFor(() => expect(result.current?.name).toBe(doomed.name));
 
       // Restoring re-creates from the corpse, which keeps the original key.
       // The read heals off the cache alone: no boundary reset, no refetch.
@@ -234,7 +234,7 @@ describe("schematic queries", () => {
       await waitFor(() => expect(caught.length).toBeGreaterThan(0));
       const error = caught[0];
       assert(Flux.DeletedError.matches(error));
-      expect(error.corpseName).toBe("test_schematic");
+      expect(error.corpseName).toBe(doomed.name);
       const corpse = query.requireCorpse(
         client.schematics.watch(doomed.key).getCached(),
       );
@@ -260,64 +260,23 @@ describe("schematic queries", () => {
       expect((result.current as { variant: string }).variant).toBe("tank");
     });
 
-    it("useNodes returns nodes for the requested keys", () => {
+    it.each([
+      ["the requested keys", ["n1", "n2"], ["n1", "n2"]],
+      ["the keys that exist", ["n1", "missing", "n2"], ["n1", "n2"]],
+      ["nothing for no keys", [], []],
+    ])("useNodes and useConfigs return %s", (_, keys, expected) => {
       const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: ["n1", "n2"] }),
+        () => ({
+          nodes: Schematic.useNodes({ key: schem.key, keys }),
+          configs: Schematic.useConfigs({ key: schem.key, keys }),
+        }),
         { wrapper: Wrapper },
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes omits missing keys without throwing", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useNodes({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
+      const { nodes, configs } = result.current;
+      expect(nodes.map((n) => n.key)).toEqual(expected);
+      expect(Array.from(configs, ([key, { variant }]) => [key, variant])).toEqual(
+        expected.map((key) => [key, "tank"]),
       );
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes returns an empty array when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useNodes({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current).toEqual([]);
-    });
-
-    it("useConfigs returns a map keyed by element key", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: ["n1", "n2"] }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect((result.current.get("n1") as { variant: string }).variant).toBe("tank");
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs omits missing keys instead of shifting positions", () => {
-      const { result } = renderHook(
-        () =>
-          Schematic.useConfigs({
-            key: schem.key,
-            keys: ["n1", "missing", "n2"],
-          }),
-        { wrapper: Wrapper },
-      );
-      expect(Array.from(result.current.keys())).toEqual(["n1", "n2"]);
-      expect(result.current.has("missing")).toBe(false);
-      expect((result.current.get("n2") as { variant: string }).variant).toBe("tank");
-    });
-
-    it("useConfigs returns an empty map when keys is empty", () => {
-      const { result } = renderHook(
-        () => Schematic.useConfigs({ key: schem.key, keys: [] }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current.size).toBe(0);
     });
 
     it("useParentOf maps grouped nodes to their group", async () => {
@@ -516,6 +475,19 @@ describe("schematic queries", () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.name).toBe("created_schematic");
     });
+
+    it("numbers a taken name and caches the stored one", async () => {
+      const name = `taken_${uuid.create()}`;
+      await client.schematics.create({ name, project: proj.key });
+      const { result } = renderHook(() => Schematic.useCreate(), { wrapper: Wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name, project: proj.key });
+      });
+      const cached = client.schematics.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toBe(`${name} (1)`);
+    });
   });
 
   describe("useRename", () => {
@@ -670,7 +642,7 @@ describe("schematic queries", () => {
       });
       const schem = await client.schematics.create({
         project: proj.key,
-        name: "test_schematic",
+        name: `test_schematic_${uuid.create()}`,
         nodes: [
           { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
           {
@@ -1453,7 +1425,7 @@ describe("schematic queries", () => {
       const createNozzled = async (): Promise<schematic.Schematic> =>
         await client.schematics.create({
           project: proj.key,
-          name: "nozzles",
+          name: `nozzles ${uuid.create()}`,
           nodes: [
             {
               key: "n1",

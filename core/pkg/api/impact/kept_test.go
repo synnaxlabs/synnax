@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -79,7 +80,7 @@ var _ = Describe("Kept of a delete through the routes", Ordered, func() {
 		value.SetDefaults()
 		value.Channel = ch
 		s := schematic.Schematic{
-			Name:    "pid",
+			Name:    uuid.New().String(),
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
 				Key:    "value",
@@ -258,7 +259,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		button.SetDefaults()
 		button.CommandChannel = dead.Key()
 		s := schematic.Schematic{
-			Name:    "pid",
+			Name:    uuid.New().String(),
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
 				Key:    "button",

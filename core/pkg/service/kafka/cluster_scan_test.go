@@ -164,7 +164,7 @@ var _ = Describe("Cluster scan", func() {
 	createPassword := func(ctx SpecContext, value string) secret.Key {
 		GinkgoHelper()
 		password := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secretSvc.NewWriter(tx).Create(ctx, &password, []byte(value))
@@ -208,7 +208,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "missing-password.txt",
 			Rack:     rackKey,
 		}}
@@ -232,7 +232,7 @@ var _ = Describe("Cluster scan", func() {
 			GinkgoHelper()
 			pemText, keyText := certtestutil.NewPair()
 			c := certificate.Certificate{Variant: certificate.StoredCertificate{
-				Base: certificate.Base{Name: "Cluster CA"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Pem:  pemText,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -486,7 +486,7 @@ var _ = Describe("Cluster scan", func() {
 			ctx SpecContext,
 		) {
 			password := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Cluster password file"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "password.txt",
 				Rack:     rackKey,
 			}}
@@ -509,7 +509,7 @@ var _ = Describe("Cluster scan", func() {
 				GinkgoHelper()
 				pemText, keyText := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -576,7 +576,7 @@ var _ = Describe("Cluster scan", func() {
 			createFileCertificate := func(ctx SpecContext) certificate.Key {
 				GinkgoHelper()
 				cert := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name:           "Cluster client file",
+					Name:           uuid.New().String(),
 					Path:           "/certs/client.pem",
 					PrivateKeyFile: new("client-key.pem"),
 					Rack:           rackKey,
@@ -640,7 +640,7 @@ var _ = Describe("Cluster scan", func() {
 			) {
 				pemText, _ := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client without key"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -780,7 +780,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     rackKey,
 		}}

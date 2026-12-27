@@ -60,6 +60,34 @@ func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candid
 	}
 }
 
+// oldCandidacy returns the candidacy of seg, a segment of key, as a version 0 segment
+// that has its checks, and none for any other segment. Its copy always goes in, since
+// the old file holds the rest of its space until each segment in it is copied. It is in
+// no list of candidates, which a head holds in memory.
+func (c *core) oldCandidacy(key uint32, seg *Segment) candidacy {
+	if !c.takesOld || c.threshold == 0 || seg.Version != 0 || !seg.Checked ||
+		seg.Pointers.Len() > c.pointers {
+		return candidacy{}
+	}
+	return candidacy{
+		encodable: c.block > 0 && key == seg.Clock &&
+			int64(seg.Pointers.Size()) >= 2*c.block,
+		reclaimable: true,
+	}
+}
+
+// OldCandidate returns seg, the durable record of a segment of key, as a candidate of a
+// rewrite, and false when it is no version 0 segment that a Replace takes.
+func (s *State) OldCandidate(key uint32, seg Segment) (Candidate, bool) {
+	cand := s.core.oldCandidacy(key, &seg)
+	return Candidate{
+		Key:         key,
+		Segment:     seg,
+		Encodable:   cand.encodable,
+		Reclaimable: cand.reclaimable,
+	}, cand != (candidacy{})
+}
+
 // rewrites reports whether a rewrite takes seg once it holds pointers pointers.
 func (c *core) rewrites(seg *Segment, pointers int) bool {
 	return c.threshold > 0 && pointers <= c.pointers &&
@@ -163,7 +191,8 @@ func (c *core) replace(r *log.Replace) error {
 // the copy the pointers of the Replace under the rules of the pointers of a Commit
 // alone: they rise in stream order inside its length, and none shares a stamp with
 // another pointer of the copy, or with a pointer of another segment of the key other
-// than a segment that Gone marked.
+// than a segment that Gone marked. When the state does not hold segment, a part that
+// does not read can, so the Replace ends its record there.
 func (s *State) Gone(segment uint64) { s.core.gone.Add(segment) }
 
 // replaceGone applies r, whose old segment has no file. No rule ties the copy to a
@@ -216,6 +245,8 @@ func (c *core) replaceGone(r *log.Replace) error {
 		c.takeOut(ch, old)
 		ch.remove(old)
 		c.removeSegment(old)
+	} else {
+		ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	}
 	ch.respan()
 	ch.split()
@@ -268,7 +299,8 @@ func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
 // segment is sealed, its new segment is a new one of the same key, clock, type, and
 // version, and its pointers copy those of the old segment. A new segment of version 2
-// may replace a raw clock segment with no Kept mark.
+// may replace a raw clock segment with no Kept mark, and one of any version may replace
+// a version 0 segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -282,7 +314,8 @@ func (c *core) checkReplace(r *log.Replace) error {
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
 		s.vis.DataType != old.vis.DataType ||
-		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion):
+		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion &&
+			old.vis.Version != 0):
 		return refuse(
 			"replace of segment %d by %d, which differs in key, clock, type, or "+
 				"version",
@@ -305,6 +338,25 @@ func (c *core) checkReplace(r *log.Replace) error {
 		)
 	}
 	return nil
+}
+
+// createdKey returns the key of segment, which a Create of records makes, and false
+// when none does. The entry of a Replace holds the Create of its new segment.
+func createdKey(records []log.Record, segment uint64) (uint32, bool) {
+	for _, r := range records {
+		if made, ok := r.(*log.Create); ok && made.Segment == segment {
+			return made.Key, true
+		}
+	}
+	return 0, false
+}
+
+// putBackReplaced puts back from p the record of the old segment of r, a Replace of
+// key, as putBackSegment does.
+func (c *core) putBackReplaced(key uint32, r *log.Replace, p *preloads) {
+	if len(r.Pointers) > 0 {
+		c.putBackSegment(key, r.Old, telem.TimeStamp(r.Pointers[0].First), p)
+	}
 }
 
 // copied reports whether ptrs, the durable pointers of a segment, and dst, the pointers

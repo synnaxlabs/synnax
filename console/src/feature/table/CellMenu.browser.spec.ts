@@ -92,7 +92,7 @@ const Tab = (): ReactElement =>
 const EDIT_ITEMS = [
   ["Cut", "Copy", "Paste", "Copy properties", "Select all"],
   ["Add row above", "Add row below", "Add column left", "Add column right"],
-  ["Arrange", "Change cell type", "Select same type"],
+  ["Arrange", "Edit text", "Change cell type", "Select same type"],
   ["Undo", "Redo"],
   ["Delete row 1", "Delete column A", "Erase cell"],
   ["Disable editing", "Align table to top left"],
@@ -199,6 +199,29 @@ describe("Table cell menu", () => {
     await open("a");
     await choose("Disable editing");
     await waitFor(() => expect(state().editable).toBe(false));
+  });
+
+  it("should edit the text of a cell in place", async () => {
+    const { open, choose, elOf, cells } = await renderMenu(["a"]);
+    await open("a");
+    await choose("Edit text");
+    await waitFor(() => expect(elOf("a").contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("Tank{Enter}");
+    await waitFor(async () =>
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Tank" }),
+    );
+  });
+
+  it("should offer to edit text only for one text cell", async () => {
+    const readout = { config: PTable.Cell.defaultConfig("readout") };
+    const { open, select } = await renderMenu(["a"], createGrid({ a: readout }));
+    await open("a");
+    expect(await screen.findByText("Change cell type")).toBeDefined();
+    expect(screen.queryByText("Edit text")).toBeNull();
+    select(["b", "c"]);
+    await open("b");
+    expect(await screen.findByText("Change cell type")).toBeDefined();
+    expect(screen.queryByText("Edit text")).toBeNull();
   });
 
   it("should open the cell types in the toolbar to change the cells", async () => {

@@ -82,10 +82,11 @@ func (c Channel) String() string {
 
 // payloadSize is the most keys a payload holds: the fields of ToPayload, and the
 // leaseholder and the built-in flag that signals add.
-const payloadSize = 9
+const payloadSize = 10
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
-// omitted when the channel has no group. The map has room for two more keys.
+// omitted when the channel has no group, and the "project" key when it has no project.
+// The map has room for two more keys.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
@@ -96,6 +97,9 @@ func (c Channel) ToPayload() map[string]any {
 	p["concurrency"] = c.Concurrency()
 	if c.Group != nil {
 		p["group"] = *c.Group
+	}
+	if c.Project != nil {
+		p["project"] = *c.Project
 	}
 	return p
 }
