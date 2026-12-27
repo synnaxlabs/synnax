@@ -163,9 +163,9 @@ var _ = Describe("Writer", func() {
 		) {
 			c := git.Change{Files: map[string]string{"synnax.json": "{}"}}
 			commit(ctx, "main", c)
-			Expect(tryCommit(ctx, "mian", c)).Error().To(SatisfyAll(
+			Expect(tryCommit(ctx, "stand_3", c)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
-				MatchError(ContainSubstring(`no branch has the name "mian"`)),
+				MatchError(ContainSubstring(`no branch has the name "stand_3"`)),
 			))
 		})
 
@@ -240,14 +240,14 @@ var _ = Describe("Writer", func() {
 		It("Should drop the separators of Git from an author", func(ctx SpecContext) {
 			hash := commit(ctx, "main", git.Change{
 				Author: git.Author{
-					Name:  "Ana <Ruiz>\nparent 0000",
+					Name:  "Ana <Ruiz> \nparent 0000",
 					Email: "ana@example.com>\n",
 				},
 				Files: map[string]string{"synnax.json": "{}"},
 			})
 			Expect(tryRetrieve(ctx, hash)).To(SatisfyAll(
 				HaveField("Author", git.Author{
-					Name: "Ana Ruizparent 0000", Email: "ana@example.com",
+					Name: "Ana Ruiz parent 0000", Email: "ana@example.com",
 				}),
 				HaveField("Parents", BeEmpty()),
 			))
