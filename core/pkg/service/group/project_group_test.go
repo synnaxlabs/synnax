@@ -72,7 +72,7 @@ var _ = Describe("Project groups", func() {
 		db  *gorp.DB
 		svc *group.Service
 	)
-	p1 := resource.ID{Type: resource.TypeProject, Key: "p1"}
+	p1 := resource.ID{Type: resource.TypeProject, Key: uuid.New().String()}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)

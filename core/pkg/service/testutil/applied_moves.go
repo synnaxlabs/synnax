@@ -258,14 +258,14 @@ func (s *appliedMoves[K, E, A, W]) itBecomesGlobal() {
 }
 
 // itMovesBetweenTiers adds the specs of an entry that moves between a project and the
-// Core-wide part.
+// global part.
 func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
 	ginkgo.GinkgoHelper()
 	ginkgo.It(
-		"Should move a "+s.noun+" out of its project when it moves into a Core-wide "+
+		"Should move a "+s.noun+" out of its project when it moves into a global "+
 			"group",
 		func(ctx ginkgo.SpecContext) {
-			wide := s.m.createCoreWideGroup(ctx)
+			wide := s.m.createGlobalGroup(ctx)
 			rec := s.record()
 			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(wide.Key))).
 				To(gomega.Equal([]A{s.m.RemoveProject}))
@@ -280,7 +280,7 @@ func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
 		},
 	)
 	ginkgo.It(
-		"Should move a Core-wide "+s.noun+" into the project of its new group",
+		"Should move a global "+s.noun+" into the project of its new group",
 		func(ctx ginkgo.SpecContext) {
 			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.RemoveProject)).
 				To(gomega.BeEmpty())
@@ -314,7 +314,7 @@ func (s *appliedMoves[K, E, A, W]) itRejectsMissingProjects() {
 }
 
 // itMovesGroupsBetweenTiers adds the specs of a group that moves with its entries
-// between a project and the Core-wide part.
+// between a project and the global part.
 func (s *appliedMoves[K, E, A, W]) itMovesGroupsBetweenTiers() {
 	ginkgo.GinkgoHelper()
 	ginkgo.It(
@@ -362,7 +362,7 @@ func (s *appliedMoves[K, E, A, W]) itMovesGroupsBetweenTiers() {
 func (s *appliedMoves[K, E, A, W]) itDeletesWithProject() {
 	ginkgo.GinkgoHelper()
 	ginkgo.It(
-		"Should delete the "+s.nouns+" of a project with it, and keep a Core-wide one",
+		"Should delete the "+s.nouns+" of a project with it, and keep a global one",
 		func(ctx ginkgo.SpecContext) {
 			dest := s.m.createProject(ctx)
 			inDest := s.m.createGroupIn(ctx, dest.Key)
@@ -397,8 +397,8 @@ func (s *appliedMoves[K, E, A, W]) itCreatesInTierOfGroup() {
 		"Should create a "+s.noun+" in the project of its group",
 		func(ctx ginkgo.SpecContext) {
 			inGroup := s.m.NewInGroup("in project", s.g.Key, nil)
-			wide := s.m.createCoreWideGroup(ctx)
-			inWide := s.m.NewInGroup("Core-wide", wide.Key, &s.m.Project)
+			wide := s.m.createGlobalGroup(ctx)
+			inWide := s.m.NewInGroup("Global", wide.Key, &s.m.Project)
 			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := s.m.NewWriter(tx)
 				if err := w.Create(ctx, inGroup); err != nil {
@@ -434,7 +434,7 @@ func (m Moves[K, E, A, W]) createGroupIn(
 	return g
 }
 
-func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group {
+func (m Moves[K, E, A, W]) createGlobalGroup(ctx context.Context) group.Group {
 	ginkgo.GinkgoHelper()
 	g := group.Group{Name: uuid.New().String(), Scope: group.ScopeOf(m.Resource)}
 	m.createGroup(ctx, &g)

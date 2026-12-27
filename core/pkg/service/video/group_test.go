@@ -45,10 +45,15 @@ func moves() svctestutil.Moves[video.Key, *video.Video, video.Action, video.Writ
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key video.Key,
-		) (e *video.Video, err error) {
-			e = new(video.Video)
-			err = svc.NewRetrieve().Where(video.MatchKeys(key)).Entry(e).Exec(ctx, snap)
-			return e, err
+		) (*video.Video, error) {
+			var e video.Video
+			if err := svc.NewRetrieve().
+				Where(video.MatchKeys(key)).
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *video.Video) (*group.Key, *project.Key) {
 			return e.Group, e.Project

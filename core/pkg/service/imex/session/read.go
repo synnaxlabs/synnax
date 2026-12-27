@@ -46,7 +46,10 @@ type fileRecord struct {
 	// entry is the path of the record in a file with a list of records, or nil when the
 	// file holds only this one.
 	entry []string
-	typ   resource.Type
+	// part is the field of the entry that holds the record, or nil for the record of
+	// the entry itself.
+	part *imex.Part
+	typ  resource.Type
 	// folders are the names of the folders above the record, from the top down.
 	folders []string
 	env     imex.Envelope
@@ -56,7 +59,21 @@ type fileRecord struct {
 
 // at returns err, an error of the record, with the path of the file and of its entry.
 func (r fileRecord) at(err error) error {
-	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
+	return errors.Wrap(r.pathed(err), r.file)
+}
+
+// pathed returns err, an error of the record, with the path of its entry.
+func (r fileRecord) pathed(err error) error {
+	if r.part == nil {
+		return validate.PathedError(err, r.entry...)
+	}
+	pe, ok := errors.AsType[validate.PathError](err)
+	if ok && len(pe.Path) > 0 && r.part.Outside(pe.Path[0]) {
+		return validate.PathedError(err, r.entry...)
+	}
+	return validate.PathedError(
+		err, append(slices.Clip(r.entry), r.part.Field)...,
+	)
 }
 
 // path returns the path that names the record in the files.
@@ -230,7 +247,7 @@ func (r *fileReader) readRecords(p string) error {
 	}
 	rec := fileRecord{file: p, typ: typ, folders: r.folderNames(p, folder, top)}
 	if format.List != "" {
-		return r.addList(unit, rec, env, format.List)
+		return r.addList(unit, rec, env, format)
 	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
@@ -261,28 +278,33 @@ func (r *fileReader) folderNames(p, folder, top string) []string {
 	return names
 }
 
-// addList adds to unit each record of the list named list in env. rec holds what they
-// share.
+// addList adds to unit each record that the list of format in env holds, and the part
+// of
+// each one. rec holds what they share.
 func (r *fileReader) addList(
 	unit *unitFiles,
 	rec fileRecord,
 	env imex.Envelope,
-	list string,
+	format imex.Format,
 ) error {
-	texts, err := env.Unpack(list)
+	texts, err := env.Unpack(format)
 	if err != nil {
 		return err
 	}
-	for i, text := range texts {
-		rec.entry, rec.text = []string{list, strconv.Itoa(i)}, text
-		if rec.env, err = decodeText(
-			File{Text: text},
-		); err == nil &&
-			rec.env.Name == "" {
-			err = validate.PathedError(validate.ErrRequired, "name")
+	entry := -1
+	for _, text := range texts {
+		if rec.env, err = decodeText(File{Text: text}); err != nil {
+			return validate.PathedError(err, format.List, strconv.Itoa(entry+1))
 		}
-		if err != nil {
-			return validate.PathedError(err, rec.entry...)
+		rec.text, rec.typ, rec.part = text, format.Type, nil
+		if format.Part != nil && rec.env.Type == string(format.Part.Type) {
+			rec.typ, rec.part = format.Part.Type, format.Part
+		} else {
+			entry++
+		}
+		rec.entry = []string{format.List, strconv.Itoa(entry)}
+		if rec.env.Name == "" {
+			return rec.pathed(validate.PathedError(validate.ErrRequired, "name"))
 		}
 		unit.records = append(unit.records, rec)
 	}
