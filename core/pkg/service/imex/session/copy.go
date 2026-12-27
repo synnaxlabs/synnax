@@ -40,11 +40,9 @@ import (
 )
 
 // copyTypes are the types of the records of a project that a copy holds. A file of a
-// type names no record of a type after it. A schematic can name another one, and so can
-// a calculation.
+// type names no record of a type after it. A schematic can name another one.
 var copyTypes = []resource.Type{
 	resource.TypeChannel,
-	resource.TypeCalculation,
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeSchematicSymbol,
@@ -59,21 +57,11 @@ var copyTypes = []resource.Type{
 	resource.TypePanel,
 }
 
-// writtenTypes are the types that have files of their own in a copy. The file of a
-// channel holds its calculation.
-var writtenTypes = without(copyTypes, resource.TypeCalculation)
-
 // carriedTypes are the types of the global records that a copy of a project holds when
 // a file of the copy names them, in the order of copyTypes. No file names a panel. A
 // copy holds no global channel, since a new channel has no samples and nothing writes
 // it.
-var carriedTypes = without(writtenTypes, resource.TypePanel, resource.TypeChannel)
-
-func without(types []resource.Type, left ...resource.Type) []resource.Type {
-	return slices.DeleteFunc(slices.Clone(types), func(t resource.Type) bool {
-		return slices.Contains(left, t)
-	})
-}
+var carriedTypes = lo.Without(copyTypes, resource.TypePanel, resource.TypeChannel)
 
 // CopierConfig is the configuration for creating a Copier.
 type CopierConfig struct {
@@ -182,7 +170,7 @@ func (c *Copier) Export(
 		}
 		files = append(files, header)
 	}
-	inProject, err := proj.Files(writtenTypes...)
+	inProject, err := proj.Files(copyTypes...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -434,13 +422,24 @@ func (c *Copier) CreateProject(
 	}
 	recs := slices.Concat(missing, files.records)
 	for _, t := range copyTypes {
-		if err = w.create(t, recs); err != nil {
+		ofType := lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
+		if err = w.create(ofType); err != nil {
 			return Copy{}, err
 		}
 		if t != resource.TypeChannel {
 			continue
 		}
 		if err = w.checkChannels(recs); err != nil {
+			return Copy{}, err
+		}
+		calcs := partsOf(ofType)
+		order, err := w.calculationOrder(calcs)
+		if err != nil {
+			return Copy{}, err
+		}
+		if err = w.create(lo.Map(order, func(at, _ int) fileRecord {
+			return calcs[at]
+		})); err != nil {
 			return Copy{}, err
 		}
 	}
@@ -570,10 +569,18 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 	return string(stored) == string(read), nil
 }
 
-// checkChannels returns a validation error that lists each channel path of recs that
-// matches no channel.
+// partsOf returns the part of each of recs that has one.
+func partsOf(recs []fileRecord) []fileRecord {
+	return lo.FilterMap(recs, func(r fileRecord, _ int) (fileRecord, bool) {
+		return lo.FromPtr(r.part), r.part != nil
+	})
+}
+
+// checkChannels returns a validation error that names each channel link of recs, and of
+// their parts, whose path matches no channel.
 func (w *copyWriter) checkChannels(recs []fileRecord) error {
-	for _, rec := range recs {
+	var wrong []error
+	for _, rec := range slices.Concat(recs, partsOf(recs)) {
 		format, err := w.cfg.ImEx.Format(rec.env)
 		if err != nil {
 			return rec.at(err)
@@ -583,7 +590,7 @@ func (w *copyWriter) checkChannels(recs []fileRecord) error {
 		})
 		if _, err = rec.env.MapLinks(links, func(
 			_ imex.Link,
-			_ []string,
+			at []string,
 			name imex.Name,
 		) (imex.Name, bool, error) {
 			text, err := json.Marshal(name.Text)
@@ -591,18 +598,25 @@ func (w *copyWriter) checkChannels(recs []fileRecord) error {
 				return name, true, err
 			}
 			var key channel.Key
-			return name, true, json.Unmarshal(text, &key, w.imp.options)
+			err = json.Unmarshal(text, &key, w.imp.options)
+			if err == nil && key == 0 {
+				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
+					validate.ErrValidation, "no channel is at %q", name.Text,
+				), at...)))
+			}
+			return name, true, err
 		}); err != nil {
 			return rec.at(err)
 		}
 	}
-	return w.imp.Err()
+	return errors.Join(wrong...)
 }
 
-// create makes the records of recs of type t, and the folders that hold them. It writes
-// a record that names another one of its type again once each of them is there, since
-// two schematics can open each other.
-func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
+// create makes the records of recs, which have one type, and the folders that hold
+// them. It writes a record that names another one of its type again once each of them
+// is
+// there, since two schematics can open each other.
+func (w *copyWriter) create(recs []fileRecord) error {
 	type half struct {
 		rec fileRecord
 		id  resource.ID
@@ -611,13 +625,6 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 		wrong  []error
 		halves []half
 	)
-	recs = lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
-	if t == resource.TypeCalculation {
-		var err error
-		if recs, err = w.inOrder(recs); err != nil {
-			return err
-		}
-	}
 	for _, rec := range recs {
 		id, whole, err := w.createOne(rec)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
@@ -652,8 +659,9 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 	return nil
 }
 
-// inOrder returns the calculations calcs, each one after those that it reads.
-func (w *copyWriter) inOrder(calcs []fileRecord) ([]fileRecord, error) {
+// calculationOrder returns the indexes of the calculations calcs in the order to write
+// them: each one after those that it reads.
+func (w *copyWriter) calculationOrder(calcs []fileRecord) ([]int, error) {
 	files := make([]calculation.ImportFile, len(calcs))
 	for i, rec := range calcs {
 		opts, err := w.options(rec, nil)
@@ -664,11 +672,7 @@ func (w *copyWriter) inOrder(calcs []fileRecord) ([]fileRecord, error) {
 			Envelope: rec.env.WithDecodeOptions(w.imp.options), Options: opts,
 		}
 	}
-	order, err := w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
-	if err != nil {
-		return nil, err
-	}
-	return lo.Map(order, func(at, _ int) fileRecord { return calcs[at] }), nil
+	return w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
 }
 
 // createOne makes the record of rec. It leaves out each link to a record of its own

@@ -46,10 +46,13 @@ type fileRecord struct {
 	// entry is the path of the record in a file with a list of records, or nil when the
 	// file holds only this one.
 	entry []string
-	// part is the field of the entry that holds the record, or nil for the record of
-	// the entry itself.
-	part *imex.Part
-	typ  resource.Type
+	// part is the record that the entry also holds, such as the calculation of a
+	// channel, or nil. It has the name and the place of this one.
+	part *fileRecord
+	// in says how the entry holds the record when the record is the part of another
+	// one, or nil.
+	in  *imex.Part
+	typ resource.Type
 	// folders are the names of the folders above the record, from the top down.
 	folders []string
 	env     imex.Envelope
@@ -64,15 +67,15 @@ func (r fileRecord) at(err error) error {
 
 // pathed returns err, an error of the record, with the path of its entry.
 func (r fileRecord) pathed(err error) error {
-	if r.part == nil {
+	if r.in == nil {
 		return validate.PathedError(err, r.entry...)
 	}
 	pe, ok := errors.AsType[validate.PathError](err)
-	if ok && len(pe.Path) > 0 && r.part.Outside(pe.Path[0]) {
+	if ok && len(pe.Path) > 0 && r.in.Outside(pe.Path[0]) {
 		return validate.PathedError(err, r.entry...)
 	}
 	return validate.PathedError(
-		err, append(slices.Clip(r.entry), r.part.Field)...,
+		err, append(slices.Clip(r.entry), r.in.Field)...,
 	)
 }
 
@@ -278,9 +281,8 @@ func (r *fileReader) folderNames(p, folder, top string) []string {
 	return names
 }
 
-// addList adds to unit each record that the list of format in env holds, and the part
-// of
-// each one. rec holds what they share.
+// addList adds to unit each record that the list of format in env holds, with its part.
+// rec holds what they share.
 func (r *fileReader) addList(
 	unit *unitFiles,
 	rec fileRecord,
@@ -291,23 +293,26 @@ func (r *fileReader) addList(
 	if err != nil {
 		return err
 	}
-	entry := -1
+	recs := make([]fileRecord, 0, len(texts))
 	for _, text := range texts {
-		if rec.env, err = decodeText(File{Text: text}); err != nil {
-			return validate.PathedError(err, format.List, strconv.Itoa(entry+1))
+		next := rec
+		next.text, next.typ = text, format.Type
+		next.entry = []string{format.List, strconv.Itoa(len(recs))}
+		if next.env, err = decodeText(File{Text: text}); err != nil {
+			return validate.PathedError(err, next.entry...)
 		}
-		rec.text, rec.typ, rec.part = text, format.Type, nil
-		if format.Part != nil && rec.env.Type == string(format.Part.Type) {
-			rec.typ, rec.part = format.Part.Type, format.Part
-		} else {
-			entry++
+		if format.Part != nil && next.env.Type == string(format.Part.Type) {
+			whole := &recs[len(recs)-1]
+			next.typ, next.in, next.entry = format.Part.Type, format.Part, whole.entry
+			whole.part = &next
+			continue
 		}
-		rec.entry = []string{format.List, strconv.Itoa(entry)}
-		if rec.env.Name == "" {
-			return rec.pathed(validate.PathedError(validate.ErrRequired, "name"))
+		if next.env.Name == "" {
+			return next.pathed(validate.PathedError(validate.ErrRequired, "name"))
 		}
-		unit.records = append(unit.records, rec)
+		recs = append(recs, next)
 	}
+	unit.records = append(unit.records, recs...)
 	return nil
 }
 
