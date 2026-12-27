@@ -289,7 +289,16 @@ func Repair(
 	if err = openFS(o); err != nil {
 		return Report{}, err
 	}
-	rp, err := openRepair(&o.rootConfig)
+	return repairRoot(ctx, &o.rootConfig, confirm)
+}
+
+// repairRoot does the work of Repair on the root of cfg.
+func repairRoot(
+	ctx context.Context,
+	cfg *rootConfig,
+	confirm func(Report) bool,
+) (Report, error) {
+	rp, err := openRepair(cfg)
 	if err != nil || rp == nil {
 		return Report{}, err
 	}
