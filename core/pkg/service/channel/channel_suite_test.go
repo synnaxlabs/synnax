@@ -320,13 +320,7 @@ func openNodeWithClock(
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 	cfg, _ := serviceConfig(ctx, node, node.DB)
 	svc := MustSucceed(channel.OpenService(ctx, cfg))
-	data := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
-		DataType: telem.Float64T,
-	}
-	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).Create(ctx, &data)
-	})).To(Succeed())
+	data := createTyped(ctx, node.DB, svc, telem.Float64T)
 	Expect(svc.Close()).To(Succeed())
 	Expect(writeSamples(ctx, store.TS, data.Key())).To(Equal(clock))
 	return node, cfg
