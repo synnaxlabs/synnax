@@ -799,8 +799,9 @@ var _ = Describe("Request", func() {
 		It("Should report an edit that the group cannot start with, and start the "+
 			"requests of other groups", func(ctx SpecContext) {
 			base, other := virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)
-			edited := calculate(ctx, "return %s * 2", base)
+			// A request for both starts unrelated first, since it has the lower key.
 			unrelated := calculate(ctx, "return %s * 5", other)
+			edited := calculate(ctx, "return %s * 2", base)
 			var broken atomic.Bool
 			svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
 				output channel.Key,
@@ -826,6 +827,20 @@ var _ = Describe("Request", func() {
 			openRequest(ctx, svc, other, unrelated)
 			w.writeUntil(other, ints(1), out, unrelated, ints(5))
 			w.writeUntil(base, ints(1), out, edited, ints(2))
+
+			By("Requesting a calculation of each group")
+			rm := openRequest(ctx, svc)
+			Expect(rm.Set(ctx, channel.Keys{unrelated.Key(), edited.Key()})).
+				To(MatchError(ContainSubstring("failed to open calculator")))
+
+			By("Editing the calculation of the other group")
+			save(ctx, unrelated, "return %s * 6", other)
+			w.writeUntil(other, ints(1), out, unrelated, ints(6))
+			settle(ctx)
+			Expect(
+				storedStatus(ctx, unrelated),
+			).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should keep the group when a calculator that joins it fails to open", func(
