@@ -137,21 +137,22 @@ var _ = Describe("Resources", func() {
 				Name: "folder_rate", Group: &folder.Key,
 			})
 			Expect(provider.Placed(ctx, node.DB)).To(ConsistOf(
-				resource.Placed{Resource: resource.Resource{
-					ID: global, Name: "global_rate",
-				}},
+				resource.Placed{ID: global, Name: "global_rate"},
 				resource.Placed{
-					Resource: resource.Resource{ID: top, Name: "top_rate"},
-					Places:   []resource.ID{stand.ResourceID()},
+					ID:     top,
+					Name:   "top_rate",
+					Places: []resource.ID{stand.ResourceID()},
 				},
 				resource.Placed{
-					Resource: resource.Resource{ID: inFolder, Name: "folder_rate"},
+					ID:   inFolder,
+					Name: "folder_rate",
 					Places: []resource.ID{
 						group.ResourceID(folder.Key), stand.ResourceID(),
 					},
 				},
 				resource.Placed{
-					Resource: resource.Resource{ID: kept, Name: "kept_size"},
+					ID:       kept,
+					Name:     "kept_size",
 					Internal: true,
 				},
 			))

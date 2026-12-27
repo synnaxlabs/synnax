@@ -112,7 +112,8 @@ func (p provider) Placed(
 	return lo.Map(calcs, func(c Calculation, _ int) resource.Placed {
 		output := outputs[c.Output]
 		r := resource.Placed{
-			Resource: resource.Resource{ID: ResourceID(c.Key), Name: output.Name},
+			ID:       ResourceID(c.Key),
+			Name:     output.Name,
 			Internal: p.svc.channels.IsInternal(output),
 		}
 		if output.Group != nil {

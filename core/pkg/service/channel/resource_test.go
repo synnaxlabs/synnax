@@ -131,13 +131,8 @@ var _ = Describe("Resources", func() {
 		Expect(svc.IsInternal(cpu)).To(BeFalse())
 		Expect(kept.Resources().List(ctx, node.DB, 10, nil)).To(HaveLen(2))
 		Expect(kept.Resources().Placed(ctx, node.DB)).To(ConsistOf(
-			resource.Placed{
-				Resource: resource.Resource{ID: cpu.ResourceID(), Name: "cpu"},
-				Internal: true,
-			},
-			resource.Placed{
-				Resource: resource.Resource{ID: pt.ResourceID(), Name: "pt_01"},
-			},
+			resource.Placed{ID: cpu.ResourceID(), Name: "cpu", Internal: true},
+			resource.Placed{ID: pt.ResourceID(), Name: "pt_01"},
 		))
 	})
 
