@@ -98,7 +98,7 @@ describe("Navigate.useHandleNodeClick", () => {
     { type: "schematic", create: createSchematic },
     {
       type: "lineplot",
-      create: async () => await client.lineplots.create(await args()),
+      create: async () => await client.linePlots.create(await args()),
     },
     { type: "log", create: async () => await client.logs.create(await args()) },
     { type: "table", create: async () => await client.tables.create(await args()) },

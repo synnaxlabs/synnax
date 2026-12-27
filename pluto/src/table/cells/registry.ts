@@ -13,7 +13,7 @@ import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
-import { type CellProps, Text } from "@/table/cells/Cells";
+import { Text, type VariantProps } from "@/table/cells/Cells";
 import {
   ButtonForm,
   SelectForm,
@@ -45,7 +45,7 @@ export interface Spec<V extends Variant = Variant> {
   name: string;
   Icon: Icon.FC;
   Form: FC<FormProps>;
-  Cell: FC<CellProps<ConfigOf<V>>>;
+  Content: FC<VariantProps<ConfigOf<V>>>;
   /** The least width in px of a column that shows every part of the cell. */
   minWidth?: number;
   schema: z.ZodType<ConfigOf<V>>;
@@ -56,7 +56,7 @@ const readout: Spec<"readout"> = {
   name: "Readout",
   Icon: Icon.Channel,
   Form: ReadoutForm,
-  Cell: Readout,
+  Content: Readout,
   schema: table.CELL_CONFIG_SCHEMAS.readout,
 };
 
@@ -65,7 +65,7 @@ const text: Spec<"text"> = {
   name: "Text",
   Icon: Icon.Text,
   Form: TextForm,
-  Cell: Text,
+  Content: Text,
   schema: table.CELL_CONFIG_SCHEMAS.text,
 };
 
@@ -75,7 +75,7 @@ const button: Spec<"button"> = {
   Icon: Icon.Click,
   Form: ButtonForm,
   minWidth: MIN_WIDTHS.button,
-  Cell: Button,
+  Content: Button,
   schema: table.CELL_CONFIG_SCHEMAS.button,
 };
 
@@ -85,7 +85,7 @@ const switch_: Spec<"switch"> = {
   Icon: Icon.Boolean,
   Form: SwitchForm,
   minWidth: MIN_WIDTHS.switch,
-  Cell: Switch,
+  Content: Switch,
   schema: table.CELL_CONFIG_SCHEMAS.switch,
 };
 
@@ -95,7 +95,7 @@ const setpoint: Spec<"setpoint"> = {
   Icon: Icon.Sliders,
   Form: SetpointForm,
   minWidth: MIN_WIDTHS.setpoint,
-  Cell: Setpoint,
+  Content: Setpoint,
   schema: table.CELL_CONFIG_SCHEMAS.setpoint,
 };
 
@@ -105,7 +105,7 @@ const select: Spec<"select"> = {
   Icon: Icon.Enumeration,
   Form: SelectForm,
   minWidth: MIN_WIDTHS.select,
-  Cell: Select,
+  Content: Select,
   schema: table.CELL_CONFIG_SCHEMAS.select,
 };
 
