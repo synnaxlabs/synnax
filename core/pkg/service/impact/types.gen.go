@@ -203,26 +203,6 @@ func (u UnitChoice) IsValid() bool {
 	}
 }
 
-// UnitPair is what a new file can be a rename of.
-type UnitPair struct {
-	// Path is the path of a record of the last apply whose file is gone. Absent for a
-	// pair with a record of the Core.
-	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
-	// Record is a record of the Core that no file holds. Absent when the Core no longer
-	// has the record of path.
-	Record *resource.ID `json:"record,omitzero" msgpack:"record,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (u UnitPair) Validate() error {
-	v := validate.New()
-	if u.Record != nil {
-		v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
-	}
-	return v.Error()
-}
-
 // UnitLine is one difference between the files of a unit and the Core.
 type UnitLine struct {
 	// Path is the path of the record from the folder of the unit. That of a record in a
@@ -248,9 +228,9 @@ type UnitLine struct {
 	After *string `json:"after,omitzero" msgpack:"after,omitempty"`
 	// AfterText is the text beside the file of the record after the apply.
 	AfterText *string `json:"after_text,omitzero" msgpack:"after_text,omitempty"`
-	// Pairs are the records that the file is most likely a rename of, when the plan
-	// cannot tell. A pick can name one of them.
-	Pairs []UnitPair `json:"pairs" msgpack:"pairs"`
+	// Fits are the paths of the records with no file that the file is most likely a
+	// rename of, when the plan cannot tell. A pick can name one of them.
+	Fits []string `json:"fits" msgpack:"fits"`
 	// Racks are the racks that a person can pick for a new record that needs one, when
 	// more than one fits.
 	Racks []rack.Key `json:"racks" msgpack:"racks"`
@@ -275,9 +255,6 @@ func (u UnitLine) Validate() error {
 	if u.Record != nil {
 		v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
 	}
-	for i := range u.Pairs {
-		v.Exec(func() error { return validate.PathedError(u.Pairs[i].Validate(), "pairs", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }
 
@@ -287,8 +264,10 @@ type UnitPick struct {
 	Path string `json:"path" msgpack:"path"`
 	// Choice is what the apply does with the lines. Absent takes the default.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
-	// Pair is what the file is a rename of. Absent leaves it a new record.
-	Pair *UnitPair `json:"pair,omitzero" msgpack:"pair,omitempty"`
+	// From is the path of the record with no file that the file is a rename of: where
+	// the Core has it, or where the last apply had it. Absent leaves the file a new
+	// record.
+	From *string `json:"from,omitzero" msgpack:"from,omitempty"`
 	// Rack is the rack of a new record that needs one.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
 }
@@ -299,9 +278,6 @@ func (u UnitPick) Validate() error {
 	v := validate.New()
 	if u.Choice != nil {
 		v.Ternaryf("choice", !u.Choice.IsValid(), "invalid choice: %v", *u.Choice)
-	}
-	if u.Pair != nil {
-		v.Exec(func() error { return validate.PathedError(u.Pair.Validate(), "pair") })
 	}
 	return v.Error()
 }
