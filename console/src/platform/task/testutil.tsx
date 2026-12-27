@@ -48,7 +48,7 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { describe, expect, it, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -1006,4 +1006,28 @@ export const expectRedeployTooltip = async (text: string): Promise<void> => {
   await waitFor(async () =>
     expect((await screen.findByRole("tooltip")).textContent).toBe(text),
   );
+};
+
+/**
+ * Declares a spec for each form that a stale running task names its device in the
+ * tooltip of Redeploy.
+ */
+export const describeRedeploy = (client: Client, forms: Forms): void => {
+  describe("Redeploy", () => {
+    it.each(Object.entries(forms))(
+      "should name the device in the tooltip of an %s task",
+      async (type, Form) => {
+        const draft = await client.tasks.create({
+          name: uniqueName("redeploy"),
+          type,
+          config: {},
+        });
+        await renderTaskFormTab(Form, { client, taskKey: draft.key });
+        await reportTaskRunning(client, draft, "stale");
+        await expectRedeployTooltip(
+          "This task or its device changed since deploy. Redeploy to apply.",
+        );
+      },
+    );
+  });
 };

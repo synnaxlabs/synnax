@@ -65,6 +65,7 @@ import {
 } from "@/vis/diagram/Commands";
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
+import { useOpened } from "@/vis/diagram/useOpened";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import { useWriteZoom } from "@/vis/diagram/useWriteZoom";
 import {
@@ -390,7 +391,9 @@ export const Diagram = ({
     setState((prev) => ({ ...prev, region }));
   });
 
-  View.useInitialFit(visible && isSized);
+  const drawn = visible && isSized;
+  View.useInitialFit(drawn);
+  const opened = useOpened(drawn);
 
   const flowRef = useRef<HTMLDivElement>(null);
   const writeZoom = useWriteZoom(flowRef);
@@ -636,10 +639,15 @@ export const Diagram = ({
           <Shortcut.Handler command={TOGGLE_SNAP_COMMAND} onRun={handleToggleSnap} />
         )}
         <Aether.Composite path={path}>
-          {visible && isSized && (
+          {drawn && (
             <ReactFlow
               {...gestureProps}
-              className={CSS.cls(className, CSS.B("diagram"), CSS.editable(editable))}
+              className={CSS.cls(
+                className,
+                CSS.B("diagram"),
+                opened && CSS.BM("diagram", "opened"),
+                CSS.editable(editable),
+              )}
               nodes={rfNodes}
               edges={rfEdges}
               nodeTypes={nodeTypes}

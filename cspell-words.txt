@@ -243,6 +243,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -687,6 +688,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -861,6 +863,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -992,6 +995,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf
