@@ -104,4 +104,58 @@ var _ = Describe("Cleanup rules", Ordered, func() {
 		})
 		expectRules(rules[3])
 	})
+
+	It("Should delete the rules of what a project holds with the project", func(
+		ctx SpecContext,
+	) {
+		p := project.Project{Name: UniqueChannelName()}
+		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+		inFolder := channel.Channel{
+			Name: UniqueChannelName(), DataType: telem.Float32T,
+		}
+		inProject := channel.Channel{
+			Name: UniqueChannelName(), DataType: telem.Float32T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+				return err
+			}
+			g.Parent = new(p.ResourceID())
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			inFolder.Group, inProject.Project = &g.Key, &p.Key
+			w := layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &inFolder); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, &inProject); err != nil {
+				return err
+			}
+			return layer.Cleanup.NewWriter(tx).CreateMany(ctx, &[]cleanup.Rule{
+				{Target: new(p.ResourceID())},
+				{Target: new(g.ResourceID())},
+				{Target: new(inFolder.ResourceID())},
+				{Target: new(inProject.ResourceID())},
+			})
+		})).To(Succeed())
+		targets := []resource.ID{
+			p.ResourceID(), g.ResourceID(),
+			inFolder.ResourceID(), inProject.ResourceID(),
+		}
+		count := func() int {
+			GinkgoHelper()
+			var got []cleanup.Rule
+			Expect(layer.Cleanup.NewRetrieve().
+				Where(cleanup.MatchTargets(targets...)).
+				Entries(&got).
+				Exec(ctx, db)).To(Succeed())
+			return len(got)
+		}
+		Expect(count()).To(Equal(4))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Project.NewWriter(tx).Delete(ctx, p.Key)
+		})).To(Succeed())
+		Expect(count()).To(BeZero())
+	})
 })
