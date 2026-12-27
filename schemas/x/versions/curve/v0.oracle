@@ -32,6 +32,11 @@ Type enum {
     @doc value "selects the kind of a curve."
 }
 
+Coefficient = float64 {
+    @doc value       "is a finite factor of one power of the reading."
+    @validate finite
+}
+
 Curve union on type Type {
     linear {
         slope  float64 = 1 {
@@ -75,7 +80,7 @@ Curve union on type Type {
         """
     }
     polynomial {
-        coeffs float64[] {
+        coeffs Coefficient[] {
             @doc value           """
                 are the coefficients from the constant term up, so that index i holds
                 the coefficient of x^i.

@@ -59,6 +59,9 @@ func (t Type) IsValid() bool {
 	}
 }
 
+// Coefficient is a finite factor of one power of the reading.
+type Coefficient = float64
+
 // CurveVariant is implemented by every Curve variant.
 type CurveVariant interface {
 	isCurveVariant()
@@ -110,6 +113,7 @@ func (m *MapCurve) SetDefaults() {
 func (m MapCurve) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.PreScaled.Validate(), "pre_scaled") })
+	v.Exec(func() error { return validate.PathedError(m.Scaled.Validate(), "scaled") })
 	return v.Error()
 }
 
@@ -138,7 +142,7 @@ func (t TableCurve) Validate() error {
 type PolynomialCurve struct {
 	// Coeffs are the coefficients from the constant term up, so that index i holds the
 	// coefficient of x^i.
-	Coeffs []float64 `json:"coeffs" msgpack:"coeffs"`
+	Coeffs []Coefficient `json:"coeffs" msgpack:"coeffs"`
 }
 
 func (PolynomialCurve) isCurveVariant() {}
@@ -148,6 +152,9 @@ func (PolynomialCurve) isCurveVariant() {}
 func (p PolynomialCurve) Validate() error {
 	v := validate.New()
 	v.NotEmptySlice("coeffs", p.Coeffs)
+	for i, item := range p.Coeffs {
+		v.Finite("coeffs."+strconv.Itoa(i), item)
+	}
 	return v.Error()
 }
 

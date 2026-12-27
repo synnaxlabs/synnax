@@ -62,7 +62,8 @@ export interface DateTimeProps
   effect?: Component.RenderProp<{ candidate: StringTimeStamp }>;
   /**
    * The finest unit the label shows; the tooltip and editor keep every digit. A day or
-   * more makes the input pick whole days, each as the start of the local day.
+   * more makes the input pick whole days. Each value is then midnight UTC of its day,
+   * so it names the same day in every time zone.
    */
   resolution?: XTimeSpan;
   /**
@@ -140,9 +141,14 @@ export const DateTime = ({
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
-  const stamp = isEmpty ? null : new TimeStamp(value);
   const wholeDays =
     resolution != null && resolution.valueOf() >= XTimeSpan.DAY.valueOf();
+  // The editor works in local time, so a whole day is local midnight inside it.
+  const read = (v: StringTimeStamp): TimeStamp =>
+    wholeDays ? TelemText.fromUTCDay(v) : new TimeStamp(v);
+  const write = (ts: TimeStamp): StringTimeStamp =>
+    String((wholeDays ? TelemText.toUTCDay(ts) : ts).valueOf());
+  const stamp = isEmpty ? null : read(value);
   const formatted =
     (wholeDays
       ? stamp?.toString("ISODate", "local")
@@ -192,7 +198,7 @@ export const DateTime = ({
       key: "empty",
       icon: <Icon.Close />,
       label: clearLabel,
-      value: () => new TimeStamp(emptyValue),
+      value: () => read(emptyValue),
     });
   if (parent != null) {
     actions.push({
@@ -238,7 +244,7 @@ export const DateTime = ({
       initialText={formatted}
       suggest={suggest}
       nudge={nudgeText}
-      onCommit={(next) => commit(String(next.valueOf()))}
+      onCommit={(next) => commit(write(next))}
       onClear={emptyValue == null ? undefined : () => commit(emptyValue)}
       hint={
         wholeDays
@@ -253,7 +259,7 @@ export const DateTime = ({
       effect={
         effect == null
           ? undefined
-          : ({ candidate }) => effect({ candidate: String(candidate.valueOf()) })
+          : ({ candidate }) => effect({ candidate: write(candidate) })
       }
       {...rest}
     >

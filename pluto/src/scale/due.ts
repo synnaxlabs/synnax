@@ -22,8 +22,9 @@ export interface Due {
 export const useDue = (s?: Pick<scale.Scale, "due">): Due | null => {
   const now = useNow((now) => Telem.Text.nextMidnight(now));
   if (s?.due == null) return null;
+  const day = Telem.Text.fromUTCDay(s.due);
   return {
-    overdue: s.due.before(Telem.Text.startOfDay(now)),
-    date: Telem.Text.formatDate(s.due),
+    overdue: day.before(Telem.Text.startOfDay(now)),
+    date: Telem.Text.formatDate(day),
   };
 };

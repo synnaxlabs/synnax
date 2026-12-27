@@ -26,6 +26,9 @@ const (
 	TypePolynomial Type = versions.TypePolynomial
 )
 
+// Coefficient is a finite factor of one power of the reading.
+type Coefficient = versions.Coefficient
+
 // Curve turns the reading of an input into a value, such as volts into psi.
 type Curve = versions.Curve
 

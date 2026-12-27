@@ -28,7 +28,7 @@ describe("Scale.useDue", () => {
   });
 
   it("should not be overdue on the date", () => {
-    const due = Telem.Text.startOfDay(TimeStamp.now());
+    const due = Telem.Text.toUTCDay(TimeStamp.now());
     const { result } = renderHook(() => Scale.useDue({ due }));
     expect(result.current?.overdue).toBe(false);
   });
@@ -39,10 +39,9 @@ describe("Scale.useDue", () => {
     expect(result.current?.overdue).toBe(true);
   });
 
-  it("should name the local day of the date", () => {
-    const due = new TimeStamp(new Date(2027, 2, 3));
+  it("should name the day of the date", () => {
+    const due = new TimeStamp("2027-03-03T00:00:00Z");
     const { result } = renderHook(() => Scale.useDue({ due }));
-    expect(result.current?.date).toContain("2027");
-    expect(result.current?.date).toContain("3");
+    expect(result.current?.date).toBe("Mar 3, 2027");
   });
 });

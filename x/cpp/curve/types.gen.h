@@ -38,6 +38,8 @@ constexpr const char *TYPE_MAPPED = "map";
 constexpr const char *TYPE_TABLE = "table";
 constexpr const char *TYPE_POLYNOMIAL = "polynomial";
 
+using Coefficient = double;
+
 /// @brief Breakpoint is one point of a table curve.
 struct Breakpoint {
     /// @brief pre_scaled is the reading at the breakpoint.
@@ -115,7 +117,7 @@ struct PolynomialCurve {
     std::string type = TYPE_POLYNOMIAL;
     /// @brief coeffs are the coefficients from the constant term up, so that index i
     /// holds the coefficient of x^i.
-    std::vector<double> coeffs;
+    std::vector<Coefficient> coeffs;
 
     static PolynomialCurve parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -39,9 +39,9 @@ message Scale {
   .x.curve.pb.Curve curve = 5;
   // serial_number is the serial number of the sensor. Empty when it has none.
   string serial_number = 6;
-  // calibrated is when the sensor was last calibrated.
+  // calibrated is midnight UTC of the day of the last calibration.
   optional int64 calibrated = 7;
-  // due is when the next calibration of the sensor is due.
+  // due is midnight UTC of the day when the next calibration is due.
   optional int64 due = 8;
   // uses are the resources that use the scale and that the caller can read, filled only
   // when a retrieve request asks for them.

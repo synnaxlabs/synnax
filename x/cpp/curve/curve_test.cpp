@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <limits>
 #include <string>
 #include <variant>
 
@@ -64,6 +65,18 @@ TEST(Curve, RoundTripsPolynomial) {
     expect_round_trip<PolynomialCurve>(
         {{"type", "polynomial"}, {"coeffs", {1.0, 2.0, 3.0}}}
     );
+}
+
+/// @brief it should reject a coefficient that is not finite.
+TEST(Curve, RejectsNonFiniteCoefficient) {
+    x::json::Parser parser(
+        x::json::json{
+            {"type", "polynomial"},
+            {"coeffs", {1.0, std::numeric_limits<double>::infinity()}},
+        }
+    );
+    parse_curve(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should reject a curve of a kind that it does not know.

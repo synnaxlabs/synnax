@@ -22,7 +22,7 @@ describe("Scale.Editor", () => {
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { key } = await client.scales.create({
       ...Scale.createDraft(`scale-${id.create()}`, "V", { lower: 0, upper: 10 }),
-      due: new TimeStamp(new Date(2027, 2, 3)),
+      due: new TimeStamp("2027-03-03T00:00:00Z"),
     });
     const due = async (): Promise<TimeStamp | undefined> =>
       (await createTestClient().scales.retrieve(key)).due;
@@ -36,7 +36,7 @@ describe("Scale.Editor", () => {
     fireEvent.change(field, { target: { value: "2028-12-01 15:30" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(async () =>
-      expect(await due()).toEqual(new TimeStamp(new Date(2028, 11, 1))),
+      expect(await due()).toEqual(new TimeStamp("2028-12-01T00:00:00Z")),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Due" }));

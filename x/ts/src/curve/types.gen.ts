@@ -32,6 +32,9 @@ export interface BreakpointZ extends BreakpointZSchema {}
 export const breakpointZ: BreakpointZ = breakpointZSchema;
 export interface Breakpoint extends z.infer<typeof breakpointZ> {}
 
+export const coefficientZ = z.number();
+export type Coefficient = z.infer<typeof coefficientZ>;
+
 const linearCurveZSchema = z.object({
   type: z.literal("linear"),
   /** slope is the multiplier of the reading. */
@@ -86,7 +89,7 @@ const polynomialCurveZSchema = z.object({
    * coeffs are the coefficients from the constant term up, so that index i holds the
    * coefficient of x^i.
    */
-  coeffs: z.number().array().min(1, "Coeffs is required"),
+  coeffs: coefficientZ.array().min(1, "Coeffs is required"),
 });
 type PolynomialCurveZSchema = typeof polynomialCurveZSchema;
 export interface PolynomialCurveZ extends PolynomialCurveZSchema {}

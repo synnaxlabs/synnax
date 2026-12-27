@@ -45,6 +45,22 @@ export const startOfDay = (ts: CrudeTimeStamp): TimeStamp => {
   return new TimeStamp(date);
 };
 
+/** @returns midnight UTC of the local day of `ts`. */
+export const toUTCDay = (ts: CrudeTimeStamp): TimeStamp => {
+  const date = toLocal(ts).date();
+  return new TimeStamp(
+    new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())),
+  );
+};
+
+/** @returns the start of the local day that has the UTC date of `ts`. */
+export const fromUTCDay = (ts: CrudeTimeStamp): TimeStamp => {
+  const date = new TimeStamp(ts).date();
+  return new TimeStamp(
+    new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+};
+
 /**
  * The local date of `ts`: `Aug 21, 2026`, or `Aug 21` when `now` is given and in the
  * same year.

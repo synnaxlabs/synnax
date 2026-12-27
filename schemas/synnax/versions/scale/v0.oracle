@@ -38,10 +38,10 @@ Scale struct {
         @doc value "is the serial number of the sensor. Empty when it has none."
     }
     calibrated    telem.TimeStamp? {
-        @doc value "is when the sensor was last calibrated."
+        @doc value "is midnight UTC of the day of the last calibration."
     }
     due           telem.TimeStamp? {
-        @doc value "is when the next calibration of the sensor is due."
+        @doc value "is midnight UTC of the day when the next calibration is due."
     }
     uses          resource.ID[]?   {
         @doc value     """

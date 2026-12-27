@@ -43,9 +43,9 @@ const scaleZSchema = z.object({
   curve: curve.curveZ,
   /** serialNumber is the serial number of the sensor. Empty when it has none. */
   serialNumber: z.string().default(""),
-  /** calibrated is when the sensor was last calibrated. */
+  /** calibrated is midnight UTC of the day of the last calibration. */
   calibrated: zod.nullToUndefined(telem.timeStampZ),
-  /** due is when the next calibration of the sensor is due. */
+  /** due is midnight UTC of the day when the next calibration is due. */
   due: zod.nullToUndefined(telem.timeStampZ),
   /**
    * uses are the resources that use the scale and that the caller can read, filled only

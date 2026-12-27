@@ -71,6 +71,20 @@ var _ = Describe("Curve", func() {
 			v0.Curve{Variant: v0.PolynomialCurve{}}, false),
 		Entry("a polynomial with a coefficient",
 			v0.Curve{Variant: v0.PolynomialCurve{Coeffs: []float64{0, 1}}}, true),
+		Entry("a non-finite coefficient",
+			v0.Curve{Variant: v0.PolynomialCurve{
+				Coeffs: []float64{0, math.NaN()},
+			}}, false),
+		Entry("a non-finite reading",
+			v0.Curve{Variant: v0.MapCurve{
+				PreScaled: spatial.ClosedBounds{Upper: math.Inf(1)},
+				Scaled:    spatial.Endpoints{Upper: 1},
+			}}, false),
+		Entry("a non-finite value",
+			v0.Curve{Variant: v0.MapCurve{
+				PreScaled: spatial.ClosedBounds{Upper: 1},
+				Scaled:    spatial.Endpoints{Upper: math.Inf(1)},
+			}}, false),
 		Entry("two equal readings",
 			v0.Curve{Variant: v0.MapCurve{
 				PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 1},

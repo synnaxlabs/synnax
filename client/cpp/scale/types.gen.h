@@ -68,9 +68,9 @@ struct Scale {
     ::x::curve::Curve curve;
     /// @brief serial_number is the serial number of the sensor. Empty when it has none.
     std::string serial_number = "";
-    /// @brief calibrated is when the sensor was last calibrated.
+    /// @brief calibrated is midnight UTC of the day of the last calibration.
     std::optional<::x::telem::Timestamp> calibrated;
-    /// @brief due is when the next calibration of the sensor is due.
+    /// @brief due is midnight UTC of the day when the next calibration is due.
     std::optional<::x::telem::Timestamp> due;
     /// @brief uses are the resources that use the scale and that the caller can read,
     /// filled only when a retrieve request asks for them.

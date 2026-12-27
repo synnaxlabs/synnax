@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import AfterValidator, BaseModel, Field
 
@@ -27,6 +27,8 @@ TYPE_POLYNOMIAL: Literal["polynomial"] = "polynomial"
 
 
 Type = Literal["linear", "map", "table", "polynomial"]
+
+Coefficient: TypeAlias = float
 
 
 class Breakpoint(BaseModel):
@@ -76,7 +78,9 @@ class PolynomialCurve(BaseModel):
     """Turns a reading into a value with a polynomial."""
 
     type: Literal["polynomial"] = "polynomial"
-    coeffs: list[float] = Field(min_length=1)
+    coeffs: list[Annotated[Coefficient, Field(allow_inf_nan=False)]] = Field(
+        min_length=1
+    )
 
 
 # Turns the reading of an input into a value, such as volts into psi.

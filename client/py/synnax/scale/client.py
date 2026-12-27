@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from datetime import date, datetime, timezone
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
@@ -28,6 +29,18 @@ from synnax.scale.types_gen import (
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import curve as curve_, filter, telem
 from x.lists import normalize
+
+
+def _utc_day(value: date | telem.CrudeTimestamp | None) -> telem.Timestamp | None:
+    """:returns: midnight UTC of a day on record. A date and a datetime give the day that
+    they name, and any other timestamp gives its day in UTC."""
+    if value is None:
+        return None
+    if not isinstance(value, date):
+        value = telem.Timestamp(value).datetime(timezone.utc)
+    return telem.Timestamp(
+        datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+    )
 
 
 class _CreateRequest(BaseModel):
@@ -55,8 +68,8 @@ class Client:
         input_unit: str = ...,
         output_unit: str = ...,
         serial_number: str = ...,
-        calibrated: telem.CrudeTimestamp | None = ...,
-        due: telem.CrudeTimestamp | None = ...,
+        calibrated: date | telem.CrudeTimestamp | None = ...,
+        due: date | telem.CrudeTimestamp | None = ...,
         project: project_.Key | None = ...,
         rename_if_taken: bool = ...,
     ) -> Scale: ...
@@ -86,8 +99,8 @@ class Client:
         input_unit: str = "",
         output_unit: str = "",
         serial_number: str = "",
-        calibrated: telem.CrudeTimestamp | None = None,
-        due: telem.CrudeTimestamp | None = None,
+        calibrated: date | telem.CrudeTimestamp | None = None,
+        due: date | telem.CrudeTimestamp | None = None,
         project: project_.Key | None = None,
         rename_if_taken: bool = False,
     ) -> Scale | list[Scale]:
@@ -102,8 +115,9 @@ class Client:
         :param input_unit: The unit of the readings that the scale takes, such as V.
         :param output_unit: The unit of the values that the scale gives, such as psi.
         :param serial_number: The serial number of the sensor.
-        :param calibrated: When the sensor was last calibrated.
-        :param due: When the next calibration of the sensor is due.
+        :param calibrated: The day of the last calibration, such as
+            ``date(2026, 3, 3)``. A timestamp gives its day in UTC.
+        :param due: The day when the next calibration is due, read the same way.
         :param project: The key of the project that holds the scale. When None, the
             scale is global.
         :param rename_if_taken: Whether a scale whose name is taken gets the first free
@@ -123,8 +137,8 @@ class Client:
                 output_unit=output_unit,
                 curve=curve,
                 serial_number=serial_number,
-                calibrated=None if calibrated is None else telem.Timestamp(calibrated),
-                due=None if due is None else telem.Timestamp(due),
+                calibrated=_utc_day(calibrated),
+                due=_utc_day(due),
                 project=project,
             )
         req = _CreateRequest(scales=normalize(scales), rename_if_taken=rename_if_taken)

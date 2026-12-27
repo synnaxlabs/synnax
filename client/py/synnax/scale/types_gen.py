@@ -53,8 +53,8 @@ class Scale(BaseModel):
         output_unit: Is the unit of the values that the scale gives, such as psi.
         curve: Turns a reading into a value.
         serial_number: Is the serial number of the sensor. Empty when it has none.
-        calibrated: Is when the sensor was last calibrated.
-        due: Is when the next calibration of the sensor is due.
+        calibrated: Is midnight UTC of the day of the last calibration.
+        due: Is midnight UTC of the day when the next calibration is due.
         uses: Are the resources that use the scale and that the caller can read, filled
             only when a retrieve request asks for them.
         project: Is the project that holds the scale. Absent when global.

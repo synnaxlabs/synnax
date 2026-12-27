@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import math
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -56,6 +58,19 @@ class TestCurve:
         assert curve.polynomial((1, 2, 3)).coeffs == [1, 2, 3]
         with pytest.raises(ValidationError):
             curve.polynomial([])
+
+    @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+    def test_not_finite(self, bad: float) -> None:
+        """Should refuse a number that JSON cannot hold in each kind of curve."""
+        for create in (
+            lambda: curve.linear(bad),
+            lambda: curve.map((0, bad), (0, 1)),
+            lambda: curve.map((0, 1), (0, bad)),
+            lambda: curve.table([(0, 0), (1, bad)]),
+            lambda: curve.polynomial([0, bad]),
+        ):
+            with pytest.raises(ValidationError):
+                create()
 
     @pytest.mark.parametrize(
         "c",

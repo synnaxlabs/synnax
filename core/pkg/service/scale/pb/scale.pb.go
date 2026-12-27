@@ -96,9 +96,9 @@ type Scale struct {
 	Curve *pb1.Curve `protobuf:"bytes,5,opt,name=curve,proto3" json:"curve,omitempty"`
 	// serial_number is the serial number of the sensor. Empty when it has none.
 	SerialNumber string `protobuf:"bytes,6,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
-	// calibrated is when the sensor was last calibrated.
+	// calibrated is midnight UTC of the day of the last calibration.
 	Calibrated *int64 `protobuf:"varint,7,opt,name=calibrated,proto3,oneof" json:"calibrated,omitempty"`
-	// due is when the next calibration of the sensor is due.
+	// due is midnight UTC of the day when the next calibration is due.
 	Due *int64 `protobuf:"varint,8,opt,name=due,proto3,oneof" json:"due,omitempty"`
 	// uses are the resources that use the scale and that the caller can read, filled only
 	// when a retrieve request asks for them.

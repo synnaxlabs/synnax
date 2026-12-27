@@ -109,8 +109,18 @@ inline x::json::json TableCurve::to_json() const {
 
 inline PolynomialCurve PolynomialCurve::parse(x::json::Parser parser) {
     PolynomialCurve result;
-    result.coeffs = parser.required_field<std::vector<double>>("coeffs");
+    result.coeffs = parser.required_field<std::vector<Coefficient>>("coeffs");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("coeffs"))
+        x::json::check_items(
+            parser,
+            "coeffs",
+            result.coeffs,
+            [](const auto &item) -> const char * {
+                if (!std::isfinite(item)) return "must be finite";
+                return nullptr;
+            }
+        );
     return result;
 }
 

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,10 @@ import pytest
 import synnax as sy
 from synnax import scale
 from x.testutil import untyped
+
+
+def _midnight_utc(year: int, month: int, day: int) -> sy.Timestamp:
+    return sy.Timestamp(datetime(year, month, day, tzinfo=timezone.utc))
 
 
 def _create(client: sy.Synnax) -> scale.Scale:
@@ -26,7 +31,6 @@ class TestScaleClient:
 
     def test_create_from_kwargs(self, client: sy.Synnax) -> None:
         """Should create a scale with the facts from a calibration sheet."""
-        calibrated = sy.Timestamp.now()
         curve = sy.curve.map((0.5, 4.5), (0, 500))
         created = client.scales.create(
             name=f"PT-104 {uuid4()}",
@@ -34,16 +38,35 @@ class TestScaleClient:
             input_unit="V",
             output_unit="psi",
             curve=curve,
-            calibrated=calibrated,
-            due=calibrated + 365 * sy.TimeSpan.DAY,
+            calibrated=date(2026, 3, 3),
+            due=date(2027, 3, 3),
         )
         stored = client.scales.retrieve(key=created.key)
         assert stored == created
         assert stored.curve == curve
         assert stored.serial_number == "88213"
         assert (stored.input_unit, stored.output_unit) == ("V", "psi")
-        assert stored.calibrated == calibrated
-        assert stored.due == calibrated + 365 * sy.TimeSpan.DAY
+        assert stored.calibrated == _midnight_utc(2026, 3, 3)
+        assert stored.due == _midnight_utc(2027, 3, 3)
+
+    @pytest.mark.parametrize(
+        "day",
+        [
+            date(2027, 3, 3),
+            datetime(2027, 3, 3, 23, 30),
+            datetime(2027, 3, 3, 23, 30, tzinfo=timezone(timedelta(hours=-7))),
+            sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=timezone.utc)),
+        ],
+        ids=["date", "naive datetime", "aware datetime", "timestamp"],
+    )
+    def test_create_keeps_the_day_of_a_date(
+        self, client: sy.Synnax, day: date | sy.Timestamp
+    ) -> None:
+        """Should store midnight UTC of the day that a date names."""
+        created = client.scales.create(
+            name=str(uuid4()), curve=sy.curve.linear(), due=day
+        )
+        assert created.due == _midnight_utc(2027, 3, 3)
 
     def test_create_requires_name_and_curve(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that leaves out the name or the curve."""

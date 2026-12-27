@@ -40,9 +40,9 @@ type Scale struct {
 	Curve curve.Curve `json:"curve" msgpack:"curve"`
 	// SerialNumber is the serial number of the sensor. Empty when it has none.
 	SerialNumber string `json:"serial_number" msgpack:"serial_number"`
-	// Calibrated is when the sensor was last calibrated.
+	// Calibrated is midnight UTC of the day of the last calibration.
 	Calibrated *telem.TimeStamp `json:"calibrated,omitzero" msgpack:"calibrated,omitempty"`
-	// Due is when the next calibration of the sensor is due.
+	// Due is midnight UTC of the day when the next calibration is due.
 	Due *telem.TimeStamp `json:"due,omitzero" msgpack:"due,omitempty"`
 	// Uses are the resources that use the scale and that the caller can read, filled
 	// only when a retrieve request asks for them.

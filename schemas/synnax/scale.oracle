@@ -54,11 +54,11 @@ Scale struct {
         @search
     }
     calibrated    telem.TimeStamp? {
-        @doc value "is when the sensor was last calibrated."
+        @doc value "is midnight UTC of the day of the last calibration."
         @patch
     }
     due           telem.TimeStamp? {
-        @doc value "is when the next calibration of the sensor is due."
+        @doc value "is midnight UTC of the day when the next calibration is due."
         @patch
     }
     uses          resource.ID[]?   {
