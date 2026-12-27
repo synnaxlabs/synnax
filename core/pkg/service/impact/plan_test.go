@@ -35,6 +35,7 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		proj = project.Project{Name: "Impact plan"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -30,6 +30,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		db    *gorp.DB
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 	})
 

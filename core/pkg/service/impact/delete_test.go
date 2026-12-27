@@ -45,6 +45,7 @@ var _ = Describe("Delete", Ordered, func() {
 		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 		proj = project.Project{Name: "Impact"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

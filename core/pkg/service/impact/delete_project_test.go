@@ -53,6 +53,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		db    *gorp.DB
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 	})
 

@@ -55,7 +55,6 @@ func noNames(_ context.Context, _ gorp.Snapshot, ids []resource.ID) ([]string, e
 // node.
 func openLayer(ctx SpecContext) (*service.Layer, *gorp.DB) {
 	GinkgoHelper()
-	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	return MustOpenContext(svclayer.Open(ctx, node)), node.DB
 }

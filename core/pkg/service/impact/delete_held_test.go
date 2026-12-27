@@ -34,6 +34,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		db    *gorp.DB
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		layer, db = openLayer(ctx)
 	})
 
