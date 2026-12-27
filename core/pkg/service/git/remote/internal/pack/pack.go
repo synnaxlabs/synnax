@@ -11,9 +11,11 @@
 package pack
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 	"iter"
+	"math"
 	"os"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -88,7 +90,8 @@ func Open(r io.Reader, limits Limits) (_ *Pack, err error) {
 }
 
 // checkObjects refuses an object over limit. It holds no object in memory, so it goes
-// before the parser, which does.
+// before the parser, which does. A small delta can rebuild a large object, so a delta
+// counts as the object that it rebuilds.
 func (p *Pack) checkObjects(limit telem.Size) error {
 	if _, err := p.file.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -103,22 +106,56 @@ func (p *Pack) checkObjects(limit telem.Size) error {
 		if err != nil {
 			return err
 		}
-		if telem.Size(header.Length) <= limit {
-			continue
+		size, name := telem.Size(header.Length), "one of its objects"
+		if header.Type.IsDelta() {
+			start := make(prefix, 0, 2*binary.MaxVarintLen64)
+			if _, _, err = s.NextObject(&start); err != nil {
+				return err
+			}
+			rebuilt, err := rebuiltSize(start)
+			if err != nil {
+				return err
+			}
+			size = max(size, rebuilt)
+		} else if size > limit {
+			hasher := plumbing.NewHasher(header.Type, header.Length)
+			if _, _, err = s.NextObject(hasher); err != nil {
+				return err
+			}
+			name = "its object " + hasher.Sum().String()
 		}
-		hasher := plumbing.NewHasher(header.Type, header.Length)
-		if _, _, err = s.NextObject(hasher); err != nil {
-			return err
+		if size > limit {
+			return errors.Wrapf(
+				ErrTooLarge,
+				"%s has %s, more than the limit of %s",
+				name,
+				megabytes(size),
+				megabytes(limit),
+			)
 		}
-		return errors.Wrapf(
-			ErrTooLarge,
-			"its object %s has %s, more than the limit of %s",
-			hasher.Sum(),
-			megabytes(telem.Size(header.Length)),
-			megabytes(limit),
-		)
 	}
 	return nil
+}
+
+// prefix keeps the first bytes written to it, up to its capacity.
+type prefix []byte
+
+// Write implements io.Writer.
+func (p *prefix) Write(b []byte) (int, error) {
+	*p = append(*p, b[:min(len(b), cap(*p)-len(*p))]...)
+	return len(b), nil
+}
+
+// rebuiltSize returns the size of the object that a delta rebuilds, from the start of
+// the delta: the size of the object that it builds on, then the size of the new one.
+func rebuiltSize(delta []byte) (telem.Size, error) {
+	if _, n := binary.Uvarint(delta); n > 0 {
+		size, m := binary.Uvarint(delta[n:])
+		if m > 0 && size <= math.MaxInt64 {
+			return telem.Size(size), nil
+		}
+	}
+	return 0, errors.New("a delta does not say the size of its object")
 }
 
 func megabytes(s telem.Size) string {
