@@ -54,11 +54,15 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			))
 	})
 
-	It("Should refuse a file with no expression", func(ctx SpecContext) {
-		Expect(versions.DecodeImExEnvelope(ctx, read(0, `,"data_type":"float32"`))).
-			Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("expression")),
-		))
-	})
+	DescribeTable("Should refuse a file with a missing field",
+		func(ctx SpecContext, fields, missing string) {
+			Expect(versions.DecodeImExEnvelope(ctx, read(0, fields))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(missing)),
+				))
+		},
+		Entry("the expression", `,"data_type":"float32"`, `no "expression" field`),
+		Entry("the data type", `,"expression":"return 1"`, `no "data_type" field`),
+	)
 })

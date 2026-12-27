@@ -24,7 +24,9 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, er
 	if err != nil {
 		return Calculation{}, err
 	}
-	if err := imex.RequireFields(body, "a calculation", "expression"); err != nil {
+	if err := imex.RequireFields(
+		body, "a calculation", "data_type", "expression",
+	); err != nil {
 		return Calculation{}, err
 	}
 	c, err := autoDecodeEnvelope(ctx, env)

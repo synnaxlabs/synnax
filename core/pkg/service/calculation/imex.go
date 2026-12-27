@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -102,7 +101,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	if err != nil {
 		return nil, err
 	}
-	dataType, err := decodeDataType(env)
+	f, err := env.Decode[struct {
+		DataType telem.DataType `json:"data_type"`
+	}]()
 	if err != nil {
 		return nil, err
 	}
@@ -120,38 +121,29 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		c := c
 		c.Output = output.Key()
-		if err = s.importWriter(tx, opts).put(ctx, opts.Record, &c); err != nil {
+		w := s.importWriter(tx, opts)
+		if opts.Record != nil {
+			err = w.update(ctx, *opts.Record, &c)
+		} else {
+			err = withoutOutput(w.Create(ctx, &c))
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		output, err = s.output(ctx, tx, c)
 		if err != nil {
 			return resource.ID{}, err
 		}
-		if output.DataType != dataType {
+		if output.DataType != f.DataType {
 			return resource.ID{}, validate.PathedError(errors.Wrapf(
 				validate.ErrValidation,
 				"the expression gives %s, but the file says %s",
 				output.DataType,
-				dataType,
+				f.DataType,
 			), "data_type")
 		}
 		return ResourceID(c.Key), nil
 	}, nil
-}
-
-// decodeDataType returns the data type that the file env gives the output.
-func decodeDataType(env imex.Envelope) (telem.DataType, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
-	if err != nil {
-		return "", err
-	}
-	if err = imex.RequireFields(body, "a calculation", "data_type"); err != nil {
-		return "", err
-	}
-	f, err := env.Decode[struct {
-		DataType telem.DataType `json:"data_type"`
-	}]()
-	return f.DataType, err
 }
 
 // outputAt returns the channel with name at the place of opts.
@@ -196,14 +188,14 @@ func (s *Service) importWriter(tx gorp.Tx, opts imex.ImportOptions) Writer {
 	return s.NewWriter(tx).WithAllowed(allowed)
 }
 
-// put creates c, or gives the stored calculation record the content of c, and sets the
-// key of c.
-func (w Writer) put(ctx context.Context, record *resource.ID, c *Calculation) error {
-	if record == nil {
-		return withoutOutput(w.Create(ctx, c))
-	}
-	var err error
-	if c.Key, err = resource.ParseUUIDKey(*record); err != nil {
+// update gives c the key of the stored calculation id and writes what differs in c to
+// it.
+func (w Writer) update(
+	ctx context.Context,
+	id resource.ID,
+	c *Calculation,
+) (err error) {
+	if c.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	var prev Calculation
@@ -214,15 +206,16 @@ func (w Writer) put(ctx context.Context, record *resource.ID, c *Calculation) er
 		return err
 	}
 	if prev.Output != c.Output {
-		return errors.Wrap(
+		return validate.PathedError(errors.Wrap(
 			validate.ErrValidation, "a calculation cannot move to another channel",
-		)
+		), "name")
 	}
 	acts := changes(prev, *c)
 	// Without a set, the save drops a primary that does not fit the new expression.
 	if c.Primary != nil && samePrimary(c.Primary, prev.Primary) {
 		acts = append(acts, primaryAction(c.Primary))
 	}
+	// Also with no action, Apply gives the output the data type of the expression.
 	_, err = w.Apply(ctx, c.Key, acts...)
 	return err
 }

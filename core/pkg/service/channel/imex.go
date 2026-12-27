@@ -104,7 +104,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		c.Group, c.Project = opts.Group, owner
 		w := s.NewWriter(tx)
 		if opts.Record != nil {
-			c.RawKey, err = w.replace(ctx, *opts.Record, c)
+			c.RawKey, err = w.update(ctx, *opts.Record, c)
 		} else {
 			err = w.Create(ctx, &c)
 		}
@@ -115,9 +115,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// replace writes the name, the place, the description, and the data type of next to the
+// update writes the name, the place, the description, and the data type of next to the
 // stored channel id, and returns its key. It sends only what differs.
-func (w Writer) replace(
+func (w Writer) update(
 	ctx context.Context,
 	id resource.ID,
 	next Channel,
@@ -140,7 +140,7 @@ func (w Writer) replace(
 				"channel cannot start to store them",
 		), "virtual")
 	}
-	if acts := edits(prev, next); len(acts) > 0 {
+	if acts := changes(prev, next); len(acts) > 0 {
 		if _, err := w.Apply(ctx, key, acts...); err != nil {
 			return 0, err
 		}
@@ -151,9 +151,9 @@ func (w Writer) replace(
 	return key, w.ChangeDataType(ctx, key, next.DataType)
 }
 
-// edits returns the actions that give prev the name, the place, and the description of
-// next.
-func edits(prev, next Channel) []Action {
+// changes returns the actions that give prev the name, the place, and the description
+// of next.
+func changes(prev, next Channel) []Action {
 	var acts []Action
 	if normalizeName(next.Name) != prev.Name {
 		acts = append(acts, NewRenameAction(RenamePayload{Name: next.Name}))

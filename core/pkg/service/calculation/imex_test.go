@@ -393,13 +393,33 @@ var _ = Describe("ImEx", func() {
 			}`))).Error().To(refused("data_type"))
 		})
 
+		It("Should refuse a data type that only the output channel has", func(
+			ctx SpecContext,
+		) {
+			out := retrieve(ctx, id).Output
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).
+					ChangeDataType(ctx, out, telem.Float64T)
+			})).To(Succeed())
+			Expect(update(ctx, read(`{
+				"version": 0,
+				"type": "calculation",
+				"name": "double",
+				"data_type": "float64",
+				"expression": "return supply * 2"
+			}`))).Error().To(refused("data_type"))
+		})
+
 		It("Should refuse to move the calculation to another channel", func(
 			ctx SpecContext,
 		) {
 			output(ctx, channel.Channel{Name: "double", Project: &other.Key})
 			Expect(importOne(ctx, read(double), imex.ImportOptions{
 				Record: &id, Parent: other.ResourceID(),
-			})).Error().To(MatchError(ContainSubstring("another channel")))
+			})).Error().To(SatisfyAll(
+				refused("name"),
+				MatchError(ContainSubstring("another channel")),
+			))
 		})
 
 		It("Should fail for a calculation that does not exist", func(
