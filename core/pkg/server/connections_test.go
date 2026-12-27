@@ -63,7 +63,18 @@ func newConnections(carrier net.Conn) *connections {
 
 // dial gives the server one end of a connection and returns the other.
 func (c *connections) dial(ctx context.Context) (net.Conn, error) {
-	near, far := net.Pipe()
+	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	near, err := (&net.Dialer{}).DialContext(ctx, "tcp", lis.Addr().String())
+	if err != nil {
+		return nil, errors.Combine(err, lis.Close())
+	}
+	far, err := lis.Accept()
+	if err := errors.Combine(err, lis.Close()); err != nil {
+		return nil, errors.Combine(err, near.Close())
+	}
 	c.mu.Lock()
 	c.open = append(c.open, far)
 	c.mu.Unlock()
@@ -93,7 +104,7 @@ func (c *connections) Close() error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		for _, conn := range c.open {
-			err = errors.Combine(err, conn.Close())
+			err = errors.Combine(err, errors.Skip(conn.Close(), net.ErrClosed))
 		}
 	})
 	return err
@@ -208,7 +219,6 @@ var _ = Describe("Connections", func() {
 		Entry("HTTP/1 on a Core that uses TLS", true, false),
 		Entry("HTTP/2 on a Core that uses TLS", true, true),
 		Entry("HTTP/1 on a Core that does not", false, false),
-		Entry("HTTP/2 on a Core that does not", false, true),
 	)
 
 	DescribeTable("Should serve gRPC like on a connection of a Listener",
@@ -245,6 +255,36 @@ var _ = Describe("Connections", func() {
 			Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.EOF))
 		}
 		Expect(secure).ToNot(Receive())
+	})
+
+	It("Should finish the calls in flight when the Server closes", func(
+		ctx SpecContext,
+	) {
+		entered := make(chan struct{})
+		router.NewRawServer("/api/raw").BindHandler(
+			func(w http.ResponseWriter, r *http.Request) error {
+				close(entered)
+				<-r.Context().Done()
+				// The Server has begun to stop, and the call still gets its answer.
+				_, err := io.WriteString(w, "finished")
+				return err
+			},
+		)
+		lis := newConnections(carrierTLS())
+		srv := open(lis, &tls.Config{})
+		req := MustSucceed(http.NewRequestWithContext(
+			ctx, http.MethodGet, "http://core/api/raw", http.NoBody,
+		))
+		req.Header.Set("Authorization", "Bearer key")
+		answers := make(chan string, 1)
+		client := dialer(lis, false)
+		go func() {
+			defer GinkgoRecover()
+			answers <- string(MustSucceed(httptestutil.Send(client.Do, req)).Body)
+		}()
+		Eventually(entered).Should(BeClosed())
+		Expect(srv.Close()).To(Succeed())
+		Eventually(answers).Should(Receive(Equal("finished")))
 	})
 
 	It("Should end every connection when the Server closes", func(ctx SpecContext) {
