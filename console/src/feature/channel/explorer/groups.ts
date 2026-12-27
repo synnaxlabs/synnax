@@ -57,7 +57,7 @@ export type EntryKey = Entry["key"];
 const createCopyKey = (key: channel.Key, group: string): string => `${key}/${group}`;
 
 /** @returns the key of the channel of a line, or null for the key of a heading. */
-export const channelKeyOf = (key: EntryKey): channel.Key | null => {
+const channelKeyOf = (key: EntryKey): channel.Key | null => {
   // The key of a line starts with the key of its channel, and that of a heading with a
   // letter.
   const parsed = Number.parseInt(String(key), 10);

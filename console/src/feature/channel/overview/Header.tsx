@@ -179,20 +179,11 @@ const VIEWS: Record<Open.View, { label: string; icon: Icon.ReactElement }> = {
   video: { label: "Video", icon: <Icon.Video /> },
 };
 
-interface RootProps {
-  ch: channel.Channel;
-}
-
-/** Where a channel in no folder sits: its project, or Global. */
-const Root = ({ ch: { project } }: RootProps): ReactElement => {
+/** @returns where a channel in no folder sits: the name of its project, or Global. */
+const useRootName = ({ project }: channel.Channel): string => {
   const { data } = Project.useResult(project == null ? null : { key: project });
-  const name = project == null ? "Global" : (data?.name ?? "No folder");
-  return (
-    <>
-      {data == null ? <Icon.Group /> : <Icon.Project />}
-      {name}
-    </>
-  );
+  if (project == null) return "Global";
+  return data?.name ?? "No folder";
 };
 
 /** The folder of the channel, on the line where the page of a range has its parents. */
@@ -200,6 +191,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const folder = PChannel.useFolder(ch);
+  const root = useRootName(ch);
   if (!canEdit)
     return (
       <Text.Text
@@ -208,14 +200,8 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
         overflow="fade"
         className={CSS.BE("channel-overview", "folder")}
       >
-        {folder == null ? (
-          <Root ch={ch} />
-        ) : (
-          <>
-            <Icon.Group />
-            {folder}
-          </>
-        )}
+        <Icon.Group />
+        {folder ?? root}
       </Text.Text>
     );
   return (
@@ -228,7 +214,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
           }, `Failed to change the folder of ${ch.name}`)
         }
         triggerProps={FOLDER_TRIGGER_PROPS}
-        noneLabel={<Root ch={ch} />}
+        noneLabel={root}
       />
     </div>
   );

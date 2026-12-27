@@ -13,7 +13,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
 
@@ -29,7 +29,7 @@ export interface FolderSelectProps {
   onChange: (next: group.Key | undefined) => void;
   triggerProps?: Group.SelectSingleProps["triggerProps"];
   /** What the trigger shows for no folder. Defaults to "No folder". */
-  noneLabel?: ReactNode;
+  noneLabel?: string;
 }
 
 /** Selects the folder of the channel. A folder that it creates sits at the top. */

@@ -320,13 +320,17 @@ describe("channel explorer", () => {
     });
 
     it("should keep the heading of a group in view while its lines scroll past", async () => {
-      const [first, second] = [
-        await createChannelGroup(client),
-        await createChannelGroup(client),
-      ];
       const tok = uniqueToken();
+      const above = await client.groups.create({
+        name: `above_${tok}`,
+        scope: "channel",
+      });
+      const below = await client.groups.create({
+        name: `below_${tok}`,
+        scope: "channel",
+      });
       const created = await client.channels.create(
-        [first, second].flatMap(({ key }) =>
+        [above, below].flatMap(({ key }) =>
           Array.from({ length: 60 }, (_, i) => ({
             name: `${tok}_${String(i).padStart(2, "0")}_${key.slice(0, 4)}`,
             dataType: DataType.FLOAT32,
@@ -339,17 +343,16 @@ describe("channel explorer", () => {
         async () => await client.channels.delete(created.map(({ key }) => key)),
       );
       await renderExplorer(
-        await createView("folder", { within: [first.key, second.key] }),
+        await createView("folder", { within: [above.key, below.key] }),
       );
-      const [above, below] = [first.name, second.name].sort();
-      await findHeading(above, 60);
+      await findHeading(above.name, 60);
       const list = screen.getByRole("list", { name: "Channels" });
       // Only the lines near the screen are drawn.
       expect(listed().length).toBeLessThan(60);
       const { top } = list.getBoundingClientRect();
       // The heading leaves the list and is drawn again as it sticks, so each try reads
       // the one on screen.
-      const topOf = (name: string): number => {
+      const topOf = ({ name }: group.Group): number => {
         const heading = queryHeading(name, 60);
         assertDefined(heading);
         return heading.getBoundingClientRect().top - top;
