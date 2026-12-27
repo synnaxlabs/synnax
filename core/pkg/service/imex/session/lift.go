@@ -445,8 +445,7 @@ func (p *linkPaths) readPage(dec *jsontext.Decoder, page *schematic.Page) error 
 }
 
 // writePage writes noRecord for a page that the file does not hold. An empty key is
-// that
-// of a reference to no page, which a file can hold.
+// that of a reference to no page, which a file can hold.
 func (p *linkPaths) writePage(enc *jsontext.Encoder, page schematic.Page) error {
 	id := resource.ID{Type: resource.Type(page.Type), Key: page.Key}
 	if v, ok := p.ids[id]; ok {
