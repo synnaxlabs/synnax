@@ -14,7 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
-	stdpem "encoding/pem"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"strings"
@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/pem"
+	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -486,8 +486,8 @@ var _ = Describe("Run", func() {
 			return newRemote(s.Repository(), remote.GithubAppAuth{
 				TLS:      e.trust(ctx, s),
 				ClientID: "Iv23fridge",
-				PrivateKey: e.secret(ctx, string(stdpem.EncodeToMemory(
-					MustSucceed(pem.FromPrivateKey(key)),
+				PrivateKey: e.secret(ctx, string(pem.EncodeToMemory(
+					MustSucceed(xpem.FromPrivateKey(key)),
 				))),
 			})
 		}
