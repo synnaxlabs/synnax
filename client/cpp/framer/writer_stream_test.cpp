@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <future>
@@ -80,6 +81,14 @@ class WatchedStream final : public WriterStream {
 public:
     size_t finishes = 0;
     std::thread::id finished_on;
+    /// @brief makes the stream ask for an echo, and then end, once the writer closes
+    /// its sending end.
+    bool ask_on_close = false;
+    std::atomic<bool> send_closed = false;
+    bool asked = false;
+    mutable std::atomic<size_t> sends_after_close = 0;
+    /// @brief true once wait() reads the stream.
+    std::atomic<bool> reading = false;
 
     void end(const x::errors::Error &err) {
         {
@@ -112,17 +121,26 @@ public:
 
     bool read(grpc::framer::WriterResponse &res) override {
         std::unique_lock lock(this->mu);
+        this->reading = true;
         this->cv.wait(lock, [this] { return this->ended || this->response_err; });
+        if (this->ask_on_close && !std::exchange(this->asked, true)) {
+            res.set_echo_requested(true);
+            return true;
+        }
         if (this->ended) return false;
         res.mutable_error()->set_type(this->response_err.type());
         return true;
     }
 
     x::errors::Error send(grpc::framer::WriterRequest &) const override {
+        if (this->send_closed) this->sends_after_close++;
         return x::errors::NIL;
     }
 
-    void close_send() override {}
+    void close_send() override {
+        this->send_closed = true;
+        if (this->ask_on_close) this->end(freighter::ERR_EOF);
+    }
 
     void cancel() override { this->end(freighter::STREAM_CLOSED); }
 };
@@ -318,6 +336,21 @@ TEST(WriterStream, AnswersEchoRequests) {
         EXPECT_LE(echo.sent(), (after + slack).nanoseconds());
     }
     ASSERT_NIL(writer.close());
+}
+
+/// @brief it should not answer an echo request that wait() reads after close closed the
+/// sending end, since a stream takes no send after that.
+TEST(WriterStream, WaitSendsNoEchoAfterClose) {
+    auto stream = std::make_unique<WatchedStream>();
+    auto *watched = stream.get();
+    watched->ask_on_close = true;
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    std::thread waiter([&writer] { writer.wait(); });
+    ASSERT_EVENTUALLY_TRUE(watched->reading.load());
+    ASSERT_NIL(writer.close());
+    waiter.join();
+    EXPECT_EQ(watched->sends_after_close, 0);
 }
 
 /// @brief it should close with no error when an echo request is still unread.

@@ -774,8 +774,12 @@ private:
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;
 
-    /// @brief guards the sends on stream, since wait() sends the echoes.
+    /// @brief guards the sends on stream and send_closed, since wait() sends the
+    /// echoes.
     std::unique_ptr<std::mutex> send_mu = std::make_unique<std::mutex>();
+
+    /// @brief true once close() closed the sending end. A send after that is not safe.
+    bool send_closed = false;
 
     /// @brief sends an echo if res asks for one.
     /// @returns whether res asks for one, and so answers no command.

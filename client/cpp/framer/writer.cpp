@@ -269,6 +269,7 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
     this->close_err = err;
     {
         std::lock_guard lock(*this->send_mu);
+        this->send_closed = true;
         stream->close_send();
     }
     if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
@@ -293,6 +294,7 @@ bool Writer::echo(const grpc::framer::WriterResponse &res) const {
     grpc::framer::WriterRequest req;
     req.set_echo(true);
     std::lock_guard lock(*this->send_mu);
+    if (this->send_closed) return true;
     req.set_sent(x::telem::uptime().nanoseconds());
     // A send fails only once the stream has ended, and the next read gives the cause.
     std::ignore = this->stream->send(req);
