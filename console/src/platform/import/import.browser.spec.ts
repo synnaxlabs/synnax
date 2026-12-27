@@ -32,6 +32,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { fakePickedFile, interceptFilePicker, type TestStore } from "@/testutil";
 
@@ -163,7 +164,7 @@ const pickFilesWithStore = async (
   const picker = interceptFilePicker();
   const { store } = await renderModalOpener(Import.use, [proj.key], {
     client,
-    preloadedState: { project: { version: 0, selected: proj.key } },
+    preloadedState: { project: createActiveState(proj) },
   });
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
   picker.selectFiles(files.map(({ name, text }) => fakePickedFile(name, text)));

@@ -102,6 +102,7 @@ export type Where = {
   calculated?: boolean;
   used?: filter.Bool;
   projects?: project.Key[];
+  global?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -146,6 +147,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     used: filter.boolZ.optional(),
     /** projects matches the channels in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
+    /**
+     * global matches the channels in no project, or the channels in a project when
+     * false.
+     */
+    global: z.boolean().optional(),
   },
   () => whereZ,
 );

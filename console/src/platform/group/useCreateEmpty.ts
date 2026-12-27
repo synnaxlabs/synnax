@@ -15,7 +15,7 @@ import { type Flux, Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 
 import { placement } from "@/platform/group/placement";
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 
 export interface UseCreateEmptyProps {
   /** The node to create the group under. */
@@ -44,6 +44,7 @@ export const useCreateEmpty = ({
 }: UseCreateEmptyProps): (() => void) => {
   const handleError = Status.useErrorHandler();
   const { updateAsync } = Group.useCreate({ beforeUpdate });
+  const tier = Tree.useTier();
   return () => {
     const id = group.resourceID(uuid.create());
     const key = resource.idToString(id);
@@ -51,7 +52,7 @@ export const useCreateEmpty = ({
     if (!resource.idsEqual(parent, root)) expand(parentKey);
     const done = addDraft({ resource: { key, id, name: "" }, parent: parentKey });
     handleError(async () => {
-      await updateAsync({ key: id.key, name: "", ...placement(parent, root) });
+      await updateAsync({ key: id.key, name: "", ...placement(parent, root, tier) });
       done();
     }, "Failed to create group");
   };

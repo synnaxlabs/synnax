@@ -759,7 +759,9 @@ type Where struct {
 	// channels with no such link when false. Records the caller cannot retrieve count.
 	Used *pb.Bool `protobuf:"bytes,15,opt,name=used,proto3,oneof" json:"used,omitempty"`
 	// projects matches the channels in any of the given projects.
-	Projects      *ProjectKeyList `protobuf:"bytes,16,opt,name=projects,proto3" json:"projects,omitempty"`
+	Projects *ProjectKeyList `protobuf:"bytes,16,opt,name=projects,proto3" json:"projects,omitempty"`
+	// global matches the channels in no project, or the channels in a project when false.
+	Global        *bool `protobuf:"varint,17,opt,name=global,proto3,oneof" json:"global,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -906,6 +908,13 @@ func (x *Where) GetProjects() *ProjectKeyList {
 	return nil
 }
 
+func (x *Where) GetGlobal() bool {
+	if x != nil && x.Global != nil {
+		return *x.Global
+	}
+	return false
+}
+
 var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
@@ -957,7 +966,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\fGroupKeyList\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\tR\x06values\"(\n" +
 	"\x0eProjectKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xb2\a\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xda\a\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -978,7 +987,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"calculated\x88\x01\x01\x12*\n" +
 	"\x04used\x18\x0f \x01(\v2\x11.x.filter.pb.BoolH\n" +
 	"R\x04used\x88\x01\x01\x12>\n" +
-	"\bprojects\x18\x10 \x01(\v2\".service.channel.pb.ProjectKeyListR\bprojectsB\x06\n" +
+	"\bprojects\x18\x10 \x01(\v2\".service.channel.pb.ProjectKeyListR\bprojects\x12\x1b\n" +
+	"\x06global\x18\x11 \x01(\bH\vR\x06global\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -993,7 +1003,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
 	"\b_groupedB\r\n" +
 	"\v_calculatedB\a\n" +
-	"\x05_usedB\xc5\x01\n" +
+	"\x05_usedB\t\n" +
+	"\a_globalB\xc5\x01\n" +
 	"\x16com.service.channel.pbB\fChannelProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/channel/pb\xa2\x02\x03SCP\xaa\x02\x12Service.Channel.Pb\xca\x02\x12Service\\Channel\\Pb\xe2\x02\x1eService\\Channel\\Pb\\GPBMetadata\xea\x02\x14Service::Channel::Pbb\x06proto3"
 
 var (

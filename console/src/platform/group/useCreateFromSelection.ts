@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Group } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
 
-import { placement } from "@/platform/group/placement";
+import { parentFor, placement, retrieveTier } from "@/platform/group/placement";
 import { Impact } from "@/platform/impact";
 import type { Tree } from "@/platform/tree";
 
@@ -43,10 +43,16 @@ const base = Flux.createUpdate<CreateParams>({
     if (parentID == null)
       throw new Error("Cannot group items that sit under more than one parent");
     const id = group.resourceID(key);
+    // Search results show the records of two tiers in one tree, so the tier comes from
+    // the record.
+    const tier =
+      rootID.type === "channel" && parentFor(parentID) == null
+        ? await retrieveTier(client, top[0])
+        : undefined;
     const create = client.groups.createRequest({
       key,
       name,
-      ...placement(parentID, rootID),
+      ...placement(parentID, rootID, tier),
     });
     if (rootID.type !== "channel") {
       await client.batch.send([create, ...client.groups.moveRequests(top, id)]);

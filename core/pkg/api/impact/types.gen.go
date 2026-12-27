@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	serviceimpact "github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -47,6 +48,11 @@ const (
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
+	// MoveToTierChangeType moves channels and channel folders to the top of a project
+	// or of the Global tier, in one write, and heals each tombstone at a new path. A
+	// move that leaves a link from one project to another, or from a global record to a
+	// record of a project, fails.
+	MoveToTierChangeType ChangeType = "move_to_tier"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -139,6 +145,21 @@ type MoveGroupsChange struct {
 
 func (MoveGroupsChange) isChangeVariant() {}
 
+// MoveToTierChange moves channels and channel folders to the top of a project or of the
+// Global tier, in one write, and heals each tombstone at a new path. A move that leaves
+// a link from one project to another, or from a global record to a record of a project,
+// fails.
+type MoveToTierChange struct {
+	// Channels are the channels to move.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// Groups are the channel folders to move, each with every channel and folder in it.
+	Groups []group.Key `json:"groups" msgpack:"groups"`
+	// Project is the project to move them to. Absent moves them to the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+}
+
+func (MoveToTierChange) isChangeVariant() {}
+
 // Change is a change that a plan covers. The import of a file has upload routes of its
 // own, which carry the file as the body (ImportPlanParams).
 type Change struct {
@@ -185,6 +206,11 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveGroupsChange
 		}{Type: MoveGroupsChangeType, MoveGroupsChange: v})
+	case MoveToTierChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			MoveToTierChange
+		}{Type: MoveToTierChangeType, MoveToTierChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -273,6 +299,15 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsChange
+	case MoveToTierChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			MoveToTierChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveToTierChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -300,6 +335,8 @@ func (u Change) Type() ChangeType {
 		return RenameGroupChangeType
 	case MoveGroupsChange:
 		return MoveGroupsChangeType
+	case MoveToTierChange:
+		return MoveToTierChangeType
 	}
 	return ""
 }
@@ -334,6 +371,8 @@ const (
 	RenameGroupResponseType ResponseType = "rename_group"
 	// MoveGroupsResponseType answers a move of channel folders.
 	MoveGroupsResponseType ResponseType = "move_groups"
+	// MoveToTierResponseType answers a move to a project or to the Global tier.
+	MoveToTierResponseType ResponseType = "move_to_tier"
 	// ImportResponseType answers an import of a file.
 	ImportResponseType ResponseType = "import"
 )
@@ -455,6 +494,22 @@ func (m MoveGroupsResponse) Validate() error {
 	return v.Error()
 }
 
+// MoveToTierResponse answers a move to a project or to the Global tier.
+type MoveToTierResponse struct {
+	// Plan is the plan of the move.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (MoveToTierResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MoveToTierResponse) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
 // ImportResponse answers an import of a file.
 type ImportResponse struct {
 	// Plan is the plan of the import.
@@ -516,6 +571,11 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveGroupsResponse
 		}{Type: MoveGroupsResponseType, MoveGroupsResponse: v})
+	case MoveToTierResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			MoveToTierResponse
+		}{Type: MoveToTierResponseType, MoveToTierResponse: v})
 	case ImportResponse:
 		return json.MarshalEncode(enc, struct {
 			Type ResponseType `json:"type"`
@@ -609,6 +669,15 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsResponse
+	case MoveToTierResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			MoveToTierResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveToTierResponse
 	case ImportResponseType:
 		var v struct {
 			Type ResponseType `json:"type"`
@@ -645,6 +714,8 @@ func (u Response) Type() ResponseType {
 		return RenameGroupResponseType
 	case MoveGroupsResponse:
 		return MoveGroupsResponseType
+	case MoveToTierResponse:
+		return MoveToTierResponseType
 	case ImportResponse:
 		return ImportResponseType
 	}
@@ -670,6 +741,8 @@ func (u Response) Validate() error {
 	case RenameGroupResponse:
 		v.Exec(variant.Validate)
 	case MoveGroupsResponse:
+		v.Exec(variant.Validate)
+	case MoveToTierResponse:
 		v.Exec(variant.Validate)
 	case ImportResponse:
 		v.Exec(variant.Validate)

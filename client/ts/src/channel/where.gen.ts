@@ -39,6 +39,7 @@ export type Lines = filter.Lines<
   | "calculated"
   | "used"
   | "projects"
+  | "global"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -106,6 +107,10 @@ const inputsShape = {
   used: filter.boolInputZ.exactOptional(),
   /** projects matches the channels in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
+  /**
+   * global matches the channels in no project, or the channels in a project when false.
+   */
+  global: z.boolean().exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -155,6 +160,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "calculated",
         "used",
         "projects",
+        "global",
       ]),
     );
 

@@ -44,6 +44,12 @@ type ungrouping struct {
 	text     texting
 }
 
+// next returns the channel c after the ungroup.
+func (u ungrouping) next(c channel.Channel) channel.Channel {
+	c.Group = u.channels[c.Key()]
+	return c
+}
+
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
@@ -160,7 +166,7 @@ func (s *Service) planUngroup(
 		u.channels[c.Key()] = u.moves[*c.Group]
 	}
 	if u.heals, err = s.planHeals(
-		ctx, snap, u.channels, nil, nil, allowed,
+		ctx, snap, slices.Collect(maps.Keys(u.channels)), u.next, nil, allowed,
 	); err != nil {
 		return ungrouping{}, err
 	}
@@ -192,7 +198,9 @@ func (s *Service) checkUngroup(
 	u ungrouping,
 	allowed func(resource.ID) (bool, error),
 ) error {
-	channels, err := s.cfg.Channel.Arrivals(ctx, snap, u.channels)
+	channels, err := s.cfg.Channel.Arrivals(
+		ctx, snap, slices.Sorted(maps.Keys(u.channels)), u.next,
+	)
 	if err != nil {
 		return err
 	}

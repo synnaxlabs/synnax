@@ -12,6 +12,7 @@ import type { record } from "@synnaxlabs/x";
 import type { channel } from "@/channel";
 import { group } from "@/group";
 import type { Change, Entry, Plan } from "@/impact/types.gen";
+import { project } from "@/project";
 import type { query } from "@/query";
 import { resource } from "@/resource";
 import type { task } from "@/task";
@@ -150,6 +151,22 @@ const createChangeWrite = async (
           ...g,
           parent,
         }));
+    }
+    case "move_to_tier": {
+      const parent =
+        change.project == null ? undefined : project.resourceID(change.project);
+      return (since) => {
+        writeEach(
+          channels.store,
+          since.channels,
+          channels.store.get(change.channels),
+          (ch) => patchChannel(ch, { group: undefined, project: change.project }),
+        );
+        writeEach(groups.store, since.groups, groups.store.get(change.groups), (g) => ({
+          ...g,
+          parent,
+        }));
+      };
     }
   }
 };

@@ -139,4 +139,6 @@ message Where {
   optional .x.filter.pb.Bool used = 15;
   // projects matches the channels in any of the given projects.
   ProjectKeyList projects = 16;
+  // global matches the channels in no project, or the channels in a project when false.
+  optional bool global = 17;
 }

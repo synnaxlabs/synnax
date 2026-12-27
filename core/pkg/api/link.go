@@ -26,6 +26,41 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// errCrossedLink refuses a write that leaves a link from one project to another, or
+// from
+// a global record to a record of a project.
+var errCrossedLink = errors.Wrap(
+	validate.ErrValidation,
+	"a record can use only global records and records of its own project",
+)
+
+const crossedLinkType = "sy.validation.crossed_link"
+
+// linkErrorProvider encodes and decodes errCrossedLink as type
+// sy.validation.crossed_link. It must come before the validation provider, which would
+// encode it as a plain validation error.
+func linkErrorProvider() errors.Provider {
+	return errors.Provider{
+		Encode: func(_ *errors.Codec, err error) (errors.Payload, bool) {
+			// The validation provider keeps the path of an error under one.
+			if _, ok := errors.AsType[validate.PathError](err); ok ||
+				!errors.CheapIs(err, errCrossedLink) {
+				return errors.Payload{}, false
+			}
+			return errors.Payload{
+				Type: crossedLinkType,
+				Data: errors.MessageWithout(err, errCrossedLink),
+			}, true
+		},
+		Decode: func(_ *errors.Codec, p errors.Payload) (error, bool) {
+			if p.Type != crossedLinkType {
+				return nil, false
+			}
+			return errors.Wrap(errCrossedLink, p.Data), true
+		},
+	}
+}
+
 // linkMiddleware rewrites the error of a write that a link refuses, so it names the
 // records involved instead of their tables and keys: a delete that a restrict reference
 // refuses, and a link between two projects. It never names a holder that the caller
@@ -139,7 +174,7 @@ func (d linkDescriber) describeOwner(
 		links[i] = name + " " + place + ", so it cannot use " +
 			names.of(recordID(l.Target)) + " of " + names.of(recordID(l.TargetOwner))
 	}
-	return errors.Wrap(validate.ErrValidation, strings.Join(links, "; "))
+	return errors.Wrap(errCrossedLink, strings.Join(links, "; "))
 }
 
 // recordID returns the ID of the record that target names.

@@ -91,6 +91,7 @@ const (
 	renameChange      = "rename_channel"
 	renameGroupChange = "rename_group"
 	moveGroupsChange  = "move_groups"
+	moveToTierChange  = "move_to_tier"
 )
 
 // OpenService opens a Service with the provided configurations. It indexes the text of

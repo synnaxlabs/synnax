@@ -9,7 +9,14 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, impact, query, status, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  impact,
+  project,
+  query,
+  status,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -76,7 +83,12 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => Number(key))}
       onRename={(record) => rename(toResource(record))}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
+      editMenuItems={
+        <>
+          <Group.CreateFromSelectionItem {...props} />
+          <Impact.MoveToTierItem ids={props.selection.top} />
+        </>
+      }
     />
   );
 };
@@ -177,6 +189,34 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
     toResource,
   ),
 ];
+
+/**
+ * Lists the top level of the channels of a tier: its groups and its channels in no
+ * group.
+ */
+export const createListTier =
+  (tier: Tree.Tier) =>
+  (client: Synnax): Tree.Source[] => [
+    Tree.createSource(
+      client.groups,
+      tier == null
+        ? { scope: "channel", nested: false }
+        : { scope: "channel", parents: [project.resourceID(tier)] },
+      Tree.toResource("group"),
+    ),
+    Tree.createSource(
+      client.channels,
+      {
+        where: {
+          grouped: false,
+          ...(tier == null
+            ? { global: true, builtin: { eq: false } }
+            : { projects: [tier] }),
+        },
+      },
+      toResource,
+    ),
+  ];
 
 const TreeItem = Tree.createItem({
   linkable: true,

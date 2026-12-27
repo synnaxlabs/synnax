@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -96,6 +97,25 @@ var _ = Describe("Channels in projects", func() {
 		in3 = create(ctx, pt, folder(ctx, pressure, new(stand3.ResourceID())))
 		in4 = create(ctx, pt, folder(ctx, pressure, new(stand4.ResourceID())))
 		atFacility = create(ctx, pt, folder(ctx, facility, nil))
+	})
+
+	Describe("MatchGlobal", func() {
+		It("Should match the channels in no project, or in one", func(
+			ctx SpecContext,
+		) {
+			match := func(global bool) channel.Keys {
+				GinkgoHelper()
+				var channels []channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchNames(pt)).
+					Where(channel.MatchGlobal(global)).
+					Entries(&channels).
+					Exec(ctx, db)).To(Succeed())
+				return channel.KeysFromChannels(channels)
+			}
+			Expect(match(true)).To(ConsistOf(atFacility.Key()))
+			Expect(match(false)).To(ConsistOf(in3.Key(), in4.Key()))
+		})
 	})
 
 	Describe("KeysByPaths", func() {
@@ -356,6 +376,65 @@ var _ = Describe("Channels in projects", func() {
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
 		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Name}))
+	})
+
+	Describe("MoveToTop", func() {
+		moveToTop := func(
+			ctx SpecContext,
+			p *project.Key,
+			keys ...channel.Key,
+		) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).MoveToTop(ctx, p, keys...)
+			})
+		}
+		stored := func(ctx SpecContext, k channel.Key) channel.Channel {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			return ch
+		}
+
+		It("Should move channels out of their folders to Global and to a project", func(
+			ctx SpecContext,
+		) {
+			inner := create(
+				ctx,
+				UniqueChannelName(),
+				folder(ctx, UniqueChannelName(), new(stand3.ResourceID())),
+			)
+			top := createTop(ctx, UniqueChannelName(), stand3)
+			for _, p := range []*project.Key{nil, &stand4.Key, &stand3.Key} {
+				Expect(moveToTop(ctx, p, inner.Key(), top.Key())).To(Succeed())
+				for _, k := range []channel.Key{inner.Key(), top.Key()} {
+					Expect(stored(ctx, k).Group).To(BeNil())
+					Expect(stored(ctx, k).Project).To(Equal(p))
+				}
+			}
+		})
+
+		It("Should refuse a name that another channel at the top holds", func(
+			ctx SpecContext,
+		) {
+			held := createTop(ctx, UniqueChannelName(), stand4)
+			ch := createTop(ctx, held.Name, stand3)
+			Expect(moveToTop(ctx, &stand4.Key, ch.Key())).To(MatchError(
+				"0.name: a channel named " + held.Name + " already exists",
+			))
+			Expect(moveToTop(ctx, nil, ch.Key())).To(MatchError(
+				"0.name: a channel named " + held.Name +
+					" already exists in a project",
+			))
+			Expect(stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
+		})
+
+		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
+			Expect(moveToTop(ctx, nil, distchannel.NewKey(1, 987654))).
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	Describe("Writes at the top of a project", func() {

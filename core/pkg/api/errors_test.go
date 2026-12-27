@@ -120,6 +120,15 @@ var _ = Describe("NewErrorCodec", func() {
 			Type: "sy.validation.account_linked",
 			Data: "provider account is linked to another user",
 		}),
+		Entry("crossed link", errors.Payload{
+			Type: "sy.validation.crossed_link",
+			Data: "arc Purge is in Global, so it cannot use channel pt_01",
+		}),
+		Entry("crossed link at a path", errors.Payload{
+			Type: "sy.validation.path",
+			Data: `{"path":["0"],"error":{"type":"sy.validation.crossed_link",` +
+				`"data":"it cannot use channel pt_01"}}`,
+		}),
 		Entry("overlap", errors.Payload{
 			Type: "sy.validation.overlap",
 			Data: "write overlaps with existing data in database",

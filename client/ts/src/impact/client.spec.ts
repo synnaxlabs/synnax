@@ -17,6 +17,7 @@ import { group } from "@/group";
 import { impact } from "@/impact";
 import {
   AccessDeniedError,
+  CrossedLinkError,
   NotFoundError,
   PlanChangedError,
   TooLargeError,
@@ -321,6 +322,49 @@ describe("impact", () => {
       await expect
         .poll(async () => (await client.groups.retrieve({ key: g.key })).parent)
         .toEqual(group.resourceID(parent.key));
+    });
+
+    it("should move a channel and a folder to a project and back to Global", async () => {
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const g = await createFolder();
+      const top = await createChannel();
+      for (const to of [proj, undefined]) {
+        const change = impact.moveToTier({
+          channels: [top.key],
+          groups: [g.key],
+          project: to,
+        });
+        const planned = await client.impact.plan(change);
+        expect(planned.records).toEqual([
+          channel.resourceID(top.key),
+          group.resourceID(g.key),
+        ]);
+        expect(planned.entries).toEqual([]);
+        await expect(
+          client.impact.apply(change, { token: planned.token }),
+        ).resolves.toEqual(planned);
+        const read = createTestClient();
+        expect((await read.channels.retrieve(top.key)).project).toEqual(to);
+        expect((await read.groups.retrieve({ key: g.key })).parent).toEqual(
+          to == null ? undefined : project.resourceID(to),
+        );
+      }
+    });
+
+    it("should refuse a move that takes a channel away from its calculation", async () => {
+      const source = await createChannel();
+      await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name} * 2`,
+      });
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const err = await client.impact
+        .apply(impact.moveToTier({ channels: [source.key], project: proj }))
+        .catch((e: unknown) => e);
+      expect(CrossedLinkError.matches(err)).toBe(true);
+      expect((err as Error).message).toContain(source.name);
+      const read = await createTestClient().channels.retrieve(source.key);
+      expect(read.project).toBeUndefined();
     });
 
     it("should refuse the token of a folder rename to another name", async () => {

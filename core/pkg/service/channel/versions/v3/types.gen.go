@@ -123,4 +123,7 @@ type Where struct {
 	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 	// Projects matches the channels in any of the given projects.
 	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
+	// Global matches the channels in no project, or the channels in a project when
+	// false.
+	Global *bool `json:"global,omitzero" msgpack:"global,omitempty"`
 }

@@ -482,6 +482,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Projects != nil {
 		pb.Projects = &ProjectKeyList{Values: lo.Map(r.Projects, func(u project.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Global != nil {
+		pb.Global = r.Global
+	}
 	return pb, nil
 }
 
@@ -620,6 +623,9 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Projects = xpb.ListValues(vals)
+	}
+	if pb.Global != nil {
+		r.Global = pb.Global
 	}
 	return r, nil
 }

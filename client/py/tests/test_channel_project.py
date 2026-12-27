@@ -307,6 +307,18 @@ class TestChannelsOfTwoProjects:
         assert {ch.key for ch in listed} == {first.key, second.key}
         assert client.channels.retrieve(projects=[]) == []
 
+    def test_retrieve_by_global(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should keep the channels in no project, or the ones in a project."""
+        in_project = create_at(client, random_name(), project)
+        at_global = create_at(client, random_name())
+        keys = [in_project.key, at_global.key]
+        listed = client.channels.retrieve(keys, global_=True)
+        assert [ch.key for ch in listed] == [at_global.key]
+        listed = client.channels.retrieve(keys, global_=False)
+        assert [ch.key for ch in listed] == [in_project.key]
+
     def test_leave_a_group(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:

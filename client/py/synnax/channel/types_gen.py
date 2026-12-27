@@ -103,6 +103,8 @@ class Where(BaseModel):
             channels with no such link when false. Records the caller cannot retrieve
             count.
         projects: Matches the channels in any of the given projects.
+        global_: Matches the channels in no project, or the channels in a project when
+            false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -123,6 +125,7 @@ class Where(BaseModel):
     calculated: bool | None = None
     used: filter.Bool | None = None
     projects: list[project_.Key] | None = None
+    global_: bool | None = Field(default=None, alias="global")
 
     @field_validator("groups", "within", "projects", mode="before")
     @classmethod
@@ -151,6 +154,7 @@ WhereInput = TypedDict(
         "calculated": bool,
         "used": filter.BoolInput,
         "projects": project_.Key | list[project_.Key],
+        "global": bool,
     },
     total=False,
 )

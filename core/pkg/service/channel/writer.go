@@ -95,6 +95,18 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 	return nil
 }
 
+// MoveToTop moves each channel with keys out of any group to the top of the project p,
+// or of Global for nil, as Apply does.
+func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) error {
+	out := NewSetAction(SetPayload{Path: []string{"group"}, Value: (*group.Key)(nil)})
+	for _, k := range keys {
+		if _, err := w.Apply(ctx, k, out, projectAction(p)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w, with any actions it computes, which it returns. A rename writes
 // only the channel record. A move into a group also moves the channel into the project
@@ -268,10 +280,6 @@ func (w Writer) setProject(
 	if len(moving) == 0 {
 		return nil
 	}
-	act := newRemoveAction(patch.Remove{Key: "project"})
-	if p != nil {
-		act = newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
-	}
 	for i := range moving {
 		moving[i].Project = p
 	}
@@ -281,9 +289,18 @@ func (w Writer) setProject(
 		return err
 	}
 	for _, c := range moving {
-		w.dispatcher.Attach(w.tx, c.Key(), act)
+		w.dispatcher.Attach(w.tx, c.Key(), projectAction(p))
 	}
 	return nil
+}
+
+// projectAction returns the action that moves a channel into the project p, or makes it
+// global when p is nil.
+func projectAction(p *project.Key) Action {
+	if p == nil {
+		return newRemoveAction(patch.Remove{Key: "project"})
+	}
+	return newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.

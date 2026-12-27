@@ -200,6 +200,14 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
+class CrossedLinkError(ValidationError):
+    """Raised by a write that leaves a link from one project to another, or from a
+    global record to a record of a project. Its message names each link.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.crossed_link"
+
+
 def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
@@ -270,6 +278,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
             return AccountLinked(encoded.data)
+        if encoded.type.startswith(CrossedLinkError.TYPE):
+            return CrossedLinkError(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

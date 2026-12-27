@@ -48,4 +48,32 @@ describe("project slice", () => {
       expect(next.selected).toEqual(selected);
     });
   });
+
+  describe("setGlobalOpen", () => {
+    const open = (toolbar: string, open: boolean) =>
+      Project.setGlobalOpen({ toolbar, open });
+
+    it("should open and close the section of one toolbar only", () => {
+      const both = [open("channel", true), open("device", true)].reduce(
+        Project.reducer,
+        Project.ZERO_SLICE_STATE,
+      );
+      expect(both.globalOpen).toEqual(["channel", "device"]);
+      const next = Project.reducer(both, open("channel", false));
+      expect(next.globalOpen).toEqual(["device"]);
+    });
+
+    it("should hold a toolbar once when its section opens twice", () => {
+      const next = [open("channel", true), open("channel", true)].reduce(
+        Project.reducer,
+        Project.ZERO_SLICE_STATE,
+      );
+      expect(next.globalOpen).toEqual(["channel"]);
+    });
+
+    it("should read state from before the section as closed", () => {
+      const { globalOpen: _, ...stored } = Project.ZERO_SLICE_STATE;
+      expect(Project.sliceStateZ.parse(stored).globalOpen).toEqual([]);
+    });
+  });
 });

@@ -7,30 +7,37 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { channel, DataType, group, project } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createVirtualChannel } from "@/feature/channel/testutil";
+import { Group } from "@/feature/group";
+import { Group as PlatformGroup } from "@/platform/group";
+import { findLastEnabledButton } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import {
   findTreeRow,
   itemName,
   openTreeRowContextMenu,
   renderToolbar,
+  retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
 import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
+  dragOnto,
   getIconButton,
   getIconButtons,
   queryIcon,
   renderHookWithConsole,
   resolveFocusedTab,
-  selectTestProject,
   type TestStore,
   uniqueToken,
 } from "@/testutil";
@@ -38,10 +45,34 @@ import {
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const renderChannelToolbar = async (): Promise<TestStore> => {
+const ITEMS = {
+  ...Channel.TREE_ITEMS,
+  ...Group.createTreeItems([Channel.GROUP_MEMBER]),
+};
+
+const createProject = async (): Promise<project.Project> =>
+  await client.projects.create({ name: uniqueName("stand") });
+
+interface RenderOptions {
+  open?: project.Project;
+  /** The keys of the toolbars whose Global section is open. */
+  globalOpen?: string[];
+  subject?: typeof client;
+}
+
+const renderChannelToolbar = async ({
+  open,
+  globalOpen = [],
+  subject = client,
+}: RenderOptions = {}): Promise<TestStore> => {
+  const selected = open ?? (await createProject());
   const { store } = await renderToolbar(Channel.TOOLBAR.content, {
-    client,
-    items: Channel.TREE_ITEMS,
+    client: subject,
+    items: ITEMS,
+    contextMenus: PlatformGroup.TREE_CONTEXT_MENUS,
+    preloadedState: {
+      [Session.Project.SLICE_NAME]: { ...createActiveState(selected), globalOpen },
+    },
   });
   await screen.findByText("Channels");
   return store;
@@ -71,7 +102,6 @@ describe("channel/Toolbar", () => {
 
   it("opens the channel explorer from the toolbar action", async () => {
     const store = await renderChannelToolbar();
-    await selectTestProject(store, client);
     fireEvent.click(
       await screen.findByRole("button", { name: "Open channel explorer" }),
     );
@@ -93,11 +123,7 @@ describe("channel/Toolbar", () => {
 
 describe("channel/Toolbar permissions", () => {
   it("should withhold the create actions from a viewer", async () => {
-    await renderToolbar(Channel.TOOLBAR.content, {
-      client: await roles.get("Viewer"),
-      items: Channel.TREE_ITEMS,
-    });
-    await screen.findByText("Channels");
+    await renderChannelToolbar({ subject: await roles.get("Viewer") });
     // The tree can hold calculated channels, so only the header is checked.
     const header = document.querySelector(".console-toolbar__header");
     assertDefined(header);
@@ -144,5 +170,292 @@ describe("channel/Toolbar search", () => {
       expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
     );
     expect(await findTreeRow(itemName(renamed))).toBeTruthy();
+  });
+
+  it("should find channels in the open project and in Global only", async () => {
+    const tok = uniqueToken();
+    const [open, other] = [await createProject(), await createProject()];
+    const at = async (name: string, proj?: project.Project) => {
+      const folder = await createFolder(proj);
+      await client.channels.create({
+        name: `${tok}_${name}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      return folder.name;
+    };
+    const opened = await at("opened", open);
+    await at("other", other);
+    const global = await at("global");
+    await renderChannelToolbar({ open, globalOpen: ["channel"] });
+    await findGlobal();
+    searchTree(tok);
+    expect((await findTreeRow(itemName(`${tok}_opened`))).textContent).toContain(
+      opened,
+    );
+    expect((await findTreeRow(itemName(`${tok}_global`))).textContent).toContain(
+      global,
+    );
+    expect(screen.queryByText(itemName(`${tok}_other`))).toBeNull();
+    expect(screen.queryByRole("region", { name: "Global" })).toBeNull();
+  });
+});
+
+/** Creates a channel folder at the top of proj, or of Global when it is absent. */
+const createFolder = async (proj?: project.Project): Promise<group.Group> =>
+  await client.groups.create({
+    name: uniqueName("folder"),
+    scope: "channel",
+    ...(proj != null && { parent: project.resourceID(proj.key) }),
+  });
+
+const findGlobal = async (): Promise<HTMLElement> =>
+  await screen.findByRole("region", { name: "Global" });
+
+const projectOf = async (ch: channel.Channel): Promise<project.Key | undefined> =>
+  (await createTestClient().channels.retrieve(ch.key)).project;
+
+const parentKeyOf = async (g: group.Group): Promise<string | undefined> =>
+  (await createTestClient().groups.retrieve({ key: g.key })).parent?.key;
+
+const GLOBAL_OPEN = { globalOpen: ["channel"] };
+
+describe("channel/Toolbar parts", () => {
+  it("should show the open project and Global, and no other project", async () => {
+    const [open, other] = [await createProject(), await createProject()];
+    const inOpen = await createVirtualChannel(client, open.key);
+    const folder = await createFolder(open);
+    const inOther = await createVirtualChannel(client, other.key);
+    const atGlobal = await createVirtualChannel(client);
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    const global = await findGlobal();
+    expect(global.contains(await findTreeRow(inOpen.name))).toBe(false);
+    expect(global.contains(await findTreeRow(folder.name))).toBe(false);
+    await findTreeRow(atGlobal.name, global);
+    expect(screen.queryByText(inOther.name)).toBeNull();
+    expect(within(global).queryByText(inOpen.name)).toBeNull();
+  });
+
+  it("should start with Global closed, and open it again after a reload", async () => {
+    const atGlobal = await createVirtualChannel(client);
+    const store = await renderChannelToolbar();
+    const global = await findGlobal();
+    const header = within(global).getByRole("button", { name: "Global" });
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(header);
+    await findTreeRow(atGlobal.name, global);
+    const { globalOpen } = Session.Project.sliceStateZ.parse(
+      JSON.parse(JSON.stringify(store.getState()[Session.Project.SLICE_NAME])),
+    );
+    expect(globalOpen).toEqual(["channel"]);
+  });
+
+  it("should show the channels of the project that opens next", async () => {
+    const [open, next] = [await createProject(), await createProject()];
+    const inOpen = await createVirtualChannel(client, open.key);
+    const inNext = await createVirtualChannel(client, next.key);
+    const store = await renderChannelToolbar({ open });
+    await findTreeRow(inOpen.name);
+    act(() => {
+      store.dispatch(Session.Project.select(next.key));
+    });
+    await findTreeRow(inNext.name);
+    expect(screen.queryByText(inOpen.name)).toBeNull();
+  });
+});
+
+describe("channel/Toolbar moves between parts", () => {
+  it("should move a global channel dropped on the project", async () => {
+    const open = await createProject();
+    const beside = await createVirtualChannel(client, open.key);
+    const ch = await createVirtualChannel(client);
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    const global = await findGlobal();
+    dragOnto(await findTreeRow(ch.name, global), await findTreeRow(beside.name));
+    await waitFor(async () => expect(await projectOf(ch)).toBe(open.key));
+    await waitFor(() => expect(within(global).queryByText(ch.name)).toBeNull());
+    expect(global.contains(await findTreeRow(ch.name))).toBe(false);
+  });
+
+  it("should move a folder and its subfolder dropped on closed Global", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const inner = await client.groups.create({
+      name: uniqueName("inner"),
+      parent: group.resourceID(folder.key),
+    });
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: inner.key,
+    });
+    await renderChannelToolbar({ open });
+    dragOnto(await findTreeRow(folder.name), await findGlobal());
+    await waitFor(async () => expect(await parentKeyOf(folder)).toBeUndefined());
+    expect(await projectOf(ch)).toBeUndefined();
+    expect(await parentKeyOf(inner)).toBe(folder.key);
+  });
+
+  it("should move a global channel into the project folder it drops on", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const ch = await createVirtualChannel(client);
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    const from = await findTreeRow(ch.name, await findGlobal());
+    dragOnto(from, await findTreeRow(folder.name));
+    await waitFor(async () =>
+      expect((await createTestClient().channels.retrieve(ch.key)).group).toBe(
+        folder.key,
+      ),
+    );
+    expect(await projectOf(ch)).toBe(open.key);
+  });
+
+  it("should refuse a move that breaks a link, and move nothing", async () => {
+    const open = await createProject();
+    const source = await createVirtualChannel(client, open.key);
+    const { output } = await client.calculations.create({
+      name: uniqueName("calc"),
+      expression: `return ${source.name} * 2`,
+      project: open.key,
+    });
+    const calculated = await client.channels.retrieve(output);
+    await renderChannelToolbar({ open });
+    dragOnto(await findTreeRow(calculated.name), await findGlobal());
+    await screen.findByText(`Move ${calculated.name} to Global`);
+    fireEvent.click(await findLastEnabledButton("Move"));
+    await screen.findByText("A global record can use only global records.");
+    expect(await projectOf(calculated)).toBe(open.key);
+  });
+
+  it("should not take a channel out of its folder", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: folder.key,
+    });
+    await renderChannelToolbar({ open });
+    const row = await findTreeRow(folder.name);
+    fireEvent.click(row);
+    const global = await findGlobal();
+    const inner = await findTreeRow(ch.name);
+    fireEvent.dragStart(inner, { dataTransfer: new DataTransfer() });
+    await act(async () => {});
+    expect(global.hasAttribute("data-droppable")).toBe(false);
+    fireEvent.dragEnd(inner, { dataTransfer: new DataTransfer() });
+    // The folder sits at the top, so the same drag of it is taken.
+    fireEvent.dragStart(row, { dataTransfer: new DataTransfer() });
+    await waitFor(() => expect(global.hasAttribute("data-droppable")).toBe(true));
+  });
+
+  it("should open Global after a drag rests on it for half a second", async () => {
+    const open = await createProject();
+    const ch = await createVirtualChannel(client, open.key);
+    await renderChannelToolbar({ open });
+    const row = await findTreeRow(ch.name);
+    const global = await findGlobal();
+    const header = within(global).getByRole("button", { name: "Global" });
+    const expanded = () => header.getAttribute("aria-expanded");
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(row, { dataTransfer });
+    await waitFor(() => expect(global.hasAttribute("data-droppable")).toBe(true));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.dragOver(header, { dataTransfer, screenX: 1 });
+      act(() => {
+        vi.advanceTimersByTime(499);
+      });
+      fireEvent.dragLeave(global, { dataTransfer, relatedTarget: row });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(expanded()).toBe("false");
+      fireEvent.dragOver(header, { dataTransfer, screenX: 2 });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(expanded()).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("channel/Toolbar menus", () => {
+  it("should move a channel to Global and back from its menu", async () => {
+    const open = await createProject();
+    const ch = await createVirtualChannel(client, open.key);
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    await openTreeRowContextMenu(ch.name);
+    fireEvent.click(await screen.findByText("Move to Global"));
+    await waitFor(async () => expect(await projectOf(ch)).toBeUndefined());
+    await openTreeRowContextMenu(ch.name, await findGlobal());
+    fireEvent.click(await screen.findByText(`Move to ${open.name}`));
+    await waitFor(async () => expect(await projectOf(ch)).toBe(open.key));
+  });
+
+  it("should move a folder to Global from its menu", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    await renderChannelToolbar({ open });
+    await openTreeRowContextMenu(folder.name);
+    fireEvent.click(await screen.findByText("Move to Global"));
+    await waitFor(async () => expect(await parentKeyOf(folder)).toBeUndefined());
+  });
+
+  it("should move a channel and a folder together from their menu", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const ch = await createVirtualChannel(client, open.key);
+    await renderChannelToolbar({ open });
+    fireEvent.click(await findTreeRow(ch.name));
+    fireEvent.click(await findTreeRow(folder.name), { ctrlKey: true, metaKey: true });
+    await openTreeRowContextMenu(ch.name);
+    fireEvent.click(await screen.findByText("Move to Global"));
+    await waitFor(async () => expect(await projectOf(ch)).toBeUndefined());
+    expect(await parentKeyOf(folder)).toBeUndefined();
+  });
+
+  it("should not offer the move for a channel in a folder", async () => {
+    const open = await createProject();
+    const folder = await createFolder(open);
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: folder.key,
+    });
+    await renderChannelToolbar({ open });
+    fireEvent.click(await findTreeRow(folder.name));
+    await openTreeRowContextMenu(ch.name);
+    // The same permission shows both items.
+    await screen.findByText("Group selection");
+    expect(screen.queryByText("Move to Global")).toBeNull();
+  });
+
+  it("should put a new group at the top of the part it is made in", async () => {
+    const open = await createProject();
+    const ch = await createVirtualChannel(client, open.key);
+    const other = await createVirtualChannel(client, open.key);
+    await renderChannelToolbar({ open });
+    fireEvent.click(await findTreeRow(ch.name));
+    fireEvent.click(await findTreeRow(other.name), { ctrlKey: true, metaKey: true });
+    await openTreeRowContextMenu(ch.name);
+    fireEvent.click(await screen.findByText("Group selection"));
+    commitTextEdit(await awaitTextEditingElement(), uniqueName("made"));
+    const parent = project.resourceID(open.key);
+    await waitFor(async () =>
+      expect(await retrieveChildGroupKeys(client, parent)).toHaveLength(1),
+    );
+    await waitFor(async () => {
+      const [key] = await retrieveChildGroupKeys(client, parent);
+      const read = await createTestClient().channels.retrieve(ch.key);
+      expect([read.group, read.project]).toEqual([key, open.key]);
+    });
   });
 });

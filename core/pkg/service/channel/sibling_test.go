@@ -279,7 +279,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 
 	Describe("CheckMove", func() {
 		check := func(ctx SpecContext, to *group.Key, keys ...channel.Key) error {
-			return x.svc.CheckMove(ctx, x.db, keys, to, nil)
+			return x.svc.CheckMove(ctx, x.db, keys, toFolder(to), nil)
 		}
 
 		DescribeTable("Should return the error of the move for a taken name", func(
@@ -336,12 +336,13 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			to, name := newFolder(ctx), UniqueChannelName()
 			holder, live := x.createIn(ctx, name, to), x.createIn(ctx, name, nil)
 			var asked []resource.ID
-			Expect(x.svc.CheckMove(ctx, x.db, []channel.Key{live.Key()}, to, func(
-				id resource.ID,
-			) (bool, error) {
+			allowed := func(id resource.ID) (bool, error) {
 				asked = append(asked, id)
 				return false, nil
-			})).To(Succeed())
+			}
+			Expect(x.svc.CheckMove(
+				ctx, x.db, []channel.Key{live.Key()}, toFolder(to), allowed,
+			)).To(Succeed())
 			Expect(asked).To(Equal([]resource.ID{channel.ResourceID(holder.Key())}))
 		})
 
@@ -350,11 +351,10 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			x.createIn(ctx, name, to)
 			live := x.createIn(ctx, name, nil)
 			failed := errors.New("access check failed")
-			Expect(x.svc.CheckMove(ctx, x.db, []channel.Key{live.Key()}, to, func(
-				resource.ID,
-			) (bool, error) {
-				return false, failed
-			})).To(MatchError(failed))
+			allowed := func(resource.ID) (bool, error) { return false, failed }
+			Expect(x.svc.CheckMove(
+				ctx, x.db, []channel.Key{live.Key()}, toFolder(to), allowed,
+			)).To(MatchError(failed))
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
@@ -364,31 +364,41 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("Arrivals", func() {
-		It("Should list each channel at the folder that it moves to", func(
+		It("Should list each channel at the place that it moves to", func(
 			ctx SpecContext,
 		) {
-			to := newFolder(ctx)
+			to, tier := newFolder(ctx), uuid.New()
 			in := x.createIn(ctx, UniqueChannelName(), nil)
 			out := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
-			arrival := func(ch channel.Channel, parent group.Key) group.Arrival {
+			arrival := func(ch channel.Channel, place group.Sibling) group.Arrival {
+				place.Name = ch.Name
 				return group.Arrival{
 					Record: gorp.NewTarget("channel", ch.Key()),
 					Scope:  resource.TypeChannel,
-					Place:  group.Sibling{Parent: parent, Name: ch.Name},
+					Place:  place,
 				}
 			}
-			Expect(x.svc.Arrivals(
-				ctx,
-				x.db,
-				map[channel.Key]*group.Key{in.Key(): to, out.Key(): nil},
-			)).To(ConsistOf(arrival(in, *to), arrival(out, group.Key{})))
+			next := func(c channel.Channel) channel.Channel {
+				if c.Key() == in.Key() {
+					c.Group = to
+				} else {
+					c.Group, c.Project = nil, &tier
+				}
+				return c
+			}
+			keys := []channel.Key{in.Key(), out.Key()}
+			Expect(x.svc.Arrivals(ctx, x.db, keys, next)).To(ConsistOf(
+				arrival(in, group.Sibling{Parent: *to}),
+				arrival(out, group.Sibling{Project: tier}),
+			))
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
 			Expect(x.svc.Arrivals(
 				ctx,
 				x.db,
-				map[channel.Key]*group.Key{distchannel.NewKey(1, 987654): nil},
+				[]channel.Key{distchannel.NewKey(1, 987654)},
+				toFolder(nil),
 			)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})

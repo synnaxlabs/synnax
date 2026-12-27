@@ -34,6 +34,7 @@ func NewErrorCodec() *errors.Codec {
 		recovery.ErrorProvider(),
 		query.ErrorProvider(),
 		oidc.ErrorProvider(),
+		linkErrorProvider(),
 		cesium.ErrorProvider(),
 		storage.ErrorProvider(),
 		// A held time range can also be a validation error, and must encode as held.

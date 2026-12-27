@@ -24,10 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -234,6 +236,43 @@ var _ = Describe("Restrict", func() {
 			)).To(MatchError(ContainSubstring(
 				"the enumeration is in Global, so it cannot use color Helium of project " +
 					stand4.Name,
+			)))
+		})
+
+		It("Should name both records of a refused move to another tier", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{Name: uuid.New().String(), Scope: resource.TypeChannel}
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "return " + g.Name + "." + ch.Name + " * 2",
+					},
+					channel.Channel{Name: channeltestutil.UniqueChannelName()},
+				)
+				return err
+			})).To(Succeed())
+			Expect(post(rootToken, "/api/v1/impact/apply", apiimpact.ApplyRequest{
+				Change: apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+					Groups:  []group.Key{g.Key},
+					Project: &stand3.Key,
+				}},
+			}, nil)).To(MatchError(MatchRegexp(
+				"calculation .* is in Global, so it cannot use channel .*" + ch.Name +
+					" of project " + stand3.Name,
 			)))
 		})
 

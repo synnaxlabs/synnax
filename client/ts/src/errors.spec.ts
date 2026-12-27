@@ -23,6 +23,7 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  CrossedLinkError,
   DisconnectedError,
   DiskFullError,
   ExpiredLicenseError,
@@ -265,6 +266,7 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["crossed link", CrossedLinkError],
     ])("round trips a %s error as a validation error", (_, Err) => {
       const decoded = errors.decode(errors.encode(new Err("linked")));
       expect(Err.matches(decoded)).toBe(true);

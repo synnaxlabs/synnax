@@ -116,6 +116,11 @@ Where filter Channel {
     projects    project.Key[]        {
         @doc value "matches the channels in any of the given projects."
     }
+    global      bool                 {
+        @doc value """
+            matches the channels in no project, or the channels in a project when false.
+        """
+    }
 
     @doc value  "is a filter that selects channels."
     @go marshal
