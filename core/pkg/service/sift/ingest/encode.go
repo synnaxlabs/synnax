@@ -28,7 +28,8 @@ import (
 
 // column finds the samples of one data channel in a frame by alignment.
 type column struct {
-	series []telem.Series
+	channel *channel.Channel
+	series  []telem.Series
 	// cur is the index in series of the series that held the last sample found.
 	cur int
 	// variable holds each sample of series[cur] when its data type is variable.
@@ -39,32 +40,6 @@ type column struct {
 // type of its Sift channel. Each attempt fails on it again, so it ends Upload or
 // Stream.
 var errConversion = errors.New("failed to convert a sample for Sift")
-
-// newColumn returns the column of the series of ch, each converted to the data type of
-// ch by telem.ConvertExact.
-func newColumn(ch channel.Channel, series []telem.Series) (*column, error) {
-	var converted []telem.Series
-	for i, s := range series {
-		if s.DataType == ch.DataType {
-			continue
-		}
-		c, err := telem.ConvertExact(s, ch.DataType)
-		if err != nil {
-			return nil, errors.Mark(
-				errors.Wrapf(err, "channel %s", ch.Name),
-				errConversion,
-			)
-		}
-		if converted == nil {
-			converted = slices.Clone(series)
-		}
-		converted[i] = c
-	}
-	if converted == nil {
-		converted = series
-	}
-	return &column{series: converted, cur: -1}, nil
-}
 
 // keyed holds the series of a frame by channel key.
 type keyed map[channel.Key][]telem.Series
@@ -110,20 +85,6 @@ func (k keyed) covering(s telem.Series) (telem.Series, bool) {
 		}
 	}
 	return telem.Series{}, false
-}
-
-// endsBefore reports whether k holds the stamps of s, a series of a data channel, and
-// each one is before ts.
-func (k keyed) endsBefore(s telem.Series, ts telem.TimeStamp) bool {
-	if s.Len() == 0 {
-		return false
-	}
-	stamps, ok := k.covering(s)
-	if !ok {
-		return false
-	}
-	last, _ := stampAt(stamps, s.AlignmentBounds().Upper-1)
-	return last < ts
 }
 
 // batchSize is the most requests that one batch holds.
@@ -179,7 +140,7 @@ func encode(
 	through telem.TimeStamp,
 	emit func(batch) error,
 ) error {
-	byClock, err := f.byClock(fr, from)
+	byClock, err := f.byClock(fr)
 	if err != nil {
 		return err
 	}
@@ -193,19 +154,18 @@ func encode(
 		starts[i] = from[ch.Key()]
 	}
 	for clock, series := range byClock {
-		columns, err := columnsOf(f.channels, series)
-		if err != nil {
-			return err
-		}
 		all = appendStamps(all, fr[channel.Key(clock)], through, len(clocks))
-		clocks = append(clocks, columns)
+		clocks = append(clocks, columnsOf(f.channels, series))
 	}
 	slices.SortFunc(all, func(a, b stamped) int {
 		return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.alignment, b.alignment))
 	})
 	b := newBatch(f.channels)
 	for _, s := range all {
-		values := take(&b, s, clocks[s.clock], starts)
+		values, err := take(&b, s, clocks[s.clock], starts)
+		if err != nil {
+			return err
+		}
 		if values == nil {
 			continue
 		}
@@ -230,18 +190,14 @@ func encode(
 }
 
 // byClock returns the series of the channels of f in fr by their clock, and then by the
-// position of the channel. It leaves out a series that ends before the time of its
-// channel in from. It returns an error that wraps errNoClock for a series with no
-// clock.
-func (f flow) byClock(fr keyed, from Positions) (map[uint32][][]telem.Series, error) {
+// position of the channel. It returns an error that wraps errNoClock for a series with
+// no clock.
+func (f flow) byClock(fr keyed) (map[uint32][][]telem.Series, error) {
 	out := make(map[uint32][][]telem.Series)
 	for i, ch := range f.channels {
 		for _, s := range fr[ch.Key()] {
 			if s.Clock == 0 {
 				return nil, errors.Wrapf(errNoClock, "channel %s", ch.Name)
-			}
-			if fr.endsBefore(s, from[ch.Key()]) {
-				continue
 			}
 			if out[s.Clock] == nil {
 				out[s.Clock] = make([][]telem.Series, len(f.channels))
@@ -254,22 +210,14 @@ func (f flow) byClock(fr keyed, from Positions) (map[uint32][][]telem.Series, er
 
 // columnsOf returns the column of each of channels, whose series are at its position in
 // series, and nil for a channel with no series.
-func columnsOf(
-	channels []channel.Channel,
-	series [][]telem.Series,
-) ([]*column, error) {
+func columnsOf(channels []channel.Channel, series [][]telem.Series) []*column {
 	columns := make([]*column, len(channels))
-	for i, ch := range channels {
-		if len(series[i]) == 0 {
-			continue
+	for i := range channels {
+		if len(series[i]) > 0 {
+			columns[i] = &column{channel: &channels[i], series: series[i], cur: -1}
 		}
-		c, err := newColumn(ch, series[i])
-		if err != nil {
-			return nil, err
-		}
-		columns[i] = c
 	}
-	return columns, nil
+	return columns
 }
 
 // appendStamps appends each stamp of series before through to out once. series holds
@@ -310,20 +258,24 @@ func newBatch(channels []channel.Channel) batch {
 }
 
 // take counts the values of columns at s in b and returns them, or nil when there are
-// none. A column gives no value before its time in starts.
+// none. A column gives no value before its time in starts. The error of take is the
+// error of seek.
 func take(
 	b *batch,
 	s stamped,
 	columns []*column,
 	starts []telem.TimeStamp,
-) []*ingestv1.IngestWithConfigDataChannelValue {
+) ([]*ingestv1.IngestWithConfigDataChannelValue, error) {
 	var values []*ingestv1.IngestWithConfigDataChannelValue
 	for i, c := range columns {
 		if c == nil || s.ts < starts[i] {
 			continue
 		}
-		v := c.value(s.alignment)
-		if v == empty {
+		found, err := c.seek(s.alignment)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
 			continue
 		}
 		if values == nil {
@@ -332,44 +284,49 @@ func take(
 				len(columns),
 			)
 		}
-		values[i] = v
+		values[i] = c.value(s.alignment)
 		b.last[i] = max(b.last[i], s.ts+1)
 		b.samples++
 	}
-	return values
+	return values, nil
 }
 
 var empty = &ingestv1.IngestWithConfigDataChannelValue{
 	Type: &ingestv1.IngestWithConfigDataChannelValue_Empty{Empty: &emptypb.Empty{}},
 }
 
-// seek moves the column to the series that holds alignment a. It returns false when
-// no series holds a.
-func (c *column) seek(a telem.Alignment) bool {
+// seek moves the column to the series that holds alignment a, and converts that series
+// to the data type of the channel by telem.ConvertExact. A series with no sample to
+// send stays as it is, so it cannot fail. seek returns false when no series holds a,
+// and an error that matches errConversion when the series does not convert.
+func (c *column) seek(a telem.Alignment) (bool, error) {
 	if c.cur >= 0 && c.series[c.cur].AlignmentBounds().Contains(a) {
-		return true
+		return true, nil
 	}
 	c.cur = slices.IndexFunc(c.series, func(s telem.Series) bool {
 		return s.AlignmentBounds().Contains(a)
 	})
 	if c.cur < 0 {
-		return false
+		return false, nil
 	}
-	c.variable = nil
-	if s := c.series[c.cur]; s.DataType.IsVariable() {
+	s, err := telem.ConvertExact(c.series[c.cur], c.channel.DataType)
+	if err != nil {
+		return false, errors.Mark(
+			errors.Wrapf(err, "channel %s", c.channel.Name),
+			errConversion,
+		)
+	}
+	c.series[c.cur], c.variable = s, nil
+	if s.DataType.IsVariable() {
 		for sample := range s.Samples() {
 			c.variable = append(c.variable, sample)
 		}
 	}
-	return true
+	return true, nil
 }
 
-// value returns the sample of the column at alignment a, or empty if the frame holds
-// none.
+// value returns the sample at alignment a, which the last seek found.
 func (c *column) value(a telem.Alignment) *ingestv1.IngestWithConfigDataChannelValue {
-	if !c.seek(a) {
-		return empty
-	}
 	s := c.series[c.cur]
 	i := int(a.SampleIndex() - s.Alignment.SampleIndex())
 	switch s.DataType {
