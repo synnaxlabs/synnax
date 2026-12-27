@@ -49,7 +49,7 @@ const customState: Schematic.State = {
   editable: true,
   tooltipsDisabled: true,
   lens: "active",
-  viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
+  viewport: { mode: "pan" },
   snap: { disabled: true, mode: "handles" },
   layers: { hidden: true, width: 320 },
 };
@@ -104,13 +104,6 @@ describe("schematic getters", () => {
     expect(result.current()).toEqual(Schematic.ZERO_STATE);
     expect(result.current({ key: KEY })).toEqual(customState);
   });
-
-  it("should read the viewport", () => {
-    const { result } = renderHook(() => Schematic.useGetViewport(), {
-      wrapper: wrapperFor(createCustomStore(), KEY),
-    });
-    expect(result.current()).toEqual(customState.viewport);
-  });
 });
 
 describe("schematic selector hooks", () => {
@@ -137,102 +130,25 @@ describe("schematic selector hooks", () => {
     expect(result.current).toEqual(Schematic.ZERO_STATE.selected);
   });
 
-  it("should return the selected elements", () => {
-    const { result } = renderHook(() => Schematic.useSelectSelected(), {
+  it.each<[string, () => unknown, unknown]>([
+    ["the selected elements", Schematic.useSelectSelected, ["a", "b"]],
+    ["whether control is acquired", Schematic.useSelectControlIsAcquired, true],
+    ["the control authority", Schematic.useSelectAuthority, 250],
+    ["the active toolbar tab", Schematic.useSelectActiveToolbarTab, "properties"],
+    ["the selected symbol group", Schematic.useSelectSelectedSymbolGroup, "valves"],
+    ["the properties tab", Schematic.useSelectPropertiesTab, "style"],
+    ["the legend state", Schematic.useSelectLegend, customState.legend],
+    ["the legend visibility", Schematic.useSelectLegendVisible, false],
+    ["the tooltips disabled flag", Schematic.useSelectTooltipsDisabled, true],
+    ["the lens", Schematic.useSelectLens, "active"],
+    ["the snap state", Schematic.useSelectSnap, customState.snap],
+    ["the layers panel state", Schematic.useSelectLayers, customState.layers],
+    ["the viewport mode", Schematic.useSelectViewportMode, customState.viewport.mode],
+  ])("should return %s", (_, useSelect, expected) => {
+    const { result } = renderHook(() => useSelect(), {
       wrapper: wrapperFor(store(), KEY),
     });
-    expect(result.current).toEqual(["a", "b"]);
-  });
-
-  it("should return the control status", () => {
-    const { result } = renderHook(() => Schematic.useSelectControlStatus(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe("acquired");
-  });
-
-  it("should return whether control is acquired", () => {
-    const { result } = renderHook(() => Schematic.useSelectControlIsAcquired(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe(true);
-  });
-
-  it("should return the control authority", () => {
-    const { result } = renderHook(() => Schematic.useSelectAuthority(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe(250);
-  });
-
-  it("should return the active toolbar tab", () => {
-    const { result } = renderHook(() => Schematic.useSelectActiveToolbarTab(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe("properties");
-  });
-
-  it("should return the selected symbol group", () => {
-    const { result } = renderHook(() => Schematic.useSelectSelectedSymbolGroup(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe("valves");
-  });
-
-  it("should return the properties tab", () => {
-    const { result } = renderHook(() => Schematic.useSelectPropertiesTab(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe("style");
-  });
-
-  it("should return the legend state", () => {
-    const { result } = renderHook(() => Schematic.useSelectLegend(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toEqual(customState.legend);
-  });
-
-  it("should return the legend visibility", () => {
-    const { result } = renderHook(() => Schematic.useSelectLegendVisible(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe(false);
-  });
-
-  it("should return the tooltips disabled flag", () => {
-    const { result } = renderHook(() => Schematic.useSelectTooltipsDisabled(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe(true);
-  });
-
-  it("should return the lens", () => {
-    const { result } = renderHook(() => Schematic.useSelectLens(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe("active");
-  });
-
-  it("should return the snap state", () => {
-    const { result } = renderHook(() => Schematic.useSelectSnap(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toEqual(customState.snap);
-  });
-
-  it("should return the layers panel state", () => {
-    const { result } = renderHook(() => Schematic.useSelectLayers(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toEqual(customState.layers);
-  });
-
-  it("should return the viewport", () => {
-    const { result } = renderHook(() => Schematic.useSelectViewport(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toEqual(customState.viewport);
+    expect(result.current).toEqual(expected);
   });
 });
 

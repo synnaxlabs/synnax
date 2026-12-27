@@ -153,6 +153,26 @@ describe("Store.createEntries", () => {
     });
   });
 
+  describe("useSelect", () => {
+    it("should render again only when what it takes changes", () => {
+      const { result, renders, set } = renderReader(
+        () => Ports.useSelect((ports) => ports.get("a")?.line),
+        new Map([["a", { line: "p" }]]),
+      );
+      const before = renders();
+      set(
+        new Map([
+          ["a", { line: "p" }],
+          ["b", { line: "q" }],
+        ]),
+      );
+      expect(result.current).toBe("p");
+      expect(renders()).toBe(before);
+      set(new Map([["a", { line: "r" }]]));
+      expect(result.current).toBe("r");
+    });
+  });
+
   it("should not read the map of another", () => {
     const Other = Store.createEntries<Port>("other");
     const { result } = renderHook(() => Other.useEntry("a"), {
