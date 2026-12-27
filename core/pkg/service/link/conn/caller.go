@@ -95,7 +95,7 @@ func (c *Caller) RoundTrip(req *http.Request) (*http.Response, error) {
 	case req.Context().Err() != nil:
 		return nil, err
 	case isSent.Load():
-		return nil, errors.WithSecondaryError(
+		return nil, errors.Combine(
 			errors.Wrap(freighter.ErrInterrupted, "the connection ended"), err,
 		)
 	default:

@@ -218,7 +218,10 @@ func (c *Conn) take(p []byte) (n int, proven time.Duration, ok bool) {
 }
 
 // keep holds data for the next Read. It never waits for one, because the proofs of the
-// data that this side sends come behind it. The age limit bounds what it holds.
+// data that this side sends come behind it. Two limits bound what it holds: HTTP/2 lets
+// the other Core send only what the windows of the open streams allow, and a reader
+// that
+// is stuck for maxAge ends the connection.
 func (c *Conn) keep(data []byte) error {
 	proven := time.Duration(c.proven.Load())
 	c.unread.Lock()

@@ -123,7 +123,7 @@ func requestUpgrade(
 	if err := json.UnmarshalRead(res.Body, &refusal); err != nil {
 		return nil, errors.Wrapf(err, "the other Core answered %s", res.Status)
 	}
-	return nil, codec.Decode(req.Context(), refusal)
+	return nil, codec.Decode(refusal)
 }
 
 // Accept takes the connection of a request that Dial sent. The caller must check first
