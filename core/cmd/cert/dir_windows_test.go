@@ -36,7 +36,7 @@ var _ = Describe("Certificates folder on Windows", func() {
 		dir = filepath.Join(local, "Synnax", "certs")
 	})
 	run := func(args ...string) error {
-		cmd := cmdcert.NewCmd()
+		cmd := cmdcert.NewCmd(noService)
 		cmd.SetOut(new(bytes.Buffer))
 		cmd.SetErr(new(bytes.Buffer))
 		cmd.SetArgs(append(args, "--key-size", "1024"))

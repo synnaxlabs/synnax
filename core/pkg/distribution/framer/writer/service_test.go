@@ -171,9 +171,14 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, l.frame([]cesium.ChannelKey{data}, 5, 6)))
-				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-					refusal(tr, "writer "+live.String()),
+				start := 7 * telem.SecondTS
+				Expect(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: backfill,
+					Channels:       []cesium.ChannelKey{data},
+					Start:          start,
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
+					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
 					ofChannel(data),
 				))
 				Expect(l.Close()).To(Succeed())
@@ -183,13 +188,13 @@ var _ = Describe("Service", func() {
 		It(
 			"Should name the part of the time range that the holder holds",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				b := open(ctx, backfill, 10*telem.SecondTS, writer.ModePersistOnly)
 				tr := (5 * telem.SecondTS).Range(30 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(refusal(
-					(10 * telem.SecondTS).Range(30*telem.SecondTS),
-					"writer "+live.String(),
+					(10 * telem.SecondTS).SpanRange(telem.Nanosecond),
+					"writer "+backfill.String(),
 				))
-				Expect(l.Close()).To(Succeed())
+				Expect(b.Close()).To(Succeed())
 			},
 		)
 
@@ -202,9 +207,10 @@ var _ = Describe("Service", func() {
 					clock: telem.TimestampT,
 					data:  telem.Int64T,
 				},
-				Start: 10 * telem.SecondTS,
+				Start:   10 * telem.SecondTS,
+				Bounded: true,
 			}))
-			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+			tr := (10 * telem.SecondTS).SpanRange(telem.Nanosecond)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
 			Expect(w.Close(ctx)).To(Succeed())
 		})

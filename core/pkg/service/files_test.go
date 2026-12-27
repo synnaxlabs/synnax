@@ -123,7 +123,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
 			}
-			tbl := table.Table{
+			tbl := defaults.Fill(table.Table{
 				Name:    "Table",
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "c0", Size: 80}},
@@ -136,7 +136,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 						},
 					}),
 				}}}},
-			}
+			})
 			if err := l.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
 				return err
 			}

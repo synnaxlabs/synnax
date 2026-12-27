@@ -87,8 +87,7 @@ export const useSplice = (
       const config = configs.current.get(node.id);
       if (
         config?.variant !== "symbol" ||
-        config.spec.type !== "builtin" ||
-        !Node.mounted(config.spec.name)
+        Node.definitionOf(config.spec)?.mounted !== true
       )
         return null;
       const [mount] = Base.portsOf(node.internals);

@@ -199,16 +199,12 @@ type ProgramState struct {
 	skips []Skip
 	// timed holds the time buffers that ClearReads trims or drops after the others.
 	timed []timedBuffer
-	// named holds each channel that a digest names. Storage or a calculator picks the
-	// clocks, and a channel can leave a clock for good.
-	named set.Set[uint32]
-	// inUse holds each clock out of named that times the newest series of a channel.
+	// digests holds the digest of each channel that the program names. Storage or a
+	// calculator picks the clocks, and a channel can leave a clock for good.
+	digests map[uint32]Digest
+	// inUse holds each clock out of digests that times the newest series of a channel.
 	// ClearReads fills it again on each call.
 	inUse set.Set[uint32]
-	// names holds the name of each channel that a digest names.
-	names map[uint32]string
-	// dataTypes holds the data type of each channel that a digest names.
-	dataTypes map[uint32]telem.DataType
 	// reserved is the last timestamp that the clock of this cycle gave to a node.
 	reserved telem.TimeStamp
 	// arrivals holds the buffer of each series with no clock that this cycle ingested.
@@ -235,17 +231,14 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		writes:    make(map[uint32]telem.Series),
 		unstamped: make(map[uint32]telem.Series),
 		positions: make(map[uint32][]position),
-		named:     make(set.Set[uint32]),
+		digests:   make(map[uint32]Digest, len(digests)),
 		inUse:     make(set.Set[uint32]),
 		awaited:   make(map[uint32]telem.Alignment),
 		groups:    make([]group, len(groups)),
 		groupOf:   make(map[uint32]int),
-		names:     make(map[uint32]string),
-		dataTypes: make(map[uint32]telem.DataType),
 	}
 	for _, d := range digests {
-		ps.names[d.Key], ps.dataTypes[d.Key] = d.Name, d.DataType
-		ps.named.Add(d.Key)
+		ps.digests[d.Key] = d
 	}
 	for i, g := range groups {
 		ps.groups[i] = group{clock: g.Clock, last: lastStamp{noStamp, noStamp}}
@@ -282,16 +275,16 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
-		dt, reads := ps.dataTypes[key]
-		if reads {
+		d, named := ps.digests[key]
+		if named {
 			b.added++
 			ps.mostAdded = max(ps.mostAdded, b.added)
 		}
-		if !b.truncated && telem.Truncates(ser.DataType, dt) {
+		if !b.truncated && telem.Truncates(ser.DataType, d.DataType) {
 			b.truncated = true
 			ps.truncations = append(
 				ps.truncations,
-				Truncation{Key: key, Name: ps.names[key], From: ser.DataType, To: dt},
+				Truncation{Key: key, Name: d.Name, From: ser.DataType, To: d.DataType},
 			)
 		}
 		if ser.Clock == 0 {
@@ -879,7 +872,7 @@ func (ps *ProgramState) ClearReads() {
 		}
 		last := b.Series[n-1]
 		if last.Clock == key {
-			if n > 1 || b.folded > 0 || !ps.named.Contains(key) {
+			if _, named := ps.digests[key]; n > 1 || b.folded > 0 || !named {
 				ps.timed = append(ps.timed, timedBuffer{clock: key, b: b})
 			}
 			continue
@@ -894,7 +887,7 @@ func (ps *ProgramState) ClearReads() {
 		}
 		if last.Clock != 0 && last.Clock != lastClock {
 			lastClock, newest = last.Clock, telem.AlignmentBounds{}
-			if !ps.named.Contains(lastClock) {
+			if _, named := ps.digests[lastClock]; !named {
 				ps.inUse.Add(lastClock)
 			}
 			if times := ps.reads[last.Clock]; times != nil && len(times.Series) > 0 {
@@ -920,7 +913,8 @@ func (ps *ProgramState) ClearReads() {
 	ps.brought = false
 	for _, t := range ps.timed {
 		from, awaited := ps.awaited[t.clock]
-		if !awaited && !ps.named.Contains(t.clock) && !ps.inUse.Contains(t.clock) {
+		_, named := ps.digests[t.clock]
+		if !awaited && !named && !ps.inUse.Contains(t.clock) {
 			delete(ps.reads, t.clock)
 			continue
 		}
@@ -942,10 +936,10 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 		old     = b.waits
 		judged  = min(b.kept-b.waits, n-1)
 		start   = n
-		named   = ps.named.Contains(key)
 		newest  telem.Series
 		skipped bool
 	)
+	d, named := ps.digests[key]
 	for i := n - 1; i >= judged; i-- {
 		if i < old && !ps.brought && start == i+1 {
 			// No time came for the old series, so they all still wait.
@@ -987,7 +981,7 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 	b.waitBytes, b.waits, b.ready = bytes, n-start, 0
 	if skipped && named && !b.skipped {
 		b.skipped = true
-		ps.skips = append(ps.skips, Skip{Key: key, Name: ps.names[key]})
+		ps.skips = append(ps.skips, Skip{Key: key, Name: d.Name})
 	}
 	if start < n {
 		ps.waiting = append(ps.waiting, b)
@@ -1114,7 +1108,7 @@ func appendFixedWriteSample[T telem.FixedSample](
 	value T,
 ) {
 	dt := telem.InferDataType[T]()
-	if want, ok := ps.dataTypes[key]; ok && want != dt {
+	if d, ok := ps.digests[key]; ok && d.DataType != dt {
 		ps.writeValue(key, telem.NewSeriesV(value))
 		return
 	}
@@ -1171,7 +1165,7 @@ func (ps *ProgramState) stampWrite(key uint32, g int, data, time telem.Series) {
 
 // convert returns data in the data type of the channel of key.
 func (ps *ProgramState) convert(key uint32, data telem.Series) (telem.Series, error) {
-	converted, err := telem.Convert(data, ps.dataTypes[key])
+	converted, err := telem.Convert(data, ps.digests[key].DataType)
 	if err != nil {
 		return telem.Series{}, errors.Wrapf(err, "write to %s", ps.channelText(key))
 	}
@@ -1180,7 +1174,7 @@ func (ps *ProgramState) convert(key uint32, data telem.Series) (telem.Series, er
 
 // channelText returns the channel of key as errors name it.
 func (ps *ProgramState) channelText(key uint32) string {
-	if name := ps.names[key]; name != "" {
+	if name := ps.digests[key].Name; name != "" {
 		return fmt.Sprintf("channel %s (%d)", name, key)
 	}
 	return fmt.Sprintf("channel %d", key)

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -679,9 +680,11 @@ func (c headerCase) reopen(
 		next     xfs.FS
 		refusals error
 	)
+	images := fstestutil.Intercept(disk)
+	images.After(fstestutil.Changes, im.take)
 	next = triedNextFS{
 		FS: noNextLogFS{
-			FS:  &snapFS{inner: disk, onEvent: im.take},
+			FS:  images,
 			end: &atomic.Int64{},
 		},
 		armed: armed,
@@ -718,6 +721,8 @@ func (c headerCase) reopen(
 	im.take()
 	im.mu.Lock()
 	list := im.list
+	// The rules keep im to the end of the spec.
+	im.list = nil
 	im.armed = func() bool { return false }
 	im.mu.Unlock()
 	if err == nil {
@@ -746,9 +751,11 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		opts, wait = append(opts, cesium.WithExecutor(e.run)), e.wait
 	}
 	im.acked.Store(c.before)
+	images := fstestutil.Intercept(disk)
+	images.After(fstestutil.Changes, im.take)
 	db, err := openHeaderDB(ctx, triedNextFS{
 		FS: headerFaultFS{
-			FS: &snapFS{inner: disk, onEvent: im.take},
+			FS: images,
 			h:  h,
 		},
 		armed: armed,

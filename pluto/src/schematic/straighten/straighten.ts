@@ -11,7 +11,8 @@ import { schematic } from "@synnaxlabs/client";
 import { box, map, unique, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
-import { Group, hierarchy } from "@/schematic/group";
+import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 import { rect } from "@/schematic/rect";
 import { Diagram } from "@/vis/diagram";
 
@@ -40,8 +41,7 @@ export interface ActionsParams {
 
 type Shifts = ReadonlyMap<string, xy.XY>;
 
-const isRoutedAround = ({ routing }: Edge.Lines.Body): boolean =>
-  routing === "around" || routing === "under";
+const isSolid = ({ routing }: Edge.Lines.Body): boolean => Edge.Lines.solid(routing);
 
 const partsOf = (points: xy.XY[]): [xy.XY, xy.XY][] =>
   points.slice(1).map((p, i) => [points[i], p]);
@@ -63,7 +63,7 @@ const shiftsOf = (
   const drawn = new Map(lines.map((l) => [l.key, l.points]));
   const straightenable = new Set(edges.map((e) => e.key));
   const depthOf = (group: string | null): number =>
-    group == null ? -1 : hierarchy.depthOf(group, parentOf);
+    group == null ? -1 : Node.GroupBox.depthOf(group, parentOf);
   // The lines inside a group come first. The group then moves whole, which keeps them
   // straight. Null stands for the lines in no group.
   const groups = unique.unique(edges.map((e) => Group.ownerOf(e, parentOf)));
@@ -124,7 +124,7 @@ const shiftsOf = (
       });
       if (moves.size === 0) break;
       const moveOf = (mover: string): xy.XY => moves.get(mover) ?? xy.ZERO;
-      const symbols = [...bodies.values()].filter(isRoutedAround).map((b) => {
+      const symbols = [...bodies.values()].filter(isSolid).map((b) => {
         const by = xy.translate(shiftOf(b.key), moveOf(moverOf(b.key)));
         const after = box.translate(b.box, by);
         return { key: b.key, before: b.box, after, area: rect.construct(after) };
@@ -240,7 +240,7 @@ export const actions = (params: ActionsParams): schematic.Action[] => {
     if (points == null) continue;
     paths.set(key, dragEnds(points, shiftOf(source.node), shiftOf(target.node)));
   }
-  const obstacles = [...bodies.values()].filter(isRoutedAround).flatMap((b) =>
+  const obstacles = [...bodies.values()].filter(isSolid).flatMap((b) =>
     [{ box: b.box, drawing: true }, ...b.keepouts].map(({ box: at, drawing }) => {
       const moved = box.translate(at, shiftOf(b.key));
       return { node: b.key, drawing, box: moved, area: rect.construct(moved) };

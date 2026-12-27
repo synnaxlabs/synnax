@@ -92,7 +92,6 @@ const readoutConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).
   units: z.string().default(""),
   redline: xcolor.scaleZ.prefault({}),
   textColor: zod.nullToUndefined(color.refZ),
-  fillColor: zod.nullToUndefined(color.refZ),
 });
 type ReadoutConfigZSchema = typeof readoutConfigZSchema;
 export interface ReadoutConfigZ extends ReadoutConfigZSchema {}

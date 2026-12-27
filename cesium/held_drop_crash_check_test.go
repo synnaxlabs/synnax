@@ -28,10 +28,7 @@ import (
 
 var _ = Describe("Check: a crash while a call of a read holds a deleted key", func() {
 	dir := strconv.Itoa(int(breakData))
-	breakTypes := testutil.Types(
-		testutil.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-		testutil.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-	)
+	breakTypes := testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...)
 	keysOf := func(db *cesium.DB) []cesium.ChannelKey {
 		GinkgoHelper()
 		stored := MustSucceed(db.Keys())
@@ -43,18 +40,13 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 	}
 	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-			Types:    breakTypes,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, breakIdx, s*telem.SecondTS, breakTypes,
+			telem.MultiFrame(
+				[]cesium.ChannelKey{breakIdx},
+				[]telem.Series{telem.NewSeriesSecondsTSV(s)},
+			),
+		)).To(Succeed())
 	}
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()

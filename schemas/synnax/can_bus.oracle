@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -218,6 +219,16 @@ Bus struct {
         @go marshal omit
         @include
     }
+    project     project.Key?              {
+        @cpp omit
+        @doc value     """
+            is the project that holds the bus. Absent when the bus is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+    }
 
     action Create {
         bus Bus
@@ -249,6 +260,11 @@ Where filter Bus {
     key
     name
     rack
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the buses in any of the given projects."
+        @pb omit
+    }
 
     @doc value         "is a filter that selects CAN buses."
     @go request_output "core/pkg/api/can/bus"

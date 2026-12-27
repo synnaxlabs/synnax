@@ -101,9 +101,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
-		References: []gorp.Reference[Key, *ICD]{
+		References: append(
+			s.indexes.references(),
 			newEnumerationReference(cfg.Enumeration),
-		},
+		),
 		OnTargetSet: map[string]func(context.Context, gorp.Tx, *ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},

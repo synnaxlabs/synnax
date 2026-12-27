@@ -10,10 +10,8 @@
 export { Fields, type FieldsProps } from "@/schematic/node/valves/Fields";
 export {
   ALIASES,
-  BUILTINS,
-  NAMES,
+  DEFINITIONS,
   type Pair,
   pairOf,
   pick,
-  SIZED,
 } from "@/schematic/node/valves/symbols";

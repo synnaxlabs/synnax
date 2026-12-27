@@ -152,15 +152,7 @@ var _ = Describe("Read config", func() {
 		tasks *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,

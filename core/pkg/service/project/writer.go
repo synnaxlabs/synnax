@@ -97,6 +97,9 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	)
 }
 
+// Delete deletes the projects with keys and each record that they hold, as Gorp
+// cascades. It stops no running task and calls no delete of the service of a record, so
+// delete a project that can hold tasks or Arcs through impact.Service, which does both.
 func (w Writer) Delete(
 	ctx context.Context,
 	keys ...Key,

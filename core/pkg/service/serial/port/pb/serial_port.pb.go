@@ -856,7 +856,7 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\tR\x04port\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xfa\x01\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x80\x02\n" +
 	"\x04Port\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -866,7 +866,8 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\b\"B\n" +
+	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\n" +
+	"\x10\v\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.serial_port.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -883,7 +884,7 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2#.service.serial_port.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xd3\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd9\x03\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.serial_port.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.serial_port.pb.WhereListR\x02or\x124\n" +
@@ -898,7 +899,8 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped*\x93\x01\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"*\x93\x01\n" +
 	"\x06Parity\x12\x16\n" +
 	"\x12PARITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PARITY_NONE_VALUE\x10\x01\x12\x15\n" +

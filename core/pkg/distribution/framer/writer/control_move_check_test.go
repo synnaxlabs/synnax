@@ -44,14 +44,15 @@ func storedChannel(key channel.Key) cesiumtestutil.Channel {
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
-// starts at 10s with auth on keys and does not auto commit.
+// starts at 10s with auth on keys and does not auto commit. The key of the subject is
+// not its name, so a spec sees a mix of the two.
 func controlConfig(
 	name string,
 	auth control.Authority,
 	keys ...channel.Key,
 ) writer.Config {
 	return writer.Config{
-		ControlSubject:   control.Subject{Key: name, Name: name},
+		ControlSubject:   control.Subject{Key: name + "-key", Name: name},
 		Keys:             keys,
 		Start:            10 * telem.SecondTS,
 		Authorities:      []control.Authority{auth},
@@ -365,11 +366,12 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 				early := control.Subject{Key: "early", Name: "Early"}
 				w := open(ctx, early, 10*telem.SecondTS, 0)
 				write(w, 5, 6, 7)
-				Expect(host.Framer.DeleteTimeRange(
-					ctx,
-					keys,
-					(5 * telem.SecondTS).Range(8*telem.SecondTS),
-				)).To(SatisfyAll(
+				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "backfill", Name: "Backfill"},
+					Keys:           keys,
+					Start:          8 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
 					MatchError(ContainSubstring(heldBy(early))),
 				))

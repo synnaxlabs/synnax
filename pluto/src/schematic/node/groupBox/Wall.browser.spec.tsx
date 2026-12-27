@@ -21,10 +21,11 @@ import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
+import { Reported } from "@/schematic/reported";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -75,7 +76,7 @@ interface ContainerProps {
 const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
   <ReactFlowProvider>
     <Haul.Provider>
-      <Node.GroupBox.MembersProvider value={new Map()}>
+      <Node.GroupBox.Parents.Context value={new Map()}>
         <Node.GroupBox.spec.Node
           nodeKey="c"
           selected={false}
@@ -84,7 +85,7 @@ const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
           onConfigChange={NOOP}
           config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
         />
-      </Node.GroupBox.MembersProvider>
+      </Node.GroupBox.Parents.Context>
     </Haul.Provider>
   </ReactFlowProvider>
 );
@@ -145,7 +146,7 @@ describe("GroupBox walls", () => {
             await unmount();
           }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/walls.${server.browser}.json`,
+      "__snapshots__/walls.json",
     );
   });
 
@@ -259,7 +260,7 @@ describe("Trace", () => {
   it("should trace the box that stands in for a custom outline that fails to load", async () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
-    const store = Node.GroupBox.createTraceStore();
+    const store = Reported.createStore<Node.GroupBox.Trace>();
     // No symbol has this key, so the outline fails to load.
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
@@ -318,10 +319,9 @@ describe("Theme paint", () => {
       },
     ],
   });
-  const NO_VALUES: Node.Custom.StateValues = new Map();
 
   const Painted = (): ReactElement => {
-    const paints = Node.Custom.usePaints(spec, NO_VALUES);
+    const paints = Node.Custom.usePaints(spec, Node.Custom.NO_READINGS);
     return (
       <Node.Primitive.Div>
         <Node.Custom.Drawing spec={spec} paints={paints} />
@@ -363,7 +363,7 @@ describe("Theme paint", () => {
       await unmount();
     }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/theme_paint.${server.browser}.json`,
+      "__snapshots__/theme_paint.json",
     );
   });
 });
@@ -415,7 +415,7 @@ describe("Container face", () => {
    * of a tank that the container holds. */
   const LEVEL = [0, 128, 255];
   const AT: xy.XY = { x: 40, y: 30 };
-  const MEMBERS = new Map();
+  const PARENTS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
   const NOOP_VIEWPORT = (): void => {};
 
@@ -471,7 +471,7 @@ describe("Container face", () => {
         <Theming.Provider theme={theme}>
           <Shortcut.Provider bindings={BINDINGS} os="macOS">
             <Haul.Provider>
-              <Node.GroupBox.MembersProvider value={MEMBERS}>
+              <Node.GroupBox.Parents.Context value={PARENTS}>
                 <WallContext value={w}>
                   <div style={{ width: 600, height: 400 }}>
                     <Faced
@@ -485,15 +485,13 @@ describe("Container face", () => {
                       onEditableChange={NOOP}
                       viewport={{ position: xy.ZERO, zoom: 1 }}
                       onViewportChange={NOOP_VIEWPORT}
-                      fitViewOnResize={false}
-                      setFitViewOnResize={NOOP}
                       viewportMode="zoom"
                       onViewportModeChange={NOOP}
                       visible
                     />
                   </div>
                 </WallContext>
-              </Node.GroupBox.MembersProvider>
+              </Node.GroupBox.Parents.Context>
             </Haul.Provider>
           </Shortcut.Provider>
         </Theming.Provider>
@@ -636,9 +634,9 @@ describe("Container face", () => {
           type: "svg",
           markup:
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
-            '<defs><clipPath id="artboard"><rect width="100" height="50" ' +
+            '<defs><clipPath id="page"><rect width="100" height="50" ' +
             'fill="#ffffff"/></clipPath></defs>' +
-            '<g clip-path="url(#artboard)">' +
+            '<g clip-path="url(#page)">' +
             '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
             'stroke="#888888"/>' +
             '<rect x="10" y="10" width="20" height="20" fill="#ff0000" ' +

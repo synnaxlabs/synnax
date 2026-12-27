@@ -10,8 +10,6 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -27,11 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -68,9 +63,7 @@ var _ = Describe("Delete by key and by name", func() {
 		l *service.Layer,
 	) freighter.Context {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, l.RBAC, l.User, user.User{Name: uuid.New().String()},
-		))
+		u := CreateUser(ctx, db, l)
 		MustSucceed(rbactestutil.Grant(
 			ctx,
 			db,
@@ -82,52 +75,11 @@ var _ = Describe("Delete by key and by name", func() {
 		))
 		return AuthedCtx(ctx, u)
 	}
-	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
-		GinkgoHelper()
-		ch.Name = UniqueChannelName()
-		if ch.DataType == "" {
-			ch.DataType, ch.Virtual = telem.Float32T, true
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	createTask := func(ctx SpecContext, chs ...channel.Key) task.Task {
-		GinkgoHelper()
-		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		entries := make([]any, len(chs))
-		for i, ch := range chs {
-			entries[i] = map[string]any{
-				"type":    "coil",
-				"key":     UniqueChannelName(),
-				"address": i,
-				"channel": ch,
-			}
-		}
-		tsk := task.Task{
-			Name:   "modbus_read",
-			Type:   "modbus_read",
-			Config: msgpack.EncodedJSON{"device": dev.Key, "channels": entries},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
-				return err
-			}
-			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
-		})).To(Succeed())
-		return tsk
-	}
 
 	It("Should delete a channel named by key and another named by name, as it did "+
 		"before", func(ctx SpecContext) {
-		index := createChannel(
-			ctx,
-			channel.Channel{DataType: telem.TimestampT},
-		)
-		data := createChannel(ctx, channel.Channel{
-			DataType: telem.Float32T,
-		})
+		index := createStored(ctx, telem.TimestampT)
+		data := createStored(ctx, telem.Float32T)
 		req := apichannel.DeleteRequest{
 			Keys:  channel.Keys{data.Key()},
 			Names: []string{index.Name},
@@ -145,9 +97,23 @@ var _ = Describe("Delete by key and by name", func() {
 
 	It("Should name the channel that it named before when a task holds two deleted "+
 		"channels", func(ctx SpecContext) {
-		a := createChannel(ctx, channel.Channel{})
-		b := createChannel(ctx, channel.Channel{})
-		createTask(ctx, a.Key(), b.Key())
+		a, b := createChannel(ctx, telem.Float32T), createChannel(ctx, telem.Float32T)
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		tsk := modbustestutil.NewReadTask(dev.Key, a.Key())
+		channels, ok := tsk.Config["channels"].([]any)
+		Expect(ok).To(BeTrue())
+		tsk.Config["channels"] = append(channels, map[string]any{
+			"type":    "coil",
+			"key":     UniqueChannelName(),
+			"address": 1,
+			"channel": b.Key(),
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
 		req := apichannel.DeleteRequest{Keys: channel.Keys{b.Key(), a.Key()}}
 		want := oldDelete(ctx, db, channelSvc, req)
 		Expect(want).To(MatchError(validate.ErrValidation))

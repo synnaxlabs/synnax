@@ -9,19 +9,19 @@
 
 import "@/table/cells/Cells.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, type box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
+import { Content } from "@/table/cells/Cell";
+import { useEditable } from "@/table/cells/editable";
 
-export const textConfigZ = table.textCellConfigZ;
-export type TextConfig = table.TextCellConfig;
-
-export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
+/** What the table gives the content of a cell, beside its config. */
+export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   cellKey: string;
   box: box.Box;
   /**
@@ -29,53 +29,42 @@ export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
    * round.
    */
   borderRadius?: border.CrudeRadius;
-  selected: boolean;
-  editable: boolean;
-  onSelect: (key: string, ev: React.MouseEvent) => void;
+  /** The color behind the content. */
+  fill?: color.Color;
+  /** The height that the line on the bottom edge takes from the cell. */
+  bottomInset?: number;
   onChange: (config: C) => void;
 };
 
 export const Text = ({
-  cellKey,
   onChange,
-  value = "",
-  selected,
-  editable,
-  onSelect,
-  box: b,
-  align = "center",
-  level = "h5",
-  weight = 400,
-  fillColor,
+  value,
+  align,
+  level,
+  weight,
+  fill,
   textColor,
-}: CellProps<TextConfig>): ReactElement => {
+}: VariantProps<table.TextCellConfig>): ReactElement => {
+  const editable = useEditable();
   const resolve = Color.useResolve();
-  const fill = resolve(fillColor);
-  const text = resolve(textColor);
+  const t = Theming.use();
+  const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
-    onChange({ variant: "text", value, level, weight, align, fillColor, textColor });
-  const cellStyle = { backgroundColor: color.cssString(fill) };
+    onChange({ variant: "text", value, level, weight, align, textColor });
   const editableStyle = { justifyContent: align };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      selected={selected}
-      onSelect={onSelect}
-      style={cellStyle}
-      className={CSS.BEM("table", "cell", "text")}
-    >
+    <Content kind="text">
       <BaseText.Editable
         level={level}
         value={value}
         weight={weight}
-        color={text == null ? undefined : color.cssString(text)}
+        color={color.cssString(text)}
         onChange={handleValueChange}
         style={editableStyle}
         allowDoubleClick={editable}
         allowEmpty
         outline={false}
       />
-    </Base>
+    </Content>
   );
 };

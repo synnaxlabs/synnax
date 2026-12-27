@@ -114,7 +114,7 @@ func frameAt(
 	stamps []telem.TimeStamp,
 	payload []byte,
 ) frame.Frame {
-	fr := frame.NewUnary(w.Clocks[keys[0]], telem.NewSeries(stamps))
+	fr := frame.NewUnary(w.Clocks()[keys[0]], telem.NewSeries(stamps))
 	for _, key := range keys {
 		fr = fr.Append(key, telem.NewSeries(slices.Clone(payload)))
 	}

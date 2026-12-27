@@ -190,4 +190,13 @@ TEST(CertificateTest, RetrieveMissing) {
         x::errors::NOT_FOUND
     );
 }
+
+/// @brief it should refuse a name that is not valid UTF-8.
+TEST(CertificateTest, RenameRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.certificates.rename(x::uuid::create(), "\xFF"),
+        x::errors::VALIDATION
+    );
+}
 }

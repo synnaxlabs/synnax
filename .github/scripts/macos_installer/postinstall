@@ -54,7 +54,7 @@ if [ -e "$SERVICE" ] && [ -e "$INSTALLED" ]; then
     core update from-package || fail "Failed to update Synnax Core"
 else
     # Without --config, the command reads a config file in the home folder.
-    core service install --config "" --insecure || fail "Failed to install Synnax Core"
+    core service install --config "" --encrypt || fail "Failed to install Synnax Core"
     # The tool shows a person why the Core does not start, and what to do.
     core service start || [ "$PERSON" != 0 ] || exit 1
 fi

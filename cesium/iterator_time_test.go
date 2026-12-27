@@ -335,7 +335,7 @@ var _ = Describe("Timed read", func() {
 	) {
 		const clocks, pieces = 3, 40
 		mem := xfs.NewMem()
-		_, chs := createIndexedChannels(clocks, 3)
+		chs := createIndexedChannels(clocks, 3)
 		data := []cesium.ChannelKey{2, 6, 10, 3, 7, 11, 4, 8, 12}
 		samples := 0
 		for i, ch := range chs {

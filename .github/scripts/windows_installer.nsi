@@ -29,6 +29,21 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
+; The entry in the list of installed programs of Windows. The Console installs for one
+; user with the key up to 0.62, and Windows lists only one program for a key.
+!define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
+!define LISTED_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
+
+; NSIS takes only bitmaps of these sizes: 164 x 314 for the side of the first and the
+; last page, and 150 x 57 for the top of the others.
+!define MUI_ICON "${__FILEDIR__}\..\..\manager\src-tauri\icons\icon.ico"
+!define MUI_UNICON "${MUI_ICON}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\windows_installer_side.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\windows_installer_header.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${MUI_HEADERIMAGE_BITMAP}"
+
 !insertmacro MUI_PAGE_WELCOME
 Page custom ServiceOptionsPage ServiceOptionsPageLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -38,8 +53,9 @@ Page custom ServiceOptionsPage ServiceOptionsPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Name "Synnax"
+Name "Synnax Core"
 OutFile "synnax-setup-v${VERSION}.exe"
+BrandingText "Synnax Core ${VERSION}"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
@@ -52,12 +68,17 @@ Function .onInit
     StrCpy $ServiceAutoStart ${BST_CHECKED}
     StrCpy $DataDir "C:\ProgramData\Synnax\data"
 
-    ; /NOSERVICE clears the service option of the page.
+    ; /NOSERVICE and /NOAUTOSTART clear the options of the page.
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/NOSERVICE" $1
     ${IfNot} ${Errors}
         StrCpy $InstallService ${BST_UNCHECKED}
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $0 "/NOAUTOSTART" $1
+    ${IfNot} ${Errors}
+        StrCpy $ServiceAutoStart ${BST_UNCHECKED}
     ${EndIf}
 FunctionEnd
 
@@ -85,7 +106,7 @@ Function ServiceOptionsPage
     ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
-    ${NSD_CreateLabel} 0 78u 100% 48u "If checked, Synnax will run in the background as a Windows Service. The service can be managed via 'synnax service' commands (install, uninstall, start, stop, status) or the Windows Services console (services.msc)."
+    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with the Synnax Core window, where you start, stop, and update it. You find the window in the Start menu and at the right end of the taskbar."
 
     nsDialogs::Show
 FunctionEnd
@@ -131,6 +152,19 @@ Function .onInstSuccess
     ${EndIf}
 FunctionEnd
 
+; Deletes the Core. Windows can hold the file for a moment after the Core stops, so this
+; tries again for 10 seconds.
+!macro DeleteCore
+    ${For} $0 1 20
+        ClearErrors
+        Delete "$INSTDIR\synnax-server.exe"
+        ${IfNot} ${Errors}
+            ${Break}
+        ${EndIf}
+        Sleep 500
+    ${Next}
+!macroend
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
@@ -167,10 +201,29 @@ Section "MainSection" SEC01
         InitPluginsDir
         SetOutPath "$PLUGINSDIR"
         File /oname=synnax-update.exe "synnax-server.exe"
-        nsExec::ExecToLog '"$PLUGINSDIR\synnax-update.exe" update --file "$PLUGINSDIR\synnax-update.exe"'
+        ; The details show each step as it comes. The error goes to a file for the box.
+        nsExec::ExecToLog '"$SYSDIR\cmd.exe" /s /c ""$PLUGINSDIR\synnax-update.exe" update --file "$PLUGINSDIR\synnax-update.exe" 2>"$PLUGINSDIR\error.txt""'
         Pop $0
         ${If} $0 != 0
-            MessageBox MB_ICONSTOP "The update of the Synnax Core failed. The details list the cause and the state of the Synnax service." /SD IDOK
+            StrCpy $1 ""
+            FileOpen $2 "$PLUGINSDIR\error.txt" r
+            ${Do}
+                ClearErrors
+                FileRead $2 $3
+                ${If} ${Errors}
+                    ${Break}
+                ${EndIf}
+                StrCpy $1 "$1$3"
+            ${Loop}
+            FileClose $2
+            StrCpy $2 $1 7
+            ${If} $2 == "Error: "
+                StrCpy $1 $1 "" 7
+            ${ElseIf} $1 == ""
+                StrCpy $1 "The update returned: $0"
+            ${EndIf}
+            DetailPrint "$1"
+            MessageBox MB_ICONSTOP "The Synnax Core is not updated.$\r$\n$\r$\n$1" /SD IDOK
             Abort
         ${EndIf}
         SetOutPath "$INSTDIR"
@@ -186,12 +239,10 @@ Section "MainSection" SEC01
         DetailPrint "Checking for existing service..."
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
         Pop $0
-        ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-        Sleep 10000
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
         Pop $0
 
-        Delete "$INSTDIR\synnax-server.exe"
+        !insertmacro DeleteCore
 
         SetOutPath "$INSTDIR"
         File /oname=synnax-server.exe "synnax-server.exe"
@@ -201,9 +252,9 @@ Section "MainSection" SEC01
 
             ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --encrypt'
             ${Else}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start=false --encrypt'
             ${EndIf}
             Pop $0
             Pop $1
@@ -243,19 +294,16 @@ Section "MainSection" SEC01
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    # Add to Add/Remove Programs
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "DisplayName" "Synnax Server"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "UninstallString" "$INSTDIR\uninstall.exe"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "InstallLocation" "$INSTDIR"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "Publisher" "Synnax Labs"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
-                     "DisplayVersion" "${VERSION}"
+    WriteRegStr HKLM "${LISTED}" "DisplayName" "Synnax Core"
+    WriteRegStr HKLM "${LISTED}" "DisplayIcon" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "${LISTED}" "UninstallString" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "${LISTED}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKLM "${LISTED}" "Publisher" "Synnax Labs"
+    ; The Core changes this one when it gets another version with no installer.
+    WriteRegStr HKLM "${LISTED}" "DisplayVersion" "${VERSION}"
+    DeleteRegKey HKLM "${LISTED_BEFORE}"
 
-    StrCpy $FinishText "Synnax ${VERSION} is on this computer."
+    StrCpy $FinishText "Synnax Core ${VERSION} is on this computer."
     ${IfNot} ${Silent}
     ${AndIf} $InstallService == ${BST_CHECKED}
         ; After an update from a Core with no tool, the new Core adds it once it serves.
@@ -279,9 +327,9 @@ Section "Uninstall"
         nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
         Pop $0
         Pop $1
+        ; Unlike the stop of the Core, sc.exe does not wait until the service stops.
+        Sleep 10000
     ${EndIf}
-    ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-    Sleep 10000
 
     DetailPrint "Uninstalling Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
@@ -295,6 +343,13 @@ Section "Uninstall"
         Pop $0
         Pop $1
         DetailPrint "$1"
+        ; The rules that `synnax service set other-computers on` adds.
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+        Pop $0
+        Pop $1
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+        Pop $0
+        Pop $1
         ; The tool takes itself off the Start menu and the list of programs that start at
         ; a login.
         nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
@@ -319,7 +374,7 @@ Section "Uninstall"
     DetailPrint "Note: $INSTDIR was not in system PATH, nothing to remove."
     DetailPrint "EnVar::DeleteValue (system PATH) returned: $0"
 
-    Delete "$INSTDIR\synnax-server.exe"
+    !insertmacro DeleteCore
     Delete "$INSTDIR\synnax-server.exe.old"
     Delete "$INSTDIR\synnax-server.exe.new"
     Delete "$INSTDIR\synnax-server.exe.waiting"
@@ -328,10 +383,16 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
-    Delete "$DESKTOP\Synnax.lnk"
+    ; Core 0.40 to 0.43 made a shortcut with the name that the Console uses.
+    nsExec::ExecToStack '"$SYSDIR\findstr.exe" /m /i /c:"synnax-server.exe" "$DESKTOP\Synnax.lnk"'
+    Pop $0
+    Pop $1
+    ${If} $0 == 0
+        Delete "$DESKTOP\Synnax.lnk"
+    ${EndIf}
     Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
-    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
+    DeleteRegKey HKLM "${LISTED}"
 
     RMDir "$SMPROGRAMS\Synnax"
     RMDir "$INSTDIR"

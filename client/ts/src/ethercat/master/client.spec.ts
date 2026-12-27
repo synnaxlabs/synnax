@@ -18,6 +18,7 @@ import {
   createTestClient,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -314,6 +315,13 @@ describe("EtherCAT master", async () => {
         key,
         id: ethercat.master.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a master into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.ethercat.masters, key });
     });
   });
 });

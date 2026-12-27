@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -725,7 +726,7 @@ var _ = Describe("Video files", func() {
 				watch,
 				cesium.WithClock(clock),
 				cesium.WithFileSizeCap(300*telem.Kilobyte),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: rewriteFast}),
+				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: unpaced}),
 			)
 			awaitSwitchArmed(clock)
 			w := openWriter(ctx, db, 0, idx, video)
@@ -737,6 +738,7 @@ var _ = Describe("Video files", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			before := expectFiles(video, frames)
 			Expect(len(before[0])).To(BeNumerically(">", 20))
+			old := segments(fs, video)
 			switchHead(clock, taken.logs)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -748,12 +750,15 @@ var _ = Describe("Video files", func() {
 			left := slices.Delete(slices.Clone(frames), 3, 11)
 			Expect(stored(ctx, db, video)).To(Equal(left))
 			copied := slices.Delete(slices.Clone(before[0]), 3, 11)
-			Eventually(func(g Gomega) {
+			// The old file goes once its copy is complete.
+			Eventually(func() []string {
 				clock.Advance(48 * time.Hour)
-				files := videoFiles(fs, video)
-				g.Expect(files).To(ContainElement(copied))
-				g.Expect(files).To(HaveLen(len(before)))
-			}).Should(Succeed())
+				return segments(fs, video)
+			}).Should(SatisfyAll(
+				HaveLen(len(before)),
+				Not(ContainElement(old[0])),
+			))
+			Expect(videoFiles(fs, video)).To(ContainElement(copied))
 			Expect(stored(ctx, db, video)).To(Equal(left))
 		})
 
@@ -832,7 +837,8 @@ var _ = Describe("Video files", func() {
 			synced int
 		)
 		var mu sync.Mutex
-		on := &snapFS{inner: disk, onEvent: func() {
+		on := fstestutil.Intercept(disk)
+		on.After(fstestutil.Changes, func() {
 			mu.Lock()
 			defer mu.Unlock()
 			for _, cfg := range []fault.CrashConfig{
@@ -843,7 +849,7 @@ var _ = Describe("Video files", func() {
 					fs: MustSucceed(disk.Crash(cfg)), synced: synced,
 				})
 			}
-		}}
+		})
 		db, closeDB := open(ctx, on, limit)
 		w := openWriter(ctx, db, 0, idx, video)
 		frames := recording(0, 36, 10)
@@ -1002,27 +1008,220 @@ var _ = Describe("Video files", func() {
 			return frames, w
 		}
 
+		DescribeTable("Should keep the keyframe that the first frame after each time "+
+			"range needs",
+			func(ctx SpecContext, times func() []telem.TimeRange, cut ...int) {
+				db := mustOpenDBOnFS(ctx, fs)
+				frames := recording(0, 60, 10)
+				record(ctx, db, 60, frames)
+				Expect(db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{video}, nil, times()...,
+				)).To(Succeed())
+				for bounds := range slices.Chunk(cut, 2) {
+					frames = without(frames, bounds[0], bounds[1])
+				}
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+			},
+			Entry("with frames between them", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(15)),
+					stamp(23).Range(stamp(37)),
+				}
+			}, 3, 10, 23, 30),
+			Entry("with one of them in a group", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(10)),
+					stamp(22).Range(stamp(27)),
+				}
+			}, 3, 10),
+			Entry("with no frame between them", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(14) + 1),
+					(stamp(15) - 1).Range(stamp(23)),
+				}
+			}, 3, 20),
+			Entry("with no frame between them and the keyframe in the older one",
+				func() []telem.TimeRange {
+					return []telem.TimeRange{
+						stamp(3).Range(stamp(14) + 1),
+						(stamp(15) - 1).Range(stamp(17)),
+					}
+				}, 3, 10),
+		)
+
 		DescribeTable("Should keep them for a frame that an open writer did not sync",
-			func(ctx SpecContext, n, until int, endDomain bool) {
+			func(ctx SpecContext, first, n, until int, endDomain bool) {
 				db := mustOpenDBOnFS(ctx, fs)
 				frames, w := goOn(ctx, db, n, endDomain)
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{video},
 					nil,
-					stamp(3).Range(stamp(n-1)+1),
+					stamp(first).Range(stamp(n-1)+1),
 				)).To(Succeed())
-				left := without(frames, 3, until)
+				left := without(frames, first, until)
 				Expect(stored(ctx, db, video)).To(Equal(left))
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(stored(ctx, db, video)).To(Equal(left))
 			},
-			Entry("in the domain of the group", 25, 20, false),
-			Entry("in a new domain", 25, 20, true),
-			Entry("that is a keyframe in the same domain", 20, 20, false),
-			Entry("that is a keyframe in a new domain", 20, 20, true),
-			Entry("with a keyframe in the last frame before it", 21, 20, false),
+			Entry("in the domain of the group", 3, 25, 20, false),
+			Entry("in a new domain", 3, 25, 20, true),
+			Entry("that is a keyframe in the same domain", 3, 20, 20, false),
+			Entry("that is a keyframe in a new domain", 3, 20, 20, true),
+			Entry("with a keyframe in the last frame before it", 3, 21, 20, false),
+			// The time range starts at the stamp 0.
+			Entry("in the domain of a delete from 0 on", -1, 25, 20, false),
+			Entry("in a new domain after a delete from 0 on", -1, 25, 20, true),
 		)
+
+		Describe("Of most of an open file", func() {
+			// Frames of big bytes fill enough blocks for a rewrite to free some.
+			const big = 10_000
+			var (
+				db     *cesium.DB
+				frames []videoFrame
+			)
+			BeforeEach(func(ctx SpecContext) {
+				db, frames = mustOpenDBOnFS(ctx, fs), recording(0, 65, 10)
+			})
+			// free deletes the frames before 20, and syncs w when the delete asks for
+			// it.
+			free := func(ctx context.Context, w *cesium.Writer) {
+				GinkgoHelper()
+				Expect(w.Sync(ctx)).To(Succeed())
+				Eventually(w.SyncDue()).ShouldNot(Receive())
+				Expect(remove(ctx, db, 0, 20, idx, video)).To(Succeed())
+				Eventually(w.SyncDue()).Should(Receive())
+				Expect(w.Sync(ctx)).To(Succeed())
+			}
+			// sizes returns the bytes of each segment file of video, in rising order.
+			sizes := func() []int64 {
+				GinkgoHelper()
+				var out []int64
+				dir := strconv.FormatUint(uint64(video), 10)
+				for _, e := range MustSucceed(fs.List(dir)) {
+					if strings.HasSuffix(e.Name(), ".seg") {
+						out = append(out, e.Size())
+					}
+				}
+				slices.Sort(out)
+				return out
+			}
+			// expectShrunk expects the files of video to lose the bytes of the deleted
+			// frames, to hold left, and to start at the frames starts.
+			expectShrunk := func(
+				ctx context.Context,
+				left []videoFrame,
+				starts ...int,
+			) {
+				GinkgoHelper()
+				Eventually(func() int64 { return lo.Sum(sizes()) }).
+					Should(BeNumerically("<", (len(left)+15)*big))
+				files := videoFiles(fs, video)
+				slices.SortFunc(files, func(a, b []videoFrame) int {
+					return a[0].n - b[0].n
+				})
+				Expect(startsOf(files)).To(Equal(starts))
+				Expect(slices.Concat(files...)).To(Equal(left))
+				Expect(stored(ctx, db, video)).To(Equal(left))
+			}
+
+			It("Should end the file at the next keyframe of its writer", func(
+				ctx SpecContext,
+			) {
+				w := openWriter(ctx, db, 0, idx, video)
+				write(ctx, w, big, frames[:45]...)
+				commit(ctx, w)
+				free(ctx, w)
+				write(ctx, w, big, frames[45:49]...)
+				commit(ctx, w)
+				Expect(sizes()).To(HaveExactElements(BeNumerically(">", 49*big)))
+				write(ctx, w, big, frames[49:]...)
+				commit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				expectShrunk(ctx, frames[20:], 20, 50)
+			})
+
+			DescribeTable("Should end the file at the end of the domain",
+				func(ctx SpecContext, deleteFirst bool) {
+					w := openWriter(ctx, db, 0, idx, video)
+					write(ctx, w, big, frames[:45]...)
+					commit(ctx, w)
+					if deleteFirst {
+						free(ctx, w)
+						Expect(
+							sizes(),
+						).To(HaveExactElements(BeNumerically(">", 45*big)))
+					}
+					MustSucceed(w.EndDomain(ctx, nil))
+					if deleteFirst {
+						Eventually(w.SyncDue()).Should(Receive())
+						Expect(w.Sync(ctx)).To(Succeed())
+					} else {
+						free(ctx, w)
+					}
+					expectShrunk(ctx, frames[20:45], 20)
+					write(ctx, w, big, frames[50:]...)
+					commit(ctx, w)
+					Expect(w.Close(ctx)).To(Succeed())
+					expectShrunk(ctx, slices.Concat(frames[20:45], frames[50:]), 20, 50)
+				},
+				Entry("that comes after the delete", true),
+				Entry("that comes before the delete", false),
+			)
+
+			DescribeTable("Should end the file when its writer closes in a group",
+				func(ctx SpecContext, deleteFirst bool) {
+					w := openWriter(ctx, db, 0, idx, video)
+					write(ctx, w, big, frames[:45]...)
+					commit(ctx, w)
+					if deleteFirst {
+						free(ctx, w)
+					}
+					Expect(w.Close(ctx)).To(Succeed())
+					if !deleteFirst {
+						Expect(remove(ctx, db, 0, 20, idx, video)).To(Succeed())
+					}
+					expectShrunk(ctx, frames[20:45], 20)
+				},
+				Entry("after the delete", true),
+				Entry("before the delete", false),
+			)
+
+			DescribeTable("Should not end a file of stored stamps in a group",
+				func(ctx SpecContext, endDomain bool) {
+					clock := openWriter(ctx, db, 0, idx)
+					MustSucceed2(clock.Write(
+						ctx, telem.UnaryFrame(idx, stampsOf(frames)), nil,
+					))
+					commit(ctx, clock)
+					Expect(clock.Sync(ctx)).To(Succeed())
+					w := openWriter(ctx, db, 0, video)
+					add := func(more []videoFrame) {
+						GinkgoHelper()
+						MustSucceed2(w.Write(ctx, telem.UnaryFrame(video, telem.Series{
+							DataType: telem.VideoT, Data: encodeVideo(big, more...),
+						}), nil))
+						commit(ctx, w)
+					}
+					add(frames[:45])
+					if endDomain {
+						MustSucceed(w.EndDomain(ctx, nil))
+					}
+					Expect(w.Sync(ctx)).To(Succeed())
+					Eventually(w.SyncDue()).ShouldNot(Receive())
+					Expect(remove(ctx, db, 0, 20, video)).To(Succeed())
+					Eventually(w.SyncDue()).Should(Receive())
+					Expect(w.Sync(ctx)).To(Succeed())
+					add(frames[45:])
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
+					expectShrunk(ctx, frames[20:], 20, 50)
+				},
+				Entry("while its writer goes on", false),
+				Entry("after its writer ends the domain", true),
+			)
+		})
 
 		It("Should end with its range when no keyframe leads to the next frame", func(
 			ctx SpecContext,
@@ -1199,6 +1398,17 @@ var _ = Describe("Video files", func() {
 					To(Equal(without(recording(0, 60, 4), 3, 24)))
 			})
 
+			It("Should keep the stamps of a channel that it takes nothing from", func(
+				ctx SpecContext,
+			) {
+				Expect(remove(ctx, db, 22, 27, idx, video, other, sensor)).To(Succeed())
+				Expect(values(ctx, idx)).To(Equal(numbers(22, 22)))
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(stored(ctx, db, other)).
+					To(Equal(without(recording(0, 60, 4), 22, 24)))
+				Expect(values(ctx, sensor)).To(Equal(numbers(22, 27)))
+			})
+
 			It("Should keep those stamps on a clock with no channel", func(
 				ctx SpecContext,
 			) {
@@ -1213,14 +1423,13 @@ var _ = Describe("Video files", func() {
 				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
 			})
 
-			It("Should delete nothing when a writer holds the time of one", func(
+			It("Should keep the group of the newest frame of an open writer", func(
 				ctx SpecContext,
 			) {
 				w := openWriter(ctx, db, 60, idx, video)
-				Expect(remove(ctx, db, 3, 90, sensor, video)).
-					To(MatchError(claim.ErrHeld))
-				Expect(values(ctx, sensor)).To(Equal(numbers(0, 0)))
-				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(remove(ctx, db, 3, 90, sensor, video)).To(Succeed())
+				Expect(values(ctx, sensor)).To(Equal(numbers(3, 60)))
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 50)))
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 		})

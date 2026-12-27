@@ -329,38 +329,7 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 			if v == nil {
 				continue
 			}
-			sk := snakeKey(k)
-			if av, ok := act[sk]; ok {
-				expectNoDroppedKeys(path+"."+k, v, av, discarded)
-				continue
-			}
-			if renamed, ok := legacyRenames[sk]; ok {
-				if av, ok := act[renamed]; ok {
-					expectNoDroppedKeys(path+"."+k, v, av, discarded)
-					continue
-				}
-			}
-			if folded, ok := legacyCollapsed[sk]; ok {
-				if _, ok := act[folded]; ok {
-					continue
-				}
-			}
-			if discarded.Contains(sk) {
-				continue
-			}
-			if variant, ok := leg["type"].(string); ok &&
-				legacyVariantDiscarded[variant].Contains(sk) {
-				continue
-			}
-			liftedInto, lifted := legacyLifted[sk]
-			Expect(lifted).To(BeTrue(), "%s: dropped key %q", path, k)
-			list, ok := act[liftedInto].([]any)
-			Expect(ok).To(BeTrue(), "%s: %q lifted into no list", path, k)
-			for i, el := range list {
-				Expect(el).To(
-					HaveKey(sk), "%s: %q missing from %s[%d]", path, k, liftedInto, i,
-				)
-			}
+			expectNoDroppedKey(path, k, leg, act, discarded)
 		}
 	case []any:
 		act, ok := stored.([]any)
@@ -369,6 +338,48 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 		for i, v := range leg {
 			expectNoDroppedKeys(fmt.Sprintf("%s[%d]", path, i), v, act[i], discarded)
 		}
+	}
+}
+
+// expectNoDroppedKey asserts that the value at k of leg, the legacy object at path,
+// reaches act, the stored object.
+func expectNoDroppedKey(
+	path, k string,
+	leg, act map[string]any,
+	discarded set.Set[string],
+) {
+	GinkgoHelper()
+	v, sk := leg[k], snakeKey(k)
+	if av, ok := act[sk]; ok {
+		expectNoDroppedKeys(path+"."+k, v, av, discarded)
+		return
+	}
+	if renamed, ok := legacyRenames[sk]; ok {
+		if av, ok := act[renamed]; ok {
+			expectNoDroppedKeys(path+"."+k, v, av, discarded)
+			return
+		}
+	}
+	if folded, ok := legacyCollapsed[sk]; ok {
+		if _, ok := act[folded]; ok {
+			return
+		}
+	}
+	if discarded.Contains(sk) {
+		return
+	}
+	if variant, ok := leg["type"].(string); ok &&
+		legacyVariantDiscarded[variant].Contains(sk) {
+		return
+	}
+	liftedInto, lifted := legacyLifted[sk]
+	Expect(lifted).To(BeTrue(), "%s: dropped key %q", path, k)
+	list, ok := act[liftedInto].([]any)
+	Expect(ok).To(BeTrue(), "%s: %q lifted into no list", path, k)
+	for i, el := range list {
+		Expect(el).To(
+			HaveKey(sk), "%s: %q missing from %s[%d]", path, k, liftedInto, i,
+		)
 	}
 }
 
@@ -485,51 +496,11 @@ func createFixtureTargets(
 	targets *tasktestutil.Targets,
 ) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
-	var (
-		fixtureChannels = make(set.Set[float64])
-		indexes         = make(set.Set[float64])
-		devices         = make(set.Set[device.Key])
-		statuses        = make(set.Set[status.Key])
-		walk            func(v any)
-	)
-	walk = func(v any) {
-		switch v := v.(type) {
-		case map[string]any:
-			index, ok := v["index"].(string)
-			fields, hasFields := v["fields"].([]any)
-			if ok && index != "" && hasFields {
-				for _, f := range fields {
-					field, ok := f.(map[string]any)
-					if !ok {
-						continue
-					}
-					if ch, ok := field["channel"].(float64); ok &&
-						field["key"] == index {
-						indexes.Add(ch)
-					}
-				}
-			}
-			for k, f := range v {
-				switch key := f.(type) {
-				case float64:
-					if isChannelField(k) && key != 0 {
-						fixtureChannels.Add(key)
-					}
-				case string:
-					if k == "device" && key != "" {
-						devices.Add(key)
-					}
-					if k == "status" && key != "" {
-						statuses.Add(key)
-					}
-				}
-				walk(f)
-			}
-		case []any:
-			for _, e := range v {
-				walk(e)
-			}
-		}
+	refs := fixtureReferences{
+		channels: make(set.Set[float64]),
+		indexes:  make(set.Set[float64]),
+		devices:  make(set.Set[device.Key]),
+		statuses: make(set.Set[status.Key]),
 	}
 	testdata := os.DirFS("testdata")
 	glob := func(pattern string) []string {
@@ -545,9 +516,9 @@ func createFixtureTargets(
 		var stored any
 		Expect(json.Unmarshal(MustSucceed(fs.ReadFile(testdata, path)), &stored)).
 			To(Succeed())
-		walk(stored)
+		refs.add(stored)
 	}
-	fixtureKeys := slices.Sorted(maps.Keys(fixtureChannels))
+	fixtureKeys := slices.Sorted(maps.Keys(refs.channels))
 	created := make([]channel.Channel, len(fixtureKeys))
 	for i, key := range fixtureKeys {
 		// A fixed name keeps a golden stable when the import copies the name.
@@ -556,7 +527,7 @@ func createFixtureTargets(
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		if indexes.Contains(key) {
+		if refs.indexes.Contains(key) {
 			created[i].DataType = telem.TimestampT
 			created[i].Virtual = false
 		}
@@ -568,13 +539,68 @@ func createFixtureTargets(
 	for i, key := range channel.KeysFromChannels(created) {
 		keys[fixtureKeys[i]] = float64(key)
 	}
-	for d := range devices {
+	for d := range refs.devices {
 		Expect(targets.CreateDevice(ctx, d)).To(Succeed())
 	}
-	for st := range statuses {
+	for st := range refs.statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys, devices
+	return keys, refs.devices
+}
+
+// fixtureReferences holds the keys that the fixtures reference.
+type fixtureReferences struct {
+	channels set.Set[float64]
+	// indexes holds the channels of the index fields.
+	indexes  set.Set[float64]
+	devices  set.Set[device.Key]
+	statuses set.Set[status.Key]
+}
+
+// add adds the references of v and of each value in it.
+func (r fixtureReferences) add(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		r.addIndex(v)
+		for k, f := range v {
+			switch key := f.(type) {
+			case float64:
+				if isChannelField(k) && key != 0 {
+					r.channels.Add(key)
+				}
+			case string:
+				if k == "device" && key != "" {
+					r.devices.Add(key)
+				}
+				if k == "status" && key != "" {
+					r.statuses.Add(key)
+				}
+			}
+			r.add(f)
+		}
+	case []any:
+		for _, e := range v {
+			r.add(e)
+		}
+	}
+}
+
+// addIndex adds the channel of the index field of record, if it has one.
+func (r fixtureReferences) addIndex(record map[string]any) {
+	index, ok := record["index"].(string)
+	fields, hasFields := record["fields"].([]any)
+	if !ok || index == "" || !hasFields {
+		return
+	}
+	for _, f := range fields {
+		field, ok := f.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ch, ok := field["channel"].(float64); ok && field["key"] == index {
+			r.indexes.Add(ch)
+		}
+	}
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {

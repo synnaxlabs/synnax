@@ -28,8 +28,8 @@ type Arrival struct {
 }
 
 // ArrivalsOf returns the arrival of each of groups at its name and parent, which hold
-// their values after the change. It leaves out a group whose parent is not a group, as
-// it has no place among siblings.
+// their values after the change. It leaves out a group whose parent is neither a group
+// nor a project, as it has no place among siblings.
 func ArrivalsOf(groups ...Group) []Arrival {
 	arrivals := make([]Arrival, 0, len(groups))
 	for _, g := range groups {
@@ -45,11 +45,11 @@ func ArrivalsOf(groups ...Group) []Arrival {
 }
 
 // CheckArrivals returns the gorp.UniqueError that a write of arrivals, in order,
-// returns for the first place that another record or group holds, as seen by snap, or
-// that two of them share. SiblingError makes it a validation error. It passes over the
-// holders in gone, which the change deletes, and those that allowed refuses, so that
-// its answer names no record that the caller cannot see. A nil allowed accepts each
-// record. A scope that is not namespaced holds no places.
+// returns for the first place that another record or group refuses, as seen by snap, or
+// that two of them clash over. SiblingError makes it a validation error. It passes over
+// the holders in gone, which the change deletes, and those that allowed refuses, so
+// that its answer names no record that the caller cannot see. A nil allowed accepts
+// each record. A scope that is not namespaced holds no places.
 func (s *Service) CheckArrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -57,40 +57,51 @@ func (s *Service) CheckArrivals(
 	gone set.Set[gorp.Target],
 	allowed func(resource.ID) (bool, error),
 ) error {
+	// arrived holds the arrivals passed so far by scope and place without its project,
+	// so each clash is among the arrivals of one entry.
 	type spot struct {
 		scope resource.Type
 		place Sibling
 	}
-	arrived := make(map[spot]gorp.Target, len(arrivals))
+	arrived := make(map[spot][]Arrival, len(arrivals))
 	for _, a := range arrivals {
 		index, ok := s.siblings[a.Scope]
 		if !ok {
 			continue
 		}
-		at := spot{scope: a.Scope, place: a.Place}
-		holder, found := arrived[at]
-		if !found {
-			arrived[at] = a.Record
-			var err error
-			if holder, found, err = index.Holder(ctx, snap, a.Place); err != nil {
-				return err
+		unowned, _ := a.Place.Unowned()
+		at := spot{scope: a.Scope, place: unowned}
+		var clashes []gorp.UniqueError
+		for _, other := range arrived[at] {
+			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
+				clashes = append(clashes, gorp.UniqueError{
+					Space:  SiblingSpace(a.Scope),
+					Holder: other.Record,
+					Value:  a.Place,
+					Held:   other.Place,
+				})
 			}
 		}
-		if !found || holder == a.Record || gone.Contains(holder) {
-			continue
+		arrived[at] = append(arrived[at], a)
+		stored, err := index.Clashes(ctx, snap, a.Place)
+		if err != nil {
+			return err
 		}
-		if allowed != nil {
-			id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
-			if ok, err := allowed(id); err != nil {
-				return err
-			} else if !ok {
+		for _, clash := range append(clashes, stored...) {
+			if clash.Holder == a.Record || gone.Contains(clash.Holder) {
 				continue
 			}
-		}
-		return gorp.UniqueError{
-			Space:  SiblingSpace(a.Scope),
-			Holder: holder,
-			Value:  a.Place,
+			if allowed != nil {
+				id := resource.ID{
+					Type: resource.Type(clash.Holder.Table), Key: clash.Holder.Key,
+				}
+				if ok, err := allowed(id); err != nil {
+					return err
+				} else if !ok {
+					continue
+				}
+			}
+			return clash
 		}
 	}
 	return nil

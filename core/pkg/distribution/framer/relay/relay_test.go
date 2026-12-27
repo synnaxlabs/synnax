@@ -351,7 +351,7 @@ var _ = Describe("Relay", func() {
 					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data], data},
+					channel.Keys{w.Clocks()[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 						telem.NewSeriesV[float32](1, 2, 3),

@@ -94,6 +94,7 @@ export const LIST_FIELDS: readonly string[] = [
   "key",
   "name",
   "channel",
+  "range",
   "group",
   "project",
 ];

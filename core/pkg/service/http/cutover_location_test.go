@@ -21,18 +21,14 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xhttp "github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -53,29 +49,12 @@ type locationCutover struct {
 func newLocationCutover() *locationCutover {
 	c := &locationCutover{}
 	BeforeEach(func(ctx SpecContext) {
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, db, roles),
-			),
-			HealthCheckInterval: telem.Hour,
-		}))
+		racks := openRacks(ctx)
 		c.devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 		}))
-		c.svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		c.svc = openService(ctx)
 		c.dev = device.Device{
 			Key:   uuid.New().String(),
 			Rack:  racks.EmbeddedKey,
@@ -213,8 +192,7 @@ var _ = Describe("Cutover location", func() {
 			k := as[auth.APIKeyHeaderAuth](moved(ctx).Auth.Variant)
 			Expect(k.Header).To(Equal("Authorization"))
 			value := string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])
-			encoded, ok := strings.CutPrefix(value, "Basic ")
-			Expect(ok).To(BeTrue())
+			encoded := MustBeOK(strings.CutPrefix(value, "Basic "))
 			Expect(string(MustSucceed(base64.StdEncoding.DecodeString(encoded)))).
 				To(Equal(sent))
 			Expect(reports(ctx)).To(And(

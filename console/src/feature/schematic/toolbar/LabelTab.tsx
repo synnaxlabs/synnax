@@ -18,7 +18,7 @@ import type { ReactElement } from "react";
 
 import { LineLabelSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
 import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
-import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import { type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
 type Label = Schematic.Node.Label.Config;
@@ -77,7 +77,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
       {labels.size > 0 && (
         <Form.Section
           title="Label"
-          actions={<Reach count={labels.size} total={total} />}
+          actions={<MultiEdit.Reach count={labels.size} total={total} />}
         >
           {hideable != null && (
             <Input.Item label="Show">
@@ -117,7 +117,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
         <LineLabelSection
           configs={lines}
           onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
+          note={<MultiEdit.Reach count={lines.size} total={total} />}
         />
       )}
     </Form.Sections>

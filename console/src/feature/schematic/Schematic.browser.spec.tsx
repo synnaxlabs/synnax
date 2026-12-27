@@ -50,8 +50,6 @@ import {
   isControlPinned,
   mountCanvasText,
   preloadTab,
-  readMenu,
-  readMenuLabels,
   renderSchematic,
   retrieveConfigs,
   SchematicBench,
@@ -73,6 +71,8 @@ import {
   type Grants,
   HaulProvider,
   installMissingGPU,
+  readMenu,
+  readMenuLabels,
 } from "@/testutil";
 
 const EDIT: Grants = {
@@ -319,7 +319,7 @@ describe("Schematic tab content", () => {
       expect(readMenuLabels()[0]).toEqual(["Open line plot"]);
       fireEvent.click(item);
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: label });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: label });
         expect(plot?.name).toBe(label);
         expect(plot?.channels.y1).toEqual([ch.key]);
       });
