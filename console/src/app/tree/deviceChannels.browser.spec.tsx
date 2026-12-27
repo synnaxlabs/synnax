@@ -545,10 +545,11 @@ describe("channels of a device", () => {
 
     it("should keep the name of the device whole beside its count", async () => {
       const on = await createRack();
+      const serial = Math.floor(Math.random() * 0xfffffffe) + 1;
       const device = await client.labjack.devices.create({
         rack: on.key,
-        name: "LabJack 1",
-        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+        name: `LJ ${serial.toString(36)}`,
+        serial,
         connection: "LJM_ctUSB",
         model: "t7",
         ports: { model: "t7" },
