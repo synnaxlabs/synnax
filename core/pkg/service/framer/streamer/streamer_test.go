@@ -100,6 +100,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		}))
 		calc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           node.DB,
+			Framer:       node.Framer,
 			Writer:       writerSvc,
 			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
