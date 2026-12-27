@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -61,6 +63,8 @@ type storeSpec struct {
 	opened map[string]*writer.Writer
 	// silent holds the writers that stream nothing.
 	silent set.Set[string]
+	// doomed holds the writers whose close fails.
+	doomed set.Set[string]
 	// streamed holds where each write that went to the relay lies.
 	streamed map[channel.Key][]place
 }
@@ -79,6 +83,7 @@ func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
 		clock:  timetestutil.NewClock(time.Unix(0, 0)),
 		opened: make(map[string]*writer.Writer),
 		silent: make(set.Set[string]),
+		doomed: make(set.Set[string]),
 
 		streamed: make(map[channel.Key][]place),
 	}
@@ -99,7 +104,11 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 	GinkgoHelper()
 	name := cfg.ControlSubject.Name
 	w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
-	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+	DeferCleanup(func() {
+		if !s.doomed.Contains(name) {
+			Expect(w.Close()).To(Succeed())
+		}
+	})
 	s.opened[name] = w
 	if cfg.Mode == writer.ModePersistOnly {
 		s.silent.Add(name)
@@ -175,12 +184,21 @@ type storeStep struct {
 	text string
 	call func(context.Context, *storeSpec)
 	held []string
+	// synced is what a restart after a crash reads after the step. It is nil when the
+	// step does not check it.
+	synced []string
 }
 
 // holds returns s with the samples of the store after it, in the form of the function
 // samples. A step without them changes no sample.
 func (s storeStep) holds(samples ...string) storeStep {
-	s.held = samples
+	s.held = append([]string{}, samples...)
+	return s
+}
+
+// syncs returns s with the samples that a restart after a crash at its end reads.
+func (s storeStep) syncs(samples ...string) storeStep {
+	s.synced = append([]string{}, samples...)
 	return s
 }
 
@@ -199,6 +217,9 @@ func (s *storeSpec) play(
 			held = step.held
 		}
 		Expect(read(ctx)).To(Equal(held))
+		if step.synced != nil {
+			Expect(s.durable(ctx)).To(Equal(step.synced), "after a crash")
+		}
 		Expect(s.db.writes.Outlet()).ToNot(Receive(), "a frame that no write sent")
 	}
 }
@@ -252,6 +273,48 @@ func closeStep(name string) storeStep {
 		GinkgoHelper()
 		Expect(s.opened[name].Close()).To(Succeed())
 	}}
+}
+
+// failedCommit commits, and expects err.
+func failedCommit(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "commit " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		Expect(s.opened[name].Commit()).Error().To(err)
+	}}
+}
+
+// failedClose closes a writer, and expects err.
+func failedClose(name string, err types.GomegaMatcher) storeStep {
+	return storeStep{text: "close " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		s.doomed.Add(name)
+		Expect(s.opened[name].Close()).To(err)
+	}}
+}
+
+// whileSyncsFail makes each of steps while each sync of a segment file fails with EIO.
+// At least one of them has to meet such a sync.
+func whileSyncsFail(steps ...storeStep) storeStep {
+	texts := lo.Map(steps, func(s storeStep, _ int) string { return s.text })
+	return storeStep{
+		text: strings.Join(texts, ", ") + ", while syncs fail",
+		call: func(ctx context.Context, s *storeSpec) {
+			GinkgoHelper()
+			rule := s.gates.Add(func(c *Call) bool {
+				return c.Op == OpSync && path.Ext(c.Path) == ".seg"
+			}, func(*Call, func() error) error { return syscall.EIO })
+			for _, step := range steps {
+				step.call(ctx, s)
+			}
+			rule.Stop()
+		},
+	}
 }
 
 // setStep sets the authority on each of keys, or on every channel with no key.
@@ -672,22 +735,12 @@ var _ = Describe("Session", func() {
 				commitStep("before", after(12), true).holds("A 10 11 12"),
 				closeStep("before"),
 				openStep(from(groupsConfig("first", 7, groupA), 9)),
-			)
-			failing := MustSucceed(s.db.svc.Open(
-				context.WithoutCancel(ctx),
-				from(groupsConfig("failing", 6, groupA), 11),
-			))
-			s.opened["failing"] = failing
-			s.play(
-				ctx, s.visible,
+				openStep(from(groupsConfig("failing", 6, groupA), 11)),
 				openStep(from(groupsConfig("next", 5, groupA), 13)),
 				closeStep("first"),
 				writeStep("failing", 11, keyA),
-			)
-			Expect(failing.Commit()).Error().To(overlap)
-			Expect(failing.Close()).To(overlap)
-			s.play(
-				ctx, s.visible,
+				failedCommit("failing", overlap),
+				failedClose("failing", overlap),
 				writeStep("next", 13, keyA),
 				commitStep("next", after(13), true).holds("A 10 11 12 | 13"),
 			)

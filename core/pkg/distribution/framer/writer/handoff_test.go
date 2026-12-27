@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -716,3 +717,266 @@ func (f segmentSyncFaultFile) Sync() error {
 	}
 	return f.File.Sync()
 }
+
+var _ = Describe("Stored samples across a handoff", func() {
+	var s *storeSpec
+	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
+	eio := MatchError(syscall.EIO)
+	auto := func(cfg writer.Config) writer.Config { return autoCommits(cfg, telem.Hour) }
+	// The holder is a, and b takes its channels.
+	a, b := groupsConfig("a", 5, groupA), groupsConfig("b", 6, groupA)
+
+	DescribeTable("Should store and make durable the samples of the last holder when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"it closes after the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b).syncs(),
+			writeStep("b", 11, keyA).holds("A 10").syncs("A 10"),
+			closeStep("a").syncs("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+		),
+		Entry(
+			"control refused its commit before the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			commitStep("a", 0, false).syncs(),
+			writeStep("b", 11, keyA).holds("A 10"),
+			closeStep("a").syncs("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+		),
+		Entry(
+			"it committed them with no sync",
+			openStep(auto(a)),
+			writeStep("a", 10, keyA).holds("A 10").syncs(),
+			openStep(b),
+			writeStep("b", 11, keyA).syncs("A 10"),
+		),
+		Entry(
+			"an earlier commit of a third writer waits for a sync",
+			openStep(auto(groupsConfig("early", 4, groupA))),
+			writeStep("early", 10, keyA).holds("A 10").syncs(),
+			openStep(a),
+			writeStep("a", 11, keyA).syncs("A 10"),
+			openStep(b).syncs("A 10"),
+			writeStep("b", 12, keyA).holds("A 10 | 11").syncs("A 10 | 11"),
+		),
+		Entry(
+			"control comes back to it after the next holder wrote and closed",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			writeStep("b", 11, keyA).holds("A 10"),
+			commitStep("b", after(11), true).holds("A 10 | 11"),
+			closeStep("b"),
+			writeStep("a", 12, keyA),
+			commitStep("a", after(12), true).holds("A 10 | 11 | 12"),
+			closeStep("a").syncs("A 10 | 11 | 12"),
+		),
+		Entry(
+			"the next holder writes nothing and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			closeStep("b"),
+			commitStep("a", after(10), true).holds("A 10"),
+			writeStep("a", 12, keyA),
+			commitStep("a", after(12), true).holds("A 10 12"),
+			closeStep("a").syncs("A 10 12"),
+		),
+		Entry(
+			"the next holder lowers its authority to zero with no write",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			setStep("b", 0),
+			commitStep("a", after(10), true).holds("A 10"),
+		),
+		Entry(
+			"a writer that only streams held the channel, and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10"),
+			openStep(streamsOnly(b)),
+			closeStep("b"),
+			writeStep("a", 11, keyA),
+			commitStep("a", after(11), true).holds("A 10 11"),
+		),
+		Entry(
+			"a writer that only streams held the channel, and lowers its authority",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10"),
+			openStep(streamsOnly(b)),
+			setStep("b", 0),
+			writeStep("a", 11, keyA),
+			commitStep("a", after(11), true).holds("A 10 11"),
+		),
+		Entry(
+			"two channels move between a writer that groups them and one that does not",
+			openStep(auto(groupsConfig("apart", 1, groupA, channel.Keys{keyA2}))),
+			openStep(auto(groupsConfig("joined", 2, groupAA))),
+			writeStep("joined", 10, groupAA...).holds("A 10", "A2 10"),
+			setStep("apart", 3),
+			writeStep("apart", 11, groupAA...).holds("A 10 | 11", "A2 10 | 11"),
+			setStep("apart", 1),
+			writeStep("joined", 12, groupAA...).
+				holds("A 10 | 11 | 12", "A2 10 | 11 | 12"),
+			setStep("apart", 3),
+			writeStep("apart", 13, groupAA...).
+				holds("A 10 | 11 | 12 | 13", "A2 10 | 11 | 12 | 13"),
+			setStep("apart", 1),
+			writeStep("joined", 14, groupAA...).
+				holds("A 10 | 11 | 12 | 13 | 14", "A2 10 | 11 | 12 | 13 | 14"),
+			closeStep("apart"),
+			closeStep("joined").
+				syncs("A 10 | 11 | 12 | 13 | 14", "A2 10 | 11 | 12 | 13 | 14"),
+		),
+	)
+
+	DescribeTable("Should drop the samples that the last holder did not commit when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"it closes before the first write of the next holder",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			closeStep("a").syncs(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"control refused its commit, and it closes before that write",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			commitStep("a", 0, false),
+			closeStep("a").syncs(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"it gets control back and closes",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			setStep("b", 4),
+			closeStep("a"),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11"),
+		),
+		Entry(
+			"it closes in control, before a writer that never had it",
+			openStep(a),
+			openStep(groupsConfig("never", 4, groupA)),
+			writeStep("a", 10, keyA),
+			closeStep("a"),
+			closeStep("never"),
+		),
+		Entry(
+			"it closes in control, after a writer that never had it",
+			openStep(a),
+			openStep(groupsConfig("never", 4, groupA)),
+			writeStep("a", 10, keyA),
+			closeStep("never"),
+			closeStep("a"),
+		),
+	)
+
+	DescribeTable("Should lose only the samples that a failed sync covers when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"the first commit of the next holder fails",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			openStep(b),
+			writeStep("b", 11, keyA).holds("A 10").syncs("A 10"),
+			// Nothing of a is left to sync, so its commit meets no failed sync.
+			whileSyncsFail(
+				commitStep("a", after(10), true),
+				failedCommit("b", eio),
+			).syncs("A 10"),
+			failedClose("b", eio),
+			openStep(from(groupsConfig("later", 7, groupA), 12)),
+			writeStep("later", 12, keyA),
+			commitStep("later", after(12), true).holds("A 10 | 12"),
+			closeStep("later"),
+			closeStep("a").syncs("A 10 | 12"),
+		),
+		Entry(
+			"the last holder synced its samples before the handoff",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10").syncs("A 10"),
+			openStep(b),
+			writeStep("b", 12, keyA),
+			whileSyncsFail(failedCommit("b", eio)).syncs("A 10"),
+			commitStep("a", after(10), true),
+			closeStep("a"),
+			failedClose("b", eio).syncs("A 10"),
+		),
+		Entry(
+			"the last holder wrote more after its synced commit",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			commitStep("a", after(10), true).holds("A 10").syncs("A 10"),
+			writeStep("a", 11, keyA),
+			openStep(b),
+			writeStep("b", 12, keyA).holds("A 10 11"),
+			whileSyncsFail(failedCommit("b", eio)).syncs("A 10 11"),
+			commitStep("a", after(11), true),
+			closeStep("a"),
+			failedClose("b", eio).syncs("A 10 11"),
+		),
+		Entry(
+			"the first write of the next holder cannot sync those of the last one",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			writeStep("a", 11, keyA),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12), true).holds("A 12"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 12"),
+		),
+		// The samples of a span the seven days that a segment holds at most.
+		Entry(
+			"that write follows a sealed segment",
+			openStep(a),
+			writeStep("a", 10, keyA),
+			writeStep("a", 10+weekOfWrites, keyA),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12+weekOfWrites, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12+weekOfWrites), true).holds("A 60492"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 60492"),
+		),
+		Entry(
+			"the next holder has one of the two channels of the last one",
+			openStep(groupsConfig("a", 5, groupAA)),
+			writeStep("a", 10, groupAA...),
+			openStep(b),
+			whileSyncsFail(writeStep("b", 12, keyA)),
+			failedCommit("a", eio),
+			commitStep("b", after(12), true).holds("A 12"),
+			closeStep("b"),
+			failedClose("a", eio).syncs("A 12"),
+		),
+		Entry(
+			"the close of the last holder cannot sync its auto commits",
+			openStep(auto(a)),
+			writeStep("a", 10, keyA).holds("A 10"),
+			openStep(b),
+			whileSyncsFail(failedClose("a", eio)).holds(),
+			writeStep("b", 11, keyA),
+			commitStep("b", after(11), true).holds("A 11").syncs("A 11"),
+		),
+	)
+})
+
+// weekOfWrites is seven days in the unit of the time of a write.
+const weekOfWrites = telem.TimeStamp(7 * telem.Day / (10 * telem.Second))
