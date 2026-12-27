@@ -145,9 +145,8 @@ const (
 )
 
 // translateDiagnostics converts diags of content to protocol diagnostics, with ranges
-// in
-// the UTF-16 units of LSP clients. Each one with a code links to the entry of its code
-// on the errors page.
+// in the UTF-16 units of LSP clients. Each one with a code links to the entry of its
+// code on the errors page.
 func translateDiagnostics(
 	diags diagnostics.Diagnostics,
 	content string,

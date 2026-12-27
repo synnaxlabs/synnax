@@ -148,8 +148,7 @@ func (s *Server) moduleLister(
 }
 
 // analyzedQuickFixes builds one action for each fix the analyzer attached to diag. at
-// is
-// the range of diag in runes.
+// is the range of diag in runes.
 func analyzedQuickFixes(
 	snap codeActionSnapshot,
 	diag protocol.Diagnostic,
