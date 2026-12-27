@@ -607,16 +607,91 @@ var _ = Describe("Projects", func() {
 			}
 		})
 
-		It("Should compile a program that moves against the channel of its new "+
-			"project", func(ctx SpecContext) {
+		// storedReads returns the reads list of a as the Core stores it.
+		storedReads := func(ctx SpecContext, a arc.Arc) func() []channel.Key {
+			return func() []channel.Key { return storedArc(ctx, a).Reads }
+		}
+
+		DescribeTable("Should compile a program that moves against the channel of its "+
+			"new project",
+			func(ctx SpecContext, move func(SpecContext, arc.Arc) error) {
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					stand3,
+					"monitor",
+					reading("pressure.pt_01"),
+				)
+				Eventually(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
+				Expect(move(ctx, a)).To(Succeed())
+				Expect(storedArc(ctx, a).Project).To(Equal(stand4))
+				Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+				Eventually(storedReads(ctx, a)).Should(ConsistOf(at4.Key()))
+			},
+			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
+				return moveArc(ctx, a, stand4)
+			}),
+			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
+				d := createDirectory(ctx, "interlocks", root, stand3)
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(write(ctx, func(w arc.Writer) error {
+						return w.Move(ctx, d.Key, root, a.ResourceID())
+					})).To(Succeed())
+				})
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Move(ctx, root, d.Key, a.ResourceID())
+				})).To(Succeed())
+				return moveDirectory(ctx, d.Key, stand4)
+			}),
+		)
+
+		It("Should keep the channels that the Driver took when a deployed program "+
+			"moves, until the next deploy", func(ctx SpecContext) {
 			a := createArc(
 				ctx, arc.TypeAutomation, stand3, "monitor", reading("pressure.pt_01"),
 			)
-			Expect(reads(ctx, a)).To(ConsistOf(at3.Key()))
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Apply(ctx, a.Base().Key, setProject(stand4))
-			})).To(Succeed())
-			Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+			key := a.Base().Key
+			taken := func() []channel.Key {
+				GinkgoHelper()
+				return MustSucceed(svc.RetrieveDrift(ctx, db, key))[key].Reads
+			}
+			deploy(ctx, key)
+			Expect(taken()).To(ConsistOf(at3.Key()))
+			Expect(moveArc(ctx, a, stand4)).To(Succeed())
+			Expect(taken()).To(ConsistOf(at3.Key()))
+			deploy(ctx, key)
+			Expect(taken()).To(ConsistOf(at4.Key()))
+		})
+
+		It("Should list only the channels that a program still sees when it moves to "+
+			"Global", func(ctx SpecContext) {
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				stand3,
+				"monitor",
+				reading("pressure.pt_01 + facility.pt_01"),
+			)
+			Eventually(storedReads(ctx, a)).Should(ConsistOf(at3.Key(), wide.Key()))
+			Expect(moveArc(ctx, a, nil)).To(Succeed())
+			Expect(storedReads(ctx, a)()).To(ConsistOf(wide.Key()))
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+				To(MatchError(ContainSubstring("pressure.pt_01")))
+		})
+
+		It("Should refuse to move a graph away from the channel of a node", func(
+			ctx SpecContext,
+		) {
+			b := pipeBase("monitor", at3.Key(), wide.Key())
+			b.Project = stand3
+			a := createDeleted(ctx, newArc(arc.TypeAutomation, b))
+			Expect(moveArc(ctx, a, stand4)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot reference channel "+at3.Key().String(),
+				)),
+			))
+			Expect(storedArc(ctx, a).Project).To(Equal(stand3))
 		})
 
 		It("Should compile a program of any project against a global channel", func(

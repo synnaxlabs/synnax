@@ -158,6 +158,9 @@ func openDrifts(
 			[]gorp.Reference[drift.Key, *drift.Record]{newTaskReference()},
 			newDeployedReferences()...,
 		),
+		// A record holds what the Driver last took, which is no configuration, so it
+		// keeps its channels when its task or one of them moves to another project.
+		LinksAnyOwner:   true,
 		Migrations:      []gorp.Migration{driftv1.Migration},
 		Instrumentation: cfg.Instrumentation,
 	})
@@ -172,7 +175,6 @@ func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] 
 			Table:    string(resource.TypeTask),
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
-			Owner:    true,
 			Targets:  func(r *drift.Record) []drift.Key { return []drift.Key{r.Task} },
 		},
 	)

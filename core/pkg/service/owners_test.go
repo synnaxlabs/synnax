@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -46,7 +47,8 @@ import (
 // The records of a table with no owner count as global, so their links to records of a
 // project are refused. A new table that forgets its owner fails here.
 var _ = Describe("Tables with links to records of a project", func() {
-	It("Should each have an owner, except labels and ranges", func(ctx SpecContext) {
+	It("Should each have an owner, except labels, ranges, and the records of deployed "+
+		"programs", func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		MustOpenContext(svclayer.Open(ctx, node))
@@ -72,7 +74,8 @@ var _ = Describe("Tables with links to records of a project", func() {
 				}
 			}
 		}
-		Expect(holders.Difference(owned).Slice()).To(ConsistOf("label", "range"))
+		Expect(holders.Difference(owned).Slice()).
+			To(ConsistOf("label", "range", arc.DriftTable))
 	})
 })
 
