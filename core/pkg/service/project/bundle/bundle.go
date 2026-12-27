@@ -126,10 +126,11 @@ var unreachedTypes = set.New(
 	resource.TypeArc,
 )
 
-// sharedTypes are the types of the shared items, such as named colors. A bundle leaves
-// out the ones that the project holds: an import creates only folders of views, which
-// cannot hold them.
+// sharedTypes are the types of the channels and of the shared items, such as named
+// colors. A bundle leaves out the ones that the project holds: an import creates only
+// folders of views, which cannot hold them.
 var sharedTypes = set.New(
+	resource.TypeChannel,
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeICD,
