@@ -44,6 +44,22 @@ func TestRemote(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// tokenOf returns the token settings of r.
+func tokenOf(r remote.Remote) remote.TokenAuth {
+	GinkgoHelper()
+	auth, ok := r.Auth.Variant.(remote.TokenAuth)
+	Expect(ok).To(BeTrue())
+	return auth
+}
+
+// authorityOf returns the certificate of the authority that t trusts.
+func authorityOf(t tls.TLS) certificate.Key {
+	GinkgoHelper()
+	trust, ok := t.ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+	Expect(ok).To(BeTrue())
+	return trust.Certificate
+}
+
 // env is a remote service and the services it needs, with a clock and a ticker that
 // the spec controls.
 type env struct {

@@ -29,17 +29,23 @@ type conn struct {
 	failed  atomic.Pointer[error]
 }
 
+// Dialer connects to a host.
+type Dialer struct {
+	// Silence is how long the host can send or take nothing before the connection
+	// fails.
+	Silence time.Duration
+	// Resolver looks up the address of the host. Nil is net.DefaultResolver.
+	Resolver *net.Resolver
+}
+
 // dial connects to address over TCP.
-func dial(
-	ctx context.Context,
-	silence time.Duration,
-	address string,
-) (*conn, error) {
-	c, err := (&net.Dialer{Timeout: silence}).DialContext(ctx, "tcp", address)
+func (d Dialer) dial(ctx context.Context, address string) (*conn, error) {
+	c, err := (&net.Dialer{Timeout: d.Silence, Resolver: d.Resolver}).
+		DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, stable(err)
 	}
-	return &conn{Conn: c, silence: silence}, nil
+	return &conn{Conn: c, silence: d.Silence}, nil
 }
 
 // stable takes the port of the Core out of the text of a network error. Each connection

@@ -117,7 +117,7 @@ func (f *fetcher) fetch(ctx context.Context) error {
 func (f *fetcher) update(ctx context.Context, t target) (head git.Hash, err error) {
 	var client *http.Client
 	if t.tls != nil {
-		client = host.NewClient(t.tls, f.cfg.Silence)
+		client = host.NewClient(t.tls, host.Dialer{Silence: f.cfg.Silence})
 		defer client.CloseIdleConnections()
 	}
 	session, err := f.connect(ctx, client, t)

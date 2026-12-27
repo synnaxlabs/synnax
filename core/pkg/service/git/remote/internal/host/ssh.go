@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/go-git/go-git/v5/plumbing/format/pktline"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
@@ -55,13 +54,13 @@ func ParseHostKey(line string) (ssh.PublicKey, error) {
 	return key, nil
 }
 
-// OpenSSH opens a session with the repository at the address repository. It fails with
-// ErrSilent when the host is silent for the given time.
+// OpenSSH opens a session with the repository at the address repository, over a
+// connection of d. It fails with ErrSilent when the host is silent for too long.
 func OpenSSH(
 	ctx context.Context,
 	repository *url.URL,
 	key Key,
-	silence time.Duration,
+	d Dialer,
 ) (*Session, error) {
 	hostKey, err := ParseHostKey(key.Host)
 	if err != nil {
@@ -76,7 +75,7 @@ func OpenSSH(
 		port = "22"
 	}
 	address := net.JoinHostPort(repository.Hostname(), port)
-	c, err := dial(ctx, silence, address)
+	c, err := d.dial(ctx, address)
 	if err != nil {
 		return nil, explain(ctx, err)
 	}

@@ -52,10 +52,10 @@ var (
 
 // protocol is the fetch half of the Git protocol over one transport.
 type protocol interface {
-	AdvertisedReferencesContext(context.Context) (*packp.AdvRefs, error)
+	AdvertisedReferencesContext(ctx context.Context) (*packp.AdvRefs, error)
 	UploadPack(
-		context.Context,
-		*packp.UploadPackRequest,
+		ctx context.Context,
+		req *packp.UploadPackRequest,
 	) (*packp.UploadPackResponse, error)
 	io.Closer
 }
