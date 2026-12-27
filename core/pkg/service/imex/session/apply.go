@@ -141,6 +141,7 @@ func (a *Applier) apply(
 		in:     opts,
 		strict: strict,
 		types:  applyTypes,
+		lift:   newLifter(ctx, a.cfg.ImEx),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),
@@ -149,7 +150,7 @@ func (a *Applier) apply(
 		w.types = copyTypes
 	}
 	w.res.Project = unit.Project
-	target, err := w.readFiles(unit.Path, unit.Files)
+	target, err := w.readFiles(unit.Path, unit.Files, w.lift)
 	if err != nil {
 		return UnitResult{}, err
 	}

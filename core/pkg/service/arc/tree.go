@@ -69,6 +69,15 @@ type treeFields struct {
 	Task *taskSettings `json:"task"`
 }
 
+// setText gives b the text of the file as the file holds it, when b holds a text.
+func (f treeFields) setText(b *Base) {
+	if b.Source.Mode() == ModeText {
+		b.Source.Variant = TextSource{
+			Text: arctext.Text{Raw: f.Source.Text.Raw},
+		}
+	}
+}
+
 // validate returns a path-scoped validation error for a setting that no task of an Arc
 // of type t can hold.
 func (f treeFields) validate(t Type) error {
@@ -121,11 +130,7 @@ func (s *Service) writeTree(
 	opts imex.ImportOptions,
 ) (resource.ID, error) {
 	b := a.Base()
-	if b.Source.Mode() == ModeText {
-		b.Source.Variant = TextSource{
-			Text: arctext.Text{Raw: fields.Source.Text.Raw},
-		}
-	}
+	fields.setText(&b)
 	var err error
 	if b.Project, err = project.SharedOwner(opts); err != nil {
 		return resource.ID{}, err

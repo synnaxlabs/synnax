@@ -114,6 +114,17 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
+	// Lift encodes data, a config blob at the given version, into env as Export encodes
+	// the record of that config. It decodes data as Decode does. It returns a
+	// validation error scoped to the "version" field for a version that
+	// ServiceConfig.MigrateEntry finishes. An error leaves env untouched.
+	Lift(
+		ctx context.Context,
+		version imex.Version,
+		data msgpack.EncodedJSON,
+		env *imex.Envelope,
+		opts ...json.Options,
+	) error
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
@@ -763,13 +774,22 @@ func (s *Service[T, E]) rewriteLegacy(
 	return rewrite.Apply(data), nil
 }
 
-// Decode implements Store.
-func (s *Service[T, E]) Decode(
+// decodedEntry is an entry that a store decoded from a config blob.
+type decodedEntry[E any] struct {
+	entry E
+	// data is the blob in the shape of a version that the ladder of the store decodes.
+	data msgpack.EncodedJSON
+	// older is true for a blob of a version older than Ladder.Latest.
+	older bool
+}
+
+// decode decodes data, a config blob at the given version, with opts.
+func (s *Service[T, E]) decode(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
-	opts ...json.Options,
-) (Decoded, error) {
+	opts []json.Options,
+) (decodedEntry[E], error) {
 	ladder := s.cfg.Ladder
 	// A legacy rewrite or a migration gives a field that its source lacks the zero
 	// value.
@@ -777,17 +797,17 @@ func (s *Service[T, E]) Decode(
 	if version < ladder.First || version <= s.cfg.LegacyVersion {
 		var err error
 		if data, err = s.rewriteLegacy(data); err != nil {
-			return Decoded{}, err
+			return decodedEntry[E]{}, err
 		}
 		version = ladder.First
 	} else if version > ladder.Latest {
-		return Decoded{}, imex.NewErrUnsupportedVersion(
+		return decodedEntry[E]{}, imex.NewErrUnsupportedVersion(
 			s.cfg.Type, version, ladder.Latest,
 		)
 	}
 	t, err := ladder.Decode(ctx, version, data, opts...)
 	if err != nil {
-		return Decoded{}, errors.Wrapf(
+		return decodedEntry[E]{}, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
@@ -798,6 +818,39 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
+	return decodedEntry[E]{entry: e, data: data, older: older}, nil
+}
+
+// Lift implements Store.
+func (s *Service[T, E]) Lift(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	env *imex.Envelope,
+	opts ...json.Options,
+) error {
+	d, err := s.decode(ctx, version, data, opts)
+	if err != nil {
+		return err
+	}
+	if d.older && s.cfg.MigrateEntry != nil {
+		return imex.NewErrTooOld(s.cfg.Type, version, s.cfg.Ladder.Latest)
+	}
+	return env.Encode(*d.entry, s.cfg.Ladder.Omit...)
+}
+
+// Decode implements Store.
+func (s *Service[T, E]) Decode(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	opts ...json.Options,
+) (Decoded, error) {
+	d, err := s.decode(ctx, version, data, opts)
+	if err != nil {
+		return Decoded{}, err
+	}
+	e, older := d.entry, d.older
 	migrate := older && s.cfg.MigrateEntry != nil
 	// convert returns e in its stored form, after change when change is not nil. It
 	// moves the targets of e as move says before it drops those that do not exist.
@@ -815,7 +868,7 @@ func (s *Service[T, E]) Decode(
 			return err
 		}
 		if migrate {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
+			if err := s.cfg.MigrateEntry(ctx, tx, d.data, e); err != nil {
 				return nil, err
 			}
 		} else if err := settle(); err != nil {

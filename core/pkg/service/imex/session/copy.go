@@ -200,14 +200,17 @@ type ProjectFiles struct {
 // its root. The global records of the tree are only named colors, enumerations, custom
 // symbols, ICDs, tasks, and Arcs. ReadProject returns a validation error that names
 // every file that it
-// cannot read. It does not look at the links or the fields of a record.
-func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
+// cannot read. It does not look for the records that the links name.
+func (c *Copier) ReadProject(
+	ctx context.Context,
+	files map[string]string,
+) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
 		return ProjectFiles{}, errors.Wrapf(
 			validate.ErrValidation, "a tree needs a %s file", imex.FormatFilename,
 		)
 	}
-	units, err := readFiles(c.cfg.ImEx, files)
+	units, err := readFiles(c.cfg.ImEx, files, newLifter(ctx, c.cfg.ImEx))
 	if err != nil {
 		return ProjectFiles{}, err
 	}

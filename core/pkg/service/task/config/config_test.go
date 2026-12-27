@@ -22,6 +22,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -747,6 +748,33 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Lift", func() {
+		It("Should encode the config as the export of its record does", func(
+			ctx SpecContext,
+		) {
+			key := createTask(ctx)
+			env := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
+			file := WireRoundTrip(env)
+			body := MustSucceed(file.Decode[msgpack.EncodedJSON]())
+			lifted := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(svc.Lift(ctx, arcversions.Latest, body, &lifted)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(lifted)))).
+				To(Equal(string(MustSucceed(json.Marshal(env)))))
+		})
+
+		It("Should refuse a newer version and keep the envelope", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{Type: "t", Name: "n"}
+			before := env
+			Expect(svc.Lift(
+				ctx, arcversions.Latest+1, msgpack.EncodedJSON{}, &env,
+			)).To(MatchError(ContainSubstring("newer than this Core supports")))
+			Expect(env).To(Equal(before))
+		})
+	})
+
 	Describe("Read", func() {
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(svc.Read(ctx, db, uuid.New())).Error().
@@ -1152,6 +1180,22 @@ var _ = Describe("Service", func() {
 			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceLow)))
 			Expect(imported).To(Equal([]string{"Tank farm"}))
+		})
+
+		It("Should not lift an older entry that a read of the Core finishes", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{Type: "t", Name: "n"}
+			Expect(decoding.Lift(ctx, 0, msgpack.EncodedJSON{
+				"module": uuid.New().String(),
+			}, &env)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("version 0 is too old for a tree")),
+			))
+			Expect(migrated).To(BeEmpty())
+			Expect(decoding.Lift(ctx, arcversions.Latest, msgpack.EncodedJSON{
+				"arc_key": uuid.New().String(),
+			}, &env)).To(Succeed())
 		})
 
 		It("Should finish the change of an older entry with its old data", func(

@@ -26,12 +26,12 @@ import (
 )
 
 // readTree reads the tree of one project in files, with no read of the DB.
-func (s *Service) readTree(files zip.Files) (Bundle, error) {
+func (s *Service) readTree(ctx context.Context, files zip.Files) (Bundle, error) {
 	texts := make(map[string]string, len(files))
 	for path, content := range files {
 		texts[path] = string(content)
 	}
-	tree, err := s.copier.ReadProject(texts)
+	tree, err := s.copier.ReadProject(ctx, texts)
 	if err != nil {
 		return Bundle{}, err
 	}

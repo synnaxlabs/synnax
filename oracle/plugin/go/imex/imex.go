@@ -12,17 +12,18 @@
 // constant equal to K; the versions package root gains Latest, an autoDecodeEnvelope
 // ladder that lifts server-era envelopes through the per-version Migrate<Type> steps,
 // and liftFirst, which lifts the first exported shape through the same steps; the
-// service package gains the Service.Export half of imex.ImportExporter. Latest keeps
-// the wire envelope version and the storage schema version a single sequence per
-// resource, and the ladder extends itself on every version bump. Import stays
-// hand-written: every resource parents and persists differently, and a decoder of
+// service package gains the Service.Export half of imex.ImportExporter, and
+// Service.Lift, which brings a file of any version to the form that Export writes.
+// Latest keeps the wire envelope version and the storage schema version a single
+// sequence per resource, and the ladder extends itself on every version bump. Import
+// stays hand-written: every resource parents and persists differently, and a decoder of
 // shapes older than the first export builds the first exported shape and calls
 // liftFirst, so a version bump never edits it. A resource whose file carries more than
-// its record declares `@go imex hand` and gets all of this but Export, which it writes
-// by hand. A type another resource exports declares `@go imex body` and gets an
-// exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
-// Export. A field at any depth that declares `@go imex omit` stays in the Core: Export
-// leaves it out, and a ladder names it in Omit.
+// its record declares `@go imex hand` and gets all of this but Export and Lift, which
+// it writes by hand. A type another resource exports declares `@go imex body` and gets
+// an exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst,
+// Export, and Lift. A field at any depth that declares `@go imex omit` stays in the
+// Core: Export leaves it out, and a ladder names it in Omit.
 package imex
 
 import (
@@ -92,7 +93,7 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, and Service.Export; `@go imex hand` adds all of these but Service.Export;
+// liftFirst, Service.Export, and Service.Lift; `@go imex hand` adds only the first two;
 // `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
 // file in a Go output package that this run does not emit, such as Version constants
 // below the earliest exported version or all files of a type that dropped @go imex. It
@@ -102,8 +103,8 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // version's file marks no type @go imex, or when a version package does not parse.
 //
 // The emitted Export calls the service's NewRetrieve, MatchKeys, and Type, and parses
-// id.Key as a UUID. A resource missing any of them, or keyed by something else, fails
-// to compile.
+// id.Key as a UUID. The emitted Lift calls DecodeImExEnvelope of the versions package.
+// A resource missing any of them, or keyed by something else, fails to compile.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	// The templates qualify against these import paths; emitting without them
 	// would produce files that do not compile.
@@ -594,10 +595,27 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	return s.envelopeOf(v)
+}
+
+// Lift returns env, a file of any version, as Export writes it today. It reads no
+// stored data.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	v, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(v)
+}
+
+func (s *Service) envelopeOf(v {{.Type}}) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: {{.Name}},
 	}
-	if err = env.Encode(v{{range .Omit}}, {{printf "%q" .}}{{end}}); err != nil {
+	if err := env.Encode(v{{range .Omit}}, {{printf "%q" .}}{{end}}); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

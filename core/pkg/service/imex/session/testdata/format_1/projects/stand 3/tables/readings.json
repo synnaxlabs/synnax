@@ -1,0 +1,49 @@
+{
+  "version": 7,
+  "type": "table",
+  "name": "Readings",
+  "rows": [
+    {
+      "key": "1",
+      "size": 30,
+      "cells": [
+        {
+          "key": "a1",
+          "config": {
+            "variant": "readout",
+            "channel": "pressure",
+            "rolling_average": 1,
+            "notation": "standard",
+            "staleness_timeout": "5000000000",
+            "units": "",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "sparkline": {
+              "visible": false,
+              "overlaid": false,
+              "style": "line",
+              "redline_visible": false,
+              "time_span": "120000000000",
+              "channels": []
+            }
+          },
+          "fill_color": {
+            "type": "named",
+            "key": "Alarms.Alarm red"
+          },
+          "borders": {}
+        }
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "key": "a",
+      "size": 80
+    }
+  ],
+  "gridlines": "always"
+}

@@ -106,6 +106,8 @@ type unitApply struct {
 	strict bool
 	// types are the types of the records that the unit can hold.
 	types []resource.Type
+	// lift brings the files of the unit to the form that an export writes today.
+	lift *lifter
 	// stored writes the files of the unit as the Core holds them before the apply.
 	stored *Tree
 	lines  []*unitLine
@@ -142,12 +144,13 @@ func (w *unitApply) start(
 }
 
 // readFiles returns the records of files, the files of the unit at folder. The project
-// of the unit is the first record.
+// of the unit is the first record. lift is that of the function readFiles.
 func (w *unitApply) readFiles(
 	folder string,
 	files map[string]string,
+	lift *lifter,
 ) ([]*unitRecord, error) {
-	units, err := readFiles(w.cfg.ImEx, files)
+	units, err := readFiles(w.cfg.ImEx, files, lift)
 	if err != nil {
 		return nil, err
 	}
@@ -168,13 +171,19 @@ func (w *unitApply) readFiles(
 		found = true
 		wrong = append(wrong, checkTypes(u, w.types))
 		if folder != "" {
-			p := path.Join(folder, projectFilename)
-			env, err := decodeText(File{Text: files[p]})
+			env, err := projectFile(u.name)
+			if err != nil {
+				return nil, err
+			}
+			text, err := encode(env)
 			if err != nil {
 				return nil, err
 			}
 			u.records = slices.Insert(u.records, 0, fileRecord{
-				text: files[p], file: p, typ: resource.TypeProject, env: env,
+				text: text,
+				file: path.Join(folder, projectFilename),
+				typ:  resource.TypeProject,
+				env:  env,
 			})
 		}
 		for _, rec := range u.records {
@@ -214,7 +223,7 @@ func (w *unitApply) readBase(
 	if last == nil || last.Hash != *w.unit.Base {
 		return nil, impact.PlanChangedError{}
 	}
-	recs, err := w.readFiles(last.Path, w.unit.BaseFiles)
+	recs, err := w.readFiles(last.Path, w.unit.BaseFiles, w.lift)
 	return recs, errors.Wrap(err, "the files that the unit applied last")
 }
 
@@ -259,7 +268,7 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	recs, err := w.readFiles(root, texts)
+	recs, err := w.readFiles(root, texts, nil)
 	if err != nil {
 		return nil, err
 	}

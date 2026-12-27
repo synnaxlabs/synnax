@@ -401,6 +401,37 @@ var _ = Describe("Files of a tree", func() {
 		})
 	})
 
+	Describe("Lift", func() {
+		DescribeTable("Should give the file as an export writes it", func(
+			ctx SpecContext, more string,
+		) {
+			content := file("arc-automation", "// The tank  \nx := 1\n", more)
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(content), &env)).To(Succeed())
+			lifted := MustSucceed(svc.Lift(ctx, env))
+			Expect(string(MustSucceed(json.Marshal(lifted)))).To(Equal(content))
+		},
+			Entry("without a task", ""),
+			Entry(
+				"with a task", `,"task":{"auto_start":true,"performance":"low"}`,
+			),
+		)
+
+		It("Should refuse settings of a task on a module", func(ctx SpecContext) {
+			var env imex.Envelope
+			Expect(json.Unmarshal(
+				[]byte(
+					file("arc-module", "x := 1", `,"task":{"auto_start":true}`),
+				),
+				&env,
+			)).To(Succeed())
+			Expect(svc.Lift(ctx, env)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("task: ")),
+			))
+		})
+	})
+
 	Describe("The task of the Arc", func() {
 		const settings = `,"task":{"auto_start":true,"performance":"high"}`
 		onRack := func(opts imex.ImportOptions) imex.ImportOptions {

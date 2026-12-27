@@ -230,6 +230,17 @@ func (s *Service) Decode(
 	}, nil
 }
 
+// Lift routes envelope to its Importer, which returns it with the body that an export
+// of its record has today (Importer.Lift). It returns a validation error scoped to
+// "type" when nothing is registered.
+func (s *Service) Lift(ctx context.Context, envelope Envelope) (Envelope, error) {
+	importer, _, err := s.importerOf(envelope)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return importer.Lift(ctx, envelope)
+}
+
 // PlanMove reports whether the import of envelope with opts moves a link that reads
 // target, and the path that ServiceConfig.PlanMove returns. It fails as Decode fails
 // when nothing claims envelope.

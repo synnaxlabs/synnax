@@ -98,6 +98,27 @@ func (s *Service) Export(
 	for i := range f.Enumerations {
 		f.Enumerations[i].Project = nil
 	}
+	return s.envelopeOf(f)
+}
+
+// Lift implements imex.Importer. The returned envelope carries no enumerations, as a
+// file of a tree carries none. The states of a v0 file need stored enumerations, so
+// Lift cannot lift one.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	if env.Version == v0.Version {
+		return imex.Envelope{}, imex.NewErrTooOld(env.Type, env.Version, v1.Version)
+	}
+	ic, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(file{ICD: ic})
+}
+
+func (s *Service) envelopeOf(f file) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
 	}

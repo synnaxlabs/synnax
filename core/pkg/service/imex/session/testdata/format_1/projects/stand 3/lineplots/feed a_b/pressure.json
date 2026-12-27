@@ -1,0 +1,130 @@
+{
+  "version": 11,
+  "type": "lineplot",
+  "name": "Pressure",
+  "title": {
+    "level": "h4",
+    "visible": false
+  },
+  "legend": {
+    "hidden": false,
+    "position": {
+      "x": 50,
+      "y": 50,
+      "root": {
+        "x": "left",
+        "y": "top"
+      },
+      "units": {
+        "x": "px",
+        "y": "px"
+      }
+    }
+  },
+  "channels": {
+    "y1": ["pressure", "site_power"],
+    "y2": [],
+    "y3": [],
+    "y4": []
+  },
+  "axes": {
+    "x1": {
+      "key": "x1",
+      "label": "",
+      "label_direction": "x",
+      "label_level": "small",
+      "manual_bounds": {
+        "lower": false,
+        "upper": false
+      },
+      "tick_spacing": 75,
+      "kind": {
+        "type": "time",
+        "mode": "absolute"
+      }
+    },
+    "y1": {
+      "key": "y1",
+      "label": "",
+      "label_direction": "y",
+      "label_level": "small",
+      "manual_bounds": {
+        "lower": false,
+        "upper": false
+      },
+      "tick_spacing": 75
+    },
+    "y2": {
+      "key": "y2",
+      "label": "",
+      "label_direction": "y",
+      "label_level": "small",
+      "manual_bounds": {
+        "lower": false,
+        "upper": false
+      },
+      "tick_spacing": 75
+    },
+    "y3": {
+      "key": "y3",
+      "label": "",
+      "label_direction": "y",
+      "label_level": "small",
+      "manual_bounds": {
+        "lower": false,
+        "upper": false
+      },
+      "tick_spacing": 75
+    },
+    "y4": {
+      "key": "y4",
+      "label": "",
+      "label_direction": "y",
+      "label_level": "small",
+      "manual_bounds": {
+        "lower": false,
+        "upper": false
+      },
+      "tick_spacing": 75
+    }
+  },
+  "lines": [
+    {
+      "y_axis": "y1",
+      "y_channel": "pressure",
+      "color": {
+        "type": "named",
+        "key": "Alarms.Alarm red"
+      },
+      "stroke_width": 2,
+      "aggregation": "min_max",
+      "detail": "medium"
+    },
+    {
+      "y_axis": "y1",
+      "y_channel": "site_power",
+      "color": {
+        "type": "named",
+        "key": "Series.Series 1"
+      },
+      "stroke_width": 2,
+      "aggregation": "min_max",
+      "detail": "medium"
+    }
+  ],
+  "rules": [
+    {
+      "key": "limit",
+      "label": "Limit",
+      "color": {
+        "type": "named",
+        "key": "Alarms.Alarm red"
+      },
+      "axis": "y1",
+      "line_width": 1,
+      "line_dash": 0,
+      "units": "",
+      "position": 0
+    }
+  ]
+}

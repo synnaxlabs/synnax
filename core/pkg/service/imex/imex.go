@@ -72,14 +72,31 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrUnsupportedVersion reports that given exceeds the highest version this Core
-// supports for typ. The error is path-scoped to the "version" field.
-func NewErrUnsupportedVersion(typ string, given, supported Version) error {
+// NewErrTooOld reports that given is a version of typ that Importer.Lift cannot lift.
+// The oldest one that it can lift is oldest. The error is path-scoped to the "version"
+// field.
+func NewErrTooOld(typ string, given, oldest Version) error {
 	return validate.PathedError(
 		errors.Wrapf(
 			validate.ErrValidation,
-			"%s version %d is newer than this Core supports (latest: %d)",
-			typ, given, supported,
+			"%s version %d is too old for a tree (oldest: %d)",
+			typ, given, oldest,
+		),
+		"version",
+	)
+}
+
+// NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
+// whose highest version is supported. The error is path-scoped to the "version" field.
+func NewErrUnsupportedVersion(typ string, given, supported Version) error {
+	reason := "is newer than this Core supports"
+	if given < supported {
+		reason = "is not one that an export wrote"
+	}
+	return validate.PathedError(
+		errors.Wrapf(
+			validate.ErrValidation,
+			"%s version %d %s (latest: %d)", typ, given, reason, supported,
 		),
 		"version",
 	)
@@ -271,8 +288,9 @@ func (e *Envelope) unmarshal(m map[string]any, raw []byte, codec encoding.Codec)
 }
 
 // Decode materializes the envelope body as T using the codec bound when the envelope
-// was unmarshaled. T may name only the fields it needs. Envelopes built by Encode have
-// no codec bound and must be marshaled and unmarshaled before Decode.
+// was unmarshaled. T may name only the fields it needs. A body that does not fit T is a
+// validation error. Envelopes built by Encode have no codec bound and must be marshaled
+// and unmarshaled before Decode.
 func (e *Envelope) Decode[T any]() (T, error) {
 	var t T
 	if e.codec == nil {
@@ -283,6 +301,9 @@ func (e *Envelope) Decode[T any]() (T, error) {
 		)
 	}
 	if err := e.codec.Decode(e.raw, &t); err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			err = errors.Wrapf(validate.ErrValidation, "%s", err)
+		}
 		var zero T
 		return zero, errors.Wrap(err, "decode envelope body")
 	}
@@ -643,6 +664,12 @@ type Importer interface {
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
 	Decode(ctx context.Context, env Envelope) (Write, error)
+	// Lift returns env, a file of any version, with the body that an export of its
+	// record has today. The returned envelope is in the form that Encode leaves it in,
+	// and it holds each link as the decode options of env read it. Lift reads no stored
+	// data, so it returns a validation error scoped to the "version" field for a
+	// version that needs some (NewErrTooOld).
+	Lift(ctx context.Context, env Envelope) (Envelope, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to

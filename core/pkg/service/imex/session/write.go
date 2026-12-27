@@ -168,7 +168,7 @@ func (w *writer) open(rec fileRecord) (imex.Envelope, error) {
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	env, err := openFile(rec.env, format, rec.beside)
+	env, err := putText(rec.env, format, rec.beside)
 	if err != nil {
 		return imex.Envelope{}, err
 	}

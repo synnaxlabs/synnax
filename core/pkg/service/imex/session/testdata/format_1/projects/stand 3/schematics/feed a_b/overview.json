@@ -1,0 +1,87 @@
+{
+  "version": 14,
+  "type": "schematic",
+  "name": "Overview",
+  "nodes": [
+    {
+      "key": "readout",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "readout",
+        "label": {
+          "level": "h5",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center",
+          "text": "",
+          "hidden": false
+        },
+        "orientation": "left",
+        "places": {
+          "items": [],
+          "sides": []
+        },
+        "channel": "pressure",
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "units": "",
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "fill_color": {
+          "type": "named",
+          "key": "Alarms.Alarm red"
+        },
+        "level": "h4"
+      },
+      "locked": false,
+      "name": ""
+    },
+    {
+      "key": "valve",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "symbol",
+        "label": {
+          "level": "h5",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center",
+          "text": "",
+          "hidden": false
+        },
+        "orientation": "left",
+        "places": {
+          "items": [],
+          "sides": []
+        },
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "spec": {
+          "type": "custom",
+          "key": "Valves.Ball valve"
+        },
+        "disabled": false,
+        "motion_disabled": false,
+        "on_click_delay": "0",
+        "states": [],
+        "commands": [],
+        "readout": {},
+        "mirrored": false
+      },
+      "locked": false,
+      "name": ""
+    }
+  ],
+  "edges": []
+}

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "type": "policy",
+  "name": "Read states",
+  "objects": [
+    {
+      "type": "label",
+      "key": ""
+    },
+    {
+      "type": "enumeration",
+      "key": "Valve state"
+    }
+  ],
+  "actions": ["retrieve"],
+  "role": "Shift lead"
+}

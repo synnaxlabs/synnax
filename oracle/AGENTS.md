@@ -170,12 +170,12 @@ or generator logic and schemas disagree.
   `versions/imex.go` files route `> legacy.LastVersion` envelopes to the ladder and keep
   only frozen Console-era decoding, which builds the first exported shape and enters the
   ladder through the generated `liftFirst`, so a version bump never edits it.
-  `@go imex hand` emits the same files but no `Export`. Use it when the file is more
-  than the encoded record: it carries other records, such as the enumerations that an
-  ICD links, or the record changes first, as a graph Arc sets a channel key on each
-  channel input. The service writes `Export` by hand. `@go imex body` marks a type
-  another resource exports, such as a task config inside a task file: no `Export`,
-  several types may share a package, and each gets an exported `<Type>Ladder`
+  `@go imex hand` emits the same files but no `Export` or `Lift`. Use it when the file
+  is more than the encoded record: it carries other records, such as the enumerations
+  that an ICD links, or the record changes first, as a graph Arc sets a channel key on
+  each channel input. The service writes both by hand. `@go imex body` marks a type
+  another resource exports, such as a task config inside a task file: no `Export` or
+  `Lift`, several types may share a package, and each gets an exported `<Type>Ladder`
   (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
   its exported `Migrate<Type>` step. The versions root also gets `Links`, or the `Links`
   of the ladder: the path and the resource type of each `@ref` field that the file

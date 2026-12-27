@@ -102,6 +102,19 @@ var _ = Describe("ImEx", func() {
 		Expect(body).ToNot(HaveKey("internal"))
 	})
 
+	It("Should lift an exported file to the same file", func(ctx SpecContext) {
+		ExpectLifts(
+			ctx, svc, MustSucceed(svc.Export(ctx, tx, create(ctx).ResourceID())),
+		)
+	})
+
+	It("Should refuse to lift a version that the Core does not read", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Lift(ctx, imex.Envelope{Version: 99, Type: "policy"})).Error().
+			To(MatchError(ContainSubstring("newer than this Core supports")))
+	})
+
 	It("Should return not found for the export of a policy that does not exist", func(
 		ctx SpecContext,
 	) {
