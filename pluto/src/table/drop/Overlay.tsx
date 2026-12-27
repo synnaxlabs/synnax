@@ -9,16 +9,16 @@
 
 import "@/table/drop/Overlay.css";
 
-import { math } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import type { Borders } from "@/table/borders";
 import { blockOf, findCellPosition, type RowLayout } from "@/table/layout";
-import { rectOf, type Sizes } from "@/table/sizing";
+import { rectOf, type Sizes, totalOf } from "@/table/sizing";
 
-export interface OverlayProps extends Sizes {
+export interface OverlayProps {
   rows: RowLayout[];
+  sizes: Sizes;
   /** The cells that take the drag. */
   targets: string[];
   corners: Borders.Corners;
@@ -33,8 +33,7 @@ export interface OverlayProps extends Sizes {
 export const Overlay = ({
   rows,
   targets,
-  rowSizes,
-  colSizes,
+  sizes,
   corners: { topLeft, topRight, bottomRight, bottomLeft },
   inset,
 }: OverlayProps): ReactElement => {
@@ -49,8 +48,7 @@ export const Overlay = ({
   const style = {
     left: inset,
     top: inset,
-    width: math.sum(colSizes),
-    height: math.sum(rowSizes),
+    ...totalOf(sizes),
     borderRadius: `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`,
   };
   return (
@@ -59,7 +57,7 @@ export const Overlay = ({
         <div
           key={`${start.x}-${start.y}`}
           className={CSS.BE("table-drop", "target")}
-          style={rectOf({ rowSizes, colSizes }, start, end)}
+          style={rectOf(sizes, start, end)}
         />
       ))}
     </div>

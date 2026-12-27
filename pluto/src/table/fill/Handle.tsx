@@ -16,8 +16,9 @@ import { CSS } from "@/css";
 import type { Block } from "@/table/layout";
 import { offsetOf, type Sizes } from "@/table/sizing";
 
-export interface HandleProps extends Sizes {
+export interface HandleProps {
   block: Block;
+  sizes: Sizes;
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
   onPointerDown: PointerEventHandler;
@@ -26,16 +27,15 @@ export interface HandleProps extends Sizes {
 /** The square at the lower right corner of a selected block, which fills cells. */
 export const Handle = ({
   block: { end },
-  rowSizes,
-  colSizes,
+  sizes,
   inset,
   onPointerDown,
 }: HandleProps): ReactElement => (
   <div
     className={CSS.cls(CSS.BE("table-frame", "fill-handle"), Cursor.DRAG_CLASS)}
     style={{
-      left: inset + offsetOf(colSizes, end.x + 1),
-      top: inset + offsetOf(rowSizes, end.y + 1),
+      left: inset + offsetOf(sizes.x, end.x + 1),
+      top: inset + offsetOf(sizes.y, end.y + 1),
     }}
     onPointerDown={onPointerDown}
   />

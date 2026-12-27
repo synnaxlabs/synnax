@@ -28,9 +28,11 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -168,7 +170,7 @@ func Run() error {
 		// another program holds the port.
 		Starting: core().RestartAfterError,
 		Ready: func(ctx context.Context) error {
-			err := core().Configure()
+			err := errors.Combine(core().Configure(), listVersion(version.Get()))
 			tool, toolErr := tool()
 			if toolErr == nil {
 				toolErr = tool.Update(ctx)
@@ -201,7 +203,7 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	return goback.Find(
 		ctx,
 		installation.Installation{Binary: binary, Data: data},
-		func(version string) bool { return !manager.InVersion(version) },
+		func(v string) bool { return !manager.InVersion(v) },
 	)
 }
 
@@ -246,6 +248,40 @@ func tool() (manager.Tool, error) {
 		return manager.Tool{}, err
 	}
 	return manager.System(filepath.Dir(binary)), nil
+}
+
+// listVersion makes Windows list the installed Core as version v. Only an installer
+// does that by itself, and an update or an undo has none. A Core with no installer has
+// no entry, and gets none.
+func listVersion(v string) (err error) {
+	defer func() {
+		err = errors.Wrap(err, "failed to change the list of installed programs")
+	}()
+	entry, err := openListed()
+	if err != nil {
+		return errors.Skip(err, registry.ErrNotExist)
+	}
+	defer func() { err = errors.Combine(err, entry.Close()) }()
+	return entry.SetStringValue("DisplayVersion", v)
+}
+
+// openListed opens the entry of the Core in the list of installed programs, which the
+// installer makes. After an update with no installer, a Core from 0.62 still has the
+// entry "Synnax". It keeps that name, because the uninstaller on the computer deletes
+// no other one.
+func openListed() (registry.Key, error) {
+	const programs = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
+	// The installer is a 32-bit program.
+	const access = registry.SET_VALUE | registry.WOW64_32KEY
+	entry, err := registry.OpenKey(
+		registry.LOCAL_MACHINE,
+		programs+"Synnax Core",
+		access,
+	)
+	if errors.Is(err, registry.ErrNotExist) {
+		return registry.OpenKey(registry.LOCAL_MACHINE, programs+"Synnax", access)
+	}
+	return entry, err
 }
 
 // customize adds the flags that only Windows has. The management tool can start each
@@ -367,9 +403,10 @@ func uninstall(ctx context.Context, out io.Writer) error {
 }
 
 // FinishUndo makes this computer fit Core version v, which an undo of an update put
-// back. A Core from before the management tool does not keep the tool and the state
-// folder up to date, so for such a version FinishUndo removes them, and says so on w
-// first. It does nothing without a Core service.
+// back. A Core from before the management tool keeps none of these up to date: the
+// tool, the state folder, and its version in the list of installed programs. So for
+// such a version FinishUndo removes the tool and the folder, says so on w first, and
+// sets the version. It does nothing without a Core service.
 func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	if manager.InVersion(v) {
 		return nil
@@ -388,11 +425,12 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	return errors.Combine(
 		errors.Wrapf(
 			tool.Remove(ctx, w),
-			"fix the cause, then delete %s and %s",
+			"failed to remove the management tool. Fix the cause, then delete %s and "+
+				"%s",
 			tool.Dir,
 			tool.Staging,
 		),
-		os.RemoveAll(installation.StateDir()),
+		errors.Combine(os.RemoveAll(installation.StateDir()), listVersion(v)),
 	)
 }
 
