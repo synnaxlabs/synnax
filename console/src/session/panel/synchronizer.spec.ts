@@ -29,8 +29,7 @@ import { createTestStore, renderHookWithConsole, type TestStore } from "@/testut
 
 const client = createTestClient();
 
-// Panel creation requires a project; panels whose project is irrelevant to the test at
-// hand share this one.
+// Panels whose project is irrelevant to the test at hand share this one.
 let defaultProject: project.Key;
 
 beforeAll(async () => {

@@ -65,7 +65,6 @@ import {
   createTaskStatus,
 } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -847,8 +846,6 @@ describe("task/Toolbar", () => {
         },
       });
       const { store } = await renderToolbar();
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
       await openContextMenuUntil(t.name, "Plot");
       fireEvent.click(screen.getByText("Plot"));
       const tab = await resolveFocusedTab(
@@ -876,16 +873,14 @@ describe("task/Toolbar", () => {
             }),
         ),
       );
-      const { store } = await renderToolbar();
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
+      const { created: panel } = await renderToolbar();
       const plotRows = async (...names: string[]) => {
         await selectRows(names[0], ...names.slice(1));
         await openContextMenuUntil(names[0], "Plot");
         fireEvent.click(screen.getByText("Plot"));
       };
       const findPlots = async () =>
-        await client.linePlots.retrieve({ projects: [proj.key] });
+        await client.linePlots.retrieve({ projects: [panel.project] });
       await plotRows(first.name, second.name);
       const plot = await waitFor(async () => {
         const [created] = await findPlots();

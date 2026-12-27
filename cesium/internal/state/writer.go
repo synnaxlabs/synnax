@@ -1225,21 +1225,7 @@ func (s *State) commitVisible(r *commitRequest) error {
 	}
 	w.withhold(r.withheld)
 	w.withheld = append(w.withheld[:0], r.withheld...)
-	for _, cl := range w.claims {
-		switch {
-		case cl.withheld:
-			cl.start, cl.withheld = min(cl.start, entered, w.from), false
-		case cl.pinned:
-			cl.start = min(cl.start, entered)
-		case entered < telem.TimeStampMax:
-			cl.start = w.from
-		default:
-			cl.start = max(cl.start, w.from)
-		}
-		if cl.bounded || cl.pinned {
-			cl.end = max(cl.end, last)
-		}
-	}
+	w.moveClaims(entered, last)
 	// The spans of the channels do not cover the samples of the call yet.
 	for i, c := range commits {
 		start := commitStart{
@@ -1266,6 +1252,27 @@ func (s *State) commitVisible(r *commitRequest) error {
 	}
 	s.publishGrown()
 	return nil
+}
+
+// moveClaims moves the claims of w to the time that its commits take: from entered, the
+// start of the earliest stretch that they go into, or telem.TimeStampMax when they go
+// into none, to last, their last stamp.
+func (w *Writer) moveClaims(entered, last telem.TimeStamp) {
+	for _, cl := range w.claims {
+		switch {
+		case cl.withheld:
+			cl.start, cl.withheld = min(cl.start, entered, w.from), false
+		case cl.pinned:
+			cl.start = min(cl.start, entered)
+		case entered < telem.TimeStampMax:
+			cl.start = w.from
+		default:
+			cl.start = max(cl.start, w.from)
+		}
+		if cl.bounded || cl.pinned {
+			cl.end = max(cl.end, last)
+		}
+	}
 }
 
 // publishGrown makes the grown views of the call visible, and publishes the Channel of

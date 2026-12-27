@@ -316,7 +316,7 @@ const ALIGNS = {
 
 // The names of the symbols alone, so a drag on the canvas does not render the section.
 const useNames = Schematic.Scope.bindHook(
-  Schematic.createSelector<string[], Schematic.NodesParams>((s, { keys }, client) => {
+  Schematic.createSelector<string[], Schematic.KeysParams>((s, { keys }, client) => {
     const names = client.schematics.namesOf(s);
     return keys.map((key) => names.get(key) ?? "");
   }, array.equal),

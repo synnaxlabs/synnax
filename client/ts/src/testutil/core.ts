@@ -15,6 +15,7 @@ import {
   type CrudeRate,
   DataType,
   disposable,
+  errors,
   Rate,
   type Reduction,
   Series,
@@ -826,9 +827,13 @@ class SyntheticStreamer implements framer.Streamer {
   private readonly onMissed?: framer.MissedHandler;
   // queue holds the frames and missed markers not yet read, in stream order.
   private readonly queue: Array<framer.Frame | Map<channel.Key, TimeRange>> = [];
-  // waiting resolves the pending pull with the next frame, or with null on close.
-  private waiting: ((frame: framer.Frame | null) => void) | null = null;
+  // waiting settles the pending pull: with the next frame, with null on close, or with
+  // the refusal that ended the stream.
+  private waiting: ((frame: framer.Frame | null | Promise<never>) => void) | null =
+    null;
   private closed = false;
+  // refusal is the error that ended the stream when the Core refused an update.
+  private refusal?: Error;
 
   constructor(
     config: framer.StreamerConfig,
@@ -888,13 +893,23 @@ class SyntheticStreamer implements framer.Streamer {
     this.onMissed(ranges);
   }
 
-  // The keys apply at once, so frames of new keys can arrive before the ack.
+  // The keys apply at once, so frames of new keys can arrive before the ack. A refused
+  // update ends the stream, as in the Core.
   async update(
     channels: channel.Params,
     _?: framer.StreamerUpdateOptions,
   ): Promise<void> {
+    if (this.refusal != null) throw this.refusal;
     const keys = toKeys(channels);
-    this.checkAccess(keys);
+    try {
+      this.checkAccess(keys);
+    } catch (e) {
+      this.refusal = errors.fromUnknown(e);
+      this.waiting?.(Promise.reject(this.refusal));
+      this.waiting = null;
+      this.close();
+      throw this.refusal;
+    }
     this.keys = keys;
     if (!this.ackDelay.isZero) await sleep.sleep(this.ackDelay);
   }
@@ -923,6 +938,7 @@ class SyntheticStreamer implements framer.Streamer {
   }
 
   private async pull(): Promise<framer.Frame | null> {
+    if (this.refusal != null) throw this.refusal;
     if (this.closed) return null;
     for (let next = this.queue.shift(); next != null; next = this.queue.shift()) {
       if (next instanceof framer.Frame) return next;

@@ -285,7 +285,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{"endpoint": "/labjack/device/dispatch", "payload": {"key": %q, "actions": [
-				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+				{"type": "set", "set": {"path": ["name"], "value": "Batched LabJack"}}
 			]}}
 		]}`, d.Key)))
 		var stored labjackdevice.Device
@@ -293,7 +293,7 @@ var _ = Describe("Layer", func() {
 			Where(labjackdevice.MatchKeys(d.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("Batched"))
+		Expect(stored.Name).To(Equal("Batched LabJack"))
 	})
 
 	It("Should rename an NI chassis in a batch", func(ctx SpecContext) {
@@ -310,7 +310,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{"endpoint": "/ni/chassis/dispatch", "payload": {"key": %q, "actions": [
-				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+				{"type": "set", "set": {"path": ["name"], "value": "Batched chassis"}}
 			]}}
 		]}`, c.Key)))
 		var stored nichassis.Chassis
@@ -318,7 +318,7 @@ var _ = Describe("Layer", func() {
 			Where(nichassis.MatchKeys(c.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("Batched"))
+		Expect(stored.Name).To(Equal("Batched chassis"))
 	})
 
 	It("Should rename an OPC UA server in a batch", func(ctx SpecContext) {
@@ -336,7 +336,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		res := MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{"endpoint": "/opcua/server/dispatch", "payload": {"key": %q, "actions": [
-				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+				{"type": "set", "set": {"path": ["name"], "value": "Batched OPC UA"}}
 			]}}
 		]}`, s.Key)))
 		Expect(res.Responses).To(HaveLen(1))
@@ -348,7 +348,7 @@ var _ = Describe("Layer", func() {
 			Where(opcuaserver.MatchKeys(s.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("Batched"))
+		Expect(stored.Name).To(Equal("Batched OPC UA"))
 	})
 
 	It("Should rename a Modbus server in a batch", func(ctx SpecContext) {
@@ -376,7 +376,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{"endpoint": "/modbus/server/dispatch", "payload": {"key": %q, "actions": [
-				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+				{"type": "set", "set": {"path": ["name"], "value": "Batched Modbus"}}
 			]}}
 		]}`, s.Key)))
 		var stored modbusserver.Server
@@ -384,7 +384,7 @@ var _ = Describe("Layer", func() {
 			Where(modbusserver.MatchKeys(s.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("Batched"))
+		Expect(stored.Name).To(Equal("Batched Modbus"))
 	})
 
 	It("Should rename an NI device in a batch", func(ctx SpecContext) {
@@ -400,7 +400,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{"endpoint": "/ni/device/dispatch", "payload": {"key": %q, "actions": [
-				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+				{"type": "set", "set": {"path": ["name"], "value": "Batched module"}}
 			]}}
 		]}`, d.Key)))
 		var stored nidevice.Device
@@ -408,7 +408,7 @@ var _ = Describe("Layer", func() {
 			Where(nidevice.MatchKeys(d.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("Batched"))
+		Expect(stored.Name).To(Equal("Batched module"))
 	})
 
 	Describe("Dispatch entries", func() {

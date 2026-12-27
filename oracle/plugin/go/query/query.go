@@ -966,6 +966,9 @@ func (c *fieldCollector) collect(
 			return err
 		}
 	}
+	if err := checkOneOwner(c.typ, c.refs); err != nil {
+		return err
+	}
 	nested, err := retrieveNestedRefs(
 		c.typ, c.ownTable, keyType, entry, c.targets, c.table, c.r, c.ctx,
 	)
@@ -1547,6 +1550,9 @@ func newIndexes() indexes {
 {{- if $ref.Direction}}
 			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
 {{- end}}
+{{- if $ref.Owner}}
+			Owner:    true,
+{{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
 {{- end}}
@@ -1667,7 +1673,7 @@ func newIndexes() indexes {
 		),
 {{- end}}
 {{- with $ret.Place}}
-		sibling: {{.Group}}NewNameIndex(tableName, siblingOf),
+		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
 {{- end}}
 	}
 }
@@ -2070,6 +2076,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 			Kind:     gorp.{{.Kind}},
 {{- if .Direction}}
 			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
+{{- end}}
+{{- if .Owner}}
+			Owner:    true,
 {{- end}}
 {{- if .Unique}}
 			Unique:   true,
