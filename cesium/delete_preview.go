@@ -30,29 +30,18 @@ type DeletePreview struct {
 	Inside []telem.Size
 }
 
-// PreviewDelete returns what a DeleteTimeRange of keys and clocks over each of
-// timeRanges takes and frees, and how much of it lies in each of inside. It deletes
-// nothing, claims nothing, and never makes a write wait. It reads the records of the
-// samples and no sample, so it estimates a time range that starts or ends inside a
-// stretch of samples. It counts the samples that a delete keeps for a recording or for
-// later video as deleted.
-//
-// It returns the errors of DeleteTimeRange for a key, a time range, a closed DB, and a
-// pending recovery entry, but not the refusals of a delete that a writer or the use of
-// an index causes. It returns an error that wraps ErrPartReadFailed when it cannot read
-// a part that can hold samples of the delete, or any part when it counts clocks, since
-// that part can hold samples that use their stamps.
-func (db *DB) PreviewDelete(
+// previewDelete counts what a delete of timeRanges takes, as PreviewDelete does.
+func previewDelete(
 	ctx context.Context,
+	r *reads,
 	keys, clocks []ChannelKey,
 	timeRanges, inside []telem.TimeRange,
 ) (DeletePreview, error) {
-	db.guard.check()
-	if err := db.waitForRanges(ctx, slices.Concat(timeRanges, inside)); err != nil {
+	if err := waitForRanges(ctx, r.e, slices.Concat(timeRanges, inside)); err != nil {
 		return DeletePreview{}, err
 	}
 	c := deleteCount{
-		e:       db.engine,
+		e:       r.e,
 		inside:  inside,
 		preview: DeletePreview{Inside: make([]telem.Size, len(inside))},
 		olds:    make(map[oldFile]*oldDelete),
@@ -64,12 +53,12 @@ func (db *DB) PreviewDelete(
 	for _, tr := range timeRanges[1:] {
 		whole = whole.Union(tr)
 	}
-	keys, clocks, _, err := db.readRangeDelete(keys, clocks, whole)
+	keys, clocks, _, err := readRangeDelete(r.e, keys, clocks, whole)
 	if err != nil {
 		return DeletePreview{}, err
 	}
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := r.e.register()
+	defer r.e.unregister(count)
 	var (
 		unread bool
 		fail   = func(ChannelKey) { unread = true }
@@ -77,11 +66,11 @@ func (db *DB) PreviewDelete(
 	)
 	slices.Sort(keys)
 	if len(clocks) == 0 {
-		err = db.eachRecord(ctx, keys, func(key ChannelKey, seg state.Segment) {
+		err = r.eachRecord(ctx, keys, func(key ChannelKey, seg state.Segment) {
 			c.add(split, key, seg)
 		}, fail)
 	} else {
-		err = db.eachDeleted(ctx, &c, split, keys, clocks, timeRanges, fail)
+		err = eachDeleted(ctx, r, &c, split, keys, clocks, timeRanges, fail)
 	}
 	if err != nil {
 		return DeletePreview{}, err
@@ -100,8 +89,9 @@ func (db *DB) PreviewDelete(
 
 // eachDeleted counts in c the records of keys, and those of clocks in the parts of
 // timeRanges whose stamps keys use and no other key does.
-func (db *DB) eachDeleted(
+func eachDeleted(
 	ctx context.Context,
+	r *reads,
 	c *deleteCount,
 	split *timeSplit,
 	keys, clocks []ChannelKey,
@@ -117,9 +107,9 @@ func (db *DB) eachDeleted(
 	for _, clock := range clocks {
 		uses[clock] = &use{}
 	}
-	if err := db.eachRecord(
+	if err := r.eachRecord(
 		ctx,
-		db.liveKeys(),
+		liveKeys(r.e),
 		func(key ChannelKey, seg state.Segment) {
 			u := uses[seg.Clock]
 			switch _, ok := slices.BinarySearch(keys, key); {
@@ -177,7 +167,7 @@ type oldDelete struct {
 // add counts the delete of the counted time ranges of split from seg, a record of key,
 // and reports whether it takes samples.
 func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) bool {
-	_, live := c.e.diskSizes(key, seg)
+	_, live := diskSizes(c.e, key, seg)
 	taken := split.add(seg.Pointers, live)
 	c.preview.Size += taken
 	if seg.File == 0 && taken == 0 {
@@ -186,7 +176,7 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	bytes := int64(seg.Pointers.Size())
 	left := bytes - int64(scale(uint64(bytes), uint64(taken), uint64(live)))
 	if seg.File == 0 {
-		c.preview.Freed += c.e.freed(key, seg, left)
+		c.preview.Freed += freedBy(c.e, key, seg, left)
 		return true
 	}
 	f := oldFile{key: key, n: seg.File}
@@ -198,7 +188,7 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	_, copied := c.e.state.OldCandidate(key, seg)
 	old.stays = old.stays || !copied
 	old.left = old.left || taken < live
-	old.shrinks += c.e.copySize(key, seg, bytes) - c.e.copySize(key, seg, left)
+	old.shrinks += copySize(c.e, key, seg, bytes) - copySize(c.e, key, seg, left)
 	return taken > 0
 }
 
@@ -218,7 +208,7 @@ func (c *deleteCount) addOldFiles() error {
 		case !old.stays:
 			c.preview.Freed += old.shrinks
 		case !old.left:
-			size, err := c.e.oldFileSize(f)
+			size, err := oldFileSize(c.e, f)
 			if err != nil {
 				return err
 			}
@@ -228,10 +218,10 @@ func (c *deleteCount) addOldFiles() error {
 	return nil
 }
 
-// freed returns the disk space that a delete from seg, a segment of key in a file of
+// freedBy returns the disk space that a delete from seg, a segment of key in a file of
 // its own, frees when it leaves left stream bytes of its samples. It leaves out what a
 // rewrite frees without the delete.
-func (e *engine) freed(key ChannelKey, seg state.Segment, left int64) telem.Size {
+func freedBy(e *engine, key ChannelKey, seg state.Segment, left int64) telem.Size {
 	com := e.files.committed(key, seg)
 	before, after := com.Length, int64(0)
 	if seg.Part == 0 {

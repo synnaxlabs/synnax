@@ -372,9 +372,12 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 							if !strings.HasSuffix(i.Name(), ".log") {
 								return false
 							}
-							f := MustSucceed(
-								disk.Open(path.Join(kv, i.Name()), os.O_RDONLY),
-							)
+							f, err := disk.Open(path.Join(kv, i.Name()), os.O_RDONLY)
+							// The store removes old logs in the background.
+							if errors.Is(err, os.ErrNotExist) {
+								return false
+							}
+							Expect(err).ToNot(HaveOccurred())
 							defer func() { Expect(f.Close()).To(Succeed()) }()
 							b := make([]byte, MustSucceed(f.Stat()).Size())
 							if len(b) > 0 {
@@ -410,7 +413,7 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 					if ended || len(after) >= 8 {
 						return nil
 					}
-					if landed() {
+					if len(after) > 0 || landed() {
 						after = append(after, stops("after the step")...)
 						return nil
 					}

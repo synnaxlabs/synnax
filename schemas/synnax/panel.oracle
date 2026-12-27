@@ -152,6 +152,7 @@ Panel struct {
         @doc value     "is the project that holds the panel."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
     owner   user.Key?    {
         @doc value     "is the user whose draft the panel is. Nil for a shared panel."

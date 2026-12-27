@@ -13,14 +13,17 @@ import (
 	"cmp"
 	"context"
 	"os"
+	"path"
 	"slices"
 	"sync"
 	"sync/atomic"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -597,4 +600,63 @@ func (r *rewriteSignal) starve(removals uint64) {
 	if r.removals.Load() != removals {
 		r.signal()
 	}
+}
+
+// removeFailedError returns err, a failed removal of the files of the deleted key,
+// marked with ErrRemoveFailed.
+func removeFailedError(key ChannelKey, err error) error {
+	return channel.Wrap(key, errors.Mark(
+		errors.Wrap(err, "failed to remove the files of a deleted channel"),
+		ErrRemoveFailed,
+	))
+}
+
+// removeLogDir removes the channel directory name from fs, with the files in it, and
+// reports whether it kept the directory. It keeps the files of an undone pointer log
+// layout and the segment files that a repair set aside, and then syncs the directory
+// so that the removals of the other files last. A failed sync is marked with
+// errUnsynced. It removes names.Dropped only once the removals of the other files last,
+// so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
+// missing directory counts as removed.
+func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
+	entries, err := fs.List(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	dropped := false
+	for _, e := range entries {
+		dropped = dropped || e.Name() == names.Dropped
+		kept = kept || names.IsUndone(e.Name()) || names.IsUnrecovered(e.Name())
+	}
+	if !kept && !dropped {
+		return false, fs.Remove(name)
+	}
+	for _, e := range entries {
+		file := e.Name()
+		if names.IsUndone(file) || names.IsUnrecovered(file) || file == names.Dropped {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, file)); err != nil {
+			return true, err
+		}
+	}
+	if err = fs.SyncDir(name); err != nil {
+		return true, errors.Mark(err, errUnsynced)
+	}
+	if !dropped {
+		return true, nil
+	}
+	if !kept {
+		return false, fs.Remove(name)
+	}
+	if err = fs.Remove(path.Join(name, names.Dropped)); err != nil {
+		return true, err
+	}
+	if err = fs.SyncDir(name); err != nil {
+		return true, errors.Mark(err, errUnsynced)
+	}
+	return true, nil
 }

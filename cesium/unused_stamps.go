@@ -24,22 +24,16 @@ import (
 // copyStamps is the most stamps that one write of CopyUnusedStamps holds.
 const copyStamps = 1 << 16
 
-// UnusedStamps returns, for each of clocks, how many of its stored stamps time no
-// stored sample of another key. It counts the durable samples from their records alone,
-// in one pass for all of clocks, and reads no sample. A stamp whose data a delete
-// removed counts, and so does each stamp of a clock that no key uses. A part that it
-// cannot read goes to the error handler, and each clock that the part can name stays
-// out of the counts. While the recovery entry of Open is pending, it returns the cause.
-// It returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
-func (db *DB) UnusedStamps(
+// unusedStamps counts the stamps of clocks that no key uses, as DB.UnusedStamps does.
+func unusedStamps(
 	ctx context.Context,
+	e *engine,
 	clocks []ChannelKey,
 ) (map[ChannelKey]int64, error) {
-	db.guard.check()
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := waitForRange(ctx, e, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
-	uses, err := db.stampUses(clocks)
+	uses, err := stampUses(e, clocks)
 	if err != nil {
 		return nil, err
 	}
@@ -56,29 +50,16 @@ func (db *DB) UnusedStamps(
 	return counts, nil
 }
 
-// CopyUnusedStamps writes each stamp of clock that UnusedStamps counts to the key to,
-// in rising order, and returns how many it wrote. The samples of to are their own
-// stamps. It writes a stamp that clock holds twice once, and none that a crash of an
-// older release left unwritten, so the result can be below the count of UnusedStamps.
-// The copy is durable when CopyUnusedStamps returns. With no such stamp, it writes
-// nothing.
-//
-// After an error or a crash, to can hold the first part of the copy. The next call then
-// goes on after the last stamp of to, so it writes no stamp twice. It returns an error
-// that wraps ErrPartReadFailed when it cannot read a part that can name clock or to,
-// one that wraps validate.ErrValidation when to holds samples that are not their own
-// stamps, the cause while the recovery entry of Open is pending, ErrDBClosed after
-// Close, and the error of ctx when ctx ends first. No writer or delete of clock, of a
-// key that it times, or of to can run meanwhile.
-func (db *DB) CopyUnusedStamps(
+// copyUnusedStamps copies stamps of clock to the key to, as DB.CopyUnusedStamps does.
+func copyUnusedStamps(
 	ctx context.Context,
+	ws *writers,
 	clock, to ChannelKey,
 ) (int64, error) {
-	db.guard.check()
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := waitForRange(ctx, ws.e, telem.TimeRange{}); err != nil {
 		return 0, err
 	}
-	uses, err := db.stampUses([]ChannelKey{clock, to})
+	uses, err := stampUses(ws.e, []ChannelKey{clock, to})
 	if err != nil {
 		return 0, err
 	}
@@ -93,7 +74,7 @@ func (db *DB) CopyUnusedStamps(
 			ErrPartReadFailed, "failed to find the end of an earlier copy",
 		))
 	}
-	if len(copied.stamps) == 0 && db.engine.state.HasSegments(to) {
+	if len(copied.stamps) == 0 && ws.e.state.HasSegments(to) {
 		return 0, channel.Wrap(to, errors.Wrapf(
 			validate.ErrValidation,
 			"a copy of the stamps of channel %d needs a channel that holds stamps",
@@ -104,7 +85,7 @@ func (db *DB) CopyUnusedStamps(
 	if len(runs) == 0 {
 		return 0, nil
 	}
-	w, err := db.OpenWriter(ctx, WriterConfig{
+	w, err := ws.openWriter(ctx, WriterConfig{
 		Clock:    to,
 		Channels: []ChannelKey{to},
 		Types:    map[ChannelKey]telem.DataType{to: telem.TimestampT},
@@ -112,7 +93,7 @@ func (db *DB) CopyUnusedStamps(
 	if err != nil {
 		return 0, err
 	}
-	c := stampCopy{db: db, w: w, clock: clock, to: to, after: telem.TimeStampMin}
+	c := stampCopy{e: ws.e, w: w, clock: clock, to: to, after: telem.TimeStampMin}
 	for _, p := range copied.stamps {
 		c.after = max(c.after, p.Last)
 	}
@@ -143,17 +124,17 @@ type stampUse struct {
 
 // stampUses returns the use of each of clocks, from the durable records of every key
 // that no delete removes.
-func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
+func stampUses(e *engine, clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 	uses := make(map[ChannelKey]*stampUse, len(clocks))
 	for _, clock := range clocks {
 		uses[clock] = &stampUse{}
 	}
-	keys := db.liveKeys()
+	keys := liveKeys(e)
 	// The registered count keeps the parts that failed for mayUse.
-	count := db.engine.register()
-	defer db.engine.unregister(count)
+	count := e.register()
+	defer e.unregister(count)
 	var failed []state.Part
-	if err := db.engine.scanSegments(
+	if err := e.scanSegments(
 		keys,
 		func(key ChannelKey, seg state.Segment) {
 			u, ok := uses[seg.Clock]
@@ -180,7 +161,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 		return nil, err
 	}
 	for clock, u := range uses {
-		u.unread = u.unread || len(u.stamps) > 0 && db.engine.mayUse(failed, clock, u)
+		u.unread = u.unread || len(u.stamps) > 0 && mayUse(e, failed, clock, u)
 	}
 	return uses, nil
 }
@@ -188,7 +169,7 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 // mayUse reports whether one of parts, which failed a read, can hold a record on clock
 // of another key. The samples of such a record lie at the stamps of clock, which u
 // holds.
-func (e *engine) mayUse(parts []state.Part, clock ChannelKey, u *stampUse) bool {
+func mayUse(e *engine, parts []state.Part, clock ChannelKey, u *stampUse) bool {
 	first, last := telem.TimeStampMax, telem.TimeStampMin
 	for _, p := range u.stamps {
 		first, last = min(first, p.First), max(last, p.Last)
@@ -251,7 +232,7 @@ func (u *stampUse) unused() []stampRun {
 
 // stampCopy writes stamps of clock to the key to.
 type stampCopy struct {
-	db        *DB
+	e         *engine
 	w         *Writer
 	clock, to ChannelKey
 	// after is the last stamp that an earlier copy wrote, and the least time with none.
@@ -271,8 +252,12 @@ func (c *stampCopy) copy(ctx context.Context, runs []stampRun) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			s, err := c.db.engine.stampSeries(
-				c.clock, r.alignment, min(r.samples, copyStamps), r.first,
+			s, err := stampSeries(
+				c.e,
+				c.clock,
+				r.alignment,
+				min(r.samples, copyStamps),
+				r.first,
 			)
 			if err != nil {
 				return channel.Wrap(c.clock, err)
@@ -311,7 +296,7 @@ func (c *stampCopy) write(ctx context.Context, keep int) error {
 			stamps = stamps[1:]
 		}
 		if late > 0 {
-			c.db.engine.errorHandler(channel.Wrap(c.clock, errors.Newf(
+			c.e.errorHandler(channel.Wrap(c.clock, errors.Newf(
 				"left %d stamps that fall back too far out of the copy to channel %d",
 				late,
 				c.to,

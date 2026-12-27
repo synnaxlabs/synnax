@@ -255,6 +255,8 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
 export interface CreatedPanel {
   /** The client whose cache holds the created panel doc. */
   client: Client;
+  /** The project of the panel, which the session selects. */
+  project: project.Key;
   panelKey: panel.Key;
   /** Keys of the tabs seeded into the panel's single leaf, in order. */
   tabKeys: panel.TabKey[];
@@ -276,17 +278,19 @@ export const createSelectedPanel = async (
     name: uniqueName("panel"),
     root: { variant: "leaf", tabs },
   });
-  await client.panels.create({ ...doc, project: await createPanelProject(client) });
+  const project = await createPanelProject(client);
+  await client.panels.create({ ...doc, project });
   // Prime the query cache the way the mosaic's retrieve does, and keep the
   // answer live for the test: unsubscribed answers go stale by design.
   onTestFinished(client.panels.watch(doc.key).onChange(() => {}));
   await client.panels.retrieve(doc.key);
   act(() => {
+    store.dispatch(Session.Project.select(project));
     store.dispatch(
       Session.Panel.select({ key: doc.key, windowKey: Drift.MAIN_WINDOW }),
     );
   });
-  return { client, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
+  return { client, project, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
 };
 
 /**

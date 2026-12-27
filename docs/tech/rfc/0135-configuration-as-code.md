@@ -302,12 +302,16 @@ each record by type, project, and path. On a rebuilt Core, the Global tier appli
 before the projects exist. So its plan leaves out each policy that names a missing
 record and lists it, and the next apply of the Global tier creates it. Gorp checks this
 rule in the write, beside the unique and acyclic checks (`gorp/reference.go:116-129`).
-The schema marks each record's owner field and each link that the rule covers, so Gorp
-knows owners, not projects. A move between tiers that would break the rule is refused,
-and the plan lists the links in the way. The check covers only the links that a write
-adds, so a link that an older release stored keeps working, such as a panel's link to a
-view of another project. No path can name its target, so an export leaves the link out
-and lists it, and an apply keeps the record's link, as for a marked field (§4.0).
+The schema marks each record's owner field, so Gorp knows owners, not projects. The rule
+covers each link by default, and the range table is marked as exempt, so a new link type
+cannot forget the rule. A move between tiers that would break the rule is refused, and
+the plan lists the links in the way. The check covers only the links that a write adds,
+so a link that an older release stored keeps working, such as a panel's link to a view
+of another project. No path can name its target, so an export leaves the link out and
+lists it, and an apply keeps the record's link, as for a marked field (§4.0). The tabs
+of a panel and the pages of a schematic are checked only when a write adds one. A panel
+moves alone, and most of its tabs show views of the project that it leaves, so a move
+keeps them.
 
 ### 4.3 Devices and wiring
 

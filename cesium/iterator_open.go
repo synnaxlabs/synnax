@@ -27,7 +27,7 @@ import (
 // finished, also while a writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return nil, ErrDBClosed
 	}
 	if err = validateTimed(cfg); err != nil {
@@ -99,9 +99,9 @@ func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
 		chunkSize:  db.chunkSize,
 		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
 		ins:        db.Instrumentation,
-		guard:      &db.guard,
+		guard:      db.guard,
 		db:         db,
-		deletes:    db.deletes.Load(),
+		deletes:    db.engine.keys.deletes.Load(),
 		bounds:     cfg.Bounds,
 		late: unary.IteratorConfig{
 			AutoChunkSize: cfg.AutoChunkSize,
@@ -158,15 +158,16 @@ func (i *Iterator) take() error {
 		parts lateParts
 		err   error
 	)
-	if len(i.pending) > 0 && !i.closed && i.gone == nil && !i.db.closed.Load() {
+	if len(i.pending) > 0 && !i.closed && i.gone == nil &&
+		!i.db.engine.keys.closed.Load() {
 		parts = make(lateParts)
 		_, err = i.takeLoaded(parts)
 	}
 	return errors.Join(parts.err(), err)
 }
 
-// lateParts holds what partSegment gave each pending key that only parts hold, so one
-// call reads the parts of a key once.
+// lateParts holds what segmentInParts gave each pending key that only parts hold, so
+// one call reads the parts of a key once.
 type lateParts map[ChannelKey]latePart
 
 // latePart is the newest record of a key in the parts, or nil when no part holds a
@@ -206,7 +207,7 @@ func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 			return count, err
 		}
 		for _, key := range unread {
-			seg, ok, err := i.db.engine.partSegment(key, i.bounds)
+			seg, ok, err := segmentInParts(i.db.engine, key, i.bounds)
 			part := latePart{err: err}
 			if err == nil && ok {
 				part.seg = &seg
