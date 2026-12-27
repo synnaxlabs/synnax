@@ -80,7 +80,7 @@ var _ = Describe("Old commands", func() {
 		script       = control.Subject{Key: "script", Name: "script"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		valve = channel.Key(db.createStored(ctx, telem.Uint8T))
 		other = channel.Key(db.createStored(ctx, telem.Uint8T))
 	})
@@ -298,7 +298,7 @@ var _ = Describe("Old commands", func() {
 			v, o := GenerateChannelKey(), GenerateChannelKey()
 			fsys := newWriteHoldFS(strconv.Itoa(int(o)))
 			DeferCleanup(fsys.free)
-			db = mustOpenLogDBOnFS(ctx, fsys)
+			db = mustOpenDBOnFS(ctx, fsys)
 			Expect(db.CreateChannel(
 				ctx,
 				cesiumtestutil.Channel{Key: v, DataType: telem.Uint8T},
