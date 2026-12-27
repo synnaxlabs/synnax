@@ -288,7 +288,8 @@ func (s *session) write(
 	if err != nil {
 		return false, s.fail(err)
 	}
-	s.unsaved = s.unsaved || (s.live && !st.Empty())
+	s.writeUnsaved = s.live && !st.Empty()
+	s.unsaved = s.unsaved || s.writeUnsaved
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each group waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {

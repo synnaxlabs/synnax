@@ -156,6 +156,13 @@ const { useResult: useResultFilter } = Flux.createRetrieve<FilterQuery, resource
 });
 
 /**
+ * @returns the resources among the given ones that the user can retrieve, kept live as
+ * the grants change. Empty until the grants load.
+ */
+export const useRetrievable = (ids: resource.ID[]): resource.ID[] =>
+  useResultFilter({ objects: ids, action: "retrieve" }).data ?? [];
+
+/**
  * @returns the resources among the given ones that the user can update, kept live as
  * the grants change. Empty until the grants load.
  */

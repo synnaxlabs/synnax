@@ -23,7 +23,7 @@ import { Open } from "@/feature/channel/open";
 import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
 import { CalculationSection, Records } from "@/feature/channel/overview/Source";
-import { split } from "@/feature/channel/overview/sources";
+import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { RecordPage } from "@/platform/record-page";
