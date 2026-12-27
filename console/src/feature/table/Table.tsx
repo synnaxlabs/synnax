@@ -12,7 +12,6 @@ import "@/feature/table/Table.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -36,15 +35,9 @@ const Internal: Panel.Content = () => {
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
   const confirmReplace = useConfirmReplace();
-  const handleError = Status.useErrorHandler();
 
   const handleSelectionChange = (cells: string[]) =>
     dispatch(Session.Table.setSelectedCells({ key, cells }));
-
-  const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) =>
-    handleError(async () => {
-      await changeVariant(cells, variant);
-    }, "Failed to change cell type");
 
   const handleDoubleClick = () => {
     if (editing) dispatch(Session.Nav.showBottom({}));
@@ -57,7 +50,7 @@ const Internal: Panel.Content = () => {
         commands={<PropertiesCommands />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
-        onChangeVariant={handleChangeVariant}
+        onChangeVariant={changeVariant}
         confirmLosses={confirmReplace}
         editable={editing}
         visible={visible}

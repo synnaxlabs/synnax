@@ -82,6 +82,7 @@ asname
 assetsv
 asyncua
 authenticode
+authorised
 authtestutil
 authv
 autocapture
@@ -189,6 +190,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -234,6 +238,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 differencer
 distchannel
@@ -252,8 +257,12 @@ dpanic
 dprinter
 drawout
 driftv
+dsamples
 dsymutil
 dtestutil
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -403,7 +412,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -485,6 +496,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
@@ -628,6 +640,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
@@ -649,6 +662,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -735,6 +750,7 @@ securitycert
 sedosaur
 seldon
 selectables
+sels
 selsrc
 servercapabilities
 serverpb
@@ -777,6 +793,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
@@ -813,6 +830,7 @@ symtestutil
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
@@ -837,6 +855,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom

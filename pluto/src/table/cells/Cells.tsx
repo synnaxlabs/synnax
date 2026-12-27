@@ -9,7 +9,7 @@
 
 import "@/table/cells/Cells.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -19,9 +19,6 @@ import type { ReactElement } from "react";
 import { Color } from "@/color";
 import { Content } from "@/table/cells/Cell";
 import { useEditable } from "@/table/cells/editable";
-
-export const textConfigZ = table.textCellConfigZ;
-export type TextConfig = table.TextCellConfig;
 
 /** What the table gives the content of a cell, beside its config. */
 export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
@@ -39,15 +36,19 @@ export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   onChange: (config: C) => void;
 };
 
+/** @returns the DOM id of the text of a cell, which an edit in place starts from. */
+export const textID = (cellKey: string): string => `${cellKey}-text`;
+
 export const Text = ({
+  cellKey,
   onChange,
-  value = "",
-  align = "center",
-  level = "h5",
-  weight = 400,
+  value,
+  align,
+  level,
+  weight,
   fill,
   textColor,
-}: VariantProps<TextConfig>): ReactElement => {
+}: VariantProps<table.TextCellConfig>): ReactElement => {
   const editable = useEditable();
   const resolve = Color.useResolve();
   const t = Theming.use();
@@ -58,6 +59,7 @@ export const Text = ({
   return (
     <Content kind="text">
       <BaseText.Editable
+        id={textID(cellKey)}
         level={level}
         value={value}
         weight={weight}
