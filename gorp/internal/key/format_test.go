@@ -59,8 +59,8 @@ var _ = Describe("Format", func() {
 			To(MatchError(ContainSubstring(`invalid key "300"`)))
 		Expect(key.Parse[uuid.UUID]("abcd")).Error().
 			To(MatchError(ContainSubstring(`invalid key "abcd"`)))
-		Expect(key.Parse[[4]byte]("wxyz")).Error().
-			To(MatchError(ContainSubstring(`invalid key "wxyz"`)))
+		Expect(key.Parse[[4]byte]("zinc")).Error().
+			To(MatchError(ContainSubstring(`invalid key "zinc"`)))
 		Expect(key.Parse[[4]byte]("abcd")).Error().
 			To(MatchError(ContainSubstring("expected 4 bytes")))
 	})
