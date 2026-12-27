@@ -312,8 +312,8 @@ var _ = Describe("Picked clocks", func() {
 		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 20, 40}))
 	}, SpecTimeout(time.Minute))
 
-	It("Should continue the clock of the keys that hold samples, beside a key that "+
-		"holds none", func(ctx SpecContext) {
+	It("Should continue the clock of the one key that holds samples, beside keys "+
+		"that hold none", func(ctx SpecContext) {
 		clock := wrote(ctx, seconds(10), d1)
 		leased := lease.count()
 		w := open(ctx, 100, d1, d2, d3)

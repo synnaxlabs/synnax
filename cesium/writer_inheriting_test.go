@@ -593,7 +593,8 @@ var _ = Describe("An inheriting writer", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(int64(7)))
 		},
-		Entry("with a start after that commit", next(0).Start),
+		Entry("with a start right after the data stored before the open",
+			13*telem.SecondTS+1),
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)

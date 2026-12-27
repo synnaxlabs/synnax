@@ -52,7 +52,6 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, opens, db, stop = nil, nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	// openOnly opens db on fs and does not run it.
 	openOnly := func(ctx context.Context) {
 		GinkgoHelper()
@@ -264,7 +263,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			session(ctx, 20*telem.SecondTS, short)
 			for _, k := range keys {
 				if k != *key {
-					Expect(segments(k)).To(HaveLen(1))
+					Expect(segments(k)).To(HaveLen(1), "channel %d", k)
 				}
 			}
 			Expect(segments(*key)).To(SatisfyAll(
@@ -304,11 +303,10 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			"block at stream offset 0 failed its check, kept records may be wrong: "+
 				"corrupt",
 		),
-		// Sample 1 starts in block 0 and spans block 1, so block 1 has no sample start,
-		// and the stream ends 17 bytes into block 2. The check of the tail reads the
-		// tail and block 1. The resume walks back from block 1 to block 0, the last
-		// block with a sample start. The flip is in first_pos of the trailer of block
-		// 0, which follows its data, so only the checksum of the trailer finds it.
+		// Sample 1 starts in block 0, spans block 1, and ends 17 bytes into block 2.
+		// The check of the tail reads blocks 1 and 2. The resume walks back to block 0,
+		// the last block with a sample start. The flip is in first_pos of its trailer,
+		// which only the checksum of the trailer covers.
 		Entry(
 			"with a damaged trailer in the block that the resume walks back to",
 			false,
