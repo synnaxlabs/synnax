@@ -16,6 +16,8 @@ export {
   flip,
   follow,
   heading,
+  nudge,
+  type NudgeParams,
   type Posture,
   slide,
   straighten,

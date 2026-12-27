@@ -412,6 +412,58 @@ const turnsBack = (points: xy.XY[]): boolean => {
 };
 
 /**
+ * fits reports whether a change of the path from to next still draws as a line: next
+ * never runs back over itself, and it leaves each handle the way from does, a stub long
+ * unless from is shorter there.
+ */
+const fits = (next: xy.XY[], from: xy.XY[], stub: number): boolean => {
+  if (next.length < 2 || turnsBack(next)) return false;
+  const leaves = (a: xy.XY[], b: xy.XY[]): boolean => {
+    const out = unit(b[0], b[1]);
+    if (out == null) return false;
+    const length = Math.min(stub, xy.distance(b[0], b[1]));
+    return xy.dot(xy.sub(a[1], a[0]), out) >= length - EPS;
+  };
+  return leaves(next, from) && leaves(next.toReversed(), from.toReversed());
+};
+
+export interface NudgeParams {
+  /** index is the part from points[index], or the corner at points[index]. */
+  index: number;
+  corner: boolean;
+  /** by is how far the part or the corner moves from where points has it. */
+  by: xy.XY;
+  stub: number;
+}
+
+/**
+ * nudge moves a part of a path sideways, or a corner, by a set distance, as the arrow
+ * keys do. A part within half a pixel of the slide that closes a part beside it closes
+ * it. It returns null when the path has no room for the move: a part at a handle keeps
+ * a stub there.
+ */
+export const nudge = (
+  points: xy.XY[],
+  { index, corner: atCorner, by, stub }: NudgeParams,
+): xy.XY[] | null => {
+  const across = (i: number): number =>
+    xy.dot(by, xy.normal(xy.sub(points[i + 1], points[i])));
+  const moved = (atCorner ? [index - 1, index] : [index]).filter(
+    (i) => Math.abs(across(i)) > EPS,
+  );
+  if (moved.length === 0) return points;
+  const hasRoom = moved.every((i) => {
+    const stubs = [i === 0, i === points.length - 2].filter(Boolean).length;
+    return xy.distance(points[i], points[i + 1]) > stubs * stub;
+  });
+  if (!hasRoom) return null;
+  const next = atCorner
+    ? corner(points, index, by, stub)
+    : slide(points, index, close(points, index, across(index), 0.5), stub);
+  return fits(next, points, stub) ? clean(next) : null;
+};
+
+/**
  * withoutStep returns the paths that slide a part beside part i onto the line of the
  * part on its other side, the slide of the shorter part first. It returns none when
  * part i is not a step.
@@ -436,12 +488,7 @@ const withoutStep = (
   slides.sort((s, t) => s.length - t.length);
   return slides.flatMap(({ part, by }) => {
     const next = slide(points, part, by, stub);
-    if (turnsBack(next)) return [];
-    const short = [0, last].some((end) => {
-      const length = xy.distance(next[end], next[end + 1]);
-      return length < Math.min(stub, xy.distance(points[end], points[end + 1])) - EPS;
-    });
-    return short ? [] : [clean(next)];
+    return fits(next, points, stub) ? [clean(next)] : [];
   });
 };
 
