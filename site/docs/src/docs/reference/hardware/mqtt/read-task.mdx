@@ -519,13 +519,16 @@ const entry = mqtt.plainReadEntryZ.parse({
 <Rule.List>
 <Rule.Item title="A payload is read as the message whose rule it meets">
 
-A match rule names a pointer and a string, boolean, or number value. A payload meets the
-rule when its value at the pointer is equal to the value of the rule.
+A value rule names a pointer and a string, boolean, or number value. A payload meets the
+rule when its value at the pointer is equal to the value of the rule. A **Present** rule
+names only a pointer. A payload meets it when it holds a value other than null at the
+pointer.
 
 </Rule.Item>
-<Rule.Item title="Each rule of a topic tests the same pointer">
+<Rule.Item title="Each value rule of a topic tests the same pointer">
 
-The messages of one topic cannot test different pointers.
+The value rules of one topic cannot test different pointers. A **Present** rule can test
+a different pointer, but not a pointer at or above the pointer of another rule.
 
 </Rule.Item>
 <Rule.Item title="Two rules cannot match the same value">
@@ -762,11 +765,12 @@ Or disable the topic, or remove the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Messages ... and ... both have no match rule", "Messages ... and ... match at different pointers ... and ...", "Messages ... and ... match the same value ..."]}>
+<Problem.Item message={["Messages ... and ... both have no match rule", "Messages ... and ... match at different pointers ... and ...", "Messages ... and ... match the same value ...", "Messages ... and ... both match a value at ..."]}>
 <Problem.Cause>
 
 The match rules of a topic cannot tell its payloads apart. Only one message of a topic
-can have no rule, each rule must test the same pointer, and no two rules can match the
+can have no rule, each value rule must test the same pointer, a **Present** rule cannot
+test a pointer at or above the pointer of another rule, and no two rules can match the
 same value.
 
 </Problem.Cause>
