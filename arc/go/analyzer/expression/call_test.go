@@ -93,6 +93,21 @@ var _ = Describe("AnalyzeCall", func() {
 		)
 
 		It(
+			"should report only the undefined name for a series parameter",
+			func(ctx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+				func count(s series i64) i64 { return len(s) }
+				func main() { result := count(missing) }
+			`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				Expect((*aCtx.Diagnostics)[0].Message).
+					To(Equal("undefined symbol: missing"))
+			},
+		)
+
+		It(
 			"should give the cast as the fix for a numeric mismatch",
 			func(ctx SpecContext) {
 				ast := MustSucceed(parser.Parse(`

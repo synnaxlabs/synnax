@@ -192,7 +192,7 @@ func checkArgType[T antlr.ParserRuleContext](
 	paramType, check := param.Type, atypes.Check
 	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
 	// scalar for a series parameter.
-	if paramType.Kind != types.KindVariable &&
+	if argType.IsValid() && paramType.Kind != types.KindVariable &&
 		(paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
 			arg.AST,
