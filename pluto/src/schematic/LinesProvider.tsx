@@ -148,7 +148,7 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
         if (forced && frame != null) pass();
       });
     };
-    const unsubscribers = [
+    const destructors = [
       nodesStore.subscribe(schedule),
       keepouts.subscribe(force),
       traces.subscribe(force),
@@ -157,7 +157,7 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
     ];
     return () => {
       settleRef.current = null;
-      unsubscribers.forEach((u) => u());
+      destructors.forEach((u) => u());
       cancel();
     };
   }, [nodesStore, keepouts, traces, starts, lines, layOutRef, cache]);

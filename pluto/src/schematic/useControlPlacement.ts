@@ -60,11 +60,11 @@ export const useControlPlacement = (
       };
     },
     subscribe: (onChange) => {
-      const unsubscribers = [
+      const destructors = [
         lines.subscribeCommit(onChange),
         keepouts.subscribeItems(onChange),
       ];
-      return () => unsubscribers.forEach((u) => u());
+      return () => destructors.forEach((u) => u());
     },
   });
 };
