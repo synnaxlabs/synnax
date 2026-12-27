@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -248,7 +248,7 @@ describe("RTSP camera", async () => {
     it("should set and clear the password in both sessions", async () => {
       const c = await create();
       const password = await client.secrets.create({
-        name: "RTSP password",
+        name: `RTSP password ${id.create()}`,
         source: "stored",
         value: "camera-password",
       });

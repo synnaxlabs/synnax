@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -38,7 +38,7 @@ describe("Sift environment", async () => {
     integrations: ["sift"],
   });
   const apiKey = await client.secrets.create({
-    name: "Sift API key",
+    name: `Sift API key ${id.create()}`,
     source: "stored",
     value: "sift-key",
   });

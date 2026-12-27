@@ -13,10 +13,9 @@ import { box, dimensions, primitive, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 
 import { Edge } from "@/schematic/edge";
-import type { ElementConfig } from "@/schematic/element";
+import { type ElementConfig, inheritedColor } from "@/schematic/element";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
-import { inheritedColor } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
 /** Scene is the symbols and lines of a schematic as the layout of its lines reads
@@ -54,7 +53,7 @@ const wallOf = (
   at: box.Box,
   trace: Node.GroupBox.Trace | undefined,
 ): Edge.Lines.Wall | undefined => {
-  if (config.variant !== Node.GroupBox.VARIANT || config.wall == null) return undefined;
+  if (!Node.GroupBox.isContainer(config)) return undefined;
   const { width, height } = config.wall.dimensions;
   const origin = xy.translate(box.center(at), { x: -width / 2, y: -height / 2 });
   return {

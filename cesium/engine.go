@@ -15,7 +15,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -37,17 +36,11 @@ import (
 )
 
 const (
-	// handleLimit is the most segment files that the database holds open.
-	handleLimit = 1024
-	// syncWidth is the most segment and directory syncs that run at once.
-	syncWidth = 32
 	// logSwitchInterval is how old the last switch gets before a log that holds an
 	// entry switches, so that the seals of a switch run on a log that fills slowly.
 	logSwitchInterval = 24 * time.Hour
 	// restartRetryInterval is the wait between two tries of a refused recovery entry.
 	restartRetryInterval = time.Second
-	// blockCacheSize is the budget of the cache of checked blocks that readers share.
-	blockCacheSize = 64 << 20
 	// stampSize is the stream bytes of one stamp of a clock.
 	stampSize = 8
 )
@@ -66,25 +59,22 @@ type engine struct {
 	clearDue atomic.Bool
 	fs       xfs.FS
 	clock    xtime.Clock
-	db       uint64
 	exec     func(f func())
 	// steps runs each step of the owners, or is nil to run them on their own
 	// goroutines.
-	steps  func(f func())
-	state  *state.State
-	log    *log.Log
-	ckpt   *checkpoint.Owner
-	budget *segment.Budget
+	steps func(f func())
+	state *state.State
+	log   *log.Log
+	ckpt  *checkpoint.Owner
+	// files opens the segment files.
+	files *files
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
 	// rewrites wakes the compactor.
 	rewrites rewriteSignal
-	// bounds are the bounds at which an open segment seals.
-	bounds state.Bounds
-	// lateBounds are the bounds at which an open segment of a type with keyframes seals
-	// when no keyframe came since bounds.
-	lateBounds state.Bounds
+	// rewritesOld is true with WithVersion0Rewritable.
+	rewritesOld bool
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
@@ -94,26 +84,6 @@ type engine struct {
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
 	partSize int
-	// cursors, readers, and views pool the *logCursor, *logReader, and *logView
-	// values that a Close gave back, for the reads of every key. A Close clears each
-	// value first, so a pooled value holds nothing of its key or its read, and no value
-	// that a cursor, a reader, or an iterator returned holds pooled memory.
-	cursors, readers, views sync.Pool
-	// reads holds the Reads of each key that the iterators of the key share.
-	reads keyReads
-	// segmentReaders pools the checked segment readers.
-	segmentReaders sync.Pool
-	// blocks is the cache of checked blocks that the segment readers share, or nil when
-	// reads are not checked.
-	blocks       *segment.Cache
-	readsChecked bool
-	// handles holds the read handles of each segment file that reads opened, by key and
-	// segment ID, until the file is removed or the engine closes. A key with no handle
-	// has no entry.
-	handles struct {
-		sync.RWMutex
-		m map[ChannelKey]map[uint64]*segmentHandles
-	}
 	// switched is the generation of a log that recovery made live, or zero, and
 	// switchedHead is the state before the first entry of that log, until run gives it
 	// to the checkpointer to write as the head of the log.
@@ -124,10 +94,8 @@ type engine struct {
 	// orphanHead is the state that recovery replayed, until the orphan pass ends. The
 	// pass keeps the files that it names, also those that a later repair drops.
 	orphanHead *state.Snapshot
-	// converted is true when the open converted the old layout.
-	converted bool
-	// unread holds the old files and directories that the conversion left unread.
-	unread []UnreadFile
+	// opened is the identity, and what the open did.
+	opened Identity
 	// ready is closed once the orphan pass is done. A writer waits for it before its
 	// first segment file write, new or taken over, so it never writes to a file that
 	// the pass cuts. Delete waits for it before it logs its intents, and
@@ -144,8 +112,6 @@ type engine struct {
 	keys keys
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes chan struct{}
-	// closeErr is the error that run returns, which Close of the DB returns again.
-	closeErr error
 	// appends tracks active seeks, reads, writer syncs, writer closes, and range
 	// deletes, which the stop of run waits for. After the stop starts, a writer closes
 	// only its own files.
@@ -157,9 +123,18 @@ type engine struct {
 	logStopped chan struct{}
 }
 
-// openEngine recovers the database of the root of o, or makes a new one in an empty
-// root or from the old layout in the root, and returns the recovered state.
-func openEngine(o *options) (*engine, *state.Snapshot, error) {
+// converter converts the old layout in the root of o into segments of database db, each
+// of at most pointers pointers. It returns their state, and the old files and channel
+// directories that it left unread.
+type converter func(o *options, db uint64, pointers int) (
+	*state.Snapshot,
+	[]UnreadFile,
+	error,
+)
+
+// openEngine recovers the database of the root of o, or makes a new one, with convert
+// when the root holds the old layout. It returns the recovered state.
+func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
@@ -178,11 +153,18 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
 	created := snapshot == nil
 	if created {
-		if snapshot, e.unread, err = e.create(o, r, old, bounds.Pointers); err != nil {
+		if err = r.create(o); err != nil {
+			return nil, nil, err
+		}
+		snapshot = &state.Snapshot{}
+	}
+	if created && old {
+		snapshot, e.opened.Unread, err = convert(o, r.db, bounds.Pointers)
+		if err != nil {
 			return nil, nil, err
 		}
 	}
-	e.db, e.converted = r.db, created && old
+	e.opened.DB, e.opened.Converted = r.db, created && old
 	e.stored = storedKeys(snapshot)
 	// A head whose sealed segment records pass the part size, such as the head of a
 	// conversion, asks for a switch, which moves them to a part.
@@ -197,13 +179,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			return nil, nil, err
 		}
 	}
-	e.bounds = e.state.Bounds()
-	e.lateBounds = state.Bounds{
-		Length:   2 * e.bounds.Length,
-		Pointers: 2 * e.bounds.Pointers,
-		Span:     2 * e.bounds.Span,
-	}
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+	if e.files, err = newFiles(o.fs, r.db, o.executor, o.readsChecked); err != nil {
 		return nil, nil, err
 	}
 	if err = e.recover(r); err != nil {
@@ -228,7 +204,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 // newEngine returns an engine of o with no state.
 func newEngine(o *options) *engine {
 	unstored := telem.LeadingDomainAt(telem.NewTimeStamp(o.clock.Now()))
-	e := &engine{
+	return &engine{
 		Instrumentation: o.Instrumentation,
 		errorHandler:    o.errorHandler,
 		clearHandler:    o.clearHandler,
@@ -240,22 +216,16 @@ func newEngine(o *options) *engine {
 		ready:           make(chan struct{}),
 		deletes:         make(chan struct{}, 1),
 		unstored:        telem.NewAlignmentCounter(unstored),
-		readsChecked:    o.readsChecked,
 		reserve:         o.logDeleteReserve,
 		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
 		cover:           newCover(),
 		keys:            newKeys(),
 		rewrites:        newRewriteSignal(),
+		rewritesOld:     o.version0Room != nil,
 		appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),
 	}
-	if o.readsChecked {
-		e.blocks = segment.NewCache(blockCacheSize)
-	}
-	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
-	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
-	return e
 }
 
 // openState opens the state of e on snapshot, the state of the head that r picked.
@@ -288,27 +258,9 @@ func stateConfig(o *options) state.Config {
 		Executor:   o.steps,
 		Bounds:     state.Bounds{Length: int64(o.fileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-	}
-}
 
-// create makes a new database in a root with no head that passes: it removes the head
-// and log files that a cut-short create left, and draws the identity. In a root of the
-// old layout, it converts the old layout into segments of at most pointers pointers.
-// It returns the state of head 1, which commit writes, and the old files and channel
-// directories that the conversion left unread.
-func (e *engine) create(
-	o *options,
-	r *recovery,
-	old bool,
-	pointers int,
-) (*state.Snapshot, []UnreadFile, error) {
-	if err := r.create(o); err != nil {
-		return nil, nil, err
+		Version0Rewritable: o.version0Room != nil,
 	}
-	if old {
-		return convertRoot(o, r.db, pointers)
-	}
-	return &state.Snapshot{}, nil, nil
 }
 
 // create removes the head and log files that a cut-short create left in the root of r,
@@ -337,7 +289,7 @@ func (r *recovery) create(o *options) error {
 }
 
 // commit has the caller store the identity that create drew, then writes snapshot, the
-// state that create returned, as head 1 over the file of log 1, whose header the log
+// state of the new database, as head 1 over the file of log 1, whose header the log
 // writes at its start.
 func (r *recovery) commit(o *options, snapshot *state.Snapshot) error {
 	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {
@@ -598,11 +550,11 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, and signals rewrites for a record that
-// may make a candidate. A refusal fails the state, whose later calls return the error,
-// so the hook only hands it to the error handler. Once the stop of run starts, the
-// state stops before the log and run returns its error, so the hooks of the log hand no
-// error of the state to the error handler.
+// durable hands a durable entry to the state, tells rewrites which records a delete
+// changed, and signals it for a record that may make a candidate. A refusal fails the
+// state, whose later calls return the error, so the hook only hands it to the error
+// handler. Once the stop of run starts, the state stops before the log and run returns
+// its error, so the hooks of the log hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -610,12 +562,21 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
 	}
+	rewrites := false
 	for _, r := range records {
-		switch r.(type) {
-		case *log.Tombstone, *log.Seal:
-			e.rewrites.signal()
-			return
+		switch r := r.(type) {
+		case *log.Tombstone:
+			rewrites = true
+			e.rewrites.change(r.Key, telem.TimeRange{
+				Start: telem.TimeStamp(r.Start),
+				End:   telem.TimeStamp(r.End),
+			})
+		case *log.Seal:
+			rewrites = true
 		}
+	}
+	if rewrites {
+		e.rewrites.signal()
 	}
 }
 
@@ -667,123 +628,6 @@ func (e *engine) askDelete() {
 	case e.deletes <- struct{}{}:
 	default:
 	}
-}
-
-// segmentHandles holds the read handles of one segment file. A read takes one that no
-// other read holds, so parallel reads never share a file.
-type segmentHandles struct {
-	name string
-	mu   sync.Mutex
-	idle []*segment.Handle
-	all  []*segment.Handle
-	// The arrays back idle and all for one handle, so a file with one reader at a time
-	// allocates no slice. A segmentHandles must not be copied.
-	idleArr, allArr [1]*segment.Handle
-	// checks holds the checksums of a version 0 segment whose checks are on, once a
-	// read loads them.
-	checks *segment.Checks
-}
-
-// take returns a handle of s that no read holds, and opens a new one through b when
-// every handle is in use.
-func (s *segmentHandles) take(b *segment.Budget, fs xfs.FS) *segment.Handle {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if n := len(s.idle); n > 0 {
-		h := s.idle[n-1]
-		s.idle = s.idle[:n-1]
-		return h
-	}
-	h := b.Open(fs, s.name)
-	s.all = append(s.all, h)
-	return h
-}
-
-// give returns h, which take returned, for another read.
-func (s *segmentHandles) give(h *segment.Handle) {
-	s.mu.Lock()
-	s.idle = append(s.idle, h)
-	s.mu.Unlock()
-}
-
-// loadChecks returns the checksums of com, a version 0 segment whose checks are on,
-// from its check file name in fs. It reads the file once for s, and once more when the
-// file fails its checksum, then returns an error that wraps place.ErrCorrupt.
-func (s *segmentHandles) loadChecks(
-	fs xfs.FS,
-	name string,
-	com segment.Committed,
-) (*segment.Checks, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.checks != nil {
-		return s.checks, nil
-	}
-	var err error
-	for range 2 {
-		var b []byte
-		if b, err = xfs.ReadFile(fs, name); err != nil {
-			return nil, err
-		}
-		if s.checks, err = com.DecodeChecks(b, com.Length); err == nil {
-			return s.checks, nil
-		}
-	}
-	return nil, err
-}
-
-// close closes every handle of s. It waits for the reads that hold them.
-func (s *segmentHandles) close() error {
-	s.mu.Lock()
-	all := s.all
-	s.all, s.idle = nil, nil
-	s.mu.Unlock()
-	var err error
-	for _, h := range all {
-		err = errors.Join(err, h.Close())
-	}
-	return err
-}
-
-// readHandles returns the read handles of segment id of key, whose old data file is
-// file for version 0 and zero otherwise.
-func (e *engine) readHandles(key ChannelKey, id uint64, file uint16) *segmentHandles {
-	e.handles.RLock()
-	hs := e.handles.m[key][id]
-	e.handles.RUnlock()
-	if hs != nil {
-		return hs
-	}
-	e.handles.Lock()
-	defer e.handles.Unlock()
-	segs := e.handles.m[key]
-	if segs == nil {
-		segs = make(map[uint64]*segmentHandles)
-		e.handles.m[key] = segs
-	}
-	if hs = segs[id]; hs == nil {
-		hs = &segmentHandles{name: names.Data(key, id, file)}
-		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
-		segs[id] = hs
-	}
-	return hs
-}
-
-// closeHandle closes the read handles of segment id of key, if reads opened any. It
-// waits for the reads that hold them.
-func (e *engine) closeHandle(key ChannelKey, id uint64) error {
-	e.handles.Lock()
-	segs := e.handles.m[key]
-	hs := segs[id]
-	delete(segs, id)
-	if len(segs) == 0 {
-		delete(e.handles.m, key)
-	}
-	e.handles.Unlock()
-	if hs == nil {
-		return nil
-	}
-	return hs.close()
 }
 
 // background is the work that the caller of run gives it.
@@ -880,8 +724,7 @@ func (e *engine) finish(err error) error {
 	e.cover.closed = true
 	e.cover.Unlock()
 	e.cover.waitAll()
-	e.closeErr = errors.Join(err, e.closeAllHandles())
-	return e.closeErr
+	return errors.Join(err, e.files.close())
 }
 
 // serve calls removeDeleted each time askDelete asks, until ctx is done.
@@ -897,9 +740,10 @@ func (e *engine) serve(ctx context.Context, removeDeleted func(context.Context))
 }
 
 // replay applies the records of one recovered entry to the state, and keeps stored
-// current. It skips an entry of Checks whose part records it cannot read, and sends the
-// error to the error handler: their segments stay unchecked, and a later pass checks
-// them.
+// current. It sends the error of a part that it cannot read to the error handler for
+// two kinds of entry. It skips an entry of Checks: their segments stay unchecked, and a
+// later pass checks them. For an entry with a Replace, it takes the copy, and ends the
+// record of the old segment in the part.
 func (e *engine) replay(sequence uint64, records []log.Record) error {
 	for _, r := range records {
 		switch r := r.(type) {
@@ -911,11 +755,28 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.state.Replay(sequence, records)
-	if !errors.Is(err, ErrPartReadFailed) ||
-		slices.ContainsFunc(records, func(r log.Record) bool {
-			_, ok := r.(*log.Check)
-			return !ok
-		}) {
+	if !errors.Is(err, ErrPartReadFailed) {
+		return err
+	}
+	checks, replaces := true, false
+	for _, r := range records {
+		if _, ok := r.(*log.Check); !ok {
+			checks = false
+		}
+		if r, ok := r.(*log.Replace); ok {
+			e.state.Gone(r.Old)
+			replaces = true
+		}
+	}
+	if replaces {
+		e.errorHandler(errors.Wrapf(
+			err,
+			"the replay of entry %d ended the record of a copied segment unread",
+			sequence,
+		))
+		return e.state.Replay(sequence, records)
+	}
+	if !checks {
 		return err
 	}
 	e.errorHandler(errors.Wrapf(
@@ -924,51 +785,6 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		sequence,
 	))
 	return e.state.Replay(sequence, nil)
-}
-
-// closeHandles closes the read handles of every segment of key. It waits for the reads
-// that hold them.
-func (e *engine) closeHandles(key ChannelKey) error {
-	e.handles.Lock()
-	segs := e.handles.m[key]
-	delete(e.handles.m, key)
-	e.handles.Unlock()
-	var err error
-	for _, hs := range segs {
-		err = errors.Join(err, hs.close())
-	}
-	return err
-}
-
-// closeAllHandles closes the read handles of every segment. It waits for the reads that
-// hold them.
-func (e *engine) closeAllHandles() error {
-	e.handles.Lock()
-	m := e.handles.m
-	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
-	e.handles.Unlock()
-	var err error
-	for key, segs := range m {
-		if invariants.Enabled && len(segs) == 0 {
-			panic(errors.Newf(
-				"cesium: the read handles of key %d keep an empty entry",
-				key,
-			))
-		}
-		for _, hs := range segs {
-			err = errors.Join(err, hs.close())
-		}
-	}
-	return err
-}
-
-// dataFS returns the file system that opens the data file of a segment whose old data
-// file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
-func (e *engine) dataFS(n uint16) xfs.FS {
-	if n != 0 {
-		return convert.OldFS{FS: e.fs}
-	}
-	return e.fs
 }
 
 // orphans removes each segment file of a channel directory that neither snapshot nor a
@@ -988,12 +804,11 @@ func (e *engine) orphans(
 	named := make(map[uint64]int64)
 	checked := set.New[uint64]()
 	keep := func(key ChannelKey, seg state.Segment) {
-		com := e.committed(key, seg)
+		com := e.files.committed(key, seg)
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
-	// olds names the old data files of live segments.
-	olds := set.New[string]()
+	olds := oldNames{live: set.New[string](), dead: e.deadOldNames()}
 	name := func(key ChannelKey, seg state.Segment) {
 		each(key, seg)
 		if seg.Checked {
@@ -1001,7 +816,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds.Add(names.Data(key, seg.ID, seg.File))
+			olds.live.Add(names.Data(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -1039,6 +854,37 @@ func (e *engine) orphans(
 	return e.removeOld(copies, detached)
 }
 
+// oldNames holds the names of the old data files of live segments, and those of the
+// segments that were dead before the orphan pass, whose unlink can be in progress.
+type oldNames struct{ live, dead set.Set[string] }
+
+// deadOldNames returns the name of the old data file of each dead segment of cover.
+func (e *engine) deadOldNames() set.Set[string] {
+	dead := set.New[string]()
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	for _, d := range e.cover.dead {
+		if d.File != 0 {
+			dead.Add(names.Data(d.Key, d.Segment, d.File))
+		}
+	}
+	return dead
+}
+
+// warnUnnamed logs info, the file name, when it is an old data file with bytes that
+// olds does not hold. No later open removes it.
+func (e *engine) warnUnnamed(name string, info xfs.FileInfo, olds oldNames) {
+	if _, old := names.ParseOldData(info.Name()); !old || info.Size() == 0 ||
+		olds.live.Contains(name) || olds.dead.Contains(name) {
+		return
+	}
+	e.L.Warn(
+		"an old data file that no record names stays on the disk",
+		zap.String("file", name),
+		zap.Int64("size", info.Size()),
+	)
+}
+
 // sweepDirs runs orphansOf on each channel directory of a key that unread does not
 // hold, and returns the directories that an old delete renamed and the copies of old
 // truncates.
@@ -1047,7 +893,7 @@ func (e *engine) sweepDirs(
 	unread set.Set[ChannelKey],
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds oldNames,
 ) (detached, copies []string, err error) {
 	infos, err := e.fs.List("")
 	if err != nil {
@@ -1083,7 +929,7 @@ func (e *engine) sweepDirs(
 // removeOld removes the copies of old truncates and the directories that an old delete
 // renamed, unless the open converted.
 func (e *engine) removeOld(copies, detached []string) error {
-	if e.converted {
+	if e.opened.Converted {
 		return nil
 	}
 	if err := e.removeCopies(copies); err != nil {
@@ -1189,17 +1035,17 @@ func mayHold(p state.Part, ch *state.Channel) bool {
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file
 // that named does not name, and each check file of a segment that checked does not
 // hold. It cuts each other segment file to the size that named gives its identity.
-// stored is true when the head or a part holds a segment of key, and olds holds the old
-// data files that a live segment names. The conversion skipped the directory of any
-// other key, or found no sample in it, so the pass changes no leftover there, and only
-// the open that converts logs them. It returns copies with the copies of old truncates
-// in the directory added.
+// stored is true when the head or a part holds a segment of key. The conversion skipped
+// the directory of any other key, or found no sample in it, so the pass changes no
+// leftover there, and only the open that converts logs them. With
+// WithVersion0Rewritable, it logs each old data file that olds does not hold. It
+// returns copies with the copies of old truncates in the directory added.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds oldNames,
 	copies []string,
 ) ([]string, error) {
 	dir := names.Dir(key)
@@ -1210,7 +1056,7 @@ func (e *engine) orphansOf(
 	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if stored || e.converted {
+		if stored || e.opened.Converted {
 			switch {
 			case strings.HasSuffix(name, truncatedTmpSuffix):
 				copies = append(copies, name)
@@ -1220,6 +1066,9 @@ func (e *engine) orphansOf(
 			}
 		}
 		if !names.IsSegmentOrCheck(name) {
+			if stored && !e.opened.Converted && e.rewritesOld {
+				e.warnUnnamed(name, info, olds)
+			}
 			continue
 		}
 		id, ok := names.ParseNumber(info.Name(), ".chk")
@@ -1284,14 +1133,14 @@ func (e *engine) removeCopies(copies []string) error {
 func (e *engine) oldCompaction(
 	name string,
 	infos []xfs.FileInfo,
-	olds set.Set[string],
+	olds oldNames,
 ) bool {
 	old, temp := strings.CutSuffix(name, convert.TempSuffix)
-	read := temp && olds.Contains(old) &&
+	read := temp && olds.live.Contains(old) &&
 		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
 			return info.Name() == path.Base(old)
 		})
-	if e.converted {
+	if e.opened.Converted {
 		e.L.Warn(
 			"kept a file of an old compaction, which can hold the bytes of an old "+
 				"data file",
@@ -1331,78 +1180,6 @@ func (e *engine) cut(name string, size int64) error {
 		return err
 	}
 	return errors.Join(f.Truncate(size), f.Close())
-}
-
-// segmentReader returns a segment reader from the pool, with no block held, or nil when
-// reads are not checked.
-func (e *engine) segmentReader() *segment.Reader {
-	if !e.readsChecked {
-		return nil
-	}
-	return e.decoder()
-}
-
-// decoder returns a reader of the pool whether or not reads are checked, for the stamps
-// of a version 2 segment, which only a reader decodes, and for the reads of a range
-// reader that reads without checks. Its reads check each block. The caller gives it
-// back with giveSegmentReader.
-func (e *engine) decoder() *segment.Reader {
-	rd, ok := e.segmentReaders.Get().(*segment.Reader)
-	if !ok {
-		panic("cesium: the segment reader pool holds another type")
-	}
-	return rd
-}
-
-// giveSegmentReader resets rd, a reader that segmentReader returned, and gives it back
-// to the pool, so the cache can drop the block that rd held.
-func (e *engine) giveSegmentReader(rd *segment.Reader) {
-	if rd != nil {
-		rd.Reset()
-		e.segmentReaders.Put(rd)
-	}
-}
-
-// committed returns the identity, block layout, and committed part of seg, a segment of
-// key.
-func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed {
-	return committedOf(e.db, key, seg)
-}
-
-// committedOf returns the identity, block layout, and committed part of seg, a segment
-// of key in database db.
-func committedOf(db uint64, key ChannelKey, seg state.Segment) segment.Committed {
-	return segment.Committed{
-		DB:       db,
-		ID:       seg.ID,
-		DataType: seg.DataType,
-		Clock:    seg.Clock,
-		Version:  seg.Version,
-		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
-		Bare:     seg.Version == 0,
-		Key:      key,
-		Length:   int64(seg.Length),
-		TailCRC:  seg.TailCRC,
-	}
-}
-
-// readCommitted returns the committed part of seg, a segment of key, for a read: with
-// the checksums of a version 0 segment whose checks are on, when reads are checked.
-func (e *engine) readCommitted(
-	key ChannelKey,
-	seg state.Segment,
-) (segment.Committed, error) {
-	com := e.committed(key, seg)
-	if !seg.Checked || !e.readsChecked {
-		return com, nil
-	}
-	checks, err := e.readHandles(key, seg.ID, seg.File).
-		loadChecks(e.fs, names.Check(key, seg.ID), com)
-	if err != nil {
-		return segment.Committed{}, errors.Wrapf(err, "key %d", key)
-	}
-	com.Checks = checks
-	return com, nil
 }
 
 // nextPointer returns the first pointer of key in time that ends at or after from, of

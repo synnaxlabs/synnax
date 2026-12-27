@@ -146,6 +146,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
+			Points:          readPoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_read",
 			Rates:           readRates,
@@ -187,6 +188,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
+			Points:          writePoints,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ethercat_write",
 			Rates:           writeRates,

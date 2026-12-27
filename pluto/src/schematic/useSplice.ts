@@ -64,7 +64,7 @@ export const useSplice = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
-  snapRef: RefObject<Base.snap.State | undefined>,
+  snapRef: RefObject<Base.snap.State>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -120,13 +120,12 @@ export const useSplice = (
           ),
         );
         out.push(
-          ...schematic.setChanged({
-            key: tank,
-            base,
-            next: {
-              ...base,
-              nozzles: Node.Tank.add(base.nozzles, held, param, spot.nozzle),
-            },
+          ...Node.Tank.add({
+            tank,
+            config: base,
+            held,
+            key: param,
+            nozzle: spot.nozzle,
           }),
         );
       }

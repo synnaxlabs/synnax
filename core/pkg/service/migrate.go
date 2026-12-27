@@ -103,7 +103,7 @@ func newGroupRemovalReport(
 				if !ok {
 					name = r.Member.Key
 				}
-				noun := strings.ReplaceAll(string(r.Member.Type), "_", " ")
+				noun := resource.Noun(r.Member.Type)
 				s := status.Status[any]{
 					Name:        r.GroupName,
 					Variant:     status.VariantWarning,
@@ -584,22 +584,21 @@ func splitTask(svc *task.Service, statuses *status.Service) config.SplitTask {
 			Exec(ctx, tx); err != nil {
 			return nil, err
 		}
-		w := svc.NewWriter(tx)
+		w := svc.NewWriter(tx).WithRenameIfTaken(true)
 		keys := make([]task.Key, count)
 		names := make([]string, count)
 		for i := range count {
-			names[i] = fmt.Sprintf("%s (time %d)", old.Name, i+2)
 			t := task.Task{
 				Rack:     old.Rack,
-				Name:     names[i],
+				Name:     fmt.Sprintf("%s (time %d)", old.Name, i+2),
 				Type:     old.Type,
 				Config:   msgpack.EncodedJSON{},
 				Internal: old.Internal,
 			}
 			if err := w.Create(ctx, &t); err != nil {
-				return nil, errors.Wrapf(err, "task %q", names[i])
+				return nil, errors.Wrapf(err, "task %q", t.Name)
 			}
-			keys[i] = t.Key
+			keys[i], names[i] = t.Key, t.Name
 		}
 		return keys, statuses.NewWriter(tx).Set(ctx, new(splitStatus(old.Name, names)))
 	}

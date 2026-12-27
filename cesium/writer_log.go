@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -495,7 +494,7 @@ func (db *DB) readLogChannels(
 		lk := &logKey{
 			ch:     ch,
 			code:   telem.CodeOf(ch.DataType),
-			newDir: !db.engine.known(key),
+			newDir: !db.engine.state.HasSegments(key),
 		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
@@ -519,7 +518,7 @@ func (db *DB) readLogChannels(
 			w.clockKey = &logKey{
 				ch:     clock,
 				code:   telem.CodeOf(clock.DataType),
-				newDir: !db.engine.known(w.clock),
+				newDir: !db.engine.state.HasSegments(w.clock),
 			}
 		}
 	}
@@ -568,21 +567,6 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 		}
 	}
 	return nil
-}
-
-// known reports whether the state holds a segment or a live part record of key.
-func (e *engine) known(key ChannelKey) bool {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false
-	}
-	if ch.Oldest != 0 {
-		return true
-	}
-	for range ch.All() {
-		return true
-	}
-	return false
 }
 
 // timedByOther reports whether key holds segments and none of them hold the stamps of
@@ -683,7 +667,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	rd := segment.NewReader(nil)
 	var checks tails
 	var seals []takeoverSeal
-	defer func() { checks.reportTakeover(w.e, seals) }()
+	defer func() { checks.reportHeld(w.e, takeoverErrors(seals)) }()
 	for _, lk := range keys {
 		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
@@ -692,7 +676,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		if !held {
 			continue
 		}
-		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
+		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID}
 		if !w.e.sealBounds(lk.ch.DataType).Reached(seg, start) {
 			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
@@ -700,23 +684,17 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 				w.reclaimable.Store(true)
 				continue
 			}
-			pending.failed, pending.issue = failed, len(checks.errs)
-			if _, bad := checks.damaged[seg.Clock][seg.ID]; bad {
-				checks.errs = append(checks.errs, err)
-			} else {
-				checks.fail(seg.Clock, err)
-			}
+			checks.notResumed(seg)
+			pending.failed, pending.err = failed, err
 		}
 		seals = append(seals, pending)
 	}
-	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(
-			w.st,
-			telem.TimeRange{Start: w.start, End: w.lastCommit},
-			&checks,
-		); err != nil {
-			return err
-		}
+	if err := w.e.repairHeld(
+		w.st,
+		telem.TimeRange{Start: w.start, End: w.lastCommit},
+		&checks,
+	); err != nil {
+		return err
 	}
 	// A refused repair must leave the segment open for the next takeover.
 	for i, pending := range seals {
@@ -730,35 +708,32 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 	return nil
 }
 
+// takeoverSeal is an open segment that a takeover seals.
 type takeoverSeal struct {
 	key ChannelKey
 	id  uint64
-	// failed is what failed, when the writer could not resume the segment.
+	// failed is what failed and err its cause, when the writer could not resume the
+	// segment.
 	failed string
-	// issue is the index of the cause in the errors of the check, or -1 with none.
-	issue  int
+	err    error
 	sealed bool
 }
 
-func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
+// takeoverErrors returns an error for each of seals that the writer could not resume.
+func takeoverErrors(seals []takeoverSeal) []error {
+	var errs []error
 	for _, s := range seals {
-		if s.issue < 0 {
+		if s.err == nil {
 			continue
 		}
 		action := "cannot resume"
 		if s.sealed {
 			action = "sealed"
 		}
-		t.errs[s.issue] = errors.Wrapf(t.errs[s.issue],
-			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed)
+		errs = append(errs, errors.Wrapf(s.err,
+			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed))
 	}
-	if len(t.damaged) > 0 {
-		t.report(e, nil)
-	} else {
-		for _, err := range t.errs {
-			e.errorHandler(err)
-		}
-	}
+	return errs
 }
 
 // resume leaves the file held only when the writer can append to it. With an error, it
@@ -770,7 +745,7 @@ func (w *logWriter) resume(
 	seg state.Segment,
 ) (failed string, err error) {
 	key := lk.ch.Key
-	h, err := w.e.budget.OpenHeld(w.e.fs, names.Segment(key, seg.ID))
+	h, err := w.e.files.reopen(key, seg.ID)
 	if err != nil {
 		return "file cannot be opened", err
 	}
@@ -779,7 +754,7 @@ func (w *logWriter) resume(
 		failed = "writer cannot start"
 		sw, err = segment.NewWriter(h, w.segmentConfig(lk, seg.ID))
 	} else {
-		c := w.e.committed(key, seg)
+		c := w.e.files.committed(key, seg)
 		var (
 			from  int64
 			short bool
@@ -805,7 +780,7 @@ func (w *logWriter) resume(
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
 	return segment.Config{
-		DB:       w.e.db,
+		DB:       w.e.files.db,
 		ID:       id,
 		DataType: uint8(lk.code),
 		Clock:    w.clock,
@@ -1330,7 +1305,7 @@ func (w *logWriter) nextStart(
 	p []byte,
 ) (n, at int, ok bool) {
 	if !lk.ch.DataType.HasKeyframes() || lk.split > 0 ||
-		(!lk.ends && !w.reached(lk, w.e.bounds)) {
+		(!lk.ends && !w.reached(lk, w.e.state.Bounds())) {
 		return 0, 0, false
 	}
 	for ; n < int(samples); n++ {
@@ -1364,7 +1339,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			}
 			lk.newDir = false
 		}
-		h, err := w.e.budget.CreateHeld(w.e.fs, names.Segment(lk.ch.Key, id))
+		h, err := w.e.files.create(lk.ch.Key, id)
 		if err != nil {
 			return err
 		}
@@ -1834,13 +1809,15 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 }
 
 // sealBounds returns the bounds at which a commit or an open seals a segment of dt. The
-// next segment of a type with keyframes starts at the first one past the bounds of e,
-// so that a read of a segment needs no sample of the segment before it.
+// next segment of a type with keyframes starts at the first one past the bounds of the
+// state, so that a read of a segment needs no sample of the segment before it. When no
+// keyframe comes, the segment seals at twice those bounds.
 func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
+	b := e.state.Bounds()
 	if dt.HasKeyframes() {
-		return e.lateBounds
+		b.Length, b.Pointers, b.Span = 2*b.Length, 2*b.Pointers, 2*b.Span
 	}
-	return e.bounds
+	return b
 }
 
 // reached returns true when the segment of lk is at a bound of b at its last stamp.
@@ -2379,11 +2356,11 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 
 // syncHandles syncs the segment files of hs and names the channel of each that fails.
 func syncHandles(e *engine, hs []keyedHandle) error {
-	files := make([]*segment.Handle, len(hs))
+	handles := make([]*segment.Handle, len(hs))
 	for i, s := range hs {
-		files[i] = s.h
+		handles[i] = s.h
 	}
-	errs := e.budget.SyncEach(files)
+	errs := e.files.syncEach(handles)
 	for i, err := range errs {
 		errs[i] = channel.Wrap(hs[i].key, err)
 	}

@@ -449,7 +449,7 @@ var _ = Describe("Source", func() {
 		var source *read.Source
 		BeforeEach(func(ctx SpecContext) {
 			created := []enumeration.Enumeration{{
-				Name: "Valve",
+				Name: "Vent",
 				Entries: []enumeration.Entry{
 					{Key: "closed", Value: 0, Name: "Closed"},
 					{Key: "open", Value: 1, Name: "Open"},

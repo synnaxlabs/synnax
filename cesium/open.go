@@ -43,19 +43,28 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(o)
+	e, recovered, err := openEngine(o, convertRoot)
 	if err != nil {
 		return nil, err
 	}
-	limit := newLimiter(o.clock, o.gcCfg.Rate)
+	readLimit := newLimiter(o.clock, o.gcCfg.Rate)
+	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
-		compact:        newCompactor(e, limit),
-		check:          newChecker(e, o.L, limit, o.gcCfg.TryInterval, changes.Notify),
-		scan:           make(chan struct{}, 1),
+		reads:          newReads(e),
+		compact:        newCompactor(e, readLimit, fileLimit, o),
+		check: newChecker(
+			e,
+			o.L,
+			readLimit,
+			fileLimit,
+			o.gcCfg.TryInterval,
+			changes.Notify,
+		),
+		scan: make(chan struct{}, 1),
 	}
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))

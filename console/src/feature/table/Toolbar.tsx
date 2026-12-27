@@ -45,12 +45,12 @@ import { useChanging } from "@/feature/table/useChanging";
 import { useView } from "@/feature/table/view";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Empty } from "@/platform/empty";
 import { Enumeration } from "@/platform/enumeration";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
 import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 const path = deep.path<{ variant: Table.Cell.Variant }>();
@@ -211,12 +211,12 @@ interface NotEditableContentProps {
 
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
   const { canEdit, isAcquired, toggleEditing } = useView();
-  const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
-    <Empty.Action
-      message={`${name} is not editable`}
-      action={canEdit ? action : undefined}
-      onClick={toggleEditing}
+    <Vis.NotEditable
+      name={name}
+      canEdit={canEdit}
+      controlled={isAcquired}
+      onEdit={toggleEditing}
     />
   );
 };
@@ -280,11 +280,10 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
     )
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
-  const timeouts = selection.values("stalenessTimeout");
-  const precisions = selection.values("precision").map((p) => p ?? 2);
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
-  if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
+  if (selection.has("stalenessTimeout") || selection.has("precision"))
+    tabs.push("telemetry");
   const readouts = Array.from(cellsByKey).flatMap(([key, cell]) =>
     cell.variant === "readout" ? [{ key, cell }] : [],
   );
@@ -297,9 +296,6 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     onChange: (updates) => dispatch(toActions(updates)),
   });
   if (numbers.length > 0) tabs.push("redline");
-  const reach = ({ length }: unknown[]): ReactElement => (
-    <MultiEdit.Reach count={length} total={cellsByKey.size} />
-  );
   return (
     <Properties.Tabs tabs={tabs} {...tabProps}>
       <Tabs.Content itemKey="arrange">
@@ -334,7 +330,12 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           </MultiEdit.ColorsSection>
           <BordersSection cellKeys={cellKeys} />
           {levels.length > 0 && (
-            <Form.Section title="Text" actions={reach(levels)}>
+            <Form.Section
+              title="Text"
+              actions={
+                <MultiEdit.Reach count={levels.length} total={cellsByKey.size} />
+              }
+            >
               <Input.Item label="Size" padHelpText={false}>
                 <Select.Text.Level
                   value={MultiEdit.common(levels)}
@@ -363,33 +364,13 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <Form.Sections x>
-          {timeouts.length > 0 && (
-            <MultiEdit.StalenessSection
-              actions={reach(timeouts)}
-              mixed={MultiEdit.common(timeouts) == null}
-              timeout={selection.first("stalenessTimeout")}
-              onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-            />
-          )}
-          {precisions.length > 0 && (
-            <MultiEdit.NumberFormatSection
-              actions={reach(precisions)}
-              mixed={{
-                notation: MultiEdit.common(selection.values("notation")) == null,
-                precision: MultiEdit.common(precisions) == null,
-              }}
-              notation={selection.first("notation")}
-              precision={selection.first("precision")}
-              onNotationChange={(v) => selection.set("notation", v)}
-              onPrecisionChange={(v) => selection.set("precision", v)}
-            />
-          )}
+          <MultiEdit.TelemetrySections selection={selection} total={cellsByKey.size} />
         </Form.Sections>
       </Tabs.Content>
       {numbers.length > 0 && (
         <Tabs.Content itemKey="redline">
           <Form.Sections x>
-            <RedlineSections selection={redlineSelection} reach={reach(numbers)} />
+            <RedlineSections selection={redlineSelection} total={cellsByKey.size} />
           </Form.Sections>
         </Tabs.Content>
       )}
@@ -418,13 +399,13 @@ const bandsOf = ({ bands }: color.Scale) =>
 
 interface RedlineSectionsProps {
   selection: MultiEdit.Selection<Table.Cell.Config>;
-  /** Tells how many of the selected cells the sections edit. */
-  reach: ReactElement;
+  /** How many cells the whole selection holds. */
+  total: number;
 }
 
 // Shows the bands that every cell holds, or no bands marked Mixed. A band edit sets
 // the bands of every cell, and an option edit keeps each cell's own bands.
-const RedlineSections = ({ selection, reach }: RedlineSectionsProps): ReactElement => {
+const RedlineSections = ({ selection, total }: RedlineSectionsProps): ReactElement => {
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
   const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
@@ -456,7 +437,7 @@ const RedlineSections = ({ selection, reach }: RedlineSectionsProps): ReactEleme
         smoothMixed={smooth == null}
         actions={
           <>
-            {reach}
+            <MultiEdit.Reach count={redlines.length} total={total} />
             {mixed && (
               <Text.Text level="small" color={9}>
                 Mixed

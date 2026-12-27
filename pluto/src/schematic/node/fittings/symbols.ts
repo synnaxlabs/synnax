@@ -11,8 +11,9 @@ import type { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { SYMBOL as NOZZLE } from "@/schematic/node/fittings/Nozzle";
 
-/** DEFINITIONS holds each fitting by its name. A part keeps the handle keys it had
- * before it was redrawn, so stored pipes stay on their handles. */
+/** DEFINITIONS holds each fitting, safety, and process symbol by its name. A part keeps
+ * the handle keys it had before it was redrawn, so stored pipes stay on their
+ * handles. */
 export const DEFINITIONS: Record<string, Custom.Definition> = {
   bell_nozzle: { name: "Bell", label: "Bell nozzle", ...Part.define("bell", Part.END) },
   bellows: { name: "Bellows", ...Part.define("bellows", Part.INLINE) },
@@ -77,4 +78,34 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
   union: { name: "Union", ...Part.define("union", Part.INLINE), pipeSized: true },
   vent: { name: "Vent", ...Part.define("vent", Part.INLINE), pipeSized: true },
   nozzle: { name: "Nozzle", spec: NOZZLE },
+  burst_disc: { name: "Burst disc", ...Part.define("disc", Part.END) },
+  flame_arrestor: {
+    name: "Standard",
+    label: "Flame arrestor",
+    ...Part.define("flameArrestor", Part.INLINE),
+  },
+  flame_arrestor_detonation: {
+    name: "Detonation-proof",
+    label: "Flame arrestor (detonation-proof)",
+    ...Part.define("detonationArrestor", Part.INLINE),
+  },
+  flame_arrestor_explosion: {
+    name: "Explosion-proof",
+    label: "Flame arrestor (explosion-proof)",
+    ...Part.define("explosionArrestor", Part.INLINE),
+  },
+  flame_arrestor_fire_res: {
+    name: "Fire resistant",
+    label: "Flame arrestor (fire resistant)",
+    ...Part.define("fireArrestor", Part.INLINE),
+  },
+  flame_arrestor_fire_res_detonation: {
+    name: "Fire resistant and detonation-proof",
+    label: "Flame arrestor (fire resistant and detonation-proof)",
+    ...Part.define("fireDetonationArrestor", Part.INLINE),
+  },
+  static_mixer: {
+    name: "Static mixer",
+    ...Part.define("mixer", [...Part.INLINE, ["3", "top"], ["4", "bottom"]]),
+  },
 };

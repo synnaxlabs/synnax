@@ -23,6 +23,8 @@ export interface ContextValue {
   selectAll: () => void;
   /** Adds every cell of the types in the selection to it. */
   selectVariant: () => void;
+  /** Edits the text of the selected cell in place. */
+  editText: () => void;
   cut: () => void;
   copy: () => void;
   paste: () => void;

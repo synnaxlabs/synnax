@@ -70,3 +70,6 @@ try:
                 sy.sleep(1)
 except KeyboardInterrupt:
     print("\nStopped.")
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

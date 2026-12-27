@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -356,5 +357,64 @@ var _ = Describe("Service", func() {
 			ctx, svc.Scan.Version()-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			channels channel.Keys
+			srv      server.Server
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://localhost:4840"
+			srv = server.Server{
+				Rack:       racks.EmbeddedKey,
+				Name:       "Pump PLC",
+				Connection: conn,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return the node that a task reads or writes each "+
+			"channel at",
+			func(ctx SpecContext, store func() config.Store, channelField string) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{
+						map[string]any{
+							"key":        "a",
+							"node_id":    "NS=2;I=8",
+							channelField: channels[0],
+						},
+						map[string]any{
+							"key":        "b",
+							"node_id":    "NS=2;S=Valve",
+							channelField: channels[1],
+							"disabled":   true,
+						},
+						map[string]any{"key": "c", "node_id": "NS=2;I=9"},
+					},
+				}))
+				id := server.ResourceID(srv.Key)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  "NS=2;S=Valve",
+						Disabled: true,
+					},
+					{Device: id, Address: "NS=2;I=9"},
+				}))
+			},
+			Entry("read", func() config.Store { return svc.Read }, "channel"),
+			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
 	})
 })

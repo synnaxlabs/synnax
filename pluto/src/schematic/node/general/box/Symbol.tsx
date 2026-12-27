@@ -16,6 +16,7 @@ import { Border } from "@/schematic/node/common/border";
 import { Shell } from "@/schematic/node/common/shell";
 import { Box } from "@/schematic/node/general/box/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Diagram } from "@/vis/diagram";
 
 export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement => {
   const {
@@ -46,7 +47,7 @@ export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement 
         fillColor={resolve(fillColor)}
         strokeWidth={strokeWidth}
       />
-      <svg className={CSS.B("box-frame")}>
+      <svg className={CSS.cls(CSS.B("box-frame"), Diagram.ZOOM_CLASS)}>
         <rect width="100%" height="100%" rx={borderRadius} />
       </svg>
     </Shell.Shell>
