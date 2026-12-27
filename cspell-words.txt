@@ -49,6 +49,7 @@ apiport
 apiproject
 apirack
 apiranger
+apiremote
 apiresource
 apirole
 apischematic
@@ -119,6 +120,7 @@ buildpack
 buildtools
 bustestutil
 bwrap
+cacheinfo
 cacheonly
 cafile
 calcgraph
@@ -229,6 +231,7 @@ deinterleaves
 deinterleaving
 deleters
 demated
+demuxer
 denvr
 dependee
 depender
@@ -346,10 +349,14 @@ ghcup
 ginkgohelper
 ginkgosuite
 gitdir
+githttp
 githubcli
+gitremote
+gitremoteversions
 gleak
 globex
 glog
+glpat
 goacme
 goback
 gocognit
@@ -424,6 +431,7 @@ icdv
 ICONSTOP
 idents
 IDOK
+idxfile
 iepe
 imager
 imds
@@ -590,6 +598,7 @@ nonroot
 norecursedirs
 noservice
 nosniff
+nosystem
 notef
 npcap
 nport
@@ -621,6 +630,8 @@ oracleparser
 orientable
 overlayable
 owrite
+packfile
+packp
 paho
 panelversions
 parsererror
@@ -649,6 +660,7 @@ pingv
 pirani
 piwheels
 pjdotson
+pktline
 plctag
 plottable
 plugindomain
@@ -733,6 +745,7 @@ roleversions
 rotameter
 rsaoaep
 rsapss
+rsasha
 rtol
 rtph
 rtprio
@@ -768,6 +781,7 @@ selsrc
 servercapabilities
 serverpb
 servicecolor
+servicetls
 setpoints
 shapekind
 shiki
