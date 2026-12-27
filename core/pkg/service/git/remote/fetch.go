@@ -69,7 +69,7 @@ func (s *Service) Run(ctx context.Context) error {
 	f := &fetcher{Service: s}
 	for {
 		if err := f.fetch(ctx); err != nil && ctx.Err() == nil {
-			s.cfg.L.Error("failed to write the status of the Git remote", zap.Error(err))
+			s.cfg.L.Error("failed to follow the Git remote", zap.Error(err))
 		}
 		select {
 		case <-ctx.Done():

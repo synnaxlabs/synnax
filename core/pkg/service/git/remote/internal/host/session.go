@@ -16,12 +16,14 @@ import (
 	"context"
 	"io"
 	"net"
+	nethttp "net/http"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/sideband"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -105,7 +107,12 @@ func (s *Session) Pack(
 	}
 	res, err := s.protocol.UploadPack(ctx, req)
 	if err != nil {
-		return nil, explain(ctx, err)
+		err = explain(ctx, err)
+		if answer, ok := errors.AsType[*http.Err](err); ok &&
+			answer.StatusCode() == nethttp.StatusBadRequest {
+			err = errors.Wrap(ErrUnsupported, err.Error())
+		}
+		return nil, err
 	}
 	p := pack{ctx: ctx, Reader: res, Closer: res}
 	switch {
@@ -139,6 +146,10 @@ func (p pack) Read(b []byte) (int, error) {
 func explain(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
+	}
+	// This type of go-git hides its cause from errors.Is.
+	if hidden, ok := errors.AsType[*plumbing.UnexpectedError](err); ok {
+		err = hidden.Err
 	}
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired),

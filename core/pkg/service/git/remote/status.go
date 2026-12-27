@@ -114,17 +114,19 @@ func describe(err error) string {
 			"address on the remote."},
 		{host.ErrSilent, "The host does not answer. Check the network between the " +
 			"Core and the host."},
-		{pack.ErrTooLarge, "The repository is too large for the Core. Use one that " +
-			"holds only configuration."},
+		{pack.ErrTooLarge, "The repository is too large for the Core, now or in an " +
+			"older commit. Use a repository that holds only configuration."},
+		{host.ErrUnsupported, "Synnax can fetch from GitHub, GitLab, and Bitbucket " +
+			"Cloud. This host needs a part of the Git protocol that the Core does not " +
+			"speak yet, as Azure DevOps and AWS CodeCommit do."},
 		{git.ErrMoved, "Other writes kept changing the branch during the fetch. The " +
-			"Core tries again in a minute."},
+			"Core tries again on its own."},
 	} {
 		if errors.Is(err, c.cause) {
 			return c.fix + " The error was: " + err.Error()
 		}
 	}
-	return "The Core supports GitHub, GitLab, and Bitbucket Cloud. The error was: " +
-		err.Error()
+	return "The Core tries again on its own. The error was: " + err.Error()
 }
 
 // writeStatus writes next when it says something new and the Core still has r.

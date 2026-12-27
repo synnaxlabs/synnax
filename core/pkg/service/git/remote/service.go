@@ -76,10 +76,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 256 MB.
 	MaxDownload telem.Size
-	// MaxFile is the largest file of the repository that a fetch accepts.
-	//
-	// [OPTIONAL] - Defaults to 32 MB.
-	MaxFile telem.Size
 	// Now returns the current time.
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
@@ -97,11 +93,13 @@ var (
 		Interval:    time.Minute,
 		Silence:     30 * time.Second,
 		MaxDownload: 256 * telem.Megabyte,
-		MaxFile:     32 * telem.Megabyte,
 		Now:         telem.Now,
 		NewTicker:   newTicker,
 	}
 )
+
+// maxFile is the largest object that a git.Writer stores.
+const maxFile = 10 * telem.Megabyte
 
 func newTicker(interval time.Duration) (<-chan time.Time, func()) {
 	t := time.NewTicker(interval)
@@ -121,7 +119,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Interval = override.Numeric(c.Interval, other.Interval)
 	c.Silence = override.Numeric(c.Silence, other.Silence)
 	c.MaxDownload = override.Numeric(c.MaxDownload, other.MaxDownload)
-	c.MaxFile = override.Numeric(c.MaxFile, other.MaxFile)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.NewTicker = override.Nil(c.NewTicker, other.NewTicker)
 	return c
@@ -139,14 +136,13 @@ func (c ServiceConfig) Validate() error {
 	v.Positive("interval", c.Interval)
 	v.Positive("silence", c.Silence)
 	v.Positive("max_download", c.MaxDownload)
-	v.Positive("max_file", c.MaxFile)
 	v.NotNil("now", c.Now)
 	v.NotNil("new_ticker", c.NewTicker)
 	return v.Error()
 }
 
 func (c ServiceConfig) limits() pack.Limits {
-	return pack.Limits{Pack: c.MaxDownload, Object: c.MaxFile}
+	return pack.Limits{Pack: c.MaxDownload, Object: maxFile}
 }
 
 // Service stores the remote of the Core and fetches it.
