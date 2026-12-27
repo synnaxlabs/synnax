@@ -133,10 +133,9 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 // by path, and the records and folders that they show. The files are those of a tree
 // with that project and each global color, enumeration, custom symbol, ICD, task, and
 // Arc that they name. An Arc also names each module that its text imports. No link of a
-// file names a record that readable refuses, but
-// Export also writes the records of the project that readable refuses, so the caller
-// checks each record that Export returns. It returns query.ErrNotFound when the project
-// does not exist.
+// file names a record that readable refuses, but Export also writes the records of the
+// project that readable refuses, so the caller checks each record that Export returns.
+// It returns query.ErrNotFound when the project does not exist.
 func (c *Copier) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
