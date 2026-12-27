@@ -386,6 +386,22 @@ describe("channel explorer", () => {
       await findHeading(`${name}${right.name}`, 1);
       await findHeading(`${outer.name}.${inner.name}`, 1);
     });
+
+    it("should keep the channels of two projects that have no folder apart", async () => {
+      const [left, right] = [
+        await client.projects.create({ name: uniqueName("left") }),
+        await client.projects.create({ name: uniqueName("right") }),
+      ];
+      const channels = [
+        await createVirtualChannel(client, left.key),
+        await createVirtualChannel(client, right.key),
+        await createVirtualChannel(client),
+      ];
+      await renderExplorer(await createViewOf("folder", channels));
+      await findHeading(`No folder${left.name}`, 1);
+      await findHeading(`No folder${right.name}`, 1);
+      await findHeading("No folder", 1);
+    });
   });
 
   describe("heading menu", () => {

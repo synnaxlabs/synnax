@@ -156,7 +156,6 @@ const ofRest = (key: string, name: string, rank: number = 2): Group => ({
 });
 
 const UNKNOWN_FOLDER = ofRest("unknown-folder", "Unknown folder", 1);
-const NO_FOLDER = ofRest("no-folder", "No folder");
 const NO_DEVICE = ofRest("no-device", "No known device");
 const NO_TASK = ofRest("no-task", "No known task");
 
@@ -166,7 +165,11 @@ interface Member {
 }
 
 const toFolder = ({ channel: ch, folder, project: holder }: Line): Group => {
-  if (ch.group == null) return NO_FOLDER;
+  if (ch.group == null)
+    return {
+      ...ofRest(`no-folder/${ch.project ?? "global"}`, "No folder"),
+      project: holder,
+    };
   if (folder == null) return UNKNOWN_FOLDER;
   return {
     ...ofRecord({ id: group.resourceID(ch.group), name: folder }),
