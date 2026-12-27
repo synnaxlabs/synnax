@@ -1,0 +1,314 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/scale/Fields.css";
+
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
+import { type curve, deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
+
+import { CSS } from "@/css";
+import { convert } from "@/scale/curve";
+import { formPath } from "@/scale/queries";
+
+const CLASS = "scale-fields";
+
+interface Point {
+  reading: number;
+  value: number;
+}
+
+const pointsOf = ({ preScaled, scaled }: curve.MapCurve): Point[] => [
+  { reading: preScaled.lower, value: scaled.lower },
+  { reading: preScaled.upper, value: scaled.upper },
+];
+
+const same = (a: Point[], b: Point[]): boolean =>
+  a.every((p, i) => p.reading === b[i].reading && p.value === b[i].value);
+
+const sorted = (points: Point[]): Point[] =>
+  points.toSorted((a, b) => a.reading - b.reading);
+
+const TwoPoints = (): ReactElement => {
+  const { set } = Form.useContext();
+  const path = deep.variant(formPath.curve, "type", "map");
+  const { value, status } = Form.useField(path);
+  const inputUnit = Form.useFieldValue(formPath.inputUnit);
+  const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  const stored = pointsOf(value);
+  // The scale stores its points in order of reading. The lines keep the order that the
+  // user typed them in, so a line never moves under the cursor.
+  const [typed, setTyped] = useState(stored);
+  const points = same(sorted(typed), stored) ? typed : stored;
+  const change = (index: number, next: Partial<Point>): void => {
+    const changed = points.map((p, i) => (i === index ? { ...p, ...next } : p));
+    setTyped(changed);
+    const [a, b] = sorted(changed);
+    set(path, {
+      type: "map",
+      preScaled: { lower: a.reading, upper: b.reading },
+      scaled: { lower: a.value, upper: b.value },
+    });
+  };
+  const failed = points[0].reading === points[1].reading;
+  return (
+    <Input.Item
+      label="Points"
+      padHelpText={false}
+      status={failed || status.variant === "error" ? "error" : undefined}
+      helpText={failed ? "The two points must have different readings" : undefined}
+    >
+      <Flex.Box y gap="small">
+        {points.map((point, i) => (
+          <Flex.Box key={i} x align="center" gap="small">
+            <Input.Numeric
+              aria-label={`Reading at point ${i + 1}`}
+              value={point.reading}
+              onChange={(next) => change(i, { reading: next })}
+              endContent={inputUnit}
+              showDragHandle={false}
+              className={CSS.BE(CLASS, "number")}
+            />
+            <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
+              =
+            </Text.Text>
+            <Input.Numeric
+              aria-label={`Value at point ${i + 1}`}
+              value={point.value}
+              onChange={(next) => change(i, { value: next })}
+              endContent={outputUnit}
+              showDragHandle={false}
+              className={CSS.BE(CLASS, "number")}
+            />
+          </Flex.Box>
+        ))}
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
+const Linear = (): ReactElement => {
+  const path = deep.variant(formPath.curve, "type", "linear");
+  const inputUnit = Form.useFieldValue(formPath.inputUnit);
+  const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  const perUnit = outputUnit === "" ? undefined : `${outputUnit} per ${inputUnit}`;
+  return (
+    <Flex.Box x gap="large">
+      <Form.NumericField
+        path={path.slope}
+        label="Slope"
+        padHelpText={false}
+        inputProps={{
+          endContent: perUnit,
+          showDragHandle: false,
+          className: CSS.BE(CLASS, "slope"),
+        }}
+      />
+      <Form.NumericField
+        path={path.offset}
+        label="Offset"
+        padHelpText={false}
+        inputProps={{
+          endContent: outputUnit,
+          showDragHandle: false,
+          className: CSS.BE(CLASS, "number"),
+        }}
+      />
+    </Flex.Box>
+  );
+};
+
+const nextPoint = (rows: Input.TableCell[][]): Input.TableCell[] => {
+  const last = rows.at(-1);
+  return last == null ? [0, 0] : [Number(last[0]) + 1, last[1]];
+};
+
+const heading = (name: string, unit: string): string =>
+  unit === "" ? name : `${name} (${unit})`;
+
+const Table = (): ReactElement => {
+  const path = deep.variant(formPath.curve, "type", "table");
+  const { value, onChange, status } = Form.useField(path.breakpoints);
+  const inputUnit = Form.useFieldValue(formPath.inputUnit);
+  const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  return (
+    <Input.Item
+      label="Points"
+      padHelpText={false}
+      helpText={status.variant === "error" ? status.message : undefined}
+      status={status.variant}
+      className={CSS.BE(CLASS, "table")}
+    >
+      <Input.Table
+        value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
+        onChange={(rows) =>
+          onChange(rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })))
+        }
+        createRow={nextPoint}
+        rowLabel={(i) => (i + 1).toString()}
+        resourceName="point"
+      >
+        <Input.TableColumn name={heading("Reading", inputUnit)} />
+        <Input.TableColumn name={heading("Value", outputUnit)} />
+      </Input.Table>
+    </Input.Item>
+  );
+};
+
+const Polynomial = (): ReactElement => {
+  const path = deep.variant(formPath.curve, "type", "polynomial");
+  const { value, onChange, status } = Form.useField(path.coeffs);
+  return (
+    <Input.Item
+      label="Coefficients"
+      padHelpText={false}
+      helpText={status.variant === "error" ? status.message : undefined}
+      status={status.variant}
+      className={CSS.BE(CLASS, "table")}
+    >
+      <Input.Table
+        value={value.map((c) => [c])}
+        onChange={(rows) => onChange(rows.map(([c]) => Number(c)))}
+        rowLabel={(i) => `c${i}`}
+        resourceName="coefficient"
+      >
+        <Input.TableColumn />
+      </Input.Table>
+    </Input.Item>
+  );
+};
+
+const CURVES: Record<curve.Type, () => ReactElement> = {
+  map: TwoPoints,
+  linear: Linear,
+  table: Table,
+  polynomial: Polynomial,
+};
+
+const SelectKind = (): ReactElement => {
+  const { value, onChange } = Form.useField(formPath.curve);
+  return (
+    <Input.Item label="Scale by" padHelpText={false}>
+      <Select.Buttons<curve.Type>
+        value={value.type}
+        onChange={(kind: curve.Type) => onChange(convert(value, kind))}
+      >
+        <Select.Item<curve.Type> itemKey="map">
+          <Icon.Linear />
+          Two points
+        </Select.Item>
+        <Select.Item<curve.Type> itemKey="linear">
+          <Icon.Angle />
+          Linear
+        </Select.Item>
+        <Select.Item<curve.Type> itemKey="table">
+          <Icon.Table />
+          Table
+        </Select.Item>
+        <Select.Item<curve.Type> itemKey="polynomial">
+          <Icon.Function />
+          Polynomial
+        </Select.Item>
+      </Select.Buttons>
+    </Input.Item>
+  );
+};
+
+const NO_DATE = "0";
+
+// A calibration sheet names a day, so the time of day goes.
+const startOfDay = (time: string): TimeStamp => {
+  const date = new TimeStamp(time).date();
+  date.setHours(0, 0, 0, 0);
+  return new TimeStamp(date);
+};
+
+interface DateFieldProps {
+  path: typeof formPath.calibrated;
+  label: string;
+}
+
+const DateField = ({ path, label }: DateFieldProps): ReactElement => {
+  const { set, remove } = Form.useContext();
+  const value = Form.useFieldValue(path, { optional: true });
+  return (
+    <Input.Item label={label} padHelpText={false}>
+      <Input.DateTime
+        value={value == null ? NO_DATE : value.valueOf().toString()}
+        onChange={(next) =>
+          next === NO_DATE ? remove(path) : set(path, startOfDay(next))
+        }
+        emptyValue={NO_DATE}
+        clearLabel="No date"
+        placeholder="None"
+        resolution={TimeSpan.DAY}
+        aria-label={label}
+        className={CSS.BE(CLASS, "date")}
+      />
+    </Input.Item>
+  );
+};
+
+/**
+ * The fields of a scale, over the form around them: its units, its curve, and the facts
+ * from the calibration sheet of the sensor.
+ */
+export const Fields = (): ReactElement => {
+  const { type } = Form.useFieldValue(formPath.curve);
+  const Params = CURVES[type];
+  return (
+    <Flex.Box y className={CSS.B(CLASS)} gap="large">
+      <Input.Item label="Units" padHelpText={false}>
+        <Flex.Box x align="center" gap="small">
+          <Form.TextField
+            path={formPath.inputUnit}
+            showLabel={false}
+            showHelpText={false}
+            grow={false}
+            inputProps={{
+              "aria-label": "Unit of the reading",
+              className: CSS.BE(CLASS, "number"),
+            }}
+          />
+          <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
+            to
+          </Text.Text>
+          <Form.TextField
+            path={formPath.outputUnit}
+            showLabel={false}
+            showHelpText={false}
+            grow={false}
+            inputProps={{
+              "aria-label": "Unit of the value",
+              placeholder: "None",
+              className: CSS.BE(CLASS, "number"),
+            }}
+          />
+        </Flex.Box>
+      </Input.Item>
+      <SelectKind />
+      <Params />
+      <Flex.Box x gap="large" wrap>
+        <Form.TextField
+          path={formPath.serialNumber}
+          label="Serial number"
+          padHelpText={false}
+          inputProps={{ placeholder: "None", className: CSS.BE(CLASS, "serial") }}
+        />
+        <DateField path={formPath.calibrated} label="Calibrated" />
+        <DateField path={formPath.due} label="Due" />
+      </Flex.Box>
+    </Flex.Box>
+  );
+};
