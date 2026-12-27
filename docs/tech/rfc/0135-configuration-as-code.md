@@ -470,7 +470,12 @@ Driver writes two fields of an OPC UA server:
 - **The plan is a Core API**: The import plan of SY-6721 (`PlanImport` and `ApplyImport`
   in `core/pkg/service/imex/session/plan.go:44-69`) grows the matching, renames,
   deletes, and conflicts. The command line and the Console show the same plan.
-- **Errors**: Each error names the file and the field path.
+- **Old files**: The Core brings each file through the migrations of its type before it
+  compares or writes the record. A file from before trees, such as one that v0.62
+  exported, imports as it does by itself, and its links hold keys.
+- **Errors**: Each error names the file and the field path. A field that its record does
+  not have is an error in a file at the newest version, so a misspelled field never
+  passes in silence.
 
 ### 4.5 Copies
 
@@ -584,7 +589,7 @@ global records. Phases 8 and 10 migrate the names that break the rules of §4.2 
 start, and Phase 9 keeps stored links as they are. Bundles from v0.62 hold keys, and
 they still import as copies through the legacy path. The path format of SY-6540 (#10874)
 shipped in no stable release, so Phase 12 may change it. Phase 20 adds specs that apply
-a tree from the last stable release.
+a tree from the last stable release, and single files that v0.62 exported.
 
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
