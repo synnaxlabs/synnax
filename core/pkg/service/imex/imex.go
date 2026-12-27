@@ -615,8 +615,8 @@ type ImportOptions struct {
 }
 
 // CheckTree returns a validation error unless the envelope is a file of a tree. The
-// importers of access records and credentials call it, because their files name records
-// that a key does not name on another Core.
+// importers of access records, credentials, and devices call it, because their files
+// name records that a key does not name on another Core.
 func (o ImportOptions) CheckTree(t resource.Type) error {
 	if o.Tree {
 		return nil
