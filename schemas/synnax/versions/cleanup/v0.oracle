@@ -60,7 +60,7 @@ Rule struct {
             entries cover the same data, the longest time applies.
         """
     }
-    starts      telem.TimeStamp {
+    starts      telem.TimeStamp = 0 {
         @doc value """
             is when the rule starts to delete. The Core sets it to 24 hours after a
             person makes the rule or shortens a time of it.

@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import label as label_, resource
 from synnax.resource import ID
 from x import filter, telem, validate
+from x.filter import shorthand
 
 Key: TypeAlias = UUID
 
@@ -47,6 +48,9 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        targets: Matches the rules of the given projects, folders, and channels.
+        has_target: Matches the rules that have a target, or the rule of the whole Core
+            when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -55,6 +59,13 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    targets: list[resource.ID] | None = None
+    has_target: bool | None = None
+
+    @field_validator("targets", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -66,6 +77,8 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "targets": resource.ID | list[resource.ID],
+        "has_target": bool,
     },
     total=False,
 )
@@ -104,7 +117,9 @@ class Rule(BaseModel):
         default=None, ge=3600000000000, le=9223372036854775807
     )
     keep_longer: list[Protection] = Field(default_factory=list)
-    starts: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    starts: telem.Timestamp = Field(
+        default=telem.Timestamp(0), ge=-9223372036854775808, le=9223372036854775807
+    )
 
     @_override
     def __hash__(self) -> int:

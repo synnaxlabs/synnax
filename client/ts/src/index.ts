@@ -22,6 +22,7 @@ export { calculation } from "@/calculation";
 export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
+export { cleanup } from "@/cleanup";
 export {
   type ConnectOptions,
   type ConstructorParams,

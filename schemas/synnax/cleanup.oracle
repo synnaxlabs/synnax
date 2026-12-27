@@ -71,7 +71,7 @@ Rule struct {
         """
         @patch
     }
-    starts      telem.TimeStamp {
+    starts      telem.TimeStamp = 0 {
         @doc value """
             is when the rule starts to delete. The Core sets it to 24 hours after a
             person makes the rule or shortens a time of it.
@@ -117,6 +117,15 @@ Rule struct {
 
 Where filter Rule {
     key
+    targets    resource.ID[] {
+        @doc value "matches the rules of the given projects, folders, and channels."
+    }
+    has_target bool          {
+        @doc value """
+            matches the rules that have a target, or the rule of the whole Core when
+            false.
+        """
+    }
 
     @doc value         "is a filter that selects cleanup rules."
     @go request_output "core/pkg/api/cleanup"

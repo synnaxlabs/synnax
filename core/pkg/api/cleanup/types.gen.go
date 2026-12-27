@@ -34,6 +34,16 @@ type RetrieveRequest struct {
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RetrieveRequest) Validate() error {
+	v := validate.New()
+	if r.Where != nil {
+		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
+	}
+	return v.Error()
+}
+
 // RetrieveResponse holds the rules a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Rules are the rules the request selects.

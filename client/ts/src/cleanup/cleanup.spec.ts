@@ -1,0 +1,173 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, vi } from "vitest";
+
+import { channel } from "@/channel";
+import { cleanup } from "@/cleanup";
+import { group } from "@/group";
+import { AccessDeniedError, NotFoundError, PathError } from "@/index";
+import { project } from "@/project";
+import { query } from "@/query";
+import type { resource } from "@/resource";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  waitForStreamLive,
+} from "@/testutil";
+
+const client = createTestClient();
+
+const createFolder = async (): Promise<resource.ID> => {
+  const { key } = await client.groups.create({
+    name: `cleanup-${id.create()}`,
+    scope: "channel",
+  });
+  return group.resourceID(key);
+};
+
+const createRule = async (): Promise<cleanup.Rule> =>
+  await client.cleanupRules.create({
+    target: await createFolder(),
+    keep: TimeSpan.days(30),
+  });
+
+const setKeep = (span: TimeSpan): cleanup.Action =>
+  cleanup.set({ path: ["keep"], value: Number(span.valueOf()) });
+
+describe("cleanup", () => {
+  describe("create", () => {
+    it("should keep every range and start in 24 hours", async () => {
+      const before = TimeStamp.now();
+      const target = await createFolder();
+      const rule = await client.cleanupRules.create({
+        target,
+        keep: TimeSpan.days(30),
+      });
+      expect(rule.target).toEqual(target);
+      expect(rule.keep).toEqual(TimeSpan.days(30));
+      expect(rule.keepLonger).toEqual([{}]);
+      expect(rule.starts.after(before.add(TimeSpan.hours(23)))).toBe(true);
+      expect(await client.cleanupRules.retrieve(rule.key)).toEqual(rule);
+    });
+
+    it("should create the rules of a channel and a project", async () => {
+      const ch = await client.channels.create({
+        name: `cleanup_${id.create()}`,
+        dataType: "float32",
+        virtual: true,
+      });
+      const proj = await client.projects.create({ name: `cleanup-${id.create()}` });
+      const targets = [channel.resourceID(ch.key), project.resourceID(proj.key)];
+      const rules = await client.cleanupRules.create(
+        targets.map((target) => ({ target, keep: TimeSpan.days(1), keepLonger: [] })),
+      );
+      expect(rules.map(({ target }) => target)).toEqual(targets);
+      expect(rules.map(({ keepLonger }) => keepLonger)).toEqual([[], []]);
+    });
+
+    it("should refuse a second rule for a target", async () => {
+      const { target } = await createRule();
+      await expect(
+        client.cleanupRules.create({
+          target: target ?? null,
+          keep: TimeSpan.days(1),
+        }),
+      ).rejects.toSatisfy(PathError.matches);
+    });
+
+    it("should refuse a caller who may not delete samples", async () => {
+      const target = await createFolder();
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [cleanup.TYPE_RESOURCE_ID, group.TYPE_RESOURCE_ID],
+        actions: ["create", "retrieve", "update"],
+      });
+      await expect(
+        userClient.cleanupRules.create({ target, keep: TimeSpan.days(1) }),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+    });
+  });
+
+  describe("retrieve", () => {
+    it("should retrieve the rule of a target", async () => {
+      const rule = await createRule();
+      const other = await createFolder();
+      if (rule.target == null) throw new Error("the rule has no target");
+      expect(
+        await client.cleanupRules.retrieve({ targets: [rule.target, other] }),
+      ).toEqual([rule]);
+      expect(
+        await client.cleanupRules.retrieve({ targets: rule.target, hasTarget: false }),
+      ).toEqual([]);
+    });
+
+    it("should throw a NotFoundError for a key with no rule", async () => {
+      await expect(client.cleanupRules.retrieve(uuid.create())).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should shorten a rule and take its new start from the Core", async () => {
+      const rule = await createRule();
+      await client.cleanupRules.retrieve(rule.key);
+      await client.cleanupRules.dispatch(rule.key, setKeep(TimeSpan.days(1)));
+      const cached = await client.cleanupRules.retrieve(rule.key);
+      expect(cached.keep).toEqual(TimeSpan.days(1));
+      expect(cached.starts.after(rule.starts)).toBe(true);
+      const stored = await createTestClient().cleanupRules.retrieve(rule.key);
+      expect(stored).toEqual(cached);
+    });
+
+    it("should drop a time that the Core refuses", async () => {
+      const rule = await createRule();
+      await client.cleanupRules.retrieve(rule.key);
+      await expect(
+        client.cleanupRules.dispatch(rule.key, setKeep(TimeSpan.seconds(1))),
+      ).rejects.toSatisfy(PathError.matches);
+      expect(await client.cleanupRules.retrieve(rule.key)).toEqual(rule);
+    });
+
+    it("should reach the cache of another client", async () => {
+      const rule = await createRule();
+      const other = createTestClient();
+      const watched = other.cleanupRules.watch(rule.key);
+      const off = watched.onChange(vi.fn());
+      try {
+        await other.cleanupRules.retrieve(rule.key);
+        await waitForStreamLive(other.connection);
+        await client.cleanupRules.retrieve(rule.key);
+        await client.cleanupRules.dispatch(rule.key, setKeep(TimeSpan.days(1)));
+        await expect
+          .poll(() => {
+            const cached = watched.getCached();
+            return query.isLive(cached) ? cached.keep : undefined;
+          })
+          .toEqual(TimeSpan.days(1));
+        await client.cleanupRules.delete(rule.key);
+        await expect.poll(() => query.Deleted.matches(watched.getCached())).toBe(true);
+      } finally {
+        off();
+      }
+    });
+  });
+
+  describe("delete", () => {
+    it("should delete a rule, and ignore a key with no rule", async () => {
+      const rule = await createRule();
+      await client.cleanupRules.delete([rule.key, uuid.create()]);
+      await expect(client.cleanupRules.retrieve(rule.key)).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+});

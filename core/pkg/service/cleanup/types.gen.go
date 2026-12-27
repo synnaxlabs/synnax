@@ -13,7 +13,10 @@ package cleanup
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/validate"
+	"strconv"
 )
 
 // Key is the key of a cleanup rule.
@@ -35,4 +38,28 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Targets matches the rules of the given projects, folders, and channels.
+	Targets []resource.ID `json:"targets,omitzero" msgpack:"targets,omitempty"`
+	// HasTarget matches the rules that have a target, or the rule of the whole Core
+	// when false.
+	HasTarget *bool `json:"has_target,omitzero" msgpack:"has_target,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Where) Validate() error {
+	v := validate.New()
+	for i := range w.And {
+		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
+	}
+	for i := range w.Or {
+		v.Exec(func() error { return validate.PathedError(w.Or[i].Validate(), "or", strconv.Itoa(i)) })
+	}
+	if w.Not != nil {
+		v.Exec(func() error { return validate.PathedError(w.Not.Validate(), "not") })
+	}
+	for i := range w.Targets {
+		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }

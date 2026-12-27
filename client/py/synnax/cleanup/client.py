@@ -1,0 +1,258 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from types import EllipsisType
+from typing import Any, Literal, TypeAlias, overload
+
+from pydantic import BaseModel
+
+from freighter import Empty, UnaryClient
+from synnax import channel, group, project
+from synnax.cleanup import actions_gen
+from synnax.cleanup.types_gen import (
+    Cursor,
+    Key,
+    Protection,
+    RetrieveRequest,
+    RetrieveResponse,
+    Rule,
+    Where,
+    WhereInput,
+)
+from synnax.exceptions import ValidationError
+from synnax.resource import ID, CrudeID
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from x import filter
+from x.lists import normalize
+from x.telem import CrudeTimeSpan, TimeSpan
+
+Target: TypeAlias = project.Project | group.Group | channel.Channel | CrudeID
+"""A project, a channel folder, or a channel whose data a rule cleans up."""
+
+
+class _CreateRequest(BaseModel):
+    rules: list[Rule]
+
+
+class _CreateResponse(BaseModel):
+    rules: list[Rule]
+
+
+def _target_id(target: Target) -> ID:
+    if isinstance(target, project.Project):
+        return project.resource_id(target.key)
+    if isinstance(target, group.Group):
+        return group.resource_id(target.key)
+    if isinstance(target, channel.Channel):
+        return target.resource_id
+    return ID(target)
+
+
+def _with_ranges_kept(rule: Rule) -> Rule:
+    """Keeps the data inside ranges forever when the rule does not say how long."""
+    if "keep_longer" in rule.model_fields_set:
+        return rule
+    return rule.model_copy(update={"keep_longer": [Protection()]})
+
+
+class Client:
+    """Client for creating, retrieving, editing, and deleting cleanup rules in a Core.
+
+    A cleanup rule tells the Core how long to keep the telemetry of a channel, a channel
+    folder, a project, or the whole Core. The Core deletes older data on its own.
+    """
+
+    _client: UnaryClient
+
+    def __init__(self, client: UnaryClient) -> None:
+        self._client = client
+
+    @overload
+    def create(
+        self,
+        *,
+        target: Target | None,
+        keep: CrudeTimeSpan | None = None,
+        keep_longer: list[Protection] | None = None,
+    ) -> Rule: ...
+
+    @overload
+    def create(self, rules: Rule) -> Rule: ...
+
+    @overload
+    def create(self, rules: list[Rule]) -> list[Rule]: ...
+
+    def create(
+        self,
+        rules: Rule | list[Rule] | None = None,
+        *,
+        target: Target | EllipsisType | None = ...,
+        keep: CrudeTimeSpan | None = None,
+        keep_longer: list[Protection] | None = None,
+    ) -> Rule | list[Rule]:
+        """Creates one or more cleanup rules. A rule starts to delete 24 hours after its
+        create.
+
+        A rule that does not set ``keep_longer`` keeps the data inside ranges forever.
+
+        :param rules: A single rule or a list of them. When omitted, a rule is created
+            from the ``target``, ``keep``, and ``keep_longer`` keyword arguments.
+        :param target: The project, channel folder, or channel whose data the rule
+            cleans up when ``rules`` is omitted. None is the whole Core. The rule
+            nearest to a channel applies to it.
+        :param keep: How long the rule keeps data when ``rules`` is omitted, at least
+            one hour. None keeps it forever.
+        :param keep_longer: The data inside ranges that the rule keeps longer when
+            ``rules`` is omitted. An empty list keeps no range longer.
+        :returns: The created rule, or a list of rules when ``rules`` is a list.
+        :raises ValidationError: If ``rules`` and ``target`` are both omitted, if a time
+            is under one hour, or if a target already has a rule.
+        :raises AccessDeniedError: If the caller may not create rules, or may not delete
+            the samples that a rule deletes.
+        """
+        is_single = not isinstance(rules, list)
+        if rules is None:
+            if isinstance(target, EllipsisType):
+                raise ValidationError(
+                    "A cleanup rule needs a target. None is the whole Core."
+                )
+            rules = Rule(
+                target=None if target is None else _target_id(target),
+                keep=None if keep is None else TimeSpan(keep),
+                keep_longer=[Protection()] if keep_longer is None else keep_longer,
+            )
+        req = _CreateRequest(rules=[_with_ranges_kept(r) for r in normalize(rules)])
+        res = self._client.send("/cleanup/rule/create", req, _CreateResponse)
+        return res.rules[0] if is_single else res.rules
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: Key,
+        targets: Target | list[Target] = ...,
+        has_target: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Rule: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        targets: Target | list[Target] = ...,
+        has_target: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        keys: list[Key] | None = ...,
+        one: Literal[True],
+    ) -> Rule: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        targets: Target | list[Target] = ...,
+        has_target: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        keys: list[Key] | None = ...,
+        limit: int | None = ...,
+        after: Cursor | None = ...,
+        one: Literal[False] = ...,
+    ) -> list[Rule]: ...
+
+    def retrieve(
+        self,
+        *,
+        targets: Target | list[Target] | None = None,
+        where: Where | None = None,
+        keys: list[Key] | None = None,
+        limit: int | None = None,
+        after: Cursor | None = None,
+        one: bool = False,
+        **fields: Any,
+    ) -> Rule | list[Rule]:
+        """Retrieves cleanup rules. With no arguments, retrieves every rule.
+
+        Each filter field takes a value, a list of values, or an operator, and a rule
+        must match every field. A plain ``key`` returns one rule.
+
+        :param key: Keeps rules with this key.
+        :param targets: Keeps the rules of these projects, channel folders, and
+            channels. A rule of a folder above a target does not match.
+        :param has_target: Keeps only the rules with a target when True, and only the
+            rule of the whole Core when False.
+        :param and_: Keeps rules that match every filter in the list.
+        :param or_: Keeps rules that match any filter in the list.
+        :param not_: Keeps rules that do not match the filter.
+        :param where: A filter tree that the rules must also match.
+        :param keys: Keeps rules with one of these keys.
+        :param limit: The maximum number of rules to retrieve.
+        :param after: Retrieves the rules past this position: the key of the last rule
+            of the page before.
+        :param one: Returns one rule for any filter.
+        :returns: One rule for a plain ``key`` or when ``one`` is set, otherwise a list
+            of rules. The list leaves out keys that do not exist.
+        :raises NotFoundError: If one rule is wanted and none matches.
+        :raises MultipleFoundError: If one rule is wanted and more than one matches.
+        :raises ValidationError: If a filter field is None, or if one rule is wanted
+            beside a limit or a cursor.
+        """
+        single = returns_one(fields, one, limit=limit, after=after)
+        if targets is not None and not isinstance(targets, list):
+            targets = [targets]
+        flat = Where(
+            key=None if keys is None else filter.Set[Key](in_=keys),
+            targets=None if targets is None else [_target_id(t) for t in targets],
+        )
+        req = RetrieveRequest(
+            where=request_where(Where, filter.merge(where, flat), fields),
+            limit=limit,
+            after=after,
+        )
+        res = self._client.send("/cleanup/rule/retrieve", req, RetrieveResponse)
+        return sole("cleanup rule", req, res.rules) if single else res.rules
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a cleanup rule, in order, in one transaction. When they
+        make a time of the rule shorter, the rule waits 24 hours before it deletes.
+
+        :param key: The key of the rule.
+        :param actions: The actions to apply, such as ``cleanup.set``.
+        :raises NotFoundError: If no rule has the key.
+        :raises ValidationError: If an action is invalid.
+        :raises AccessDeniedError: If the caller may not update the rule, or may not
+            delete the samples that the rule deletes.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/cleanup/rule/dispatch", req, Empty)
+
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes one or more cleanup rules, so the Core keeps the data that they would
+        delete. Deleting a rule that does not exist is not an error.
+
+        :param keys: A single rule key or a list of keys to delete.
+        """
+        self._client.send(
+            "/cleanup/rule/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
