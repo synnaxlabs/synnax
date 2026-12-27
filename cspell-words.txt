@@ -994,6 +994,7 @@ wrapf
 wrapverb
 writeback
 wsadata
+xalamos
 xcolor
 xconfig
 xcontrol
