@@ -12,6 +12,7 @@ package channel
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -22,22 +23,22 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 	return Channel{}, actions.CoreOnlyError("a channel create")
 }
 
-// Handle applies the set to the channel's group, description, or data type.
+// Handle applies the set to the channel's group, project, description, or data type.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group, description, or data type.
+// Handle applies the remove to the channel's group, project, description, or data type.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group, description, or data type.
+// Handle applies the insert to the channel's group, project, description, or data type.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
-// Handle applies the move to the channel's group, description, or data type.
+// Handle applies the move to the channel's group, project, description, or data type.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -51,6 +52,7 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 // document is the part of a channel that path actions edit.
 type document struct {
 	Group       *group.Key     `json:"group,omitzero"`
+	Project     *project.Key   `json:"project,omitzero"`
 	Description string         `json:"description"`
 	DataType    telem.DataType `json:"data_type"`
 }
@@ -59,12 +61,22 @@ type document struct {
 // document, such as a path to the channel's name, is rejected.
 func edit(c Channel, a patch.Action) (Channel, error) {
 	d, err := patch.Edit(
-		document{Group: c.Group, Description: c.Description, DataType: c.DataType},
+		document{
+			Group:       c.Group,
+			Project:     c.Project,
+			Description: c.Description,
+			DataType:    c.DataType,
+		},
 		a,
 	)
 	if err != nil {
 		return Channel{}, err
 	}
-	c.Group, c.Description, c.DataType = d.Group, d.Description, d.DataType
+	c.Group, c.Project = d.Group, d.Project
+	c.Description, c.DataType = d.Description, d.DataType
 	return c, nil
 }
+
+func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }

@@ -915,7 +915,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 	DescribeTable(
 		"Should keep a writer open after another writer commits its samples",
 		func(ctx SpecContext, refused bool) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			data := db.createStored(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{data}
 			open := func(name string, auth control.Authority) *storageWriter {
@@ -955,7 +955,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 		"Should store the samples that a writer sends after the stored data that its "+
 			"start sits in, once it takes the clock",
 		func(ctx SpecContext) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			key := db.createStored(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{key}
 			backfill := MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -993,7 +993,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 		"Should refuse a commit of the next holder of a clock over stored data, and keep "+
 			"that data",
 		func(ctx SpecContext) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			key := db.createStored(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{key}
 			backfill := MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -1036,7 +1036,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 		"Should open a writer for the next holder of a clock when a failed write "+
 			"broke the writer of the old holder",
 		func(ctx SpecContext) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			key := db.createStored(ctx, telem.Int64T)
 			keys := []cesium.ChannelKey{key}
 			open := func(name string, auth control.Authority) *storageWriter {
@@ -1064,7 +1064,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 	It("Should store the samples of a writer that takes control of one channel of a "+
 		"group at their own times",
 		func(ctx SpecContext) {
-			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			y := db.createStored(ctx, telem.Int64T)
 			z := db.createStored(ctx, telem.Int64T)
 			open := func(

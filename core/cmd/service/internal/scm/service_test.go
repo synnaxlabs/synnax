@@ -205,6 +205,7 @@ var _ = Describe("Service", func() {
 			) {
 				calls := 0
 				cleanUp = func(context.Context) error {
+					GinkgoHelper()
 					calls++
 					Expect(service.Binary()).Error().
 						To(MatchError(scm.ErrNotInstalled))

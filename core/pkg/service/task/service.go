@@ -197,12 +197,14 @@ func OpenService(
 	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
-		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).syncConfig(ctx, key)
-		})
-		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			_, err := s.NewWriter(tx).targetSet(ctx, key)
-			return err
+		store.SetHooks(config.Hooks{
+			OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				return s.NewWriter(tx).syncConfig(ctx, key)
+			},
+			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				_, err := s.NewWriter(tx).targetSet(ctx, key)
+				return err
+			},
 		})
 	}
 	if cfg.Signals != nil {
@@ -363,22 +365,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // NumberDuplicateNames gives a free name to each stored task whose name another one
-// holds at its place, and to its status, and returns the renames.
+// holds at its place, and returns the renames.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
-	renames, err := s.indexes.named(s.table).NumberDuplicates(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	statuses := s.cfg.Status.NewWriter(tx)
-	for _, r := range renames {
-		if err := renameStatus(ctx, statuses, r.ID, r.To); err != nil {
-			return nil, err
-		}
-	}
-	return renames, nil
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of tasks.
