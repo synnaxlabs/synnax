@@ -19,6 +19,7 @@ import (
 	apicamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
@@ -155,19 +156,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Cameras[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the cameras the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createCamera(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicamera.RetrieveRequest{
-					Where: &camera.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Cameras).To(BeEmpty())
-		})
-
 		It("Should find a camera by its name", func(ctx SpecContext) {
 			d := createCamera(ctx, func(s *camera.Camera) { s.Name = "Boiler Room" })
 			grantRetrieve(ctx)
@@ -180,54 +168,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createCamera(ctx)
-			b := createCamera(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicamera.RetrieveRequest{
-					Where: &camera.Where{Key: &filter.Set[camera.Key]{
-						In: []camera.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Cameras).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createCamera(ctx)
-			b := createCamera(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apicamera.RetrieveRequest{
-				Where: &camera.Where{Key: &filter.Set[camera.Key]{
-					In: []camera.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Cameras).To(HaveLen(1))
-			req.After = &apicamera.Cursor{Key: first.Cameras[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Cameras).To(HaveLen(1))
-			Expect(second.Cameras[0].Key).
-				ToNot(Equal(first.Cameras[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createCamera(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicamera.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apicamera.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apicamera.RetrieveRequest{
@@ -237,16 +177,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no cameras for a zero limit", func(ctx SpecContext) {
-			createCamera(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicamera.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Cameras).To(BeEmpty())
 		})
 
 		It("Should return no cameras for a missing key", func(ctx SpecContext) {
@@ -261,7 +191,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Cameras).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[camera.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[camera.Key] {
 			return testutil.NameOrder[camera.Key]{
 				Create: func(ctx SpecContext, name string) camera.Key {
 					return createCamera(
@@ -432,7 +362,7 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the camera and keep its bindings", func(ctx SpecContext) {
-			ch := createChannels(ctx, 2)
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createCamera(ctx, func(s *camera.Camera) {
 				s.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: ch[1]}}
 			})

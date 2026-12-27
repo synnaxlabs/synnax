@@ -19,6 +19,7 @@ import (
 	apibroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -155,19 +156,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Brokers[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the brokers the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createBroker(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.RetrieveRequest{
-					Where: &broker.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Brokers).To(BeEmpty())
-		})
-
 		It("Should find a broker by its name", func(ctx SpecContext) {
 			d := createBroker(ctx, func(s *broker.Broker) { s.Name = "Boiler PLC" })
 			grantRetrieve(ctx)
@@ -180,54 +168,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createBroker(ctx)
-			b := createBroker(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.RetrieveRequest{
-					Where: &broker.Where{Key: &filter.Set[broker.Key]{
-						In: []broker.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Brokers).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createBroker(ctx)
-			b := createBroker(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apibroker.RetrieveRequest{
-				Where: &broker.Where{Key: &filter.Set[broker.Key]{
-					In: []broker.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Brokers).To(HaveLen(1))
-			req.After = &apibroker.Cursor{Key: first.Brokers[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Brokers).To(HaveLen(1))
-			Expect(second.Brokers[0].Key).
-				ToNot(Equal(first.Brokers[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createBroker(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apibroker.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apibroker.RetrieveRequest{
@@ -237,16 +177,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no brokers for a zero limit", func(ctx SpecContext) {
-			createBroker(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Brokers).To(BeEmpty())
 		})
 
 		It("Should return no brokers for a missing key", func(ctx SpecContext) {
@@ -261,7 +191,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Brokers).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[broker.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[broker.Key] {
 			return testutil.NameOrder[broker.Key]{
 				Create: func(ctx SpecContext, name string) broker.Key {
 					return createBroker(
@@ -432,7 +362,7 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
-			ch := createChannels(ctx, 2)
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createBroker(ctx, func(s *broker.Broker) {
 				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
 					Group:    "Plant",
