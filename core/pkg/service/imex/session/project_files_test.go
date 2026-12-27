@@ -658,7 +658,7 @@ var _ = Describe("Project files", func() {
 					Create(ctx, &panel.Panel{Name: "Site overview"})
 			})
 			files := c.files(ctx, resource.ID{}, nil, resource.TypePanel)
-			Expect(paths(files)).To(HaveExactElements("panels/site_overview.json"))
+			Expect(paths(files)).To(HaveExactElements("panels/site overview.json"))
 			next := openCore(ctx)
 			next.apply(ctx, files, resource.ID{}, resource.TypePanel)
 			Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypePanel))).
