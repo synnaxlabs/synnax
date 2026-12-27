@@ -295,8 +295,8 @@ goes on past its end. The key is a weak link: after a delete the view keeps it a
   1.024 s and 64 MB.
 - **Change**: A delete, or a write before the newest samples, changes stored video under
   an open view. `feed.onHistoryChange(channel, handler)` in the TypeScript client
-  reports it for any stored channel, so the view reads again and opens no stream of its
-  own.
+  reports it for any stored channel, so the view reads again and opens no stream for the
+  changes.
 
 ## 5 Targets
 

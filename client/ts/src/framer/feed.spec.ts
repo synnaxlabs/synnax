@@ -975,6 +975,38 @@ describe("Feed", () => {
       await expect.poll(() => handler.mock.calls.length, POLL).toBe(2);
     });
 
+    it("should report the changes missed while the Core refused access", async () => {
+      const core = createCore();
+      const lookup = vi
+        .fn(core.retrieveChannels)
+        .mockRejectedValueOnce(new AccessDeniedError("no access"));
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const handler = vi.fn();
+      const { key } = core.data[0];
+      direct.onHistoryChange(key, handler);
+      await sleep.sleep(TimeSpan.milliseconds(5));
+      core.rewrite(key, new TimeRange(START, START.add(TimeSpan.SECOND)), 1);
+      direct.onHistoryChange(key, vi.fn());
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+    });
+
+    it("should report missed changes once to a handler that throws", async () => {
+      const core = createCore();
+      const lookup = vi
+        .fn(core.retrieveChannels)
+        .mockRejectedValueOnce(new Unreachable());
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const handler = vi.fn(() => {
+        throw new Error("handler failed");
+      });
+      direct.onHistoryChange(core.data[0].key, handler);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      // Outlasts the wait before a retry.
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(handler).toHaveBeenCalledOnce();
+      expect(lookup).toHaveBeenCalledTimes(2);
+    });
+
     it("should wait for the next handler after the Core refuses access", async () => {
       const core = createCore();
       const { key } = core.data[0];
