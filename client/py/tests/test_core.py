@@ -24,7 +24,7 @@ class TestCoreClient:
         """Should show the name in the connection state of each client."""
         name = f"Core {uuid4()}"
         client.core.rename(name)
-        assert fresh_client.connectivity.check().name == name
+        assert fresh_client.connectivity.check().core_name == name
 
     @pytest.mark.parametrize("name", ["", "a" * 257])
     def test_refused_name(self, client: sy.Synnax, name: str) -> None:

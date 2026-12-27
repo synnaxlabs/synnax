@@ -21,10 +21,10 @@ describe("core", () => {
     it("should show the name in the connection status of a client", async () => {
       const name = `Core ${id.create()}`;
       await client.core.rename(name);
-      await expect.poll(() => client.connection.status.details.name).toBe(name);
+      await expect.poll(() => client.connection.status.details.coreName).toBe(name);
       const other = createTestClient();
       const status = await other.connect();
-      expect(status.details.name).toBe(name);
+      expect(status.details.coreName).toBe(name);
       await other.close();
     });
 

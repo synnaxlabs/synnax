@@ -1789,11 +1789,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Connectivity, err = connectivity.NewService(connectivity.ServiceConfig{
-		DB:         cfg.Distribution.DB,
-		Identity:   cfg.Distribution.Identity,
-		Core:       cfg.Service.Core,
-		License:    cfg.Service.License,
-		Replayable: l.binder.Replayable,
+		DB:              cfg.Distribution.DB,
+		Identity:        cfg.Distribution.Identity,
+		Core:            cfg.Service.Core,
+		License:         cfg.Service.License,
+		Replayable:      l.binder.Replayable,
+		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
 	}

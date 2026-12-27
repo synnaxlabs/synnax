@@ -11,10 +11,12 @@ package connectivity_test
 
 import (
 	"encoding/json"
+	"io"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
@@ -22,10 +24,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
+
+// failingDB is a database whose reads of one key fail.
+type failingDB struct{ kv.DB }
+
+var errRead = errors.New("the disk is gone")
+
+func (*failingDB) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
 
 var _ = Describe("Check", func() {
 	var (
@@ -98,6 +112,28 @@ var _ = Describe("Check", func() {
 			Expect(svc.Check(ctx, connectivity.CheckRequest{})).
 				To(HaveField("Name", name))
 		}
+	})
+
+	It("Should answer with no name when it cannot be read", func(ctx SpecContext) {
+		store := &failingDB{DB: db}
+		zapCore, logs := observer.New(zap.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(zapCore),
+		}))
+		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			DB:              gorp.Wrap(store),
+			Identity:        node.Identity,
+			Core:            coreSvc,
+			License:         openLicense(ctx),
+			Replayable:      func() []bind.Route { return routes },
+			Instrumentation: alamos.New("connectivity", alamos.WithLogger(logger)),
+		}))
+		res := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
+		Expect(res.ClusterKey).To(Equal(node.Identity.Key.String()))
+		Expect(res.Name).To(BeEmpty())
+		Expect(logs.All()).To(ConsistOf(HaveField("Context", ContainElement(
+			zap.Error(errRead),
+		))))
 	})
 
 	It(
