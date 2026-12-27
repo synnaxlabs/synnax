@@ -10,6 +10,7 @@
 package socket_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -116,6 +117,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, socketType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newSocket()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apisocket.CreateRequest{
+				Sockets:       []socket.Socket{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Sockets[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

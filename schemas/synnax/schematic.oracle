@@ -740,6 +740,7 @@ Schematic struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
     ends    Ends?        {
         @doc value """

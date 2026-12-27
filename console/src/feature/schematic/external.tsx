@@ -59,14 +59,14 @@ const TAB = {
       { renameIfTaken: true },
     );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.schematics.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
   gestures: ({ state, client, key }) =>
     Diagram.describeGestures({
       gestures:
-        Viewport.DEFAULT_GESTURES[
-          Session.Schematic.selectViewport({ state, key }).mode
-        ],
+        Viewport.DEFAULT_GESTURES[Session.Schematic.selectViewportMode({ state, key })],
       editable:
         Session.Schematic.selectEditable({ state, key }) &&
         Access.updateGranted({ client, id: schematic.resourceID(key) }),

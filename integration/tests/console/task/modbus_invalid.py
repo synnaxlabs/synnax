@@ -50,7 +50,8 @@ class ModbusInvalidConfig(ModbusCase):
         # Selecting the server by name picks the first match, so this name must not
         # contain the simulator's server name.
         second.name = "Modbus Spare Server"
-        self.track_test_modbus_servers([self.client.modbus.servers.create(second).key])
+        created = self.client.modbus.servers.create(second, rename_if_taken=True)
+        self.track_test_modbus_servers([created.key])
         page = self.create_page(ModbusRead, prefix="Modbus Console Invalid")
         self.assert_device_required(page, label=SERVER_FIELD_LABEL)
         return page

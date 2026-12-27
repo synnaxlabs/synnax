@@ -152,6 +152,7 @@ channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -209,6 +210,7 @@ deadcode
 dealias
 dealiased
 debouncer
+debouncers
 debugf
 debugw
 decaday
@@ -241,6 +243,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -260,6 +263,7 @@ driftv
 dsamples
 dsymutil
 dtestutil
+dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -306,6 +310,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -374,13 +379,16 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -429,6 +437,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -508,8 +517,10 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
+mbxprot
 megasecond
 megaseconds
 memkv
@@ -681,6 +692,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -773,6 +785,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
@@ -815,6 +828,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
@@ -849,11 +863,13 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -896,6 +912,7 @@ tsfs
 tstypes
 turbopump
 twmb
+twoinput
 txitem
 typeless
 typeutil
@@ -984,6 +1001,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf

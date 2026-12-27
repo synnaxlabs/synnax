@@ -11,8 +11,8 @@ package cesium
 
 import (
 	"context"
-	"sync/atomic"
 
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 )
@@ -43,29 +43,41 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(o)
+	e, recovered, err := openEngine(
+		&o.engineConfig,
+		func(db uint64, pointers int) (*state.Snapshot, []UnreadFile, error) {
+			return convertRoot(&o.engineConfig, o.conversionProgress, db, pointers)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	reads := newLimiter(o.clock, o.gcCfg.Rate)
-	files := newLimiter(o.clock, o.gcCfg.Rate)
+	readLimit := newLimiter(o.clock, o.gcCfg.Rate)
+	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
+	guard := &skipGuard{}
 	db := &DB{
 		options:        o,
-		closed:         &atomic.Bool{},
 		historyChanges: changes,
+		guard:          guard,
 		engine:         e,
-		compact:        newCompactor(e, reads, files),
+		reads:          newReads(e),
+		writers: &writers{
+			e:         e,
+			clockKeys: o.clockKeys,
+			history:   changes.Notify,
+			guard:     guard,
+		},
+		compact: newCompactor(e, readLimit, fileLimit, &o.rootConfig),
 		check: newChecker(
 			e,
 			o.L,
-			reads,
-			files,
+			readLimit,
+			fileLimit,
 			o.gcCfg.TryInterval,
 			changes.Notify,
 		),
-		scan: make(chan struct{}, 1),
 	}
-	if err = db.loadChannels(recovered); err != nil {
+	if err = loadChannels(e, o.metaCodec, recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
 	if len(db.engine.keys.deleting) > 0 {

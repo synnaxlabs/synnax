@@ -8,19 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { panel, query, type resource } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
-import { useOpenTab } from "@/platform/panel/useOpenTab";
+import { useOpenResourceAsync } from "@/platform/panel/useOpenResource";
+import type { OpenTabOptions } from "@/platform/panel/useOpenTab";
 import { Session } from "@/session";
 
 /**
  * Returns a callback that opens a resource in a split to the right of the focused tab
- * of the selected panel. With no focused tab, it opens the resource as a plain open
- * does.
+ * of the selected panel. With no focused tab, or for a resource of another project, it
+ * opens the resource as a plain open does.
  */
 export const useOpenBeside = (): ((id: resource.ID) => void) => {
   const client = Synnax.use();
-  const openTab = useOpenTab();
+  const open = useOpenResourceAsync();
+  const handleError = Status.useErrorHandler();
   const getSelected = Session.Panel.useGetSelected();
   const getFocusedTab = Session.Panel.useGetFocusedTab();
   return (id) => {
@@ -32,9 +35,8 @@ export const useOpenBeside = (): ((id: resource.ID) => void) => {
       query.isLive(current) && tabKey != null
         ? panel.tabLeafPath(current.root, tabKey)
         : undefined;
-    openTab(
-      { variant: "resource", resource: id },
-      leaf == null ? undefined : { placement: { leaf, location: "right" } },
-    );
+    const options: OpenTabOptions | undefined =
+      leaf == null ? undefined : { placement: { leaf, location: "right" } };
+    handleError(async () => await open(id, options), "Failed to open resource");
   };
 };

@@ -81,7 +81,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := nidevice.Device{
 			Rack:         r,
-			Name:         "PXI-6255",
+			Name:         uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -94,7 +94,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := labjackdevice.Device{
 			Rack:       r,
-			Name:       "T7",
+			Name:       uuid.New().String(),
 			Serial:     serial,
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,

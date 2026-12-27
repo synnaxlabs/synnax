@@ -43,7 +43,7 @@ Env create_env() {
 Device found_device(const synnax::rack::Key rack, const std::uint32_t serial) {
     return {
         .rack = rack,
-        .name = "T7-" + std::to_string(serial % 10000),
+        .name = make_unique_name("T7"),
         .serial = serial,
         .connection = synnax::labjack::device::CONNECTION_USB,
         .model = synnax::labjack::device::MODEL_T_7,
@@ -95,16 +95,17 @@ TEST(Store, KeepsConfigurationOnRescan) {
     auto found = found_device(env.rack.key, serial);
     ASSERT_NIL(sync.sync({found}));
     const auto stored = ASSERT_NIL_P(retrieve_by_serial(env, serial));
+    const auto name = make_unique_name("Bench T7");
     ASSERT_NIL(env.client->labjack.devices.dispatch(
         stored.key,
-        {synnax::labjack::device::set({.path = {"name"}, .value = "Bench T7"}),
+        {synnax::labjack::device::set({.path = {"name"}, .value = name}),
          synnax::labjack::device::set({.path = {"identifier"}, .value = "bench"})}
     ));
     found.connection = synnax::labjack::device::CONNECTION_ETHERNET;
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(retrieve_by_serial(env, serial));
     ASSERT_EQ(got.connection, synnax::labjack::device::CONNECTION_ETHERNET);
-    ASSERT_EQ(got.name, "Bench T7");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.identifier, "bench");
 }
 

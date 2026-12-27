@@ -412,7 +412,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			}
 			finished(deletes)
 
-			reopened := mustOpenLogDBOnFS(ctx, crashImage(fs))
+			reopened := mustOpenDBOnFS(ctx, crashImage(fs))
 			want := func(batches int) []int64 {
 				var out []int64
 				for i := 1; i < endGateOlds; i += 2 {
@@ -514,7 +514,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			want []int64,
 		) {
 			GinkgoHelper()
-			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, crashImage(fs))} {
+			for _, from := range []*testDB{db, mustOpenDBOnFS(ctx, crashImage(fs))} {
 				for _, key := range []channel.Key{g.src, g.key} {
 					expectEndGate(ctx, from, uint32(key), want)
 				}
@@ -584,7 +584,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				)
 			})).To(Succeed())
 			next := endGateValues(endGateNext, endGateBatch)
-			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, crashImage(fs))} {
+			for _, from := range []*testDB{db, mustOpenDBOnFS(ctx, crashImage(fs))} {
 				expectEndGate(ctx, from, keys[0], slices.Concat(source, next))
 				expectEndGate(ctx, from, keys[1], slices.Concat(data, next))
 			}

@@ -58,17 +58,16 @@ type Check func(ctx context.Context, locate func(name string) []protocol.Range) 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
 	// NewRoot builds a fresh analyzer root scope. The LSP calls it once per document
-	// analysis (so per-document imports don't bleed across files) and again for
-	// completion fallback when the document has no analyzed scope yet. Callers compose
-	// STL, their custom globals, and any dynamic resolvers (cluster channels, etc.)
-	// into the returned root.
+	// analysis (so per-document imports don't bleed across files), once per completion,
+	// and for a hover on a document with no analyzed scope yet. Callers compose STL,
+	// their custom globals, and any dynamic resolvers (cluster channels, etc.) into the
+	// returned root.
 	//
 	// [REQUIRED]
 	NewRoot func() *symbol.Symbol
-	// NewDocumentRoot builds the root and the check of each analysis of the document at
-	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
-	// error diagnostic. Completion of an import path takes the modules of the root and
-	// offers none on an error. Other completion and hover never call it.
+	// NewDocumentRoot builds each root for the document at doc in place of NewRoot, and
+	// the check of its analysis. A nil Check checks nothing. An error becomes one error
+	// diagnostic of an analysis, gives a completion no items, and fails a hover.
 	//
 	// [OPTIONAL] - Defaults to NewRoot and no check.
 	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
