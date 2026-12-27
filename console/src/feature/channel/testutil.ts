@@ -168,15 +168,14 @@ const waitForShown = async (): Promise<void> =>
   });
 
 /**
- * Opens the delete dialog of channels from the channel tree menu, as client, and waits
- * until it shows. extra renders beside the menu, such as a feed of the statuses that
- * the dialog adds.
+ * Opens the channel tree menu of channels, as client, and returns its Delete item.
+ * extra renders beside the menu, such as a feed of the statuses that the dialog adds.
  */
-export const openDelete = async (
+export const findDeleteItem = async (
   client: Synnax,
   channels: channel.Channel[],
   extra?: ReactNode,
-): Promise<void> => {
+): Promise<HTMLElement> => {
   const menu = Channel.TREE_ITEMS.channel.ContextMenu;
   assertDefined(menu);
   await renderTreeContextMenu(menu, {
@@ -186,7 +185,17 @@ export const openDelete = async (
     ),
     extra,
   });
-  fireEvent.click(await screen.findByText("Delete"));
+  return await screen.findByText("Delete");
+};
+
+/**
+ * Opens the delete dialog of channels from the menu of findDeleteItem, and waits until
+ * it shows.
+ */
+export const openDelete = async (
+  ...args: Parameters<typeof findDeleteItem>
+): Promise<void> => {
+  fireEvent.click(await findDeleteItem(...args));
   await waitForShown();
 };
 

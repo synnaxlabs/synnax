@@ -23,6 +23,7 @@ import {
   createTestClientWithPolicy,
   createTestUser,
   failRequests,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import { HTTPStatusError, RequestTooLarge } from "@synnaxlabs/freighter";
 import { TimeStamp } from "@synnaxlabs/x";
@@ -41,6 +42,7 @@ import {
   createVirtualChannel,
   expectGone,
   findChoiceOf,
+  findDeleteItem,
   hostChannels,
   openDelete,
   pickChoice,
@@ -50,11 +52,9 @@ import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
 import { UncappedFeed } from "@/platform/notifications/testutil";
 import {
-  createResource,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
-  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -157,17 +157,6 @@ const createRevocable = async (...objects: resource.ID[]) => {
     revoke: async () => await client.access.policies.delete(retrieve.key),
     grant: async () => await grant("retrieve"),
   };
-};
-
-/** Opens the menu of the channel, and returns its Delete item. */
-const findDeleteItem = async (as: Synnax, ch: channel.Channel) => {
-  const menu = Channel.TREE_ITEMS.channel.ContextMenu;
-  assertDefined(menu);
-  await renderTreeContextMenu(menu, {
-    client: as,
-    resources: [createResource(channel.resourceID(ch.key), ch.name)],
-  });
-  return await screen.findByText("Delete");
 };
 
 describe("impact dialog", () => {
@@ -311,6 +300,28 @@ describe("impact dialog", () => {
       assertDefined(body);
       expect(getComputedStyle(body).overscrollBehaviorY).toBe("contain");
     });
+
+    it("shows the spinner when the plan is slow, then the records", async () => {
+      const ch = await createVirtualChannel(client);
+      await createReadTask(client, [ch.key]);
+      const item = await findDeleteItem(client, [ch]);
+      // Everything under fake timers runs at once, so the plan is still in flight when
+      // the spinner delay ends.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.click(item);
+        expect(isModalDrawn()).toBe(false);
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      screen.getByText(LISTING);
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      await screen.findByRole("region", { name: "Blocks the delete" });
+      expect(screen.queryByText(LISTING)).toBeNull();
+    });
   });
 
   describe("picks", () => {
@@ -341,7 +352,7 @@ describe("impact dialog", () => {
 
   describe("blockers", () => {
     it("deletes a task that blocks the delete once the user picks it", async () => {
-      const ch = await createVirtualChannel(client);
+      const ch = await newStoredChannel(client);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await screen.findByRole("region", { name: "Blocks the delete" });
@@ -351,7 +362,7 @@ describe("impact dialog", () => {
       await screen.findByText("1 record blocks the delete");
       screen.getByText('Select "Remove from task" or "Delete task", or cancel.');
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-      await pickChoice(task.name, "Delete task");
+      await pickChoice(task.name, DELETE_TASK);
       await waitFor(() => expect(screen.queryByText("Uses the channel")).toBeNull());
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(ch.key));
@@ -359,16 +370,16 @@ describe("impact dialog", () => {
     });
 
     it("offers no choice for a blocker that the delete cannot remove", async () => {
-      const index = await createVirtualChannel(client);
-      const camera = await createCamera(index);
-      await openDelete(client, [index]);
+      const ch = await createVirtualChannel(client);
+      const camera = await createCamera(ch);
+      await openDelete(client, [ch]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
       await within(blocks).findByText(camera.name);
       expect(within(blocks).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
       screen.getByText("Remove the channel from it, or cancel.");
-      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
     it("says what to do when only some blockers offer a choice", async () => {
@@ -742,7 +753,7 @@ describe("impact dialog", () => {
       expect(insideSurface(await screen.findByText(`Delete channel ${ch.name}`))).toBe(
         true,
       );
-      await pickChoice(task.name, "Delete task");
+      await pickChoice(task.name, DELETE_TASK);
       await clickDelete();
       const denied = await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(insideSurface(denied)).toBe(true);
@@ -811,28 +822,6 @@ describe("impact dialog", () => {
       await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
       await act(async () => {});
       expect(document.activeElement).not.toBe(del);
-    });
-
-    it("shows the spinner when the plan is slow, then the records", async () => {
-      const ch = await createVirtualChannel(client);
-      await createReadTask(client, [ch.key]);
-      const item = await findDeleteItem(client, ch);
-      // Everything under fake timers runs at once, so the plan is still in flight when
-      // the spinner delay ends.
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        fireEvent.click(item);
-        expect(isModalDrawn()).toBe(false);
-        act(() => {
-          vi.advanceTimersByTime(1000);
-        });
-      } finally {
-        vi.useRealTimers();
-      }
-      screen.getByText(LISTING);
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
-      await screen.findByRole("region", { name: "Blocks the delete" });
-      expect(screen.queryByText(LISTING)).toBeNull();
     });
   });
 
@@ -914,7 +903,7 @@ describe("impact dialog", () => {
       const { userClient, revoke, grant } = await createRevocable(
         channel.resourceID(ch.key),
       );
-      const item = await findDeleteItem(userClient, ch);
+      const item = await findDeleteItem(userClient, [ch]);
       // The plan needs retrieve on the channel, so losing it fails the plan.
       await revoke();
       fireEvent.click(item);
@@ -947,7 +936,7 @@ describe("impact dialog", () => {
       await waitForDelete();
       // The plan needs retrieve on the channel, so losing it fails the next plan.
       await revoke();
-      await pickChoice(task.name, "Delete task");
+      await pickChoice(task.name, DELETE_TASK);
       await screen.findByText(UPDATE_FAILED);
       expect(deleteEnabled()).toBe(false);
       await findChoiceOf(task.name);
@@ -956,7 +945,7 @@ describe("impact dialog", () => {
       await waitFor(() => expect(screen.queryByText(UPDATE_FAILED)).toBeNull());
       await waitFor(() => expect(deleteEnabled()).toBe(true));
       expect(await findChoiceOf(task.name)).toHaveAccessibleName(
-        `${task.name} Delete task`,
+        `${task.name} ${DELETE_TASK}`,
       );
     });
   });

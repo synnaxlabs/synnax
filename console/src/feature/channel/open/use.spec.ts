@@ -109,10 +109,8 @@ describe("Open.use", () => {
   });
 
   it("should add to the focused plot, and create a new one with newView", async () => {
-    const [data, other] = [
-      await newStoredChannel(client),
-      await newStoredChannel(client),
-    ];
+    const data = await newStoredChannel(client);
+    const other = await newStoredChannel(client);
     const { open, findView } = await renderOpen();
     open(data);
     const first = await findView("lineplot");

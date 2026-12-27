@@ -55,7 +55,8 @@ describe("Channel.ContextMenu", () => {
       <Channel.ContextMenu keys={[builtin.key]} onRename={() => {}} />,
       { client },
     );
-    expect(await screen.findByText("Copy link")).toBeTruthy();
+    // Delete shows once the grants answer, so the missing Rename is not a late grant.
+    expect(await screen.findByText("Delete")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
   });
 

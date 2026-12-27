@@ -85,6 +85,18 @@ describe("Channel select", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });
 
+    it("should say that the single select's channel is deleted", async () => {
+      const ch = await newVirtualChannel(client);
+      await client.channels.delete(ch.key);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect
+        .element(c.getByRole("button", { name: "Channel" }))
+        .toHaveTextContent("Deleted channel");
+    });
+
     it("should say that a channel is deleted once the Core deletes it", async () => {
       const ch = await newVirtualChannel(client);
       const c = await render(
