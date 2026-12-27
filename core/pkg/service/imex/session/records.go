@@ -45,6 +45,8 @@ type records struct {
 	folders map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
 	listed set.Set[resource.Type]
+	// gone are the records that no name may resolve to, since a delete follows.
+	gone set.Set[resource.ID]
 }
 
 func newRecords(
@@ -216,11 +218,21 @@ func (r *records) nameOf(l imex.Link, key string) (imex.Name, error) {
 
 // resolve returns the record that name names in the field of l. It returns a validation
 // error when name names no record or more than one.
-func (r *records) resolve(l imex.Link, name imex.Name) (resource.ID, error) {
+func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err error) {
 	if l.ID {
-		return r.findAnywhere(l.Type, name)
+		id, err = r.findAnywhere(l.Type, name)
+	} else {
+		id, err = r.find(l.Type, name.Text)
 	}
-	return r.find(l.Type, name.Text)
+	if err == nil && r.gone.Contains(id) {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation,
+			"the file of the %s at %q is gone",
+			l.Type,
+			name.Text,
+		)
+	}
+	return id, err
 }
 
 // outside are the types whose records are not in a tree. Another Core has no such
@@ -350,6 +362,15 @@ func (r *records) forget(t resource.Type) {
 	}
 	delete(r.types, t)
 	maps.DeleteFunc(r.byPlace, func(p place, _ []record) bool { return p.typ == t })
+	clear(r.folders)
+	clear(r.listed)
+}
+
+// forgetAll makes r list everything again.
+func (r *records) forgetAll() {
+	clear(r.types)
+	clear(r.byID)
+	clear(r.byPlace)
 	clear(r.folders)
 	clear(r.listed)
 }

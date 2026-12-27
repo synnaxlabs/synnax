@@ -1,0 +1,436 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type writerOptions struct {
+	// project is the project of the records, or nil for the global records.
+	project *project.Key
+	// rack is the rack of the task of each new Arc. When it is zero, no new Arc has a
+	// task.
+	rack resource.ID
+	// retrievable reports whether the subject can retrieve a stored record. A file can
+	// name only such records and those that the writer made. Nil means every record.
+	retrievable func(resource.ID) bool
+	// allows reports whether the subject can do action to the record with id.
+	allows func(action access.Action, id resource.ID) bool
+	// leave takes a link of the record of a file that names no record, by its type, its
+	// path in the file, and its text. The writer leaves the link out when leave returns
+	// true, and else refuses the file. Nil refuses each one.
+	leave func(rec fileRecord, t resource.Type, at []string, name string) bool
+}
+
+// writer writes records of files of one unit in one transaction, in folders that it
+// makes when they are not there yet.
+type writer struct {
+	cfg  CopierConfig
+	ctx  context.Context
+	tx   gorp.Tx
+	opts writerOptions
+	// owner is the project of the records, or the zero ID.
+	owner resource.ID
+	recs  *records
+	imp   *Import
+	// made holds the project and each new record and folder.
+	made set.Set[resource.ID]
+	// folders holds each folder of the unit by its scope and path, for each scope of
+	// listed.
+	folders map[string]resource.ID
+	listed  set.Set[resource.Type]
+}
+
+func newWriter(
+	ctx context.Context,
+	tx gorp.Tx,
+	cfg CopierConfig,
+	opts writerOptions,
+) *writer {
+	w := &writer{
+		cfg:     cfg,
+		ctx:     ctx,
+		tx:      tx,
+		opts:    opts,
+		made:    make(set.Set[resource.ID]),
+		folders: make(map[string]resource.ID),
+		listed:  make(set.Set[resource.Type]),
+	}
+	var key project.Key
+	if opts.project != nil {
+		key = *opts.project
+		w.owner = project.ResourceID(key)
+		w.made.Add(w.owner)
+	}
+	w.recs = newRecords(ctx, tx, cfg.Resource, w.readable, w.owner)
+	w.imp = NewImport(ctx, cfg.ImEx, cfg.Channel, tx, key, w.readable)
+	return w
+}
+
+// readable reports whether a file can name the record id.
+func (w *writer) readable(id resource.ID) bool {
+	return w.made.Contains(id) || w.opts.retrievable == nil || w.opts.retrievable(id)
+}
+
+// write writes rec in place of the stored record, or as a new record when stored is
+// nil. The record gets the name and the folder of rec. An update keeps what an export
+// leaves out.
+func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error) {
+	env, err := w.open(rec)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	if stored != nil {
+		if env, err = keepLeftOut(
+			w.ctx, w.cfg.ImEx, w.cfg.Channel, w.tx, w.recs, *stored, env,
+		); err != nil {
+			return resource.ID{}, err
+		}
+	}
+	opts := imex.ImportOptions{
+		Parent:      w.owner,
+		Tree:        true,
+		Rack:        w.opts.rack,
+		Record:      stored,
+		Retrievable: w.readable,
+		Allows:      w.opts.allows,
+	}
+	if err = w.place(rec, &opts); err != nil {
+		return resource.ID{}, err
+	}
+	write, err := w.imp.Decode(env, rec.file)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	id, err := write(w.ctx, w.tx, opts)
+	if err == nil && stored == nil {
+		w.made.Add(id)
+	}
+	return id, err
+}
+
+// checkChannels returns a validation error that lists each channel path of recs that
+// matches no channel.
+func (w *writer) checkChannels(recs []fileRecord) error {
+	for _, rec := range recs {
+		format, err := w.cfg.ImEx.Format(rec.env)
+		if err != nil {
+			return rec.at(err)
+		}
+		links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
+			return l.Type != resource.TypeChannel
+		})
+		if _, err = rec.env.MapLinks(links, func(
+			_ imex.Link,
+			_ []string,
+			name imex.Name,
+		) (imex.Name, bool, error) {
+			text, err := json.Marshal(name.Text)
+			if err != nil {
+				return name, true, err
+			}
+			var key channel.Key
+			return name, true, json.Unmarshal(text, &key, w.imp.options)
+		}); err != nil {
+			return rec.at(err)
+		}
+	}
+	return w.imp.Err()
+}
+
+// open returns the envelope of rec with the key of a record in each of its links.
+func (w *writer) open(rec fileRecord) (imex.Envelope, error) {
+	format, err := w.cfg.ImEx.Format(rec.env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	env, err := openFile(rec.env, format, rec.beside)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if env, err = resolveLinks(env, recordLinks(format), w.recs, func(
+		l imex.Link,
+		at []string,
+		name imex.Name,
+	) bool {
+		return w.opts.leave != nil && w.opts.leave(rec, l.Type, at, name.Text)
+	}); err != nil {
+		return imex.Envelope{}, err
+	}
+	if rec.typ != resource.TypeArc || !w.opts.rack.IsZero() {
+		return env, nil
+	}
+	return w.withoutTask(rec, env)
+}
+
+// withoutTask returns env, the file of the Arc of rec, without the settings of its
+// task, which needs a rack.
+func (w *writer) withoutTask(
+	rec fileRecord,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	var body struct {
+		Task jsontext.Value `json:"task"`
+	}
+	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
+		return imex.Envelope{}, err
+	}
+	if body.Task == nil || w.opts.leave == nil ||
+		!w.opts.leave(rec, resource.TypeRack, []string{"task"}, "") {
+		return env, nil
+	}
+	return env.WithoutFields("task")
+}
+
+// place sets the folder of rec in opts. It makes each folder that is not there yet.
+func (w *writer) place(rec fileRecord, opts *imex.ImportOptions) error {
+	if len(rec.folders) == 0 {
+		return nil
+	}
+	if rec.typ == resource.TypeArc {
+		in, err := w.directory(rec.folders)
+		opts.Directory = in
+		return err
+	}
+	if !group.InProject(rec.typ) && !group.Tiered(rec.typ) {
+		return errors.Wrapf(
+			validate.ErrValidation, "a %s cannot be in a folder", rec.typ,
+		)
+	}
+	in, err := w.group(folderScope(rec.typ), rec.folders)
+	if err != nil {
+		return err
+	}
+	key, err := group.KeyFromResourceID(in)
+	opts.Group = &key
+	return err
+}
+
+// group returns the group of scope at the path names, or the owner when names is empty.
+func (w *writer) group(scope resource.Type, names []string) (resource.ID, error) {
+	if len(names) == 0 {
+		return w.owner, nil
+	}
+	return w.folder(scope, names, func(name string) (resource.ID, error) {
+		parent, err := w.group(scope, names[:len(names)-1])
+		if err != nil {
+			return resource.ID{}, err
+		}
+		g := group.Group{Name: name, Scope: scope}
+		if !parent.IsZero() {
+			g.Parent = &parent
+		}
+		err = w.cfg.Group.NewWriter(w.tx).Create(w.ctx, &g)
+		return g.ResourceID(), err
+	})
+}
+
+// directory returns the Arc directory at the path names, or the root directory when
+// names is empty.
+func (w *writer) directory(names []string) (resource.ID, error) {
+	if len(names) == 0 {
+		var root directory.Directory
+		err := w.cfg.Arc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(false)).
+			Entry(&root).
+			Exec(w.ctx, w.tx)
+		return root.ResourceID(), err
+	}
+	return w.folder(resource.TypeArc, names, func(name string) (resource.ID, error) {
+		in, err := w.directory(names[:len(names)-1])
+		if err != nil {
+			return resource.ID{}, err
+		}
+		parent, err := directory.KeyFromResourceID(in)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		d := directory.Directory{Name: name, Project: w.opts.project}
+		err = w.cfg.Arc.NewWriter(w.tx).CreateDirectory(w.ctx, &d, parent)
+		return d.ResourceID(), err
+	})
+}
+
+func folderKey(scope resource.Type, names []string) string {
+	return string(scope) + "/" + quoted(names)
+}
+
+// folder returns the folder of scope at the path names, which create makes with its
+// name when it is not there yet.
+func (w *writer) folder(
+	scope resource.Type,
+	names []string,
+	create func(name string) (resource.ID, error),
+) (resource.ID, error) {
+	if err := w.list(scope); err != nil {
+		return resource.ID{}, err
+	}
+	at := folderKey(scope, names)
+	if id, ok := w.folders[at]; ok {
+		return id, nil
+	}
+	id, err := create(names[len(names)-1])
+	if err != nil {
+		return resource.ID{}, err
+	}
+	w.folders[at] = id
+	w.made.Add(id)
+	return id, nil
+}
+
+// list adds each stored folder of scope in the unit to folders.
+func (w *writer) list(scope resource.Type) error {
+	if w.listed.Contains(scope) {
+		return nil
+	}
+	w.listed.Add(scope)
+	ids, err := w.foldersIn(scope)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		placed, err := w.recs.folder(id)
+		if err != nil {
+			return err
+		}
+		at, err := w.recs.locate(placed)
+		if err != nil {
+			return err
+		}
+		if at.project != w.owner {
+			continue
+		}
+		names := make([]string, 0, len(at.folders)+1)
+		for _, f := range at.folders {
+			names = append(names, f.Name)
+		}
+		w.folders[folderKey(scope, append(names, at.Name))] = id
+	}
+	return nil
+}
+
+// foldersIn returns each stored folder of scope, but not the root directory of Arcs.
+func (w *writer) foldersIn(scope resource.Type) ([]resource.ID, error) {
+	if scope == resource.TypeArc {
+		var all []directory.Directory
+		err := w.cfg.Arc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(true)).
+			Entries(&all).
+			Exec(w.ctx, w.tx)
+		return idsOf(all, directory.Directory.ResourceID), err
+	}
+	var all []group.Group
+	err := w.cfg.Group.NewRetrieve().
+		Where(group.MatchScopes(scope)).
+		Entries(&all).
+		Exec(w.ctx, w.tx)
+	return idsOf(all, group.Group.ResourceID), err
+}
+
+func idsOf[T any](all []T, id func(T) resource.ID) []resource.ID {
+	out := make([]resource.ID, len(all))
+	for i, v := range all {
+		out[i] = id(v)
+	}
+	return out
+}
+
+// moveFolder gives the stored folder of m its new name and its new place, and returns
+// the folder. It returns query.ErrNotFound when the unit has no such folder, and a
+// validation error when the new place is not free.
+func (w *writer) moveFolder(m folderMove) (resource.ID, error) {
+	if err := w.list(m.scope); err != nil {
+		return resource.ID{}, err
+	}
+	id, ok := w.folders[folderKey(m.scope, m.from)]
+	if !ok {
+		return resource.ID{}, errors.Wrapf(query.ErrNotFound, "folder %s", m.from)
+	}
+	name := m.to[len(m.to)-1]
+	move := w.moveGroup
+	if m.scope == resource.TypeArc {
+		move = w.moveDirectory
+	}
+	if err := move(id, m, name); err != nil {
+		return resource.ID{}, err
+	}
+	// Each folder and record below it has a new path too.
+	clear(w.folders)
+	clear(w.listed)
+	w.recs.forgetAll()
+	return id, nil
+}
+
+func (w *writer) moveGroup(id resource.ID, m folderMove, name string) error {
+	key, err := group.KeyFromResourceID(id)
+	if err != nil {
+		return err
+	}
+	acts := []group.Action{group.NewSetAction(group.SetPayload{
+		Path: []string{"name"}, Value: name,
+	})}
+	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
+		parent, err := w.group(m.scope, above)
+		if err != nil {
+			return err
+		}
+		var in *resource.ID
+		if !parent.IsZero() {
+			in = &parent
+		}
+		acts = append(
+			acts,
+			group.NewSetParentAction(group.SetParentPayload{Parent: in}),
+		)
+	}
+	return w.cfg.Group.NewWriter(w.tx).Apply(w.ctx, key, acts...)
+}
+
+func (w *writer) moveDirectory(id resource.ID, m folderMove, name string) error {
+	key, err := directory.KeyFromResourceID(id)
+	if err != nil {
+		return err
+	}
+	set := func(field string, value any) directory.Action {
+		return directory.NewSetAction(directory.SetPayload{
+			Path: []string{field}, Value: value,
+		})
+	}
+	acts := []directory.Action{set("name", name)}
+	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
+		in, err := w.directory(above)
+		if err != nil {
+			return err
+		}
+		parent, err := directory.KeyFromResourceID(in)
+		if err != nil {
+			return err
+		}
+		acts = append(acts, set("parent", parent))
+	}
+	return w.cfg.Arc.NewWriter(w.tx).ApplyDirectory(w.ctx, key, acts...)
+}

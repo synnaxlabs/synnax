@@ -120,7 +120,7 @@ var _ = Describe("Stopper", func() {
 		})
 	})
 
-	Describe("Stop", func() {
+	Describe("Stop and Running", func() {
 		var (
 			node testutil.Node
 			svc  *service.Layer
@@ -250,6 +250,35 @@ var _ = Describe("Stopper", func() {
 			defer time.AfterFunc(50*time.Millisecond, cancel).Stop()
 			Expect(withClock(xtime.Real).Stop(reqCtx, []task.Key{t.Key})).
 				To(MatchError(context.Canceled))
+		})
+		It("Should return the tasks that report running", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			other := createTask(ctx, true)
+			s := withClock(&timetestutil.Clock{})
+			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, off.Key})).
+				To(Equal([]task.Key{on.Key}))
+			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, other.Key})).
+				To(ConsistOf(on.Key, other.Key))
+			Expect(s.Running(ctx, node.DB, nil)).To(BeEmpty())
+		})
+		It("Should read the statuses as the snapshot holds them", func(
+			ctx SpecContext,
+		) {
+			t := createTask(ctx, true)
+			s := withClock(&timetestutil.Clock{})
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.Status.NewWriter(tx).Set(ctx, &task.Status{
+					Owner:   new(t.ResourceID()),
+					Variant: status.VariantSuccess,
+					Message: "Task status",
+					Time:    telem.Now(),
+					Details: task.StatusDetails{Running: false},
+				})).To(Succeed())
+				Expect(s.Running(ctx, tx, []task.Key{t.Key})).To(BeEmpty())
+				Expect(s.Running(ctx, node.DB, []task.Key{t.Key})).
+					To(Equal([]task.Key{t.Key}))
+				return nil
+			})).To(Succeed())
 		})
 	})
 })

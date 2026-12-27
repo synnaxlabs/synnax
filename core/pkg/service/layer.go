@@ -28,6 +28,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -70,6 +71,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -463,6 +465,8 @@ type Layer struct {
 	ImEx *imex.Service
 	// Impact plans each delete of records and applies it with the caller's picks.
 	Impact *impact.Service
+	// Applier plans and applies the files of a project, or of the global records.
+	Applier *session.Applier
 	// Node serves the host node of the Core as a resource.
 	Node *node.Service
 	// Resource searches and names records of every type.
@@ -1791,6 +1795,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Applier, err = session.NewApplier(session.ApplierConfig{
+		CopierConfig: session.CopierConfig{
+			ImEx:     l.ImEx,
+			Channel:  l.Channel,
+			Resource: l.Resource,
+			Project:  l.Project,
+			Group:    l.Group,
+			Arc:      l.Arc,
+		},
+		Impact:  l.Impact,
+		Commit:  l.Commit,
+		Rack:    l.Rack,
+		Stopper: l.TaskStopper,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	// Composition migrations move data across service boundaries, so they can only run
 	// once every service table above is open: a table's own chain runs at open, before
 	// later services have staged the legacy data these migrations consume. Table chains
@@ -2046,12 +2066,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		RecordOf: l.TaskHolders.RecordOf,
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
-		Deleters: map[resource.Type]impact.Deleter{
+		Deleters: lo.Assign(map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
 			resource.TypeArc:     arcDeleter(l.Arc),
 			resource.TypeProject: projectDeleter(l.Project, l.Tree),
-		},
+		}, plainDeleters(l, cfg.Distribution.DB)),
 	}); err != nil {
 		return nil, err
 	}
@@ -2531,6 +2551,101 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 				return err
 			}
 			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+	}
+}
+
+// plainDeleters returns the impact.Deleter of each type whose delete does only what the
+// links of the store say.
+func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
+	return lo.MapValues(map[resource.Type]deleteRecords{
+		resource.TypeCertificate:     deleteThrough(l.Certificate.NewWriter),
+		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
+		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
+		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),
+		resource.TypeLabel:           deleteThrough(l.Label.NewWriter),
+		resource.TypeLineplot:        deleteThrough(l.LinePlot.NewWriter),
+		resource.TypeLog:             deleteThrough(l.Log.NewWriter),
+		resource.TypePanel:           deleteThrough(l.Panel.NewWriter),
+		resource.TypeSchematic:       deleteThrough(l.Schematic.NewWriter),
+		resource.TypeSchematicSymbol: deleteThrough(l.Schematic.Symbol.NewWriter),
+		resource.TypeSecret:          deleteThrough(l.Secret.NewWriter),
+		resource.TypeTable:           deleteThrough(l.Table.NewWriter),
+		resource.TypeVideo:           deleteThrough(l.Video.NewWriter),
+		resource.TypePolicy: deleteThrough(func(tx gorp.Tx) policy.Writer {
+			return l.RBAC.Policy.NewWriter(tx, false)
+		}),
+		resource.TypeRole: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			keys ...uuid.UUID,
+		) error {
+			w := l.RBAC.Role.NewWriter(tx, false)
+			for _, k := range keys {
+				if err := w.Delete(ctx, k); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}, func(del deleteRecords, t resource.Type) impact.Deleter {
+		return plainDeleter(db, t, del)
+	})
+}
+
+// deleteRecords deletes the records of one type with keys in tx.
+type deleteRecords func(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
+
+// deleteThrough returns the deleteRecords that calls the Delete of a writer.
+func deleteThrough[W interface {
+	Delete(ctx context.Context, keys ...uuid.UUID) error
+}](newWriter func(gorp.Tx) W) deleteRecords {
+	return func(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error {
+		return newWriter(tx).Delete(ctx, keys...)
+	}
+}
+
+// plainDeleter returns an impact.Deleter of the records of type t, which del deletes. A
+// key that is not a UUID fails the plan as invalid.
+func plainDeleter(db *gorp.DB, t resource.Type, del deleteRecords) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]uuid.UUID, error) {
+		keys := make([]uuid.UUID, len(ids))
+		for i, id := range ids {
+			var err error
+			if keys[i], err = resource.ParseUUIDKey(id); err != nil {
+				return nil, err
+			}
+		}
+		return keys, nil
+	}
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := keysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := db.PlanDelete(
+				ctx, snap, string(t), lo.Map(keys, func(k uuid.UUID, _ int) string {
+					return gorp.FormatKey(k)
+				}),
+			)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return err
+			}
+			return del(ctx, tx, keys...)
 		},
 	}
 }

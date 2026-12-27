@@ -1,0 +1,460 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// unitRecord is a record of one of the trees that a plan compares: the files that the
+// unit applied last, the files to apply, or the records of the Core.
+type unitRecord struct {
+	fileRecord
+	// id is the stored record, for a record of the Core.
+	id resource.ID
+	// path is the path of the record from the folder of its unit. That of a record in
+	// a list is the path of the file, "#", and the name of the record.
+	path string
+	// content is the canonical form of the record without its name and folder.
+	content string
+}
+
+// newUnitRecord returns rec, a record of unit.
+func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
+	r := &unitRecord{fileRecord: rec}
+	r.path = strings.TrimPrefix(strings.TrimPrefix(rec.file, unit.folder), "/")
+	if rec.entry != nil {
+		r.path += "#" + rec.env.Name
+	}
+	var fields map[string]jsontext.Value
+	if err := json.Unmarshal([]byte(rec.text), &fields); err != nil {
+		return nil, rec.at(err)
+	}
+	delete(fields, "name")
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, rec.at(err)
+	}
+	content := jsontext.Value(encoded)
+	if err = content.Canonicalize(jsontext.CanonicalizeRawInts(false)); err != nil {
+		return nil, rec.at(err)
+	}
+	r.content = string(content)
+	if rec.beside != nil {
+		// Git can check a file out with the line breaks of Windows.
+		r.content += "\n" + strings.ReplaceAll(*rec.beside, "\r\n", "\n")
+	}
+	return r, nil
+}
+
+// same reports whether r and other hold the same record at the same place. An item of
+// a list with no key is the same as one with a key that the Core made. Either record
+// can be nil.
+func (r *unitRecord) same(other *unitRecord) bool {
+	return r != nil && other != nil && r.env.Name == other.env.Name &&
+		slices.Equal(r.folders, other.folders) && sameContent(r.content, other.content)
+}
+
+func sameContent(a, b string) bool {
+	aFields, aBeside, _ := strings.Cut(a, "\n")
+	bFields, bBeside, _ := strings.Cut(b, "\n")
+	return aBeside == bBeside &&
+		sameValue(jsontext.Value(aFields), jsontext.Value(bFields))
+}
+
+// sameValue reports whether the canonical JSON values a and b are equal, except that
+// an item of a list can lack the key that the other one has.
+func sameValue(a, b jsontext.Value) bool {
+	if string(a) == string(b) {
+		return true
+	}
+	if a.Kind() == '{' && b.Kind() == '{' {
+		var x, y map[string]jsontext.Value
+		return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil &&
+			maps.EqualFunc(x, y, sameValue)
+	}
+	if a.Kind() != '[' || b.Kind() != '[' {
+		return false
+	}
+	var x, y []jsontext.Value
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil &&
+		slices.EqualFunc(x, y, sameItem)
+}
+
+// sameItem reports whether the items a and b of two lists are equal, as sameValue does.
+func sameItem(a, b jsontext.Value) bool {
+	if a.Kind() != '{' || b.Kind() != '{' {
+		return sameValue(a, b)
+	}
+	var x, y map[string]jsontext.Value
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	if (x["key"] == nil) != (y["key"] == nil) {
+		delete(x, "key")
+		delete(y, "key")
+	}
+	return maps.EqualFunc(x, y, sameValue)
+}
+
+// filePath returns the path of the file of r from the folder of its unit.
+func (r *unitRecord) filePath() string {
+	p, _, _ := strings.Cut(r.path, "#")
+	return p
+}
+
+// folderScope returns the type that tells apart the folders of records of type t. The
+// views of a project share their folders.
+func folderScope(t resource.Type) resource.Type {
+	if group.InProject(t) {
+		return resource.TypeProject
+	}
+	return t
+}
+
+// quoted returns text that is equal only for equal names.
+func quoted(names []string) string {
+	return strings.Join(lo.Map(names, func(n string, _ int) string {
+		return strconv.Quote(n)
+	}), "/")
+}
+
+// unitFolder is a folder of one of the trees that a plan compares.
+type unitFolder struct {
+	scope resource.Type
+	names []string
+	// dirs are the paths of the folder on disk, one for each type of record in it.
+	dirs set.Set[string]
+	// holds is the place of each record below the folder.
+	holds set.Set[string]
+}
+
+// foldersOf returns each folder that holds a record of recs, by its scope and names.
+func foldersOf(recs []*unitRecord) map[string]*unitFolder {
+	folders := make(map[string]*unitFolder)
+	for _, r := range recs {
+		dir := path.Dir(r.filePath())
+		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
+			scope := folderScope(r.typ)
+			key := folderKey(scope, r.folders[:n])
+			f, ok := folders[key]
+			if !ok {
+				f = &unitFolder{
+					scope: scope,
+					names: r.folders[:n],
+					dirs:  make(set.Set[string]),
+					holds: make(set.Set[string]),
+				}
+				folders[key] = f
+			}
+			f.dirs.Add(dir)
+			below := r.fileRecord
+			below.folders = r.folders[n:]
+			f.holds.Add(below.place())
+		}
+	}
+	return folders
+}
+
+// folderMove is a folder that got another name or another place.
+type folderMove struct {
+	scope    resource.Type
+	from, to []string
+	// dirs maps each path of the folder on disk now to the one that it had.
+	dirs map[string]string
+}
+
+func newFolderMove(from, to *unitFolder) folderMove {
+	m := folderMove{
+		scope: from.scope,
+		from:  from.names,
+		to:    to.names,
+		dirs:  make(map[string]string, len(to.dirs)),
+	}
+	was := slices.Sorted(maps.Keys(from.dirs))
+	for dir := range to.dirs {
+		top, _, _ := strings.Cut(dir, "/")
+		m.dirs[dir] = was[max(0, slices.IndexFunc(was, func(d string) bool {
+			return strings.HasPrefix(d, top+"/")
+		}))]
+	}
+	return m
+}
+
+// follow puts each of recs that is below the folder of m in its new place.
+func (m folderMove) follow(recs []*unitRecord) {
+	for _, r := range recs {
+		if folderScope(r.typ) == m.scope && len(r.folders) >= len(m.from) &&
+			slices.Equal(r.folders[:len(m.from)], m.from) {
+			r.folders = slices.Concat(m.to, r.folders[len(m.from):])
+		}
+	}
+}
+
+// moveFolders returns the folders of core that target holds under another name, from
+// the top down, and puts the records of base and core below each one in its new place.
+// A folder moved when one folder of base is gone and one new folder has the same path
+// on disk, or holds the same records. A folder did not move when core holds both.
+func moveFolders(base, target, core []*unitRecord) []folderMove {
+	var moves []folderMove
+	is := foldersOf(target)
+	for depth := 1; ; depth++ {
+		was := foldersOf(base)
+		if !lo.SomeBy(lo.Values(was), func(f *unitFolder) bool {
+			return len(f.names) >= depth
+		}) {
+			return moves
+		}
+		gone, fresh := without(was, is), without(is, was)
+		for _, f := range gone {
+			if len(f.names) != depth {
+				continue
+			}
+			to := onlyFit(f, gone, fresh)
+			if to == nil {
+				continue
+			}
+			stored := foldersOf(core)
+			_, old := stored[folderKey(f.scope, f.names)]
+			_, moved := stored[folderKey(f.scope, to.names)]
+			if old && moved {
+				continue
+			}
+			m := newFolderMove(f, to)
+			m.follow(base)
+			if old {
+				m.follow(core)
+				moves = append(moves, m)
+			}
+		}
+	}
+}
+
+// without returns the folders of a that b does not have, sorted.
+func without(a, b map[string]*unitFolder) []*unitFolder {
+	var out []*unitFolder
+	for _, key := range slices.Sorted(maps.Keys(a)) {
+		if _, ok := b[key]; !ok {
+			out = append(out, a[key])
+		}
+	}
+	return out
+}
+
+// onlyFit returns the one folder of fresh that f, a folder of gone, became, or nil when
+// none or more than one fits. No other folder of gone may fit it.
+func onlyFit(f *unitFolder, gone, fresh []*unitFolder) *unitFolder {
+	for _, fits := range []func(a, b *unitFolder) bool{
+		func(a, b *unitFolder) bool {
+			return lo.Some(a.dirs.Slice(), b.dirs.Slice())
+		},
+		func(a, b *unitFolder) bool { return a.holds.Equal(b.holds) },
+	} {
+		to := lo.Filter(fresh, func(b *unitFolder, _ int) bool {
+			return b.scope == f.scope && fits(f, b)
+		})
+		if len(to) == 0 {
+			continue
+		}
+		if len(to) == 1 && lo.CountBy(gone, func(a *unitFolder) bool {
+			return a.scope == f.scope && fits(a, to[0])
+		}) == 1 {
+			return to[0]
+		}
+		return nil
+	}
+	return nil
+}
+
+// change is one record of the three trees of a unit.
+type change struct {
+	// base is the record in the files that the unit applied last, target the one in the
+	// files to apply, and core the one in the Core. Nil means that the tree has none.
+	base, target, core *unitRecord
+	// fits are the records that target is most likely a rename of: a record of base
+	// with no file now, or a record of the Core with no file.
+	fits []*unitRecord
+}
+
+// matcher pairs the records of three trees of one unit.
+type matcher struct {
+	changes []*change
+	// lone holds each record of base whose file is gone, by its place.
+	lone map[string]*unitRecord
+	// unfiled holds each record of the Core that no file holds, by its place.
+	unfiled map[string]*unitRecord
+}
+
+func byPlace(recs []*unitRecord) map[string]*unitRecord {
+	return lo.SliceToMap(recs, func(r *unitRecord) (string, *unitRecord) {
+		return r.place(), r
+	})
+}
+
+// newMatcher pairs the records of base, target, and core, whose folders have the same
+// names. Two records at one place are a pair, and so are a record of base with no file
+// and the one new record that it became.
+func newMatcher(base, target, core []*unitRecord) *matcher {
+	m := &matcher{lone: byPlace(base), unfiled: byPlace(core)}
+	for _, t := range target {
+		at := t.place()
+		m.changes = append(
+			m.changes, &change{target: t, base: m.lone[at], core: m.unfiled[at]},
+		)
+		delete(m.lone, at)
+		delete(m.unfiled, at)
+	}
+	m.pairRenames()
+	return m
+}
+
+// isRename reports whether to can be from under a new name: the same file, or the same
+// contents in one file with a list.
+func isRename(from, to *unitRecord) bool {
+	return from.typ == to.typ && from.filePath() == to.filePath() &&
+		(from.entry == nil || from.content == to.content)
+}
+
+// pairRenames pairs each record whose file is gone with the one new record that it
+// became. The Core can have no record at the new place.
+func (m *matcher) pairRenames() {
+	fresh := make(map[string][]*change)
+	for _, c := range m.changes {
+		if c.base == nil && c.core == nil {
+			fresh[c.target.filePath()] = append(fresh[c.target.filePath()], c)
+		}
+	}
+	gone := lo.GroupBy(lo.Values(m.lone), (*unitRecord).filePath)
+	for at, from := range gone {
+		for _, b := range from {
+			to := lo.Filter(fresh[at], func(c *change, _ int) bool {
+				return isRename(b, c.target)
+			})
+			if len(to) != 1 || lo.CountBy(from, func(other *unitRecord) bool {
+				return isRename(other, to[0].target)
+			}) != 1 {
+				continue
+			}
+			m.pairBase(to[0], b)
+		}
+	}
+}
+
+// pairBase makes b, a record whose file is gone, the base of c. The record of the Core
+// at the place of b becomes the record of c.
+func (m *matcher) pairBase(c *change, b *unitRecord) {
+	at := b.place()
+	delete(m.lone, at)
+	c.base = b
+	if stored, ok := m.unfiled[at]; ok {
+		c.core = stored
+		delete(m.unfiled, at)
+	}
+}
+
+// pick pairs the file at path with to. It returns a validation error when no file is
+// at path, the file has a record, or to names no record that a file can take.
+func (m *matcher) pick(path string, to impact.UnitPair) error {
+	c, ok := lo.Find(m.changes, func(c *change) bool { return c.target.path == path })
+	if !ok {
+		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	}
+	if c.core != nil {
+		return errors.Wrapf(
+			validate.ErrValidation, "%s has a record, so it is no rename", path,
+		)
+	}
+	if to.Path != nil {
+		for _, b := range m.lone {
+			if b.typ == c.target.typ && b.path == *to.Path {
+				m.pairBase(c, b)
+				return nil
+			}
+		}
+	}
+	if to.Record != nil {
+		for at, r := range m.unfiled {
+			if r.id != *to.Record || r.typ != c.target.typ {
+				continue
+			}
+			if b := m.lone[at]; b != nil {
+				m.pairBase(c, b)
+				return nil
+			}
+			c.core = r
+			delete(m.unfiled, at)
+			return nil
+		}
+	}
+	return errors.Wrapf(
+		validate.ErrValidation, "%s cannot be a rename of a record with a file", path,
+	)
+}
+
+// findFits sets the fits of each change with no record of the Core: the records with
+// its name in another folder, or with the contents that it has or had.
+func (m *matcher) findFits() {
+	type trait struct {
+		typ  resource.Type
+		text string
+	}
+	named, holding := make(map[trait][]*unitRecord), make(map[trait][]*unitRecord)
+	add := func(recs map[string]*unitRecord) {
+		for _, at := range slices.Sorted(maps.Keys(recs)) {
+			r := recs[at]
+			name, content := trait{r.typ, r.env.Name}, trait{r.typ, r.content}
+			named[name] = append(named[name], r)
+			holding[content] = append(holding[content], r)
+		}
+	}
+	add(m.lone)
+	add(lo.OmitBy(m.unfiled, func(at string, _ *unitRecord) bool {
+		return m.lone[at] != nil
+	}))
+	for _, c := range m.changes {
+		if c.core != nil {
+			continue
+		}
+		t := c.target
+		c.fits = slices.Concat(
+			named[trait{t.typ, t.env.Name}], holding[trait{t.typ, t.content}],
+		)
+		if c.base != nil {
+			c.fits = append(c.fits, holding[trait{t.typ, c.base.content}]...)
+		}
+		c.fits = lo.Uniq(c.fits)
+	}
+}
+
+// deleted returns a change for each record of base whose file is gone and that the Core
+// has, by place.
+func (m *matcher) deleted() []*change {
+	var out []*change
+	for _, at := range slices.Sorted(maps.Keys(m.lone)) {
+		if stored := m.unfiled[at]; stored != nil {
+			out = append(out, &change{base: m.lone[at], core: stored})
+		}
+	}
+	return out
+}

@@ -109,9 +109,9 @@ func (s *Service) settingsOf(
 }
 
 // writeTree writes a, the Arc of a file of a tree with fields. It makes a new Arc in
-// the project and the directory of opts, or changes the Arc opts.Record. The text of
-// the Arc becomes the text of the file with no change, so the next export gives the
-// same file.
+// the project and the directory of opts, or changes the Arc opts.Record and moves it
+// to that directory. The text of the Arc becomes the text of the file with no change,
+// so the next export gives the same file.
 func (s *Service) writeTree(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -130,20 +130,21 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)
+	in := w.root
+	if !opts.Directory.IsZero() {
+		if in, err = directory.KeyFromResourceID(opts.Directory); err != nil {
+			return resource.ID{}, validate.PathedError(err, "directory")
+		}
+	}
 	if opts.Record != nil {
 		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
 			return resource.ID{}, err
 		}
+		b.Directory = &in
 		if err = w.replace(ctx, b); err != nil {
 			return resource.ID{}, err
 		}
 	} else {
-		in := w.root
-		if !opts.Directory.IsZero() {
-			if in, err = directory.KeyFromResourceID(opts.Directory); err != nil {
-				return resource.ID{}, validate.PathedError(err, "directory")
-			}
-		}
 		a.SetBase(b)
 		if err = w.create(ctx, &a, in); err != nil {
 			return resource.ID{}, err
@@ -190,9 +191,10 @@ func (w Writer) setTask(
 	return err
 }
 
-// replace gives the stored Arc with the key of next the name and the source of next, by
-// edits that each open editor applies. It returns a validation error when the source of
-// next has another mode, and query.ErrNotFound when no Arc has the key.
+// replace gives the stored Arc with the key of next the name, the directory, and the
+// source of next, by edits that each open editor applies. It returns a validation error
+// when the source of next has another mode, and query.ErrNotFound when no Arc has the
+// key.
 func (w Writer) replace(ctx context.Context, next Base) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -209,6 +211,11 @@ func (w Writer) replace(ctx context.Context, next Base) error {
 		acts = append(acts, NewSetAction(SetPayload{
 			Path: []string{"name"}, Value: next.Name,
 		}))
+	}
+	if lo.FromPtr(prev.Directory) != lo.FromPtr(next.Directory) {
+		acts = append(acts, NewSetDirectoryAction(
+			SetDirectoryPayload{Directory: lo.FromPtr(next.Directory)},
+		))
 	}
 	switch to := next.Source.Variant.(type) {
 	case TextSource:

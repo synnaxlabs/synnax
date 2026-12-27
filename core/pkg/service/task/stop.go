@@ -135,7 +135,7 @@ func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
 }
 
 func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
-	running, err := s.retrieveRunning(ctx, keys)
+	running, err := s.runningNow(ctx, keys)
 	if err != nil || len(running) == 0 {
 		return err
 	}
@@ -150,28 +150,40 @@ func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		if running, err = s.retrieveRunning(ctx, running); err != nil {
+		if running, err = s.runningNow(ctx, running); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Stopper) retrieveRunning(
+func (s *Stopper) runningNow(ctx context.Context, keys []Key) (out []Key, err error) {
+	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		out, err = s.Running(ctx, snap, keys)
+		return err
+	})
+	return out, err
+}
+
+// Running returns each of the tasks with keys that reports running, as snap holds the
+// statuses.
+func (s *Stopper) Running(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	keys []Key,
 ) ([]Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
 	// Status details are caller-provided, so a stop target must come from owners.
 	byOwner := lo.SliceToMap(keys, func(k Key) (resource.ID, Key) {
 		return ResourceID(k), k
 	})
 	var statuses []Status
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.cfg.Status.NewRetrieve[StatusDetails]().
-			Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
-			Entries(&statuses).
-			Exec(ctx, snap)
-	}); errors.Skip(err, query.ErrNotFound) != nil {
+	if err := s.cfg.Status.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
+		Entries(&statuses).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
 	running := make([]Key, 0, len(statuses))

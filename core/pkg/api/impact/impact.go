@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -63,6 +64,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Applier plans and applies the files of a unit.
+	//
+	// [REQUIRED]
+	Applier *session.Applier
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -75,6 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resource = override.Nil(c.Resource, other.Resource)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Applier = override.Nil(c.Applier, other.Applier)
 	return c
 }
 
@@ -87,6 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("resource", c.Resource)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("applier", c.Applier)
 	return v.Error()
 }
 

@@ -193,6 +193,35 @@ var _ = Describe("Files of a tree", func() {
 			Expect(retrieve(ctx, id).Name).To(Equal("purge"))
 		})
 
+		It("Should move the Arc to the directory of its folder", func(
+			ctx SpecContext,
+		) {
+			root := rootDirectory(ctx, tx)
+			feed := directory.Directory{Name: "feed", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).CreateDirectory(ctx, &feed, root.Key)).
+				To(Succeed())
+			content := file("arc-automation", "a := 1\n", "")
+			id := MustSucceed(write(ctx, content, inProject()))
+			opts := update(id)
+			opts.Directory = feed.ResourceID()
+			Expect(write(ctx, content, opts)).To(Equal(id))
+			b := retrieve(ctx, id)
+			Expect(b.Directory).To(HaveValue(Equal(feed.Key)))
+			Expect(textOf(b).Materialize().Raw).To(Equal("a := 1\n"))
+			Expect(write(ctx, content, update(id))).To(Equal(id))
+			Expect(retrieve(ctx, id).Directory).To(HaveValue(Equal(root.Key)))
+		})
+
+		It("Should refuse a folder that is not an Arc directory", func(
+			ctx SpecContext,
+		) {
+			content := file("arc-automation", "a := 1\n", "")
+			opts := update(MustSucceed(write(ctx, content, inProject())))
+			opts.Directory = proj.ResourceID()
+			Expect(write(ctx, content, opts)).Error().
+				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+		})
+
 		It("Should refuse another mode", func(ctx SpecContext) {
 			id := MustSucceed(write(
 				ctx, file("arc-automation", "a := 1\n", ""), inProject(),

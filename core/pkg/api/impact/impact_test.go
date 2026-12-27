@@ -215,6 +215,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
 			ImEx:     layer.ImEx,
+			Applier:  layer.Applier,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)

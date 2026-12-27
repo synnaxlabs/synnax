@@ -320,7 +320,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			},
 		)
 
-		It("Should replace the config of the task that the options name", func(
+		It("Should replace the name and config of the task that the options name", func(
 			ctx SpecContext,
 		) {
 			t := &task.Task{
@@ -337,7 +337,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(`{
 				"type": "pagerduty_alert",
-				"name": "Replace Task",
+				"name": "Renamed Task",
 				"routing_key": "`+routingKey1+`",
 				"auto_start": false
 			}`), &env)).To(Succeed())
@@ -352,7 +352,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(svc.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.Rack).To(Equal(t.Rack))
-			Expect(res.Name).To(Equal(t.Name))
+			Expect(res.Name).To(Equal("Renamed Task"))
 			Expect(res.Config).To(SatisfyAll(
 				HaveKeyWithValue("key", t.Key.String()),
 				HaveKeyWithValue("auto_start", false),

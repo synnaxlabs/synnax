@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -58,17 +59,35 @@ func (r fileRecord) at(err error) error {
 	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
 }
 
-// place returns text that is equal for two records that take one place in the Core.
+// uniqueTypes are the types whose name is unique among all records of the type in a
+// unit, whatever their folder. The name of any other type is unique in its folder.
+var uniqueTypes = set.New(
+	resource.TypeCertificate,
+	resource.TypeEnumeration,
+	resource.TypeICD,
+	resource.TypeLabel,
+	resource.TypePanel,
+	resource.TypePolicy,
+	resource.TypeRole,
+	resource.TypeSecret,
+	resource.TypeTask,
+)
+
+// place returns text that is equal for two records that take one place in the Core, so
+// that only one of them can be there.
 func (r fileRecord) place() string {
-	parts := append([]string{string(r.typ)}, r.folders...)
-	if shipped, ok := r.env.Field(imex.BuiltinField); ok {
-		parts = []string{string(r.typ), imex.BuiltinField, shipped}
-	} else {
-		parts = append(parts, r.env.Name)
+	at := string(r.typ) + "/"
+	if r.typ == resource.TypeProject {
+		// A unit has one project.
+		return at
 	}
-	return strings.Join(lo.Map(parts, func(p string, _ int) string {
-		return strconv.Quote(p)
-	}), "/")
+	if shipped, ok := r.env.Field(imex.BuiltinField); ok {
+		return at + imex.BuiltinField + "/" + strconv.Quote(shipped)
+	}
+	if uniqueTypes.Contains(r.typ) {
+		return at + strconv.Quote(r.env.Name)
+	}
+	return at + quoted(append(slices.Clone(r.folders), r.env.Name))
 }
 
 // readFiles reads the files of a tree, which files holds by their paths from its root,
@@ -319,7 +338,7 @@ func checkPlaces(units []unitFiles) error {
 			if other, ok := held[at]; ok {
 				wrong = append(wrong, rec.at(validate.PathedError(errors.Wrapf(
 					validate.ErrValidation,
-					"%s holds a %s with the name %q in the same folder",
+					"%s holds a %s with the name %q too",
 					other.file,
 					rec.typ,
 					rec.env.Name,

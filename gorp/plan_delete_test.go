@@ -271,6 +271,58 @@ var _ = Describe("PlanDelete", func() {
 			Exists(ctx, db)).To(BeTrue())
 	})
 
+	Describe("By the name of the table", func() {
+		It("Should list the effects that the plan of the table lists", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			create(
+				ctx,
+				db,
+				&pdCalc{Key: "c", Output: 1},
+				&pdWidget{Key: "w", Calc: "c", Channel: 2},
+				&pdHolder{
+					Key: "h", Plotted: []uint32{1, 2}, Tasks: []uint32{1}, Symbol: 1,
+				},
+			)
+			effects := MustSucceed(db.PlanDelete(ctx, db, "channel", []string{"1"}))
+			Expect(effects.Cascades).To(HaveLen(2))
+			Expect(effects).
+				To(Equal(MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))))
+		})
+
+		It("Should leave out a key given twice, and one that no entry has", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			create(ctx, db, &pdHolder{Key: "h", Plotted: []uint32{1}})
+			Expect(MustSucceed(db.PlanDelete(
+				ctx, db, "channel", []string{"1", "9", "1"},
+			)).Detaches).To(Equal([]gorp.DeleteEffect{
+				effect("holder", "h", "plotted", gorp.Use, channel(1)),
+			}))
+			Expect(db.PlanDelete(ctx, db, "channel", []string{"9"})).
+				To(Equal(gorp.DeleteEffects{}))
+		})
+
+		It("Should see the changes staged in a transaction", func(ctx SpecContext) {
+			open(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				create(ctx, tx, &pdHolder{Key: "h", Plotted: []uint32{1}})
+				Expect(MustSucceed(db.PlanDelete(
+					ctx, tx, "channel", []string{"1"},
+				)).Detaches).To(HaveLen(1))
+				return nil
+			})).To(Succeed())
+		})
+
+		It("Should fail for a table that is not open", func(ctx SpecContext) {
+			open(ctx)
+			Expect(db.PlanDelete(ctx, db, "sensor", []string{"1"})).Error().
+				To(MatchError(ContainSubstring(`no open table is named "sensor"`)))
+		})
+	})
+
 	It("Should leave out each holder that a cascade deletes", func(ctx SpecContext) {
 		open(ctx)
 		create(

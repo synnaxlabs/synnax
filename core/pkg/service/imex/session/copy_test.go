@@ -499,13 +499,13 @@ var _ = Describe("Copier", func() {
 			}, "interlock.arc: needs a .json file beside it"),
 			Entry("two records with one name in a folder", func() {
 				files[root+"lineplots/feed system/other.json"] = files[plot]
-			}, `holds a lineplot with the name "Pressure" in the same folder`),
+			}, `holds a lineplot with the name "Pressure" too`),
 			Entry("a global record that no copy brings", func() {
 				files["lineplots/pressure.json"] = files[plot]
 			}, "a copy holds no lineplot outside the project"),
 			Entry("a record of a type that no project holds", func() {
 				files[root+"labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
-			}, "a copy holds no label in the project"),
+			}, "a project holds no label"),
 		)
 
 		It("Should name each wrong file", func() {

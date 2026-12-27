@@ -1,0 +1,145 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// FoundUnit is the project of the files of a unit.
+type FoundUnit struct {
+	// Project is the project that the files belong to. It is nil for the global
+	// records, and when a person must pick a project or make a new one.
+	Project *project.Key
+	// Candidates are the projects that the files most likely belong to, when a person
+	// must pick one.
+	Candidates []project.Key
+	// Commit is the commit that the unit last applied, or nil for none.
+	Commit *commit.Commit
+}
+
+// Find returns the project that the files in the folder at belong to, as snap holds it.
+// projects maps the folder of each project in the tree to the name that its file holds.
+// An empty at stands for the global records.
+//
+// A project belongs to the folder that it last applied from, and else to the folder
+// with its name. When the two name different projects, a person must pick one of them.
+// When neither names one, the candidates are the projects whose folder is no longer in
+// the tree. Find passes over each project that readable refuses. It returns a
+// validation error when at is no folder of projects, or when two folders hold one name.
+func (a *Applier) Find(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	at string,
+	projects map[string]string,
+	readable func(project.Key) bool,
+) (FoundUnit, error) {
+	if at == "" {
+		last, err := lastCommit(ctx, snap, a.cfg.Commit, nil)
+		return FoundUnit{Commit: last}, err
+	}
+	name, ok := projects[at]
+	if !ok {
+		return FoundUnit{}, errors.Wrapf(
+			validate.ErrValidation, "folder %s has no %s", at, projectFilename,
+		)
+	}
+	for _, other := range slices.Sorted(maps.Keys(projects)) {
+		if other != at && projects[other] == name {
+			return FoundUnit{}, errors.Wrapf(
+				validate.ErrValidation,
+				"%s and %s both hold a project with the name %q: change one of them",
+				at,
+				other,
+				name,
+			)
+		}
+	}
+	var stored []project.Project
+	if err := a.cfg.Project.NewRetrieve().
+		Entries(&stored).
+		Exec(ctx, snap); err != nil {
+		return FoundUnit{}, err
+	}
+	var (
+		found      FoundUnit
+		named      *project.Key
+		commits    = make(map[project.Key]*commit.Commit, len(stored))
+		candidates []project.Key
+	)
+	slices.SortFunc(stored, func(a, b project.Project) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), a.Key.Compare(b.Key))
+	})
+	for _, p := range stored {
+		if !readable(p.Key) {
+			continue
+		}
+		last, err := lastCommit(ctx, snap, a.cfg.Commit, &p.Key)
+		if err != nil {
+			return FoundUnit{}, err
+		}
+		commits[p.Key] = last
+		if p.Name == name {
+			named = &p.Key
+		}
+		if last == nil {
+			continue
+		}
+		if last.Path == at {
+			found.Project = &p.Key
+		} else if _, ok := projects[last.Path]; !ok {
+			candidates = append(candidates, p.Key)
+		}
+	}
+	switch {
+	case found.Project == nil && named == nil:
+		found.Candidates = candidates
+		return found, nil
+	case found.Project == nil:
+		found.Project = named
+	case named != nil && *named != *found.Project:
+		found.Candidates = []project.Key{*found.Project, *named}
+		found.Project = nil
+		return found, nil
+	}
+	found.Commit = commits[*found.Project]
+	return found, nil
+}
+
+// lastCommit returns the commit that the unit of p last applied, or nil for none.
+func lastCommit(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	commits *commit.Service,
+	p *project.Key,
+) (*commit.Commit, error) {
+	var last commit.Commit
+	err := commits.NewRetrieve().
+		Where(commit.MatchUnit(p)).
+		Entry(&last).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &last, nil
+}

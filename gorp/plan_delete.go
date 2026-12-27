@@ -200,12 +200,58 @@ func (t *Table[K, E]) PlanDelete(
 			formatted = append(formatted, FormatKey(k))
 		}
 	}
-	if len(formatted) == 0 {
+	effects, err := t.db.planDelete(ctx, snap, t.name, formatted)
+	if err != nil || len(formatted) == 0 {
+		return DeleteEffects{}, err
+	}
+	if st := snap.txIdentity(); st != nil {
+		effects.tx, effects.seq = st, st.changes.seq
+		effects.version = t.db.registry.version.Load()
+		effects.table, effects.keys = t.name, existing
+	}
+	return effects, nil
+}
+
+// PlanDelete returns what a delete of the entries with the text keys keys from the
+// table named table would do, as Table.PlanDelete does. It returns an error when no
+// table with that name is open. No delete can take the result (Delete.Planned).
+func (db *DB) PlanDelete(
+	ctx context.Context,
+	snap Snapshot,
+	table string,
+	keys []string,
+) (DeleteEffects, error) {
+	t, err := db.registry.table(table)
+	if err != nil {
+		return DeleteEffects{}, err
+	}
+	existing := make([]string, 0, len(keys))
+	for _, k := range keys {
+		held, err := t.exists(ctx, snap, k)
+		if err != nil {
+			return DeleteEffects{}, err
+		}
+		if held && !slices.Contains(existing, k) {
+			existing = append(existing, k)
+		}
+	}
+	return db.planDelete(ctx, snap, table, existing)
+}
+
+// planDelete walks the delete of the entries with keys, which all exist, from the table
+// named table.
+func (db *DB) planDelete(
+	ctx context.Context,
+	snap Snapshot,
+	table string,
+	keys []string,
+) (DeleteEffects, error) {
+	if len(keys) == 0 {
 		return DeleteEffects{}, nil
 	}
-	w := newPlanWalk(t.name, formatted, t.db.MaxDeleteSize)
+	w := newPlanWalk(table, keys, db.MaxDeleteSize)
 	w.effects = new([Weak + 1][]DeleteEffect)
-	if err := t.db.registry.walk(ctx, snap, w); err != nil {
+	if err := db.registry.walk(ctx, snap, w); err != nil {
 		return DeleteEffects{}, err
 	}
 	kept := func(effects []DeleteEffect) []DeleteEffect {
@@ -229,11 +275,6 @@ func (t *Table[K, E]) PlanDelete(
 	effects.links = slices.DeleteFunc(w.links, func(rs restriction) bool {
 		return w.plan.contains(rs.dependent)
 	})
-	if st := snap.txIdentity(); st != nil {
-		effects.tx, effects.seq = st, st.changes.seq
-		effects.version = t.db.registry.version.Load()
-		effects.table, effects.keys = t.name, existing
-	}
 	return effects, nil
 }
 
