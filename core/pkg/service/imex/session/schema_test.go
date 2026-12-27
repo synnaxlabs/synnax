@@ -19,9 +19,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -58,14 +62,30 @@ var _ = Describe("Schema", Ordered, func() {
 	}
 
 	It("Should accept each file that an export writes", func(ctx SpecContext) {
-		c.applyTree(ctx, "testdata/format_1")
+		stand := c.applyTree(ctx, "testdata/format_1")[1].Project
+		// A global schematic can open a page of a project.
+		c.write(ctx, func(tx gorp.Tx) error {
+			list := defaults.Fill(log.Log{Name: "Pressures", Project: stand})
+			if err := c.Log.NewWriter(tx).Create(ctx, &list); err != nil {
+				return err
+			}
+			ref := defaults.Fill(schematic.OffPageReferenceNodeConfig{})
+			ref.Page = schematic.Page{
+				Type: schematic.PageTypeLog, Key: list.Key.String(),
+			}
+			return c.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
+				Name: "Map of the site",
+				Nodes: []schematic.Node{{
+					Key: "a", Config: schematic.NodeConfig{Variant: ref},
+				}},
+			})
+		})
 		files, _ := MustSucceed2(c.applier().Export(
 			ctx, c.db, session.Units{}, func(resource.ID) bool { return true },
 		))
 		written := lo.PickBy(texts(files), func(at, _ string) bool {
 			return path.Ext(at) == ".json"
 		})
-		// The tree holds a file of each type.
 		Expect(len(written)).To(BeNumerically(">", 30))
 		wrong := make(map[string]string)
 		for at, text := range written {
@@ -97,6 +117,17 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a variant of a list", "modbus_read",
 			`"name":"Read","channels":[{"type":"coil","key":"a","address":1}]`),
 		Entry("a record that is a union", "secret", `"name":"a","source":"file"`),
+		Entry("a panel with a tab of another project", "panel",
+			`"name":"Operations","root":{"variant":"leaf","tabs":[{`+
+				`"variant":"resource","resource":{"type":"log","key":"Events",`+
+				`"project":"Stand 3"}}]}`),
+		Entry("a policy of a role", "policy",
+			`"name":"Read logs","role":"Viewer","actions":["retrieve"],`+
+				`"objects":[{"type":"log","key":""}]`),
+		Entry("a page of a project", "schematic",
+			`"name":"Feed","nodes":[{"key":"a","config":{`+
+				`"variant":"off_page_reference","page":{"type":"schematic",`+
+				`"key":"Supply","project":"Stand 3"}}}]`),
 		Entry("a built-in record", "enumeration", `"name":"Pump","builtin":"Pump"`),
 		Entry("a channel with a calculation", "channel",
 			`"calculation_version":0,"channels":[{"name":"double",`+
@@ -140,7 +171,16 @@ var _ = Describe("Schema", Ordered, func() {
 			"additional properties 'reads' not allowed"),
 		Entry("the text of an Arc", "arc-automation",
 			`"name":"a","source":{"mode":"text","text":{"raw":"a -> b"}}`,
-			"additional properties 'raw' not allowed"),
+			"additional properties 'text' not allowed"),
+		Entry("the person whose draft a panel is", "panel",
+			`"name":"Operations","owner":"a"`,
+			"additional properties 'owner' not allowed"),
+		Entry("the mark of a policy that every Core has", "policy",
+			`"name":"Read all","internal":true`,
+			"additional properties 'internal' not allowed"),
+		Entry("the value of a secret", "secret",
+			`"name":"a","source":"stored","value":"c2VjcmV0"`,
+			"additional properties 'value' not allowed"),
 		Entry("the task of an Arc module", "arc-module",
 			`"name":"a","source":{"mode":"text"},"task":{}`,
 			"additional properties 'task' not allowed"),

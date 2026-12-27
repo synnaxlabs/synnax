@@ -95,7 +95,7 @@ type object struct {
 }
 
 func (o *object) add(f resolution.Field, variant string) {
-	if !imexdomain.Omits(f) && !imexdomain.Stored(f) {
+	if !imexdomain.Omits(f) && !imexdomain.Encoded(f) {
 		return
 	}
 	if _, ok := o.fields[f.Name]; !ok {

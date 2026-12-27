@@ -347,6 +347,7 @@ Log struct {
 	},
 		Entry("a field that stays in the Core", "string {\n@go imex omit\n}"),
 		Entry("a field that the codec omits", "string {\n@go marshal omit\n}"),
+		Entry("a field that the JSON omits", "string {\n@go wire omit\n}"),
 		Entry("a reference to where the record sits",
 			"ColorKey? {\n@ref on_delete cascade\n}"),
 	)
@@ -390,6 +391,80 @@ Config struct {
 		},
 	)
 
+	It("Should give a page of a schematic the project of its record", func() {
+		text := MustContentOf(MustGenerate(`
+Page struct {
+	key string
+}
+
+Schematic struct {
+	key  uuid @key
+	page Page
+	@go imex
+}
+`, "schematic", loader, p), outputPath)
+		var s xjsonschema.Schema
+		Expect(json.Unmarshal([]byte(text), &s)).To(Succeed())
+		Expect(s.Defs["schematic.Page"].Properties).
+			To(And(HaveLen(2), HaveKey("key"), HaveKey("project")))
+	})
+
+	It("Should state a type whose service writes the file by hand", func() {
+		Expect(definition(`
+Log struct {
+	key  uuid @key
+	name string
+	@go imex schema
+}
+`, "log.Log")).To(MatchJSON(
+			`{"type":"object","properties":{"name":{"type":"string"}}` + never + `}`,
+		))
+	})
+
+	DescribeTable("Should state the form that Go writes by hand",
+		func(namespace, typ, schema string) {
+			// Each namespace holds the types that the plugin knows in it.
+			loader.Add("schemas/x/"+namespace, map[string]string{
+				"color":   "Color struct {\nr uint8\n@go json hand\n}\n",
+				"payload": "Float float64\n\nInteger int64\n\nUnsigned uint64\n",
+				"telem":   "Alignment uint64\n\nTimeSpan int64\n\nTimeStamp int64\n",
+			}[namespace])
+			Expect(definition(`
+import "schemas/x/`+namespace+`"
+
+Log struct {
+	key   uuid @key
+	field `+namespace+"."+typ+`
+	@go imex
+}
+`, "log.Log")).To(MatchJSON(
+				`{"type":"object","properties":{"field":` + schema + `}` + never + `}`,
+			))
+		},
+		Entry("a color", "color", "Color", `{"type":"string"}`),
+		Entry("a float", "payload", "Float", `{"type":["number","string"]}`),
+		Entry("an integer", "payload", "Integer", `{"type":["string","integer"]}`),
+		Entry("an integer with no sign", "payload", "Unsigned",
+			`{"type":["string","integer"]}`),
+		Entry("an alignment", "telem", "Alignment", `{"type":["string","integer"]}`),
+		Entry("a time span", "telem", "TimeSpan", `{"type":["string","integer"]}`),
+		Entry("a timestamp", "telem", "TimeStamp", `{"type":["string","integer"]}`),
+	)
+
+	It("Should refuse a namespace that lacks a type it knows", func() {
+		loader.Add("schemas/x/color", "Paint struct {\n\tr uint8\n}\n")
+		Expect(p.Generate(MustGenerateRequest(`
+import "schemas/x/color"
+
+Log struct {
+	key   uuid @key
+	paint color.Paint
+	@go imex
+}
+`, "log", loader))).Error().
+			To(MatchError("handForms names color.Color, which is no type"))
+	})
+
 	It("Should give a resource ID the project of its record", func() {
 		loader.Add("schemas/synnax/resource", `
 Type enum {
@@ -427,6 +502,11 @@ Log struct {
 	DescribeTable("Should refuse a type that a schema cannot state",
 		func(typ, message string) {
 			req := MustGenerateRequest(`
+Paint struct {
+	red uint8
+	@go json hand
+}
+
 Log struct {
 	key  uuid @key
 	data `+typ+`
@@ -440,5 +520,7 @@ Log struct {
 			)))
 		},
 		Entry("a list of bytes", "uint8[]", "a schema cannot state a list of bytes"),
+		Entry("a type with a form that it does not know", "Paint",
+			"Go writes the JSON of log.Paint by hand, so handForms must state it"),
 	)
 })

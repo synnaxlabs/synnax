@@ -121,7 +121,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		targets  = refdomain.NewTargets(req.Resolutions)
 	)
 	for _, typ := range req.Resolutions.TypesWithDomain("go") {
-		if _, ok := imexdomain.MarkerOf(typ); !ok {
+		if m, ok := imexdomain.MarkerOf(typ); !ok || m == imexdomain.Schema {
 			continue
 		}
 		outputPath := output.GetPath(typ, "go")

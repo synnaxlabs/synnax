@@ -1317,6 +1317,22 @@ Log struct {
 			})
 		})
 
+		It("Should emit nothing for a type with only a schema", func() {
+			const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	@go imex schema
+}
+`
+			resp := MustSucceed(p.Generate(chainRequest(
+				GinkgoT().TempDir(), live, map[int]string{0: logChain(false)},
+			)))
+			Expect(resp.Files).To(BeEmpty())
+		})
+
 		Describe("Body", func() {
 			// configChain is one version file's persisted surface of two task configs.
 			const configChain = "ReadConfig struct {\n\tkey uuid @key\n\trate int32" +

@@ -27,6 +27,9 @@ const (
 	Body Marker = "body"
 	// Hand marks a type whose export is hand-written.
 	Hand Marker = "hand"
+	// Schema marks a type whose service writes all the code of its file by hand. Only
+	// the JSON Schema of the file is generated.
+	Schema Marker = "schema"
 )
 
 const (
@@ -48,11 +51,13 @@ func Omits(f resolution.Field) bool {
 	return arg == omit
 }
 
-// Stored reports whether a stored record can hold f. No record holds a field that the
-// codec omits, so no file does either.
-func Stored(f resolution.Field) bool {
-	arg, _ := argOf(f.Domains, "marshal")
-	return arg != omit
+// Encoded reports whether the JSON of a stored record holds f. The codec or the JSON
+// can
+// omit a field, and then no file holds it.
+func Encoded(f resolution.Field) bool {
+	codec, _ := argOf(f.Domains, "marshal")
+	wire, _ := argOf(f.Domains, "wire")
+	return codec != omit && wire != omit
 }
 
 // Places returns the wire name of every field of typ that holds a Gorp reference to

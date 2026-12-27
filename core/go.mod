@@ -26,6 +26,7 @@ require (
 	github.com/onsi/gomega v1.46.0
 	github.com/pion/rtp v1.10.6
 	github.com/samber/lo v1.53.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sift-stack/sift/go v0.4.1-0.20261209215608-e169a4a4899e
 	github.com/soheilhy/cmux v0.1.5
@@ -132,7 +133,6 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/rs/xid v1.6.0 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/spf13/afero v1.16.1 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect

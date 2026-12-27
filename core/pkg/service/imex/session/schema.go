@@ -97,6 +97,9 @@ func (b *schemaBuilder) file(
 	if err != nil {
 		return nil, err
 	}
+	if err = b.checkFields(format, def); err != nil {
+		return nil, err
+	}
 	if def.AllOf == nil {
 		return b.record(typ, format, def)
 	}
@@ -115,6 +118,31 @@ func (b *schemaBuilder) file(
 		})
 	}
 	return &union, nil
+}
+
+// checkFields returns an error when format takes away a field that def, the schema of
+// its record, does not hold, or adds one that def holds.
+func (b *schemaBuilder) checkFields(
+	format imex.Format,
+	def *jsonschema.Schema,
+) error {
+	held := set.New(slices.Collect(maps.Keys(def.Properties))...)
+	for _, arm := range def.AllOf {
+		name, _ := arm.Then.DefName()
+		held.Add(slices.Collect(maps.Keys(b.root.Defs[name].Properties))...)
+	}
+	for _, name := range format.Absent {
+		if !held.Contains(name) {
+			return errors.Newf("%s has no field %q to take away",
+				format.Definition, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(format.Added)) {
+		if held.Contains(name) {
+			return errors.Newf("%s has the added field %q", format.Definition, name)
+		}
+	}
+	return nil
 }
 
 // definition returns the schema of a record whose file has format.
@@ -197,6 +225,9 @@ func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) err
 	if err != nil {
 		return err
 	}
+	if err = b.checkFields(format, def); err != nil {
+		return err
+	}
 	version, err := jsonschema.Value(format.Version)
 	if err != nil {
 		return err
@@ -214,25 +245,30 @@ func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) err
 	return nil
 }
 
-// dropText takes the field that t keeps in a file of its own out of the schema of rec.
+// dropText takes the field that t keeps in a file of its own out of the schema of rec,
+// with each object on the way that holds nothing else, as imex.Envelope.TakeText does.
 func (b *schemaBuilder) dropText(rec *jsonschema.Schema, t imex.TextFile) error {
 	steps := strings.Split(t.Path, ".")
+	holders := make([]*jsonschema.Schema, len(steps))
 	holder := rec
-	for _, step := range steps[:len(steps)-1] {
+	for i, step := range steps {
+		holders[i] = holder
 		field, ok := holder.Properties[step]
 		if !ok {
 			return errors.Newf("the schema holds no text at %s", t.Path)
 		}
-		name, ok := field.DefName()
-		if !ok {
-			holder = field
-			continue
-		}
-		if holder = b.root.Defs[name]; holder.AllOf != nil {
-			holder = b.root.Defs[name+"."+t.Variant]
+		holder = field
+		if name, ok := field.DefName(); ok {
+			if holder = b.root.Defs[name]; holder.AllOf != nil {
+				holder = b.root.Defs[name+"."+t.Variant]
+			}
 		}
 	}
-	delete(holder.Properties, steps[len(steps)-1])
+	for i, holder := range slices.Backward(holders) {
+		if delete(holder.Properties, steps[i]); len(holder.Properties) > 0 {
+			return nil
+		}
+	}
 	return nil
 }
 

@@ -11,6 +11,7 @@ package jsonschema
 
 import (
 	"encoding/json/jsontext"
+	"maps"
 	"slices"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/jsonschema"
@@ -33,7 +35,8 @@ const patternLanguage = "ts"
 // an export writes, or a number.
 var wholeNumber = jsonschema.Types{jsonschema.TypeString, jsonschema.TypeInteger}
 
-// handForms holds the JSON form of each type whose Go type writes it by hand.
+// handForms holds the JSON form of each type whose Go type writes it by hand. Generate
+// returns an error when it names a type that is not there.
 var handForms = map[string]jsonschema.Schema{
 	"color.Color": {Types: jsonschema.Types{jsonschema.TypeString}},
 	"payload.Float": {
@@ -45,6 +48,23 @@ var handForms = map[string]jsonschema.Schema{
 	"telem.TimeSpan":   {Types: wholeNumber},
 	"telem.TimeStamp":  {Types: wholeNumber},
 }
+
+// checkHandForms returns an error when handForms names a type that the schema of its
+// namespace does not hold, such as one with another name now.
+func checkHandForms(table *resolution.Table) error {
+	for _, name := range slices.Sorted(maps.Keys(handForms)) {
+		namespace, _, _ := strings.Cut(name, ".")
+		_, ok := table.Get(name)
+		if !ok && len(table.TypesInNamespace(namespace)) > 0 {
+			return errors.Newf("handForms names %s, which is no type", name)
+		}
+	}
+	return nil
+}
+
+// pageType is a resource ID in a type of its own: the page that an off-page reference
+// of a schematic opens.
+const pageType = "schematic.Page"
 
 // builder makes the schemas of types.
 type builder struct {
@@ -82,6 +102,12 @@ func (b *builder) schemaOf(ref resolution.TypeRef) (*jsonschema.Schema, error) {
 	}
 	if form, ok := handForms[typ.QualifiedName]; ok {
 		return &form, nil
+	}
+	if domain.GetStringFromType(typ, "go", "json") == "hand" {
+		return nil, errors.Newf(
+			"Go writes the JSON of %s by hand, so handForms must state it",
+			typ.QualifiedName,
+		)
 	}
 	args := resolution.TypeArgMap(resolution.TypeParams(typ.Form), ref.TypeArgs)
 	var target resolution.TypeRef
@@ -202,7 +228,7 @@ func (b *builder) object(
 	left := b.omit[typ.QualifiedName]
 	for _, f := range fields {
 		name := casing.FieldSnake(f.Name)
-		if left.Contains(name) || imexdomain.Omits(f) || !imexdomain.Stored(f) {
+		if left.Contains(name) || imexdomain.Omits(f) || !imexdomain.Encoded(f) {
 			continue
 		}
 		f.Type = resolution.SubstituteTypeRef(f.Type, args)
@@ -215,7 +241,7 @@ func (b *builder) object(
 			def.Required = append(def.Required, name)
 		}
 	}
-	if typ.QualifiedName == refdomain.IDType {
+	if typ.QualifiedName == refdomain.IDType || typ.QualifiedName == pageType {
 		def.Properties["project"] = &jsonschema.Schema{
 			Description: "project is the name of the project that holds the record. " +
 				"A global record has none.",

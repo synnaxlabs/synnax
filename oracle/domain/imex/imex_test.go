@@ -35,6 +35,9 @@ Log struct {
 	plain  string {
 		@go marshal omit
 	}
+	sealed string {
+		@go wire omit
+	}
 	group  LabelKey? {
 		@ref on_delete detach
 	}
@@ -53,6 +56,11 @@ Body struct {
 Hand struct {
 	key uuid @key
 	@go imex hand
+}
+
+Schema struct {
+	key uuid @key
+	@go imex schema
 }
 
 Base struct {
@@ -97,6 +105,7 @@ var _ = Describe("ImEx", func() {
 			Entry("with a generated export", "Log", imex.Bare),
 			Entry("that another resource exports", "Body", imex.Body),
 			Entry("with a hand-written export", "Hand", imex.Hand),
+			Entry("with only a generated schema", "Schema", imex.Schema),
 		)
 
 		It("Should find no mark on a type with no file", func() {
@@ -113,10 +122,11 @@ var _ = Describe("ImEx", func() {
 		Entry("Should not report a plain field", "name", false),
 	)
 
-	DescribeTable("Stored", func(field string, stored bool) {
-		Expect(imex.Stored(fieldOf(field))).To(Equal(stored))
+	DescribeTable("Encoded", func(field string, encoded bool) {
+		Expect(imex.Encoded(fieldOf(field))).To(Equal(encoded))
 	},
 		Entry("Should not report a field that the codec omits", "plain", false),
+		Entry("Should not report a field that the JSON omits", "sealed", false),
 		Entry("Should report a field that stays in the Core", "secret", true),
 		Entry("Should report a plain field", "name", true),
 	)

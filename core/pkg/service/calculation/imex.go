@@ -47,14 +47,13 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeCalculation,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Absent:     coreFields(),
+		Absent:     []string{readsField},
 		Links:      versions.Links,
 	}
 }
 
-// coreFields returns the fields of a calculation that its file leaves out: the output,
-// which is the channel that holds the file, and the reads, which a compile finds.
-func coreFields() []string { return []string{"output", "reads"} }
+// readsField holds the channels that a compile finds, so a file leaves it out.
+const readsField = "reads"
 
 // file is the body of the file of a calculation, which has the name of its output.
 type file struct {
@@ -106,7 +105,7 @@ func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: name,
 	}
-	if err := env.Encode(f, coreFields()...); err != nil {
+	if err := env.Encode(f, "output", readsField); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
