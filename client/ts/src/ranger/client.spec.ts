@@ -64,7 +64,7 @@ describe("ranger.Client", () => {
       reject(exc);
       await expect(read).rejects.toBe(exc);
       // The client handles the failure in the microtasks that follow it.
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setTimeout(resolve));
       return onError;
     };
 
