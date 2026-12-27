@@ -49,19 +49,6 @@ func createGroup(
 	return g
 }
 
-var _ = Describe("CheckMember", func() {
-	It("Should accept a project", func() {
-		Expect(project.CheckMember(new(uuid.New()))).To(Succeed())
-	})
-
-	It("Should reject no project", func() {
-		Expect(project.CheckMember(nil)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("project: must belong to a project")),
-		))
-	})
-})
-
 var _ = Describe("SharedOwner", func() {
 	p := project.Project{Key: uuid.New()}
 

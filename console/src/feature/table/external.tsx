@@ -39,11 +39,12 @@ const TAB = {
   ),
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(client.tables.watch(resource.key).getCached());
-    // A restored record comes back in the project, as its group may be gone.
+    // A record of a project comes back in the open project, as its group may be gone. A
+    // global one stays global.
     await client.tables.create(
       {
         ...corpse,
-        project,
+        project: corpse.project == null ? undefined : project,
         group: undefined,
       },
       { renameIfTaken: true },

@@ -22,18 +22,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CheckMember returns a validation error on the project field when proj is nil. Use it
-// for a record that cannot be global, such as a draft panel.
-func CheckMember(proj *Key) error {
-	if proj != nil {
-		return nil
-	}
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, "must belong to a project"),
-		"project",
-	)
-}
-
 // Follow returns the project of a record that holder holds, such as an NI device in a
 // chassis, after a write changes the project of the record from prev to next. Pass a
 // nil prev for a new record. A holder in a project keeps each record it holds in that
@@ -221,9 +209,9 @@ func groupsEqual(a, b *group.Key) bool {
 }
 
 // TopParentProject returns the project that a record of type t belongs to when it sits
-// in a group whose top parent is top. It returns nil when top is nil and t can be
-// Core-wide. It returns a validation error on the group field when top is not a
-// project, or when top is nil and t must belong to a project.
+// in a group whose top parent is top. It returns nil when top is nil and a group of t
+// can be global. It returns a validation error on the group field when top is not a
+// project, or when top is nil and a group of t must sit under a project.
 func TopParentProject(top *resource.ID, t resource.Type) (*Key, error) {
 	if top == nil && group.Tiered(t) {
 		return nil, nil

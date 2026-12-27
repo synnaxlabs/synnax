@@ -43,6 +43,21 @@ describe("LinePlot.TABS restore", () => {
     expect(restored.project).toEqual(to.key);
   });
 
+  it("should keep a restored global line plot global", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.linePlots.create({ name: uniqueName("global") });
+    await client.linePlots.retrieve(key);
+    await client.linePlots.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.linePlots.watch(key).getCached())).toBe(true),
+    );
+    await restore({ client, project, resource: lineplot.resourceID(key) });
+    const restored = await createTestClient().linePlots.retrieve(key);
+    expect(restored.project).toBeUndefined();
+  });
+
   it("should number a restored line plot whose name another one took", async () => {
     const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
     assert(restore != null);

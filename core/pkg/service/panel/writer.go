@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -156,10 +156,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // checkProject returns a validation error when p is a draft with no project. A shared
 // panel with no project is global.
 func checkProject(p *Panel) error {
-	if p.Owner == nil {
+	if p.Owner == nil || p.Project != nil {
 		return nil
 	}
-	return project.CheckMember(p.Project)
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, "a draft must belong to a project"),
+		"project",
+	)
 }
 
 // checkTabs returns a gorp.OwnerError when a tab of next that prev does not hold shows

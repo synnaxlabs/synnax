@@ -56,7 +56,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Schematic: ...
 

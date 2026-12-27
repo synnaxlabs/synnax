@@ -40,7 +40,8 @@ class _CreateResponse(BaseModel):
 
 class Client:
     """Client for creating, retrieving, editing, and deleting panels on a Synnax
-    Core. A panel is a tree of visualization tabs owned by a project.
+    Core. A panel is a tree of visualization tabs. A shared panel with no project is
+    global.
     """
 
     _client: UnaryClient
@@ -53,7 +54,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Panel: ...
 
