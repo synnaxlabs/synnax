@@ -469,6 +469,7 @@ describe("Plot", () => {
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
         h.store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        expect(points.value().end).toEqual(LAST);
         await endsAt(points, LAST.sub(TimeSpan.minutes(1)));
       },
     );
@@ -647,6 +648,35 @@ describe("Plot", () => {
         expect(tr.start.valueOf()).toBeGreaterThanOrEqual(edge.valueOf()),
       );
       expect(points.value().series.series.length).toBeLessThan(64);
+    });
+
+    it("should draw no span twice while the tiles of a new window land", async () => {
+      const core = createCore();
+      let gate = Promise.resolve();
+      const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
+      await using h = createPlot(core, {
+        onRead: async ({ reduction }) => {
+          if (reduction != null) await gate;
+        },
+      });
+      // Its last tile reaches past the start of the raw samples of the next window.
+      const ended = minutes(0, 9.5);
+      const points = h.subscribe(core.index.key, staticWindow(ended), TILED);
+      await loads(points);
+      gate = stalled;
+      points.update(dynamicWindow(TimeSpan.minutes(10)), TILED);
+      await expect
+        .poll(() => points.value().series.bounds.upper, POLL)
+        .toBeGreaterThan(Number(ended.end.valueOf()));
+      const ranges = points
+        .value()
+        .series.series.map((s) => s.timeRange)
+        .sort((a, b) => TimeRange.sort(a, b));
+      ranges
+        .slice(1)
+        .forEach((tr, i) => expect(tr.overlapsWith(ranges[i])).toBe(false));
+      release();
+      await loads(points);
     });
 
     it("should read each tile once as the edge moves", async () => {
@@ -990,6 +1020,23 @@ describe("Plot", () => {
       await loads(points);
     });
 
+    it("should use one retry for all the tiles that fail together", async () => {
+      const core = createCore();
+      const failures = 2;
+      await using h = createPlot(core, {
+        onRead: ({ tr }) => {
+          if (h.reads.filter((r) => r.tr.equals(tr)).length <= failures)
+            throw new Error("connection reset");
+        },
+        maxRetries: failures,
+      });
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await loads(points);
+      expect(new Set(h.reads.map((r) => r.tr.toString())).size).toBeGreaterThan(
+        failures,
+      );
+    });
+
     it("should stop finding a channel once its retries run out", async () => {
       const core = createCore();
       let retrieves = 0;
@@ -1082,6 +1129,12 @@ describe("Plot", () => {
       expect(points.value().status).toMatchObject(failure);
       points.update(HOME, { ...TILED, count: 200 });
       await loads(points);
+      const before = h.reads.length;
+      points.update(HOME, TILED);
+      points.value();
+      await expect
+        .poll(() => h.reads.slice(before).some((r) => r.tr.equals(tr)), POLL)
+        .toBe(true);
     });
   });
 
@@ -1108,6 +1161,25 @@ describe("Plot", () => {
       await loads(points);
       points.update(HOME, TILED);
       expect(points.value().series.bounds).toEqual(whole);
+    });
+
+    it("should draw held tiles while a view zooms in twice", async () => {
+      const core = createCore();
+      let gate = Promise.resolve();
+      const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
+      await using h = createPlot(core, { onRead: async () => await gate });
+      const view = minutes(2, 4);
+      const points = h.subscribe(core.index.key, HOME, { ...TILED, view });
+      await loads(points);
+      gate = stalled;
+      for (const zoomed of [minutes(2.5, 3), minutes(2.6, 2.7)]) {
+        points.update(HOME, { ...TILED, view: zoomed });
+        const { lower, upper } = points.value().series.bounds;
+        expect(lower).toBeLessThanOrEqual(Number(zoomed.start.valueOf()));
+        expect(upper).toBeGreaterThanOrEqual(Number(zoomed.end.valueOf()));
+      }
+      release();
+      await loads(points);
     });
 
     it("should draw a view that reaches past a static window", async () => {
