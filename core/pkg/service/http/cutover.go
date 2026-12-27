@@ -359,7 +359,9 @@ func (m *move) store(ctx context.Context, name, value string) (secret.Key, error
 	s := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: m.d.Name + " " + name},
 	}}
-	err := m.svc.cfg.Secret.NewWriter(m.tx).Create(ctx, &s, []byte(value))
+	err := m.svc.cfg.Secret.NewWriter(m.tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &s, []byte(value))
 	if err != nil {
 		var zero secret.Key
 		return zero, errors.Wrapf(err, "%s of device %s", name, m.d.Key)

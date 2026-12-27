@@ -14,6 +14,7 @@ import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   type ComponentType,
@@ -205,7 +206,7 @@ export const createLinePlotWrapper = async ({
 }: RenderLinePlotOptions = {}) => {
   const created = await client.linePlots.create({
     project: await project(),
-    name: "Test Plot",
+    name: uniqueName("Test Plot"),
     ...overrides,
   });
   const { wrapper, store } = await createConsoleWrapper({

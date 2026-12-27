@@ -106,7 +106,7 @@ var _ = Describe("Signals", Ordered, func() {
 		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
 		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
-		p := project.Project{Name: "stand_3"}
+		p := project.Project{Name: uuid.New().String()}
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
 			Name:      "Bus",
@@ -155,7 +155,7 @@ var _ = Describe("Signals", Ordered, func() {
 		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
 		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
-		p := project.Project{Name: "stand_3"}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())

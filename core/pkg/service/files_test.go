@@ -263,6 +263,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		b := MustSucceed(l.Bundle.Decode(ctx, files, "Paths.zip", readAll, nil))
+		b.RenameIfTaken = true
 		tx := DeferClose(db.OpenTx())
 		imported := MustSucceed(l.Bundle.Import(ctx, tx, b)).Key
 		Expect(imported).ToNot(Equal(proj.Key))

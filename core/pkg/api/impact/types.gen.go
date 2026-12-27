@@ -721,6 +721,9 @@ type ImportPlanParams struct {
 	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
 	// Group is the group to put the imported record in.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// RenameIfTaken gives the imported record the first free number, such as "Overview
+	// (1)", when its name is taken. Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
 }

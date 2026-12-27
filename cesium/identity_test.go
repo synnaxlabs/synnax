@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -46,82 +48,9 @@ func layoutFiles(fs xfs.FS) []string {
 	return files
 }
 
-// unsteadyFS gives a file whose reads at the path name never agree: each read of it
-// flips its bytes by another mask.
-type unsteadyFS struct {
-	xfs.FS
-	name string
-}
-
-func (f unsteadyFS) Sub(dir string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(dir)
-	if err != nil {
-		return nil, err
-	}
-	name, ok := strings.CutPrefix(f.name, path.Clean(dir)+"/")
-	if path.Clean(dir) == "." {
-		name, ok = f.name, true
-	}
-	if !ok {
-		return sub, nil
-	}
-	return unsteadyFS{FS: sub, name: name}, nil
-}
-
-func (f unsteadyFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != f.name {
-		return file, err
-	}
-	return &unsteadyFile{File: file}, nil
-}
-
-type unsteadyFile struct {
-	xfs.File
-	reads byte
-}
-
-func (f *unsteadyFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	f.reads++
-	for i := range p[:n] {
-		p[i] ^= f.reads
-	}
-	return n, err
-}
-
-// errOnce is the error of onceFS.
 var errOnce = errors.New("stopped after one remove")
 
-// onceFS removes one file, and fails each remove after it.
-type onceFS struct {
-	xfs.FS
-	removed bool
-}
-
-func (f *onceFS) Remove(name string) error {
-	if f.removed {
-		return errOnce
-	}
-	f.removed = true
-	return f.FS.Remove(name)
-}
-
-// errUnreadable is the error of unreadableFS.
 var errUnreadable = errors.New("input/output error")
-
-// unreadableFS fails each open of the file name.
-type unreadableFS struct {
-	xfs.FS
-	name string
-}
-
-func (f unreadableFS) Open(name string, flag int) (xfs.File, error) {
-	if name == f.name {
-		return nil, errUnreadable
-	}
-	return f.FS.Open(name, flag)
-}
 
 var _ = Describe("Database identity", func() {
 	It("Should report the conversion of the old layout at the first open only, with "+
@@ -332,7 +261,7 @@ var _ = Describe("Database identity", func() {
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		// The conversion reads the stamps of an index, and the data that its one file
 		// timed goes with it.
-		db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: "1/1.domain"})
+		db, closeDB := openConverted(ctx, unsteady(disk, "1/1.domain"))
 		id := db.Identity()
 		Expect(id.Converted).To(BeTrue())
 		Expect(id.Unread).To(Equal([]cesium.UnreadFile{{
@@ -619,7 +548,15 @@ var _ = Describe("Database identity", func() {
 			count := len(layoutFiles(disk))
 			Expect(count).To(BeNumerically(">", 2))
 			for left := count; left > 1; left-- {
-				Expect(cesium.RemoveConversion(&onceFS{FS: disk}, id)).
+				var removes atomic.Int64
+				stopped := Intercept(disk)
+				stopped.Add(On(OpRemove), func(_ *Call, next func() error) error {
+					if removes.Add(1) > 1 {
+						return errOnce
+					}
+					return next()
+				})
+				Expect(cesium.RemoveConversion(stopped, id)).
 					Error().To(MatchError(errOnce))
 				Expect(layoutFiles(disk)).To(HaveLen(left - 1))
 				root, _ := MustSucceed2(cesium.RootIdentity(disk))
@@ -677,7 +614,11 @@ var _ = Describe("Database identity", func() {
 		It("Should return the error of a head that does not read, and remove nothing",
 			func() {
 				files := filesOf(disk)
-				Expect(cesium.RemoveConversion(unreadableFS{FS: disk, name: head}, id)).
+				bad := Intercept(disk)
+				bad.Add(func(c *Call) bool {
+					return c.Op == OpOpen && c.Path == head
+				}, func(*Call, func() error) error { return errUnreadable })
+				Expect(cesium.RemoveConversion(bad, id)).
 					Error().To(MatchError(errUnreadable))
 				Expect(filesOf(disk)).To(Equal(files))
 			})
