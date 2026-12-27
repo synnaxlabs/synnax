@@ -1023,9 +1023,12 @@ func (s *Service) controlSubject(
 	if subject.Name != "" {
 		return subject, nil
 	}
-	var err error
-	subject.Name, err = s.principalName(ctx, session)
-	return subject, err
+	name, err := s.principalName(ctx, session)
+	if err != nil {
+		return control.Subject{}, err
+	}
+	subject.Name = name
+	return subject, nil
 }
 
 // principalName returns "<owner> (<qualifier>)" for the session that opened the

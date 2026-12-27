@@ -146,8 +146,9 @@ func (s *recordFilter) allowed(
 	}); err != nil {
 		return nil, false, err
 	}
-	// The policies come in no fixed order, and SameAccess compares them in order.
-	slices.SortFunc(policies, func(a, b policy.Policy) int {
+	// The policies come in no fixed order, and SameAccess compares them in order. A
+	// scope can split a policy into several with one key, which must keep their order.
+	slices.SortStableFunc(policies, func(a, b policy.Policy) int {
 		return a.Key.Compare(b.Key)
 	})
 	allowed := rbac.Allows(s.subject, policies, access.ActionRetrieve)
