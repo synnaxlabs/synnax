@@ -527,8 +527,7 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 }
 
 // withoutTask returns env, the file of the Arc of rec, without the settings of its
-// task,
-// which needs a rack.
+// task, which needs a rack.
 func (w *copyWriter) withoutTask(
 	rec fileRecord,
 	env imex.Envelope,
