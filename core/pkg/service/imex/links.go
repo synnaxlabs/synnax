@@ -370,7 +370,13 @@ func (e *Envelope) Keep(
 	if err != nil {
 		return Envelope{}, errors.Wrap(err, "encode stored body")
 	}
-	if from, err = mapLinks(from, links, nil, func(
+	// An item whose link a name fits stays in from, without the link: the items that
+	// keep puts back take their place from it.
+	fields := slices.Clone(links)
+	for i := range fields {
+		fields[i].Item = false
+	}
+	if from, err = mapLinks(from, fields, nil, func(
 		l Link,
 		_ []string,
 		name Name,
@@ -480,10 +486,16 @@ func holdsLink(links []Link, v jsontext.Value) (bool, error) {
 		return false, nil
 	}
 	children, err := childrenOf(v)
+	if err != nil {
+		return false, err
+	}
+	if links, err = held(links, children); err != nil {
+		return false, err
+	}
 	return slices.ContainsFunc(children, func(c child) bool {
 		_, _, linked := follow(links, c.name)
 		return linked
-	}), err
+	}), nil
 }
 
 // child is a field of a JSON object or an item of a JSON list.
