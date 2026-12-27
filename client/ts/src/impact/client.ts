@@ -13,6 +13,7 @@ import { caseconv } from "@synnaxlabs/x";
 import { channel } from "@/channel";
 import { type PlanChangedError, sizeChecked, ValidationError } from "@/errors";
 import type { group } from "@/group";
+import { wirePicks } from "@/impact/picks";
 import {
   applyRequestZ,
   type Change,
@@ -31,7 +32,6 @@ import {
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
-import { wirePicks } from "@/impact/picks";
 import { type Cached, sendAndWrite } from "@/impact/write";
 import type { query } from "@/query";
 import { resource } from "@/resource";
