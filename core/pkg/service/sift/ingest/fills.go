@@ -71,7 +71,7 @@ func (e *Engine) source(key channel.Key) (flow, channel.Channel) {
 
 // sendFills sends the stored samples of the queued fills for up to one checkpoint
 // interval and maxFillWindow, but always at least one read of them. It returns, by the
-// ID of each fill, the time before which the reader sent it since the last sendFills.
+// key of each fill, the time before which the reader sent it since the last sendFills.
 // It moves no position.
 func (r *reader) sendFills(
 	ctx context.Context,
@@ -87,10 +87,10 @@ func (r *reader) sendFills(
 			return nil, err
 		}
 		if paused && q.next < q.TimeRange.End {
-			r.filled[q.ID] = q.next
+			r.filled[q.Key] = q.next
 			break
 		}
-		r.filled[q.ID] = q.TimeRange.End
+		r.filled[q.Key] = q.TimeRange.End
 		r.fills = r.fills[1:]
 		if paused || time.Now().After(end) {
 			break

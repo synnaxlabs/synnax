@@ -39,8 +39,8 @@ type Fill struct {
 // Taken is a fill that a reader took to send.
 type Taken struct {
 	Fill
-	// ID tells the fill from a later one of the same span.
-	ID uint64
+	// Key tells the fill from a later one of the same span.
+	Key uint64
 }
 
 // Fills holds the fills that a stream owes its destination. It outlives a reader of the
@@ -57,9 +57,9 @@ type Fills struct {
 	keys set.Set[channel.Key]
 	// pending holds the fills that no reader took.
 	pending []Fill
-	// taken holds the fills that a reader took and did not confirm, by ID.
-	taken  map[uint64]Fill
-	nextID uint64
+	// taken holds the fills that a reader took and did not confirm, by key.
+	taken   map[uint64]Fill
+	nextKey uint64
 }
 
 // NewFills returns the Fills of a stream that has not started.
@@ -217,9 +217,9 @@ func (f *Fills) Take(
 			return to
 		}
 		fill := Fill{Channel: key, TimeRange: telem.TimeRange{Start: start, End: end}}
-		f.nextID++
-		f.taken[f.nextID] = fill
-		return append(to, Taken{Fill: fill, ID: f.nextID})
+		f.nextKey++
+		f.taken[f.nextKey] = fill
+		return append(to, Taken{Fill: fill, Key: f.nextKey})
 	}
 	for _, p := range f.pending {
 		pos, tr := positions[p.Channel], p.TimeRange
@@ -230,19 +230,19 @@ func (f *Fills) Take(
 	return behind, ahead
 }
 
-// Confirm drops the part before through of each fill in through, by ID.
+// Confirm drops the part before through of each fill in through, by key.
 func (f *Fills) Confirm(through map[uint64]telem.TimeStamp) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for id, ts := range through {
-		t, ok := f.taken[id]
+	for key, ts := range through {
+		t, ok := f.taken[key]
 		if !ok {
 			continue
 		}
 		if t.TimeRange.Start = max(t.TimeRange.Start, ts); ts >= t.TimeRange.End {
-			delete(f.taken, id)
+			delete(f.taken, key)
 			continue
 		}
-		f.taken[id] = t
+		f.taken[key] = t
 	}
 }
