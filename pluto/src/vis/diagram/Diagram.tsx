@@ -89,6 +89,7 @@ const EDITABLE_PROPS: ReactFlowProps = {
   nodesFocusable: true,
   zoomOnDoubleClick: false,
   nodeDragThreshold: 5,
+  connectionDragThreshold: 5,
   connectionRadius: 30,
 };
 

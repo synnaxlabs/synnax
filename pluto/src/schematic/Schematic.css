@@ -243,17 +243,19 @@
                 border-radius: 50%;
             }
 
-            /* The hit target. The dot inside it stays small. */
+            /* The hit target. The dot inside it stays small. The target keeps its size on
+               screen, so it would cover a small symbol when zoomed out. It reaches 3 px
+               of the drawing into the symbol. */
             &::before {
+                --pluto-handle-inset: calc(
+                    50% - 3px / var(--pluto-diagram-handle-scale, 1)
+                );
+
                 width: 1.5rem;
                 height: 1.5rem;
                 border: 2px solid transparent;
                 pointer-events: all;
             }
-
-            /* The target keeps its size on screen, so it would cover a small symbol
-               when zoomed out. It reaches 3 px of the drawing into the symbol. */
-            --pluto-handle-inset: max(0px, 50% - 3px / var(--pluto-handle-scale));
 
             &.react-flow__handle-left::before {
                 clip-path: inset(0 var(--pluto-handle-inset) 0 0);

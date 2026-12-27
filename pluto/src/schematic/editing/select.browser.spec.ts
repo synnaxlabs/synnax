@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { type location, uuid, xy } from "@synnaxlabs/x";
+import { location, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -571,6 +571,31 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
     });
 
+    it("should select on a click on a free port that moves 3 px", async () => {
+      await render();
+      const at = port("s", "2");
+      const to = xy.translate(at, { x: 3, y: 0 });
+      await step("pointerdown", at, 1);
+      await step("pointermove", to, 1);
+      await step("pointerup", to, 0);
+      fireEvent.click(query(`.react-flow__node[data-id="s"] .react-flow__handle`), {
+        clientX: to.x,
+        clientY: to.y,
+      });
+      await waitFor(() => expect(selectedKeys()).toEqual(["s"]));
+    });
+
+    it("should take a press on a port up to 3 px of the drawing into it", async () => {
+      await render();
+      const { x, y } = port("s", "2");
+      const onPort = (inward: number): boolean =>
+        document
+          .elementFromPoint(x - inward * zoomOf(), y)
+          ?.closest(".react-flow__handle") != null;
+      expect(onPort(2)).toBe(true);
+      expect(onPort(5)).toBe(false);
+    });
+
     it("should select on a click on a port in use", async () => {
       await render("filter", [pipe("p", ["a", "2"], ["s", "1"])]);
       await tap(port("s", "1"));
@@ -620,6 +645,35 @@ describe("Schematic editing", () => {
         expect(ends((await s.stored()).edges)).toEqual(["s:2>b:1"]),
       );
     });
+  });
+
+  describe("off-page reference", () => {
+    it.each(location.OUTER_LOCATIONS)(
+      "should take a press beside its ports, not inside it, when it points %s",
+      async (orientation) => {
+        await renderSchematic([
+          {
+            key: "r",
+            position: { x: 300, y: 300 },
+            config: { variant: "off_page_reference", orientation },
+          },
+        ]);
+        const middle = body("r");
+        for (const param of ["1", "2"]) {
+          const at = port("r", param);
+          const out = xy.scale(xy.sub(at, middle), 1 / xy.distance(at, middle));
+          const onPort = (outward: number): boolean => {
+            const p = xy.translate(at, xy.scale(out, outward));
+            return (
+              document.elementFromPoint(p.x, p.y)?.closest(".react-flow__handle") !=
+              null
+            );
+          };
+          expect(onPort(5)).toBe(true);
+          expect(onPort(-5)).toBe(false);
+        }
+      },
+    );
   });
 
   describe("box around one symbol", () => {
