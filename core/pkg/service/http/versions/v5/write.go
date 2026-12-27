@@ -70,12 +70,7 @@ func ResolveWriteConfig(
 		}
 		ep := &cfg.Endpoints[at]
 		path := "endpoints." + strconv.Itoa(at)
-		r := stagedRequest{
-			method:      e.Method,
-			path:        e.Path,
-			headers:     e.Headers,
-			queryParams: e.QueryParams,
-		}
+		r := stagedWrite(e)
 		if err = r.repair(true, path, note); err != nil {
 			return icd.ICD{}, false, err
 		}
@@ -97,6 +92,16 @@ func ResolveWriteConfig(
 	}
 	cfg.Inline = nil
 	return ic, true, nil
+}
+
+// stagedWrite returns the request of e.
+func stagedWrite(e InlineWriteEndpoint) stagedRequest {
+	return stagedRequest{
+		method:      e.Method,
+		path:        e.Path,
+		headers:     e.Headers,
+		queryParams: e.QueryParams,
+	}
 }
 
 // stagedIndex returns the index in endpoints of the endpoint that e stages.
