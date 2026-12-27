@@ -851,9 +851,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				id := create(ctx, d, &stand3)
 				before := MustSucceed(d.stored(ctx, db, stand3))
 				at, text := file(ctx, id.Type, stand3)
-				Expect(
-					at,
-				).To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
+				Expect(at).
+					To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
 				Expect(apply(ctx, text, stand3)).To(Succeed())
 				Expect(d.stored(ctx, db, stand3)).To(Equal(before))
 			},

@@ -41,8 +41,8 @@ func (*Service) Format(string) imex.Format {
 
 // Decode decodes env into the settings of an NI chassis that its Write stores over
 // opts.Record. A scan finds each NI chassis, so the Write returns a validation error
-// when opts.Record is nil. A binding with no channel is left out. An unknown envelope
-// version is a path-scoped validation error.
+// when opts.Record is nil. An unknown envelope version is a path-scoped validation
+// error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

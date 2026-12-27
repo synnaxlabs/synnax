@@ -62,10 +62,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				resource.TypeLabjackDevice,
 			)
 		}
-		d.Group = opts.Group
 		if _, err := s.table.DropDangling(ctx, tx, &d); err != nil {
 			return resource.ID{}, err
 		}
+		d.Group = opts.Group
 		if err := s.NewWriter(tx).replace(ctx, *opts.Record, &d); err != nil {
 			return resource.ID{}, err
 		}

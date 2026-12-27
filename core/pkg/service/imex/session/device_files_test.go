@@ -175,6 +175,24 @@ var _ = Describe("Device files", func() {
 			}))
 		})
 
+		It("Should give a device one path whatever types the caller asks for", func(
+			ctx SpecContext,
+		) {
+			createLabJack(ctx, labjack.T7Ports{})
+			createModbus(ctx, "t7", nil)
+			createModbus(ctx, "PLC", &skid.Key)
+			Expect(paths(c.files(
+				ctx, proj.ResourceID(), nil, resource.TypeModbusServer,
+			))).To(Equal([]string{
+				"projects/fridge/devices/skid/folder.json",
+				"projects/fridge/devices/skid/plc.json",
+				"projects/fridge/devices/t7 (1).json",
+			}))
+			Expect(paths(c.files(
+				ctx, proj.ResourceID(), nil, resource.TypeLabjackDevice,
+			))).To(Equal([]string{"projects/fridge/devices/t7.json"}))
+		})
+
 		It("Should name a device by its name alone in a file that links to it", func(
 			ctx SpecContext,
 		) {
@@ -206,6 +224,17 @@ var _ = Describe("Device files", func() {
 			moved.Group = &skid.Key
 			Expect(storedModbus(ctx, s.Key)).To(Equal(moved))
 			Expect(apply(ctx, file, imex.ImportOptions{})).To(Succeed())
+			Expect(storedModbus(ctx, s.Key)).To(Equal(s))
+		})
+
+		It("Should refuse a folder that does not exist", func(ctx SpecContext) {
+			s := createModbus(ctx, "PLC", &skid.Key)
+			file := text(ctx, resource.TypeModbusServer)
+			Expect(apply(ctx, file, imex.ImportOptions{Group: new(uuid.New())})).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp("group .+ does not exist")),
+				))
 			Expect(storedModbus(ctx, s.Key)).To(Equal(s))
 		})
 
@@ -505,7 +534,7 @@ var _ = Describe("Device files", func() {
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
 			Auth: auth.Auth{Variant: auth.BasicAuth{
-				Username: "operator", Password: &password.Base().Key,
+				Username: "operator", Password: new(password.Base().Key),
 			}},
 		})
 		c.write(ctx, func(tx gorp.Tx) error {

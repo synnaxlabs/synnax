@@ -56,10 +56,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := opts.CheckTree(resource.TypeHTTPServer); err != nil {
 			return resource.ID{}, err
 		}
-		srv.Group = opts.Group
 		if _, err := s.table.DropDangling(ctx, tx, &srv); err != nil {
 			return resource.ID{}, err
 		}
+		srv.Group = opts.Group
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			if err := w.replace(ctx, *opts.Record, &srv); err != nil {

@@ -56,10 +56,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := opts.CheckTree(resource.TypeRTSPCamera); err != nil {
 			return resource.ID{}, err
 		}
-		c.Group = opts.Group
 		if _, err := s.table.DropDangling(ctx, tx, &c); err != nil {
 			return resource.ID{}, err
 		}
+		c.Group = opts.Group
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			if err := w.replace(ctx, *opts.Record, &c); err != nil {

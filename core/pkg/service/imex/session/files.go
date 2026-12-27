@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // devicesFolder is the folder of a tree that holds the files of every type of device.
@@ -138,16 +139,26 @@ func NewTree(
 // Files returns the files of the records of types, sorted by path. A file holds no key
 // of its record, and names each other record by its path. A record that the Core or the
 // Driver keeps, such as a built-in role, has no file. The same records always give the
-// same files. Files also writes a record that the subject cannot read, so the caller
-// refuses a file with one in Records. It returns query.ErrNotFound when the project
-// does not exist.
+// same files, and the path of a file does not depend on types. Files also writes a
+// record that the subject cannot read, so the caller refuses a file with one in
+// Records. It returns query.ErrNotFound when the project does not exist.
 func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 	root, err := t.root()
 	if err != nil {
 		return nil, err
 	}
+	asked, listed := set.New(types...), set.New(types...)
+	if slices.ContainsFunc(types, isDevice) {
+		// The files of every type of device share one folder, so the name of each one
+		// depends on the devices of the other types.
+		for typ := range typeFolders {
+			if isDevice(typ) {
+				listed.Add(typ)
+			}
+		}
+	}
 	tops := make(map[string]*folder)
-	for _, typ := range types {
+	for typ := range listed {
 		name, ok := typeFolders[typ]
 		if !ok {
 			return nil, errors.Newf("a tree has no folder for records of type %q", typ)
@@ -169,7 +180,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 	}
 	var files []TreeFile
 	for name, top := range tops {
-		written, err := t.write(path.Join(root, name), top)
+		written, err := t.write(path.Join(root, name), top, asked)
 		if err != nil {
 			return nil, err
 		}
@@ -308,9 +319,14 @@ func (f *folder) add(rec record) {
 	f.records = append(f.records, rec.Resource)
 }
 
-// write returns the files of f and of each folder below it. at is the path of f.
-func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
-	files, taken, err := t.writeRecords(at, f.records)
+// write returns the files of the records of the asked types in f and in each folder
+// below it. at is the path of f.
+func (t *Tree) write(
+	at string,
+	f *folder,
+	asked set.Set[resource.Type],
+) ([]TreeFile, error) {
+	files, taken, err := t.writeRecords(at, f.records, asked)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +337,11 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 			return nil, err
 		}
 		below := path.Join(at, name)
-		if name != in.Name {
+		written, err := t.write(below, f.below[in.ID], asked)
+		if err != nil {
+			return nil, err
+		}
+		if name != in.Name && len(written) > 0 {
 			env, err := imex.Folder(in.Name)
 			if err != nil {
 				return nil, err
@@ -330,10 +350,6 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 				Path: path.Join(below, imex.FolderFilename), Envelope: env,
 			})
 		}
-		written, err := t.write(below, f.below[in.ID])
-		if err != nil {
-			return nil, err
-		}
 		files = append(files, written...)
 	}
 	return files, nil
@@ -341,10 +357,11 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 
 // writeRecords returns the files of recs, the records of the folder at the path at, and
 // the names that they take there: one file for each record, or one file with a list of
-// all of them.
+// all of them. A device of a type that is not asked takes its name and gets no file.
 func (t *Tree) writeRecords(
 	at string,
 	recs []resource.Resource,
+	asked set.Set[resource.Type],
 ) ([]TreeFile, *imex.Claims, error) {
 	var (
 		files  = make([]TreeFile, 0, len(recs))
@@ -355,6 +372,12 @@ func (t *Tree) writeRecords(
 	)
 	imex.SortResources(recs)
 	for _, r := range recs {
+		if !asked.Contains(r.ID.Type) {
+			if _, err := taken.File(r.Name, fileExtension); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		env, format, unnamed, err := t.file(r.ID)
 		if err != nil {
 			return nil, nil, err
