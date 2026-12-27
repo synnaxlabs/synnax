@@ -648,16 +648,32 @@ var retiredChannelNames = []string{
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It
-// does nothing when none exist.
+// keeps and logs one that another record references, such as a task.
 func deleteRetiredChannels(
 	ctx context.Context,
+	ins alamos.Instrumentation,
 	db *gorp.DB,
 	ch *channel.Service,
 ) error {
-	return db.WithTx(ctx, func(tx gorp.Tx) error {
-		return ch.NewWriter(tx).
-			DeleteManyByNames(ctx, retiredChannelNames, true)
-	})
+	for _, name := range retiredChannelNames {
+		err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			return ch.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, true)
+		})
+		if restricted, ok := errors.AsType[gorp.RestrictError](err); ok {
+			ins.L.Warn(
+				"kept a retired channel that another record references",
+				zap.String("name", name),
+				zap.String(
+					"holder", restricted.Holder.Table+" "+restricted.Holder.Key,
+				),
+			)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // everyRecord admits each resource. A start migration has no subject, so it reads every

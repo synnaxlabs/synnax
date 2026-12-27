@@ -815,7 +815,6 @@ var _ = Describe("Request", func() {
 			sums := openStream(sum)
 			openRequest(ctx, live, sum)
 			expectMax(ints(1, 2))
-			// A calculation that did not move keeps its value, but sum reads a new one.
 			sums.expect(sum, ints(27))
 			// The groups update again, after the merge.
 			openRequest(ctx, live, calculate(

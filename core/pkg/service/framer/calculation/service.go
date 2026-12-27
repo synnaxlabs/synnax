@@ -238,15 +238,14 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	return s, nil
 }
 
-// savedStatus logs err, the error of a write of the status of the channel with key, and
-// returns true when it is nil.
-func (s *Service) savedStatus(key channel.Key, err error) bool {
+// logStatusError logs err, the error of a write of the status of the channel with key,
+// unless it is nil.
+func (s *Service) logStatusError(key channel.Key, err error) {
 	if err != nil {
 		s.cfg.L.Error(
 			"failed to save status", zap.Error(err), zap.Stringer("channel", key),
 		)
 	}
-	return err == nil
 }
 
 // report saves a status that a calculator, which ran expression, reports for the
@@ -258,9 +257,9 @@ func (s *Service) report(
 	st Status,
 ) bool {
 	st.Time = telem.Now()
-	return s.savedStatus(
-		key, s.cfg.ChannelGraph.SetRuntimeStatus(ctx, key, expression, &st),
-	)
+	err := s.cfg.ChannelGraph.SetRuntimeStatus(ctx, key, expression, &st)
+	s.logStatusError(key, err)
+	return err == nil
 }
 
 // rejectDefinition reports that the Service cannot compile or request ch.
@@ -278,7 +277,7 @@ func (s *Service) rejectDefinition(
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())
-	s.savedStatus(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))
+	s.logStatusError(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))
 }
 
 func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
@@ -457,7 +456,7 @@ func (s *Service) apply(
 			refuse("Failed to compile calculation", err)
 		} else {
 			r.stale, took = false, true
-			s.savedStatus(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
+			s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 		}
 	}
 	for r.requests > 0 {
@@ -494,7 +493,7 @@ func (s *Service) start(
 	// Dependencies start with the channel that reads them.
 	for k := range s.state.graph.CalculatedKeys() {
 		if !running.Contains(k) {
-			s.savedStatus(k, s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, k))
+			s.logStatusError(k, s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, k))
 		}
 	}
 	return s.rebuildGroups(ctx)
@@ -921,7 +920,7 @@ func (s *Service) applyRequests(
 			s.keep(key, r)
 			// The error of a request goes with the last one.
 			if r.requests == 0 && !r.stale {
-				s.savedStatus(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
+				s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 			}
 			continue
 		}
