@@ -35,6 +35,7 @@ from synnax import (
     color,
     connection,
     control as control_,
+    core as core_,
     enumeration,
     ethercat as ethercat_,
     exceptions,
@@ -510,6 +511,11 @@ class Synnax(framer.Client):
     @_Lazy
     def impact(self) -> impact_.Client:
         return impact_.Client(self._transport.unary, self._transport.file_transport)
+
+    @_Lazy
+    def core(self) -> core_.Client:
+        """The client of the name of the Core."""
+        return core_.Client(self._transport.unary)
 
     @_Lazy
     def license(self) -> license_.Client:

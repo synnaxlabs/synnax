@@ -14,15 +14,19 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiconnectivity "github.com/synnaxlabs/synnax/pkg/api/connectivity"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiconnectivity.ServiceConfig {
 		return apiconnectivity.ServiceConfig{
+			DB:         &gorp.DB{},
 			Identity:   node.Identity,
+			Core:       &core.Service{},
 			License:    &license.Service{},
 			Replayable: func() []bind.Route { return nil },
 		}
@@ -40,6 +44,16 @@ var _ = Describe("ServiceConfig", func() {
 				unset(&cfg)
 				Expect(cfg.Validate()).To(MatchError(msg))
 			},
+			Entry(
+				"database",
+				func(c *apiconnectivity.ServiceConfig) { c.DB = nil },
+				"db: must be non-nil",
+			),
+			Entry(
+				"core",
+				func(c *apiconnectivity.ServiceConfig) { c.Core = nil },
+				"core: must be non-nil",
+			),
 			Entry(
 				"identity key",
 				func(c *apiconnectivity.ServiceConfig) { c.Identity.Key = uuid.Nil() },
@@ -67,6 +81,8 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should take the other config's services when set", func() {
 			cfg := full()
 			merged := apiconnectivity.ServiceConfig{}.Override(cfg)
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+			Expect(merged.Core).To(BeIdenticalTo(cfg.Core))
 			Expect(merged.Identity).To(Equal(cfg.Identity))
 			Expect(merged.License).To(BeIdenticalTo(cfg.License))
 			Expect(merged.Replayable).ToNot(BeNil())
@@ -75,6 +91,8 @@ var _ = Describe("ServiceConfig", func() {
 		It("Should keep the receiver's services when the other's are nil", func() {
 			cfg := full()
 			merged := cfg.Override(apiconnectivity.ServiceConfig{})
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+			Expect(merged.Core).To(BeIdenticalTo(cfg.Core))
 			Expect(merged.Identity).To(Equal(cfg.Identity))
 			Expect(merged.License).To(BeIdenticalTo(cfg.License))
 		})

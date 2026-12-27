@@ -324,6 +324,16 @@ class TestChecker:
         time.sleep(0.1)
         assert not checker._thread.is_alive()
 
+    def test_name_from_check(self) -> None:
+        """Should hold the name of the Core, and none when the Core sends none."""
+        named = _make_response()
+        named.name = "Core A"
+        checker = _checker(_make_response(), named)
+        assert checker.state.name is None
+        checker.check()
+        assert checker.state.name == "Core A"
+        checker.stop()
+
     def test_license_state_from_check(self) -> None:
         """Should carry the license state the Core reports."""
         checker = _checker(_make_response(license="missing"), _make_response())

@@ -66,6 +66,8 @@ const checkResZ = z.object({
   nodeVersion: z.string(),
   nodeKey: z.number(),
   nodeTime: TimeStamp.z,
+  // The Core leaves the name out when nobody has given it one.
+  name: z.string().optional(),
   license: license.stateZ.default("ok"),
   // The Core leaves the routes out when the request held their hash. A Core before
   // replayable routes leaves out both fields.
@@ -121,6 +123,7 @@ const sendCheck = async (
       clusterKey: res.clusterKey,
       nodeVersion: res.nodeVersion,
       nodeKey: res.nodeKey,
+      name: res.name,
       clockSkew: skew.skew,
       roundTrip: skew.roundTrip,
       license: res.license,

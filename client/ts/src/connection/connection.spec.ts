@@ -1258,6 +1258,7 @@ describe("connection", () => {
           { type: "auth.failure", error: new AuthError("bad password") },
         ],
         ["nodeKey", base, { type: "check.success", info: createInfo({ nodeKey: 2 }) }],
+        ["name", base, { type: "check.success", info: createInfo({ name: "Core A" }) }],
         ["retry", base, { type: "retry.scheduled", attempt: 1, nextAt }],
         ["retry.attempt", scheduled, { type: "retry.scheduled", attempt: 2, nextAt }],
         [

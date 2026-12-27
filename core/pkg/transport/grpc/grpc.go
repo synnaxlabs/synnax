@@ -29,6 +29,7 @@ import (
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
+	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
@@ -192,6 +193,9 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		avatar.RetrieveRequest,
 		avatar.RetrieveResponse,
 	]{}
+
+	// CORE
+	t.CoreRename = noop.UnaryServer[core.RenameRequest, struct{}]{}
 
 	// LICENSE
 	t.LicenseRetrieve = noop.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]{}
