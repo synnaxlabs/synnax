@@ -19,9 +19,11 @@ import (
 	"sync"
 	"uuid"
 
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
@@ -32,10 +34,18 @@ import (
 
 // ServiceConfig is the configuration for the connectivity API service.
 type ServiceConfig struct {
-	// Identity names the Core in responses.
+	// DB holds the name of the Core.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Identity holds the keys of the Core in responses.
 	//
 	// [REQUIRED]
 	Identity cluster.Identity
+	// Core reads the name of the Core.
+	//
+	// [REQUIRED]
+	Core *core.Service
 	// License holds the Core's license.
 	//
 	// [REQUIRED]
@@ -51,11 +61,13 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
 	c.Identity = override.If(
 		c.Identity,
 		other.Identity,
 		other.Identity != cluster.Identity{},
 	)
+	c.Core = override.Nil(c.Core, other.Core)
 	c.License = override.Nil(c.License, other.License)
 	c.Replayable = override.Nil(c.Replayable, other.Replayable)
 	return c
@@ -64,15 +76,19 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
+	v.NotNil("db", c.DB)
 	v.Ternary("identity.key", c.Identity.Key == uuid.Nil(), "must be set")
 	v.NonZero("identity.host_key", c.Identity.HostKey)
+	v.NotNil("core", c.Core)
 	v.NotNil("license", c.License)
 	v.NotNil("replayable", c.Replayable)
 	return v.Error()
 }
 
 type Service struct {
+	db         *gorp.DB
 	identity   cluster.Identity
+	core       *core.Service
 	license    *license.Service
 	replayable func() []bind.Route
 	replay     struct {
@@ -88,7 +104,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
+		db:         cfg.DB,
 		identity:   cfg.Identity,
+		core:       cfg.Core,
 		license:    cfg.License,
 		replayable: cfg.Replayable,
 	}, nil
@@ -104,6 +122,8 @@ type CheckRequest struct {
 // CheckResponse describes the Core and the state of its license.
 type CheckResponse struct {
 	auth.ClusterInfo
+	// Name is the name of the Core. It is left out when nobody has given it one.
+	Name string `json:"name,omitempty"`
 	// License is the state of the Core's license.
 	License license.State `json:"license"`
 	// ReplayableRoutes are the routes that a client can safely send again after a
@@ -113,7 +133,11 @@ type CheckResponse struct {
 	ReplayableHash string `json:"replayable_hash"`
 }
 
-func (s *Service) Check(_ context.Context, req CheckRequest) (CheckResponse, error) {
+func (s *Service) Check(ctx context.Context, req CheckRequest) (CheckResponse, error) {
+	name, _, err := s.core.Name(ctx, s.db)
+	if err != nil {
+		return CheckResponse{}, err
+	}
 	// Every route is bound before the Core serves its first check, and the list does
 	// not change after that.
 	s.replay.once.Do(func() {
@@ -125,6 +149,7 @@ func (s *Service) Check(_ context.Context, req CheckRequest) (CheckResponse, err
 		NodeVersion:    version.Get(),
 		NodeKey:        s.identity.HostKey,
 		NodeTime:       telem.Now(),
+		Name:           name,
 		License:        s.license.Retrieve().State,
 		ReplayableHash: s.replay.hash,
 	}

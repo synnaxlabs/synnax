@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apicontrol "github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -117,7 +118,7 @@ var _ = Describe("Service.Retrieve", func() {
 				authedCtx(ctx, u),
 				apicontrol.RetrieveRequest{Keys: channel.Keys{ch.Key()}},
 			)).Error().To(MatchError(access.Denied(
-				u.ResourceID(),
+				rbactestutil.Subject(u.ResourceID()),
 				access.ActionRetrieve,
 				framer.ResourceIDs(channel.Keys{ch.Key()})[0],
 			).Error()))

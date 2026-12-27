@@ -32,6 +32,7 @@ export {
 export { color } from "@/color";
 export * from "@/connection";
 export { control } from "@/control";
+export { core } from "@/core";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,

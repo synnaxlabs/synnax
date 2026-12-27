@@ -21,6 +21,7 @@ import (
 	apiarcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -107,7 +108,7 @@ var _ = Describe("Directories", func() {
 						},
 					},
 				)).Error().To(MatchError(access.Denied(
-					author.ResourceID(),
+					rbactestutil.Subject(author.ResourceID()),
 					access.ActionRetrieve,
 					d.ResourceID(),
 				).Error()))

@@ -12,8 +12,8 @@ from collections.abc import Callable
 from freighter import UnaryClient
 from synnax.access import policy, role
 from synnax.access.action import Action
-from synnax.access.granted import Granted, allow_request
-from synnax.resource import ID
+from synnax.access.granted import Granted, allow_request, scope_allows
+from synnax.auth.types_gen import Session
 
 
 class Client:
@@ -24,11 +24,11 @@ class Client:
     def __init__(
         self,
         transport: UnaryClient,
-        caller: Callable[[], ID | None],
+        session: Callable[[], Session | None],
     ):
         self.policies = policy.Client(client=transport)
         self.roles = role.Client(client=transport)
-        self.granted = Granted(self.policies, caller)
+        self.granted = Granted(self.policies, session)
 
 
 __all__ = [
@@ -36,4 +36,5 @@ __all__ = [
     "Client",
     "Granted",
     "allow_request",
+    "scope_allows",
 ]

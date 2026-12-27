@@ -15,8 +15,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
+// Request asks whether a subject may do an action to each of some records.
 type Request struct {
-	Subject resource.ID
-	Action  Action
+	// Subject is who asks.
+	Subject Subject
+	// Action is what the subject asks to do.
+	Action Action
+	// Objects are the records.
 	Objects []resource.ID
 }

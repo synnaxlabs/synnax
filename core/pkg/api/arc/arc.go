@@ -560,9 +560,10 @@ func (s *Service) program(
 		compiled arc.AutomationArc
 		err      error
 	)
-	if subject := auth.GetSubject(ctx); subject.Type == resource.TypeRack {
+	subject := auth.GetSubject(ctx)
+	if caller := subject.ID(); caller.Type == resource.TypeRack && subject.Is(caller) {
 		var driver rack.Key
-		if driver, err = rack.KeyFromResourceID(subject); err != nil {
+		if driver, err = rack.KeyFromResourceID(caller); err != nil {
 			return arclang.Program{}, err
 		}
 		compiled, err = s.internal.DeployProgram(ctx, automation.Key, driver)

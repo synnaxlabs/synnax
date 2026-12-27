@@ -96,7 +96,7 @@ func BenchmarkEnforce(b *testing.B) {
 		b.Fatal(err)
 	}
 	req := access.Request{
-		Subject: user.ResourceID(u.Key),
+		Subject: rbactestutil.Subject(user.ResourceID(u.Key)),
 		Action:  access.ActionRetrieve,
 		Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 	}
@@ -128,7 +128,7 @@ func BenchmarkEnforceObjects(b *testing.B) {
 				b.Fatal(err)
 			}
 			req := access.Request{
-				Subject: user.ResourceID(u.Key),
+				Subject: rbactestutil.Subject(user.ResourceID(u.Key)),
 				Action:  access.ActionRetrieve,
 				Objects: objects,
 			}
@@ -155,7 +155,11 @@ func BenchmarkAllows(b *testing.B) {
 		}}
 		b.ReportAllocs()
 		for b.Loop() {
-			allowed := rbac.Allows(subject, policies, access.ActionRetrieve)
+			allowed := rbac.Allows(
+				rbactestutil.Subject(subject),
+				policies,
+				access.ActionRetrieve,
+			)
 			for _, row := range rows {
 				if !allowed(row) {
 					b.Fatal("denied")

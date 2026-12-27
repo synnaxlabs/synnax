@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -457,6 +458,18 @@ var _ = Describe("Service", func() {
 			}
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
 			MustSucceed(retrieve(AuthedCtx(ctx, author), req))
+			Expect(deployed()).To(Equal([2][]channel.Key{nil, nil}))
+			// A narrowed session of the rack is not its Driver, so it takes no program.
+			MustSucceed(retrieve(SessionCtx(ctx, auth.Session{
+				Subject: testRack.ResourceID(),
+				Scope: &auth.Scope{
+					Name: "narrowed",
+					Permissions: []auth.Permission{{
+						Types:   []resource.Type{resource.TypeArc},
+						Actions: []access.Action{access.ActionRetrieve},
+					}},
+				},
+			}), req))
 			Expect(deployed()).To(Equal([2][]channel.Key{nil, nil}))
 			MustSucceed(retrieve(SubjectCtx(ctx, testRack.ResourceID()), req))
 			Expect(deployed()).To(Equal([2][]channel.Key{{in.Key()}, {out.Key()}}))

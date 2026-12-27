@@ -24,7 +24,7 @@ var ErrDenied = auth.ErrAccessDenied
 // ErrDenied.
 type DeniedError struct {
 	// Subject is the subject that asked.
-	Subject resource.ID
+	Subject Subject
 	// Action is what the subject asked to do.
 	Action Action
 	// Object is the record that the subject cannot act on.
@@ -41,6 +41,6 @@ func (DeniedError) Unwrap() error { return ErrDenied }
 
 // Denied returns a DeniedError that names the subject, the action, and the object that
 // the subject cannot act on.
-func Denied(subject resource.ID, action Action, object resource.ID) error {
+func Denied(subject Subject, action Action, object resource.ID) error {
 	return DeniedError{Subject: subject, Action: action, Object: object}
 }

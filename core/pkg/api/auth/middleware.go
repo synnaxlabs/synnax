@@ -14,10 +14,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -40,11 +40,11 @@ type SessionCookie struct {
 	Lifetime time.Duration
 }
 
-// Middleware authenticates the session token on every request and puts the session and
-// its subject on the request for handlers to read. A unary request gives a session
-// cookie it carried a fresh lifetime. A stream holds its session open for as long as
-// it runs, and its context is cancelled with [auth.ErrSessionEnded] when the session
-// ends, which the middleware then returns.
+// Middleware authenticates the session token on every request and puts the session on
+// the request for handlers to read. A unary request gives a session cookie it carried a
+// fresh lifetime. A stream holds its session open for as long as it runs, and its
+// context is cancelled with [auth.ErrSessionEnded] when the session ends, which the
+// middleware then returns.
 func Middleware(svc *auth.Service) freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
@@ -58,7 +58,6 @@ func Middleware(svc *auth.Service) freighter.Middleware {
 		if err != nil {
 			return freighter.Context{}, err
 		}
-		ctx.Set(subjectKey, session.Subject)
 		ctx.Set(sessionKey, session)
 		if ctx.Variant != freighter.VariantStream {
 			ctx.Set(SessionCookieParam, SessionCookie{Lifetime: svc.IdleTimeout()})
@@ -130,29 +129,17 @@ func tryParseToken(params freighter.Params) (string, error) {
 	return strings.TrimPrefix(tkStr, tokenParamPrefix), nil
 }
 
-const (
-	subjectKey = "Subject"
-	sessionKey = "Session"
-)
+const sessionKey = "Session"
 
-// GetSubject returns the subject of the request's session.
-func GetSubject(ctx context.Context) resource.ID {
-	s, ok := freighter.MDFromContext(ctx).Get(subjectKey)
-	if !ok {
-		zap.S().DPanic("[api] - no subject found in context")
-		return user.ResourceID(uuid.Nil())
-	}
-	id, ok := s.(resource.ID)
-	if !ok {
-		panic(fmt.Sprintf("subject in context is a %T", s))
-	}
-	return id
+// GetSubject returns who the request acts for, by its session.
+func GetSubject(ctx context.Context) access.Subject {
+	return access.SubjectOf(GetSession(ctx))
 }
 
 // ResolveUser returns the user that requested names, or the caller when it is empty, in
 // canonical form. It returns a validation error when the result is not a user.
 func ResolveUser(ctx context.Context, requested resource.ID) (resource.ID, error) {
-	subject := lo.Ternary(requested.IsZero(), GetSubject(ctx), requested)
+	subject := lo.Ternary(requested.IsZero(), GetSubject(ctx).ID(), requested)
 	if subject.Type != resource.TypeUser {
 		return resource.ID{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
