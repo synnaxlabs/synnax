@@ -57,7 +57,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		owner, err := project.SharedOwner(opts)
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
 		if err != nil {
 			return resource.ID{}, err
 		}

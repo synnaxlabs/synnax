@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -67,23 +66,21 @@ var _ = Describe("SharedOwner", func() {
 	p := project.Project{Key: uuid.New()}
 
 	It("Should return the project of a file of a tree", func() {
-		Expect(project.SharedOwner(imex.ImportOptions{
-			Parent: p.ResourceID(), Tree: true,
-		})).To(Equal(&p.Key))
+		Expect(project.SharedOwner(p.ResourceID(), true)).To(Equal(&p.Key))
 	})
 
 	DescribeTable("Should return nil for a global item",
-		func(opts imex.ImportOptions) {
-			Expect(project.SharedOwner(opts)).To(BeNil())
+		func(parent resource.ID, tree bool) {
+			Expect(project.SharedOwner(parent, tree)).To(BeNil())
 		},
-		Entry("of a tree with no parent", imex.ImportOptions{Tree: true}),
-		Entry("of a file of no tree", imex.ImportOptions{Parent: p.ResourceID()}),
+		Entry("of a tree with no parent", resource.ID{}, true),
+		Entry("of a file of no tree", p.ResourceID(), false),
 	)
 
 	It("Should refuse a parent that is not a project", func() {
-		Expect(project.SharedOwner(imex.ImportOptions{
-			Parent: resource.ID{Type: resource.TypeLabel, Key: "a"}, Tree: true,
-		})).Error().To(MatchError(ContainSubstring("parent")))
+		label := resource.ID{Type: resource.TypeLabel, Key: "a"}
+		Expect(project.SharedOwner(label, true)).Error().
+			To(MatchError(ContainSubstring("parent")))
 	})
 })
 

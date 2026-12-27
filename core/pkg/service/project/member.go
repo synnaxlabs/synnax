@@ -15,7 +15,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -140,14 +139,14 @@ func ValidateGroup(
 }
 
 // SharedOwner returns the project of a shared item, such as a named color, that an
-// import with opts writes. It is opts.Parent for a file of a tree, and nil, for a
-// global item, when there is no parent or the file is not of a tree. A parent that is
-// not a project is a validation error on the parent field.
-func SharedOwner(opts imex.ImportOptions) (*Key, error) {
-	if !opts.Tree || opts.Parent.IsZero() {
+// import under parent writes. It is parent for a file of a tree, and nil, for a global
+// item, when parent is zero or the file is not of a tree. A parent that is not a
+// project is a validation error on the parent field.
+func SharedOwner(parent resource.ID, tree bool) (*Key, error) {
+	if !tree || parent.IsZero() {
 		return nil, nil
 	}
-	p, err := KeyFromResourceID(opts.Parent)
+	p, err := KeyFromResourceID(parent)
 	if err != nil {
 		return nil, validate.PathedError(err, "parent")
 	}
