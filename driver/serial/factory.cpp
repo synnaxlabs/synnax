@@ -20,7 +20,9 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
+#include "driver/serial/list.h"
 #include "driver/serial/ports.h"
+#include "driver/serial/scan_task.h"
 #include "driver/serial/serial.h"
 
 namespace driver::serial {
@@ -92,6 +94,14 @@ std::unique_ptr<task::Factory> create_factory() {
                        ) { return ports->acquire(dev, report); },
             .retrieve = retrieve,
             .report_status = report_status,
+            .scan = bus::Scan{
+                .type = SCAN_TASK_TYPE,
+                .name = SCAN_TASK_NAME,
+                .create = [](const std::shared_ptr<task::Context> &ctx,
+                             const synnax::task::Task &task) {
+                    return std::make_unique<ScanTask>(ctx, task, list);
+                },
+            },
         }
     );
 }

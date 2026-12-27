@@ -312,6 +312,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -508,6 +509,7 @@ millidays
 millihertz
 minimumsamplinginterval
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -610,6 +612,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -625,6 +628,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+plusassign
 pointee
 pointwise
 policyversions
@@ -645,6 +649,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -748,6 +754,7 @@ simdaq
 sizekind
 sizeversions
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -759,6 +766,8 @@ splitn
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
@@ -770,6 +779,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
@@ -940,6 +950,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions
