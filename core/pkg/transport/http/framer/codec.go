@@ -32,13 +32,19 @@ type (
 	WriterRequest  = framer.WriterRequest
 	WriterResponse = framer.WriterResponse
 
-	IteratorRequest  = framer.IteratorRequest
-	IteratorResponse = framer.IteratorResponse
-	StreamerRequest  = framer.StreamerRequest
-	StreamerResponse = framer.StreamerResponse
-	DeleteRequest    = framer.DeleteRequest
-	ReadRequest      = framer.ReadRequest
-	ReadResponse     = framer.ReadResponse
+	IteratorRequest       = framer.IteratorRequest
+	IteratorResponse      = framer.IteratorResponse
+	StreamerRequest       = framer.StreamerRequest
+	StreamerResponse      = framer.StreamerResponse
+	DeleteRequest         = framer.DeleteRequest
+	PreviewDeleteRequest  = framer.PreviewDeleteRequest
+	DeletePreview         = framer.DeletePreview
+	DiskUsageRequest      = framer.DiskUsageRequest
+	DiskUsage             = framer.DiskUsage
+	TimesWithDataRequest  = framer.TimesWithDataRequest
+	TimesWithDataResponse = framer.TimesWithDataResponse
+	ReadRequest           = framer.ReadRequest
+	ReadResponse          = framer.ReadResponse
 )
 
 const (

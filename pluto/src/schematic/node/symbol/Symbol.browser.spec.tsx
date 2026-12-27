@@ -15,12 +15,13 @@ import {
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { FC, PropsWithChildren } from "react";
+import { act, type FC, type PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
 
+import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
@@ -76,7 +77,7 @@ const renderNode = async (
         <ReactFlowProvider>
           {/* The diagram's node holds each symbol, and a readout measures itself in
             it. */}
-          <div className="react-flow__node">
+          <div className="react-flow__node" data-id="s1">
             <Node.REGISTRY.symbol.Node
               nodeKey="s1"
               selected={false}
@@ -328,6 +329,40 @@ describe("Symbol node", () => {
       drawn.top + drawn.height / 2,
     );
     expect(button.contains(on)).toBe(true);
+  });
+
+  it("should not measure a symbol again for a new reading", async () => {
+    const { sources, factory } = TelemTest.createChannels({ 5: 0 });
+    const frame = vi.fn((read: () => void) => read());
+    const store = Keepout.createStore(frame);
+    const Wrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
+      telemFactories: [factory],
+    });
+    const { container } = await renderNode(
+      ({ children }) => (
+        <Keepout.Context value={store}>
+          <Wrapper>{children}</Wrapper>
+        </Keepout.Context>
+      ),
+      {
+        spec: { type: "builtin", name: "valve" },
+        states: [{ key: "active", source: { type: "channel", key: 5 } }],
+      },
+    );
+    await expect
+      .element(page.getByRole("img", { name: "Unknown" }))
+      .not.toBeInTheDocument();
+    const drawing = () =>
+      container.querySelector(".pluto-custom-drawing__frame > svg")?.innerHTML;
+    const shut = drawing();
+    const before = frame.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    act(() => sources.get(5)?.setValue(1));
+    await expect.poll(drawing).not.toBe(shut);
+    expect(frame).toHaveBeenCalledTimes(before);
   });
 
   it("should open a valve with no state channel on its first click", async () => {

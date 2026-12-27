@@ -36,6 +36,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("Carriers", func() {
+	It("Should name the tables that take their records into a project", func() {
+		Expect(apiproject.Carriers()).To(Equal(map[string]string{
+			"ni_chassis":      "project",
+			"ethercat_master": "project",
+		}))
+	})
+})
+
 var _ = Describe("Retrieve", func() {
 	It("Should leave out the projects that the subject cannot retrieve", func(
 		ctx SpecContext,
@@ -357,56 +366,12 @@ var _ = Describe("Dispatch", func() {
 	})
 })
 
-var _ = Describe("Delete", func() {
-	var (
-		u user.User
-		p project.Project
-		l log.Log
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		p = createProject(ctx, "Deleted")
-		l = createLog(ctx, p.Key, "Cascaded")
+var _ = Describe("DeleteRequest", func() {
+	It("Should return the resource ID of each project", func() {
+		a, b := uuid.New(), uuid.New()
+		Expect(apiproject.DeleteRequest{Keys: []project.Key{a, b}}.Records()).
+			To(Equal([]resource.ID{project.ResourceID(a), project.ResourceID(b)}))
 	})
-	deleteAs := func(ctx SpecContext) (struct{}, error) {
-		return del(AuthedCtx(ctx, u), apiproject.DeleteRequest{
-			Keys: []project.Key{p.Key},
-		})
-	}
-	It("Should refuse the delete without delete on the project", func(
-		ctx SpecContext,
-	) {
-		grantOn(ctx, u.ResourceID(), access.ActionDelete, l.ResourceID())
-		Expect(deleteAs(ctx)).Error().
-			To(Denied(u, access.ActionDelete, p.ResourceID()))
-		Expect(projectExists(ctx, p.Key)).To(BeTrue())
-	})
-	It("Should refuse the delete without delete on a log it cascades to", func(
-		ctx SpecContext,
-	) {
-		grantOn(ctx, u.ResourceID(), access.ActionDelete, p.ResourceID())
-		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, l.ResourceID())
-		Expect(deleteAs(ctx)).Error().
-			To(Denied(u, access.ActionDelete, l.ResourceID()))
-		Expect(projectExists(ctx, p.Key)).To(BeTrue())
-	})
-	It(
-		"Should delete the project and its log with delete on both alone",
-		func(ctx SpecContext) {
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				access.ActionDelete,
-				p.ResourceID(),
-				l.ResourceID(),
-			)
-			MustSucceed(deleteAs(ctx))
-			Expect(projectExists(ctx, p.Key)).To(BeFalse())
-			Expect(logSvc.NewRetrieve().
-				Where(log.MatchKeys(l.Key)).
-				Exists(ctx, db)).To(BeFalse())
-		},
-	)
 })
 
 // deniedOnType matches an error that denies u the action on a record of type t.

@@ -311,6 +311,7 @@ message Settings {
 
 // Slave is an EtherCAT slave: one module on the bus of a master.
 message Slave {
+  reserved 20;
   // key uniquely identifies the slave.
   string key = 1;
   // rack is the key of the rack the slave is connected to.
@@ -424,6 +425,7 @@ message RackKeySet {
 
 // Where is a filter that selects EtherCAT slaves.
 message Where {
+  reserved 11;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

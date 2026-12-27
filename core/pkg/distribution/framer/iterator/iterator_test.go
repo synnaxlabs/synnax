@@ -50,7 +50,7 @@ var _ = Describe("Iterator", func() {
 				writeBatch := func(seconds ...int64) {
 					GinkgoHelper()
 					Expect(w.Write(frame.NewMulti(
-						channel.Keys{w.Clocks[s.keys[0]], s.keys[0]},
+						channel.Keys{w.Clocks()[s.keys[0]], s.keys[0]},
 						[]telem.Series{
 							secondStamps(seconds...),
 							telem.NewSeries(seconds),
@@ -247,7 +247,7 @@ var _ = Describe("ClockGroups", func() {
 				Name: keys[0].String(),
 			},
 		}))
-		fr := frame.NewUnary(w.Clocks[keys[0]], telem.NewSeriesV(start))
+		fr := frame.NewUnary(w.Clocks()[keys[0]], telem.NewSeriesV(start))
 		for _, key := range keys {
 			fr = fr.Append(key, telem.NewSeriesV[float32](1))
 		}

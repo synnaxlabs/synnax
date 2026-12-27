@@ -58,15 +58,6 @@ var _ = Describe("Paths", Ordered, func() {
 		standKey          group.Key
 		root, top, nested channel.Key
 	)
-	folder := func(tx gorp.Tx, ctx SpecContext, name string, parent *group.Key) group.Key {
-		GinkgoHelper()
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		return g.Key
-	}
 	create := func(tx gorp.Tx, ctx SpecContext, name string, g *group.Key) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -94,8 +85,8 @@ var _ = Describe("Paths", Ordered, func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		stand, sensors = UniqueChannelName(), UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			standKey = folder(tx, ctx, stand, nil)
-			sensorsKey := folder(tx, ctx, sensors, &standKey)
+			standKey = createFolder(ctx, tx, groupSvc, stand, nil)
+			sensorsKey := createFolder(ctx, tx, groupSvc, sensors, &standKey)
 			root = create(tx, ctx, UniqueChannelName(), nil)
 			top = create(tx, ctx, UniqueChannelName(), &standKey)
 			nested = create(tx, ctx, UniqueChannelName(), &sensorsKey)
@@ -128,6 +119,31 @@ var _ = Describe("Paths", Ordered, func() {
 			at, ok = MustSucceed2(svc.VacantPlace(ctx, tx, stand))
 			Expect(ok).To(BeTrue())
 			Expect(at).To(Equal(channel.Place{Name: stand + "_2"}))
+		})
+
+		It("Should number a Core-wide name past each project that holds it", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			held := UniqueChannelName()
+			for _, name := range []string{held, held + "_2"} {
+				// The Writer takes no channel folder at the top of a project, so the
+				// spec stores each one with no check.
+				Expect(gorp.WrapWriter[group.Key, *group.Group](tx).Set(
+					ctx,
+					&group.Group{
+						Key:   uuid.New(),
+						Name:  name,
+						Scope: resource.TypeChannel,
+						Parent: &resource.ID{
+							Type: resource.TypeProject, Key: uuid.New().String(),
+						},
+					},
+				)).To(Succeed())
+			}
+			at, ok := MustSucceed2(svc.VacantPlace(ctx, tx, held))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
 		})
 
 		It("Should return false when a folder on the path does not exist", func(
@@ -246,7 +262,7 @@ var _ = Describe("Paths", Ordered, func() {
 		name, dir := UniqueChannelName(), UniqueChannelName()
 		tx := db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		k := create(tx, ctx, name, new(folder(tx, ctx, dir, nil)))
+		k := create(tx, ctx, name, new(createFolder(ctx, tx, groupSvc, dir, nil)))
 		Expect(keysAt(ctx, tx, channel.MatchPaths(dir+"."+name))).To(ConsistOf(k))
 		Expect(keysAt(ctx, db, channel.MatchPaths(dir+"."+name))).To(BeEmpty())
 	})
@@ -334,7 +350,7 @@ var _ = Describe("Paths", Ordered, func() {
 	It("Should find a path sent in another normal form", func(ctx SpecContext) {
 		var name string
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			dir := folder(tx, ctx, "Å_"+stand, nil)
+			dir := createFolder(ctx, tx, groupSvc, "Å_"+stand, nil)
 			name = UniqueChannelName()
 			create(tx, ctx, name, &dir)
 			return nil
@@ -365,9 +381,9 @@ var _ = Describe("Paths", Ordered, func() {
 					key = create(tx, ctx, c.Channel+suffix, nil)
 					return nil
 				}
-				parent := folder(tx, ctx, top, nil)
+				parent := createFolder(ctx, tx, groupSvc, top, nil)
 				for _, name := range c.Folders {
-					parent = folder(tx, ctx, name, &parent)
+					parent = createFolder(ctx, tx, groupSvc, name, &parent)
 				}
 				key = create(tx, ctx, c.Channel+suffix, &parent)
 				return nil

@@ -15,7 +15,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
+import { type ChannelRetriever, inProject, ReadAdapter } from "@/framer/adapter";
 import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
@@ -57,7 +57,7 @@ const resZ = z.object({
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
-const intermediateStreamerConfigZ = z.object({
+const intermediateStreamerConfigZ = channel.projectOptionsZ.extend({
   /** The channels to stream data from. Can be channel keys, names, or payloads. */
   channels: channel.paramsZ,
   /** Optional factor to downsample the data by. Defaults to 1 (no downsampling). */
@@ -169,7 +169,10 @@ export const createStreamOpener =
   (retrieveChannels: ChannelRetriever, client: WebSocketClient): StreamOpener =>
   async (config) => {
     const cfg = zod.parse(streamerConfigZ, config, { label: "streamer config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, cfg.channels);
+    const adapter = await ReadAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      cfg.channels,
+    );
     client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
     const onMissed =

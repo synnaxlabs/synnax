@@ -22,6 +22,7 @@ import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 import { CSS } from "@/css";
 import type { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
+import { LIVE_ZOOM_CLASS } from "@/vis/diagram/useWriteZoom";
 import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
 const NO_GUIDES: snap.Guide[] = [];
@@ -286,6 +287,7 @@ export const Guides = ({ guides }: GuidesProps): ReactElement | null => {
           key={direction}
           className={CSS.cls(
             CSS.BE("diagram", "snap-guide"),
+            LIVE_ZOOM_CLASS,
             CSS.BEM("diagram", "snap-guide", direction),
           )}
           style={{

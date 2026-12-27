@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import framer, rack as rack_
+from synnax import framer, project as project_, rack as rack_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -89,6 +89,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 class Task:
     key: Key
     rack: rack_.Key | None
+    project: project_.Key | None
     name: str
     type: str
     config: Mapping[str, object]
@@ -101,6 +102,7 @@ class Task:
         *,
         key: Key | None = None,
         rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -111,6 +113,7 @@ class Task:
     ):
         self.key = uuid4() if key is None else key
         self.rack = rack
+        self.project = project
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -132,6 +135,7 @@ class Task:
         return Payload(
             key=self.key,
             rack=self.rack,
+            project=self.project,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -141,6 +145,7 @@ class Task:
     def set_internal(self, task: Task) -> None:
         self.key = task.key
         self.rack = task.rack
+        self.project = task.project
         self.name = task.name
         self.type = task.type
         self.config = task.config
@@ -503,6 +508,7 @@ class Client:
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
         rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Task: ...
 
     @overload
@@ -520,6 +526,7 @@ class Client:
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
         rack: rack_.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Task | list[Task]:
         is_single = True
         json_config: dict[str, JsonValue] = (
@@ -531,7 +538,14 @@ class Client:
             if key is None:
                 key = uuid4()
             payloads = [
-                Payload(key=key, rack=rack, name=name, type=type, config=json_config)
+                Payload(
+                    key=key,
+                    rack=rack,
+                    project=project,
+                    name=name,
+                    type=type,
+                    config=json_config,
+                )
             ]
         elif isinstance(tasks, Task):
             payloads = [tasks.to_payload()]
@@ -717,6 +731,7 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -738,6 +753,7 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -759,6 +775,7 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -783,6 +800,7 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         on_rack: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -829,6 +847,7 @@ class Client:
         :param rack: Keeps tasks on this rack.
         :param on_rack: Keeps only tasks on a rack when true, or only drafts on no rack
             when false.
+        :param projects: Keeps the tasks in any of these projects.
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.
@@ -880,6 +899,7 @@ class Client:
             Task(
                 key=t.key,
                 rack=t.rack,
+                project=t.project,
                 name=t.name,
                 type=t.type,
                 config=t.config,

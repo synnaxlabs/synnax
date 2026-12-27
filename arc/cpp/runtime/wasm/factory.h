@@ -41,14 +41,8 @@ public:
                 )
             };
         return {
-            std::make_unique<Node>(
-                cfg.prog,
-                cfg.node,
-                std::move(cfg.state),
-                func,
-                this->mod->strings(),
-                this->mod->inputs_joined()
-            ),
+            std::make_unique<
+                Node>(cfg.prog, cfg.node, std::move(cfg.state), func, *this->mod),
             x::errors::NIL
         };
     }

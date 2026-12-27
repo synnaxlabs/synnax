@@ -11,7 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { box, direction, location, xy } from "@synnaxlabs/x";
 
 import type { ElementConfig } from "@/schematic/element";
-import { Group, hierarchy } from "@/schematic/group";
+import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
 import { Diagram } from "@/vis/diagram";
 
@@ -132,7 +132,8 @@ const positionActions = ({
   const children = Group.childrenOf(parentOf);
   // Inner boxes go first, since an outer box fits around them.
   const sorted = [...boxes].sort(
-    (a, b) => hierarchy.depthOf(b.key, parentOf) - hierarchy.depthOf(a.key, parentOf),
+    (a, b) =>
+      Node.GroupBox.depthOf(b.key, parentOf) - Node.GroupBox.depthOf(a.key, parentOf),
   );
   for (const g of sorted) {
     const members = children.get(g.key) ?? [];

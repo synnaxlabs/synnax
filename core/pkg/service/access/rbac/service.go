@@ -246,7 +246,7 @@ func (s *Service) roleOf(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
@@ -255,6 +255,7 @@ func (s *Service) roleOf(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough

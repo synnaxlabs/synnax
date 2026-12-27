@@ -966,6 +966,11 @@ const readoutNodeConfigZSchema = labeledConfigZ
   .extend({
     variant: z.literal("readout"),
     /**
+     * fillColor is the fill behind the content, a named color or a fixed color. Absent
+     * paints no fill.
+     */
+    fillColor: zod.nullToUndefined(color.refZ),
+    /**
      * strokeColor is the color of the readout's border and units divider, a named color
      * or a fixed color.
      */

@@ -15,9 +15,9 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/ir",
-        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
+        "//arc/cpp/stl/channels:state",
         "//arc/cpp/types",
         "//x/cpp/json",
         "//x/cpp/mem",

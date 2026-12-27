@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -84,9 +83,10 @@ type Config struct {
 	// [OPTIONAL]
 	Authorities []control.Authority
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -431,27 +431,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
-	seg.InFrom(req)
-	seg.OutTo(res)
-	seg.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Writer{
-		Clocks:    picked,
-		cfg:       cfg,
-		requests:  req,
-		responses: res,
-		shutdown:  signal.NewHardShutdown(sCtx, cancel),
-	}, nil
+	return New(ctx, seg, cfg, picked, s.cfg.Instrumentation), nil
 }
 
 // PickedClocks maps each stored channel of a writer to the clock that storage picked

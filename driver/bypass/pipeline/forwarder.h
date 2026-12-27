@@ -2967,32 +2967,59 @@ class Forwarder {
     /// @brief sends the frames of run that the spool refused, and removes them from
     /// run. Sends a run of frames that lack the same channels through one writer. When
     /// the Core refuses that writer as not valid, it sends each of them alone, so only
-    /// the refused frame stops it.
+    /// the refused frame stops it. requeue() can force the frames since the last commit
+    /// into the budget, so the live writer commits after MAX_UNCONFIRMED_FRAMES, or
+    /// after MAX_UNCONFIRMED_BYTES once the frames that all forwarders of the budget
+    /// hold this way reach a 1/UNCONFIRMED_SHARE part of it.
     /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
-    /// frames since the last commit then stay in run.
+    /// frames since the last commit then stay in run. After any other Core error, they
+    /// go to unconfirmed, so wait() keeps or counts them as other live frames.
     x::errors::Error replay_unstored(::driver::pipeline::Writer &writer, Spill &run) {
         std::deque<Kept> sent;
+        size_t sent_bytes = 0;
         // The frames at the front of run that go alone.
         size_t alone = 0;
         const auto confirm = [&]() -> x::errors::Error {
             if (sent.empty()) return x::errors::NIL;
-            const auto err = commit_stored(writer);
+            auto err = commit_stored(writer);
             if (err.matches(synnax::errors::DISK_FULL))
                 run.unstored.insert(
                     run.unstored.begin(),
                     std::make_move_iterator(sent.begin()),
                     std::make_move_iterator(sent.end())
                 );
+            else if (err.matches(x::errors::UNAUTHORIZED)) {
+                this->count_uncontrolled(sent.size());
+                err = x::errors::NIL;
+            } else if (err) {
+                this->keep_sent(sent);
+                return err;
+            }
             sent.clear();
-            return err.matches(x::errors::UNAUTHORIZED) ? x::errors::NIL : err;
+            this->budget->release_sent(sent_bytes);
+            sent_bytes = 0;
+            return err;
         };
         while (!run.unstored.empty()) {
             auto &kept = run.unstored.front();
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
-                if (const auto w_err = writer.write(kept.frame)) return w_err;
+                if (const auto w_err = writer.write(kept.frame)) {
+                    this->keep_sent(sent);
+                    return w_err;
+                }
+                const auto bytes = frame_bytes(kept.frame);
+                sent_bytes += bytes;
+                this->budget->hold_sent(bytes);
                 sent.push_back(std::move(kept));
                 run.unstored.pop_front();
+                if (sent.size() <
+                        std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
+                    (sent_bytes < MAX_UNCONFIRMED_BYTES ||
+                     this->budget->held_sent() <
+                         this->budget->size() / UNCONFIRMED_SHARE))
+                    continue;
+                if (const auto c_err = confirm()) return c_err;
                 continue;
             }
             if (const auto c_err = confirm()) return c_err;
@@ -3019,6 +3046,17 @@ class Forwarder {
             );
         }
         return confirm();
+    }
+
+    /// @brief adds frames, which the live writer sent since its last commit, to
+    /// unconfirmed. The budget counts them as sent already.
+    void keep_sent(std::deque<Kept> &frames) {
+        for (auto &[frame, dropped]: frames) {
+            const auto bytes = frame_bytes(frame);
+            std::optional<x::telem::Frame> held;
+            this->unconfirmed.push_back(frame_entry(frame, bytes, true, held, dropped));
+            this->unconfirmed_bytes += bytes;
+        }
     }
 
     /// @returns the number of frames at the front of frames that lack the same channels

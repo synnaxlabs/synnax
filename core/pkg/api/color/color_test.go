@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -310,6 +312,62 @@ var _ = Describe("Dispatch", func() {
 		)).Error().To(Denied(u, access.ActionUpdate, n.ResourceID()))
 		Expect(retrieveColor(ctx, n.Key).Name).To(Equal("Breaker"))
 	})
+	Describe("Move into a palette of a project", func() {
+		var (
+			u       user.User
+			n       color.Named
+			proj    project.Project
+			palette group.Group
+		)
+		set := func(path string, value any) color.Action {
+			return color.NewSetAction(
+				color.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			n = createColor(ctx, "Helium")
+			proj = project.Project{Name: "stand_3"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+					return err
+				}
+				palette = group.Group{
+					Name:   "Coolants",
+					Scope:  resource.TypeColor,
+					Parent: new(proj.ResourceID()),
+				}
+				return svc.Group.NewWriter(tx).Create(ctx, &palette)
+			})).To(Succeed())
+			grant(
+				ctx,
+				access.ActionUpdate,
+				u.ResourceID(),
+				n.ResourceID(),
+				palette.ResourceID(),
+			)
+		})
+		move := func(ctx SpecContext) (apicolor.DispatchResponse, error) {
+			return dispatch(AuthedCtx(ctx, u), apicolor.DispatchRequest{
+				Key:         n.Key,
+				DispatchKey: "dk",
+				Actions:     []color.Action{set("group", palette.Key)},
+			})
+		}
+		It("Should return the set of the project", func(ctx SpecContext) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), proj.ResourceID())
+			Expect(MustSucceed(move(ctx)).Actions).
+				To(Equal([]color.Action{set("project", proj.Key)}))
+			Expect(retrieveColor(ctx, n.Key).Project).To(Equal(&proj.Key))
+		})
+		It("Should refuse the move without update on the project", func(
+			ctx SpecContext,
+		) {
+			Expect(move(ctx)).Error().
+				To(Denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveColor(ctx, n.Key)).To(Equal(n))
+		})
+	})
 	It("Should return the error of the dispatch", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
@@ -356,23 +414,25 @@ var _ = Describe("RetrieveBuiltins", func() {
 	) {
 		shipped := color.Builtins()[0]
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Color.NewWriter(tx).Apply(
+			_, err := svc.Color.NewWriter(tx).Apply(
 				ctx,
 				shipped.Key,
 				color.NewSetAction(
 					color.SetPayload{Path: []string{"name"}, Value: "Edited"},
 				),
 			)
+			return err
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Color.NewWriter(tx).Apply(
+				_, err := svc.Color.NewWriter(tx).Apply(
 					ctx,
 					shipped.Key,
 					color.NewSetAction(
 						color.SetPayload{Path: []string{"name"}, Value: shipped.Name},
 					),
 				)
+				return err
 			})).To(Succeed())
 		})
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))

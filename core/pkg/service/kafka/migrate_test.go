@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -28,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -162,11 +162,7 @@ var _ = Describe("WriteICDMigration", func() {
 	)
 	BeforeEach(func() {
 		names, asked = map[uuid.UUID]string{}, nil
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		ins = alamos.New("test", alamos.WithLogger(MustSucceed(alamos.NewLogger(
-			alamos.LoggerConfig{ZapLogger: zap.New(core)},
-		))))
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		lookup = func(
 			_ context.Context,
 			_ gorp.Tx,

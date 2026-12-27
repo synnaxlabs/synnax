@@ -12,12 +12,10 @@
 package framer
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -35,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -129,6 +128,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Activity *activity.Service
+	// Ranger finds the ranges that a delete keeps or takes samples from.
+	//
+	// [REQUIRED]
+	Ranger *ranger.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -150,6 +153,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Namer = override.Nil(c.Namer, other.Namer)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Activity = override.Nil(c.Activity, other.Activity)
+	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	return c
 }
 
@@ -169,27 +173,14 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("namer", c.Namer)
 	v.NotNil("task", c.Task)
 	v.NotNil("activity", c.Activity)
+	v.NotNil("ranger", c.Ranger)
 	return v.Error()
 }
 
 type Service struct {
-	db          *gorp.DB
-	access      *rbac.Service
-	channel     *channel.Service
-	calculation *calculation.Service
-	internal    *framer.Service
-	records     map[channel.Key]signals.Record
-	errs        *errors.Codec
-	user        *user.Service
-	apiKey      *apikey.Service
-	password    *password.Service
-	rack        *rack.Service
-	namer       *apichannel.Namer
-	task        *task.Service
-	activity    *activity.Service
+	cfg ServiceConfig
 	// commandChannel is the key of the task command channel.
 	commandChannel channel.Key
-	alamos.Instrumentation
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -197,66 +188,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{
-		db:              cfg.DB,
-		Instrumentation: cfg.Instrumentation,
-		internal:        cfg.Framer,
-		channel:         cfg.Channel,
-		calculation:     cfg.Calculation,
-		access:          cfg.RBAC,
-		records:         cfg.Records,
-		errs:            cfg.Errors,
-		user:            cfg.User,
-		apiKey:          cfg.APIKey,
-		password:        cfg.Password,
-		rack:            cfg.Rack,
-		namer:           cfg.Namer,
-		task:            cfg.Task,
-		activity:        cfg.Activity,
-		commandChannel:  cfg.Task.CommandChannelKey(),
-	}, nil
-}
-
-type DeleteRequest struct {
-	Keys   channel.Keys    `json:"keys"`
-	Names  []string        `json:"names"`
-	Bounds telem.TimeRange `json:"bounds"`
-}
-
-func (s *Service) Delete(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DeleteRequest,
-) (struct{}, error) {
-	named, err := apichannel.LookUpToAct(
-		ctx,
-		tx,
-		s.access,
-		s.channel,
-		access.ActionDelete,
-		resource.TypeFramer,
-		req.Names,
-	)
-	if err != nil {
-		return struct{}{}, err
-	}
-	keys := slices.Concat(req.Keys, named)
-	var resChannels []channel.Channel
-	if err := s.channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&resChannels).
-		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
-	}
-	keys = channel.KeysFromChannels(resChannels)
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionDelete,
-		Objects: framer.ResourceIDs(keys),
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.internal.DeleteTimeRange(ctx, keys, req.Bounds)
+	return &Service{cfg: cfg, commandChannel: cfg.Task.CommandChannelKey()}, nil
 }
 
 // ReadRequest requests every sample in TimeRanges for the given channels.
@@ -358,11 +290,11 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		return ReadResponse{}, err
 	}
 	var channels []channel.Channel
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
 			return err
 		}
-		return s.channel.NewRetrieve().
+		return s.cfg.Channel.NewRetrieve().
 			Entries(&channels).
 			Where(channel.MatchKeys(req.Keys...)).
 			Exec(ctx, snap)
@@ -390,7 +322,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 					untimed = append(untimed, key)
 				}
 			}
-			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
+			return s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:        keys,
 				UntimedKeys: untimed.Unique(),
 				Bounds:      bounds,
@@ -405,7 +337,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		) ([]telem.DataType, error) {
 			var types []telem.DataType
 			for _, tr := range ranges {
-				stored, err := s.channel.DataTypes(ctx, key, tr)
+				stored, err := s.cfg.Channel.DataTypes(ctx, key, tr)
 				if err != nil {
 					return nil, err
 				}
@@ -414,7 +346,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			return types, nil
 		},
 		Name: func(ctx context.Context, err error) error {
-			return s.namer.Name(ctx, subject, err)
+			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
 }
@@ -444,10 +376,10 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take latest or earliest with a reduction",
 		)
 	}
-	ranges, err := mergeTimeRanges(req.TimeRanges)
-	if err != nil {
+	if err := checkTimeRanges(req.TimeRanges); err != nil {
 		return nil, err
 	}
+	ranges := telem.MergeTimeRanges(req.TimeRanges)
 	if len(ranges) > 1 && (req.Latest > 0 || req.Earliest > 0) {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
@@ -475,37 +407,25 @@ func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel
 	return clocks
 }
 
-// mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
-// or touch merged into one. It returns a validation error when ranges is empty or holds
-// a range that ends before it starts.
-func mergeTimeRanges(ranges []telem.TimeRange) ([]telem.TimeRange, error) {
+// checkTimeRanges returns a validation error when the ranges of a read are empty or
+// hold a range that ends before it starts.
+func checkTimeRanges(ranges []telem.TimeRange) error {
 	if len(ranges) == 0 {
-		return nil, errors.Wrap(
+		return errors.Wrap(
 			validate.ErrValidation,
 			"a read must take at least one time range",
 		)
 	}
 	for _, tr := range ranges {
 		if !tr.Valid() {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"a read cannot take time range %s, which ends before it starts",
 				tr,
 			)
 		}
 	}
-	sorted := slices.SortedFunc(slices.Values(ranges), func(a, b telem.TimeRange) int {
-		return cmp.Compare(a.Start, b.Start)
-	})
-	merged := sorted[:1]
-	for _, tr := range sorted[1:] {
-		if last := &merged[len(merged)-1]; tr.Start <= last.End {
-			last.End = max(last.End, tr.End)
-			continue
-		}
-		merged = append(merged, tr)
-	}
-	return merged, nil
+	return nil
 }
 
 // enforceRetrieve reports whether subject may retrieve every given channel and every
@@ -517,18 +437,18 @@ func (s *Service) enforceRetrieve(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
-	if err := s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+	if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
 		Subject: subject,
 		Action:  access.ActionRetrieve,
 		Objects: framer.ResourceIDs(keys),
 	}); err != nil {
 		return err
 	}
-	inputs, err := s.calculation.Inputs(ctx, snap, keys)
+	inputs, err := s.cfg.Calculation.Inputs(ctx, snap, keys)
 	if err != nil {
 		return err
 	}
-	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
+	return apichannel.EnforceData(ctx, snap, s.cfg.RBAC, subject, inputs)
 }
 
 type (
@@ -568,7 +488,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 
 	sCtx, cancel := signal.WithCancel(
 		ctx,
-		signal.WithInstrumentation(s.Child("frame_iterator")),
+		signal.WithInstrumentation(s.cfg.Child("frame_iterator")),
 	)
 	// Cancellation here would occur for one of two reasons. Either we encounter a fatal
 	// error (transport or iterator internal) and we need to free all resources, OR the
@@ -585,7 +505,10 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.errs.Encode(s.namer.Name(ctx, subject, res.Error), false)
+			res.Error = s.cfg.Errors.Encode(
+				s.cfg.Namer.Name(ctx, subject, res.Error),
+				false,
+			)
 			return res, true, nil
 		},
 	}
@@ -617,12 +540,12 @@ func (s *Service) openIterator(
 		return nil, err
 	}
 	subject := auth.GetSubject(ctx)
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 	}); err != nil {
 		return nil, err
 	}
-	iter, err := s.internal.NewStreamIterator(ctx, framer.IteratorConfig{
+	iter, err := s.cfg.Framer.NewStreamIterator(ctx, framer.IteratorConfig{
 		Bounds:      req.Bounds,
 		Keys:        req.Keys,
 		UntimedKeys: req.UntimedKeys,
@@ -652,7 +575,7 @@ const streamingRequestBufferSize = 5
 
 func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	sCtx, cancel := signal.WithCancel(
-		ctx, signal.WithInstrumentation(s.Child("frame_streamer")),
+		ctx, signal.WithInstrumentation(s.cfg.Child("frame_streamer")),
 	)
 	defer cancel()
 	subject := auth.GetSubject(ctx)
@@ -671,7 +594,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 				ctx context.Context,
 				req StreamerRequest,
 			) (StreamerRequest, bool, error) {
-				err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 					return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 				})
 				return req, true, err
@@ -715,7 +638,7 @@ func (s *Service) openStreamer(
 	if err != nil {
 		return nil, req, err
 	}
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 	}); err != nil {
 		return nil, req, err
@@ -724,7 +647,7 @@ func (s *Service) openStreamer(
 	// issued after the client sees it is guaranteed to be delivered.
 	req.SendOpenAck = true
 	req.Backlog = framer.StreamerResponseBufferSize
-	streamer, err := s.internal.NewStreamer(ctx, req)
+	streamer, err := s.cfg.Framer.NewStreamer(ctx, req)
 	if err != nil {
 		return nil, req, err
 	}
@@ -756,9 +679,10 @@ type WriterConfig struct {
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp `json:"start"`
@@ -858,7 +782,7 @@ const (
 // terminating the connection.
 func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	sCtx, cancel := signal.WithCancel(
-		ctx, signal.WithInstrumentation(s.Child("frame_writer")),
+		ctx, signal.WithInstrumentation(s.cfg.Child("frame_writer")),
 	)
 	// cancellation here would occur for one of two reasons. Either we encounter a fatal
 	// error (transport or writer internal) and we need to free all resources, OR the
@@ -942,7 +866,7 @@ func (s *Service) translateWriterResponse(
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
-		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
+		Err:        s.cfg.Errors.Encode(s.cfg.Namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 		Late:       res.Late,
 		Unsaved:    res.Unsaved,
@@ -974,8 +898,8 @@ func (s *Service) openWriter(
 	}
 
 	var channels []channel.Channel
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		enforcer := s.access.NewEnforcer(snap)
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		enforcer := s.cfg.RBAC.NewEnforcer(snap)
 		if err = enforcer.Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
@@ -983,7 +907,7 @@ func (s *Service) openWriter(
 		}); err != nil {
 			return err
 		}
-		if err = s.channel.NewRetrieve().
+		if err = s.cfg.Channel.NewRetrieve().
 			Entries(&channels).
 			Where(channel.MatchKeys(req.Config.Keys...)).
 			Exec(ctx, snap); err != nil {
@@ -1033,19 +957,19 @@ func (s *Service) openWriter(
 		DataTypes:                req.Config.DataTypes,
 		SkipsLate:                new(req.Config.SkipsLate),
 	}
-	w, opened, err := s.internal.NewTimedStreamWriter(ctx, cfg)
+	w, opened, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
 		// do. The errors of other opens keep their keys.
 		if len(cfg.TimeGroups) > 0 || cfg.TimeOf != 0 || req.Config.ArrivalTimed {
-			return nil, nil, s.namer.Name(ctx, subject, err)
+			return nil, nil, s.cfg.Namer.Name(ctx, subject, err)
 		}
 		return nil, nil, err
 	}
 	// Storage picks a clock only for a channel that it stores.
 	endActivity = func() {}
 	if cfg.Mode != framer.WriterModeStreamOnly && len(opened.Clocks) > 0 {
-		endActivity = s.activity.OpenWriter(ctx, subject, cfg.ControlSubject)
+		endActivity = s.cfg.Activity.OpenWriter(ctx, subject, cfg.ControlSubject)
 	}
 	replied := replyClocks(channels, opened.Clocks)
 	if len(cfg.TimeGroups) > 0 {
@@ -1098,9 +1022,9 @@ func (s *Service) principalName(
 	session svcauth.Session,
 ) (string, error) {
 	var name string
-	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var key apikey.APIKey
-		err := s.apiKey.NewRetrieve().
+		err := s.cfg.APIKey.NewRetrieve().
 			Where(apikey.MatchKeys(session.Credential)).
 			Entry(&key).
 			Exec(ctx, snap)
@@ -1117,7 +1041,7 @@ func (s *Service) principalName(
 			return err
 		}
 		var p password.Password
-		if err = s.password.NewRetrieve().
+		if err = s.cfg.Password.NewRetrieve().
 			Where(password.MatchSubjects(session.Subject)).
 			Entry(&p).
 			Exec(ctx, snap); err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -1149,7 +1073,10 @@ func (s *Service) ownerName(
 			return "", err
 		}
 		var u user.User
-		err = s.user.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
+		err = s.cfg.User.NewRetrieve().
+			Where(user.MatchKeys(key)).
+			Entry(&u).
+			Exec(ctx, snap)
 		return u.Name, err
 	}
 	if owner.Type == resource.TypeRack {
@@ -1158,7 +1085,10 @@ func (s *Service) ownerName(
 			return "", err
 		}
 		var r rack.Rack
-		err = s.rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
+		err = s.cfg.Rack.NewRetrieve().
+			Where(rack.MatchKeys(key)).
+			Entry(&r).
+			Exec(ctx, snap)
 		return r.Name, err
 	}
 	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))

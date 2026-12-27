@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"uuid"
@@ -98,6 +99,8 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Directories matches the Arcs in any of the given directories.
 	Directories []uuid.UUID `json:"directories,omitzero" msgpack:"directories,omitempty"`
+	// Projects matches the Arcs in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.

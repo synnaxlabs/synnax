@@ -27,17 +27,22 @@ import (
 
 var _ = Describe("Find", func() {
 	var (
-		old, data string
-		back      installation.GoBack
+		inst installation.Installation
+		old  string
+		back installation.GoBack
 	)
 	// After an update from 0.62.1 to 0.63.0.
 	BeforeEach(func() {
 		dir := GinkgoT().TempDir()
-		old = filepath.Join(dir, "synnax.exe.old")
-		data = filepath.Join(dir, "data")
+		inst = installation.Installation{
+			Binary: filepath.Join(dir, "synnax.exe"),
+			Data:   filepath.Join(dir, "data"),
+		}
+		old = inst.Old()
+		versiontest.WriteBinary(inst.Binary, "0.63.0")
 		versiontest.WriteBinary(old, "0.62.1")
-		storagetest.WriteBackup(data, "0000000001-0.61.0")
-		storagetest.WriteBackup(data, "0000000002-0.62.1", "cesium/1/meta.json")
+		storagetest.WriteBackup(inst.Data, "0000000001-0.61.0")
+		storagetest.WriteBackup(inst.Data, "0000000002-0.62.1", "cesium/1/meta.json")
 		back = installation.GoBack{
 			Version: "0.62.1",
 			Created: telem.NewTimeStamp(time.Unix(2, 0)),
@@ -45,12 +50,12 @@ var _ = Describe("Find", func() {
 	})
 	put := func(name, content string) {
 		GinkgoHelper()
-		path := filepath.Join(data, name)
+		path := filepath.Join(inst.Data, name)
 		Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
 		Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
 	}
 	find := func(ctx SpecContext) (*installation.GoBack, error) {
-		return goback.Find(ctx, old, data, func(v string) bool { return v == "0.61.0" })
+		return goback.Find(ctx, inst, func(v string) bool { return v == "0.61.0" })
 	}
 
 	It("Should find the version before the last update", func(ctx SpecContext) {
@@ -86,16 +91,30 @@ var _ = Describe("Find", func() {
 		})))
 	})
 
+	It("Should go back with a backup of data that no Core put a version in", func(
+		ctx SpecContext,
+	) {
+		put("VERSION", "0.63.0")
+		storagetest.WriteBackup(inst.Data, "0000000003-unknown")
+		versiontest.WriteBinary(old, "0.61.0")
+		Expect(find(ctx)).To(HaveValue(Equal(installation.GoBack{
+			Version:     "0.61.0",
+			Created:     telem.NewTimeStamp(time.Unix(3, 0)),
+			RemovesTool: true,
+		})))
+	})
+
 	Describe("With nothing to go back to", func() {
 		BeforeEach(func() { put("VERSION", "0.63.0") })
 
 		It("Should find nothing with no old binary", func(ctx SpecContext) {
 			Expect(os.Remove(old)).To(Succeed())
+			Expect(os.RemoveAll(inst.Data)).To(Succeed())
 			Expect(find(ctx)).To(BeNil())
 		})
 
 		It("Should find nothing with no backup", func(ctx SpecContext) {
-			Expect(os.RemoveAll(filepath.Join(data, "backups"))).To(Succeed())
+			Expect(os.RemoveAll(filepath.Join(inst.Data, "backups"))).To(Succeed())
 			Expect(find(ctx)).To(BeNil())
 		})
 

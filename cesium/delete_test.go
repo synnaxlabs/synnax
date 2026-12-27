@@ -207,29 +207,24 @@ var _ = Describe("Delete", func() {
 										telem.Int64T,
 									)...,
 								)
-								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-									Types: testutil.Types(chs...),
-									Channels: []cesium.ChannelKey{
-										dataChannelKey,
-										indexChannelKey,
-									},
-									Start: 10 * telem.SecondTS,
-									Clock: indexChannelKey,
-								}))
-
 								By("Writing data to the channel")
-								mustWrite(ctx, w, telem.MultiFrame(
-									[]cesium.ChannelKey{
-										dataChannelKey,
-										indexChannelKey,
-									},
-									[]telem.Series{
-										telem.NewSeriesV[int64](100, 101, 102),
-										telem.NewSeriesSecondsTSV(10, 11, 12),
-									},
-								))
-								mustCommit(ctx, w)
-								Expect(w.Close(ctx)).To(Succeed())
+								Expect(commitOn(
+									ctx,
+									db,
+									indexChannelKey,
+									10*telem.SecondTS,
+									testutil.Types(chs...),
+									telem.MultiFrame(
+										[]cesium.ChannelKey{
+											dataChannelKey,
+											indexChannelKey,
+										},
+										[]telem.Series{
+											telem.NewSeriesV[int64](100, 101, 102),
+											telem.NewSeriesSecondsTSV(10, 11, 12),
+										},
+									),
+								)).To(Succeed())
 
 								// Before deletion:
 								// 10 11 12 13 14 15 16 17 18 19
@@ -468,18 +463,14 @@ var _ = Describe("Delete", func() {
 						"Should keep an index while an open writer of its data writes "+
 							"through it",
 						func(ctx SpecContext) {
-							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Types:    testutil.Types(chs...),
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{index2},
-								Clock:    index2,
-							}))
-							mustWrite(ctx, idx, telem.UnaryFrame(
-								index2,
-								telem.NewSeriesSecondsTSV(20, 21, 22, 23),
-							))
-							mustCommit(ctx, idx)
-							Expect(idx.Close(ctx)).To(Succeed())
+							Expect(commitOn(
+								ctx, db, index2, 20*telem.SecondTS,
+								testutil.Types(chs...),
+								telem.UnaryFrame(
+									index2,
+									telem.NewSeriesSecondsTSV(20, 21, 22, 23),
+								),
+							)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Types:    testutil.Types(chs...),
 								Start:    20 * telem.SecondTS,
@@ -568,34 +559,43 @@ var _ = Describe("Delete", func() {
 							chs,
 							withIndex(basic1Index, basic1, telem.Int64T)...,
 						)
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Types:    testutil.Types(chs...),
-							Channels: []cesium.ChannelKey{basic1, basic1Index},
-							Clock:    basic1Index,
-							Start:    10 * telem.SecondTS,
-						}))
-
 						By("Writing data to the channel")
-						mustWrite(ctx, w, telem.MultiFrame(
-							[]cesium.ChannelKey{basic1, basic1Index},
-							[]telem.Series{
-								telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							},
-						))
-						mustCommit(ctx, w)
-						Expect(w.Close(ctx)).To(Succeed())
+						Expect(commitOn(
+							ctx,
+							db,
+							basic1Index,
+							10*telem.SecondTS,
+							testutil.Types(chs...),
+							telem.MultiFrame(
+								[]cesium.ChannelKey{basic1, basic1Index},
+								[]telem.Series{
+									telem.NewSeriesV[int64](
+										0,
+										1,
+										2,
+										3,
+										4,
+										5,
+										6,
+										7,
+										8,
+										9,
+									),
+									telem.NewSeriesSecondsTSV(
+										10,
+										11,
+										12,
+										13,
+										14,
+										15,
+										16,
+										17,
+										18,
+										19,
+									),
+								},
+							),
+						)).To(Succeed())
 
 						// Before deletion:
 						// 10 11 12 13 14 15 16 17 18 19
@@ -659,33 +659,31 @@ var _ = Describe("Delete", func() {
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							})
-							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Types:    testutil.Types(chs...),
-								Channels: []cesium.ChannelKey{basic2Index},
-								Clock:    basic2Index,
-								Start:    10 * telem.SecondTS,
-							}))
-
 							By("Writing data to the channel")
-							mustWrite(ctx, w, telem.MultiFrame(
-								[]cesium.ChannelKey{basic2Index},
-								[]telem.Series{
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								},
-							))
-							mustCommit(ctx, w)
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(commitOn(
+								ctx,
+								db,
+								basic2Index,
+								10*telem.SecondTS,
+								testutil.Types(chs...),
+								telem.MultiFrame(
+									[]cesium.ChannelKey{basic2Index},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(
+											10,
+											11,
+											12,
+											13,
+											14,
+											15,
+											16,
+											17,
+											18,
+											19,
+										),
+									},
+								),
+							)).To(Succeed())
 
 							// Before deletion:
 							// 10 11 12 13 14 15 16 17 18 19
@@ -753,23 +751,21 @@ var _ = Describe("Delete", func() {
 									chs,
 									withIndex(basic3Index, basic3, telem.Int64T)...,
 								)
-								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-									Types:    testutil.Types(chs...),
-									Channels: []cesium.ChannelKey{basic3, basic3Index},
-									Clock:    basic3Index,
-									Start:    10 * telem.SecondTS,
-								}))
-
 								By("Writing data to the channel")
-								mustWrite(ctx, w, telem.MultiFrame(
-									[]cesium.ChannelKey{basic3, basic3Index},
-									[]telem.Series{
-										telem.NewSeriesV[int64](100, 101, 102),
-										telem.NewSeriesSecondsTSV(10, 11, 12),
-									},
-								))
-								mustCommit(ctx, w)
-								Expect(w.Close(ctx)).To(Succeed())
+								Expect(commitOn(
+									ctx,
+									db,
+									basic3Index,
+									10*telem.SecondTS,
+									testutil.Types(chs...),
+									telem.MultiFrame(
+										[]cesium.ChannelKey{basic3, basic3Index},
+										[]telem.Series{
+											telem.NewSeriesV[int64](100, 101, 102),
+											telem.NewSeriesSecondsTSV(10, 11, 12),
+										},
+									),
+								)).To(Succeed())
 
 								// Before deletion:
 								// 10 11 12 13 14 15 16 17 18 19
@@ -816,24 +812,34 @@ var _ = Describe("Delete", func() {
 									DataType: telem.Int64T,
 									Index:    index1,
 								})
-							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Types:    testutil.Types(chs...),
-								Channels: []cesium.ChannelKey{index1, basic1, basic2},
-								Clock:    index1,
-								Start:    10 * telem.SecondTS,
-							}))
-
 							By("Writing data to the channel")
-							mustWrite(ctx, w, telem.MultiFrame(
-								[]cesium.ChannelKey{index1, basic1, basic2},
-								[]telem.Series{
-									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
-									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
-									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
-								},
-							))
-							mustCommit(ctx, w)
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(commitOn(
+								ctx,
+								db,
+								index1,
+								10*telem.SecondTS,
+								testutil.Types(chs...),
+								telem.MultiFrame(
+									[]cesium.ChannelKey{index1, basic1, basic2},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+										telem.NewSeriesV[int64](
+											100,
+											101,
+											102,
+											103,
+											104,
+										),
+										telem.NewSeriesV[int64](
+											100,
+											101,
+											102,
+											103,
+											104,
+										),
+									},
+								),
+							)).To(Succeed())
 
 							By("Deleting channel data")
 							Expect(
@@ -905,24 +911,19 @@ var _ = Describe("Delete", func() {
 							).To(Equal(telem.NewSeriesV[int64](100).Data))
 
 							By("Asserting that writes are still successful")
-							w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Types:    testutil.Types(chs...),
-								Channels: []cesium.ChannelKey{index1, basic1, basic2},
-								Clock:    index1,
-								Start:    11 * telem.SecondTS,
-							}))
-							mustWrite(ctx, w, telem.MultiFrame(
-								[]cesium.ChannelKey{index1, basic1, basic2},
-								[]telem.Series{
-									telem.NewSeriesSecondsTSV(11, 12, 13, 14),
-									telem.NewSeriesV[int64](101, 102, 103, 104),
-									telem.NewSeriesV[int64](101, 102, 103, 104),
-								},
-							))
-							mustCommit(ctx, w)
-							Expect(w.Close(ctx)).To(Succeed())
+							Expect(commitOn(
+								ctx, db, index1, 11*telem.SecondTS,
+								testutil.Types(chs...),
+								telem.MultiFrame(
+									[]cesium.ChannelKey{index1, basic1, basic2},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(11, 12, 13, 14),
+										telem.NewSeriesV[int64](101, 102, 103, 104),
+										telem.NewSeriesV[int64](101, 102, 103, 104),
+									},
+								),
+							)).To(Succeed())
 
-							Expect(w.Close(ctx)).To(Succeed())
 							frame = MustSucceed(
 								db.Read(
 									ctx,
@@ -1015,7 +1016,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not allow deletion of any channel while there is a writer that could write over it",
+						"Should delete stored data that an open writer could write over",
 						func(ctx SpecContext) {
 							Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{index, data},
@@ -1040,20 +1041,8 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data},
 								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(matchHeld(
-								data,
-								(9 * telem.SecondTS).Range(11*telem.SecondTS),
-							))
-
-							By("Closing the writer and asserting we can now delete")
+							)).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{data},
-									nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
-								),
-							).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 
 							Expect(
@@ -1130,7 +1119,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not allow deletion of an index channel when there is a data channel with a writer open before the time range",
+						"Should delete stored stamps of an index channel that an open writer could write over",
 						func(ctx SpecContext) {
 							Expect(
 								writeSeries(
@@ -1153,24 +1142,16 @@ var _ = Describe("Delete", func() {
 								),
 							)
 
-							// A writer of the data writes its clock, so it claims the
-							// index.
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{index},
-								nil, (8 * telem.SecondTS).Range(10*telem.SecondTS),
-							)).To(matchHeld(
-								index,
-								(9 * telem.SecondTS).Range(10*telem.SecondTS),
+								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
+							)).To(Succeed())
+							Expect(SeriesAt(
+								MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)), 0,
+							)).To(MatchSeriesDataV(
+								11*telem.SecondTS, 12*telem.SecondTS, 13*telem.SecondTS,
 							))
-
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{index},
-									nil, (8 * telem.SecondTS).Range(9*telem.SecondTS),
-								),
-							).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
@@ -1230,7 +1211,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should delete nothing when a writer controls a later channel",
+						"Should keep the newest sample of the channel of the call that a writer records",
 						func(ctx SpecContext) {
 							data2 := GenerateChannelKey()
 							chs = append(chs, testutil.Channel{
@@ -1256,14 +1237,17 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2},
 								nil, (11 * telem.SecondTS).Range(16*telem.SecondTS),
-							)).To(matchHeld(
-								data2,
-								(15 * telem.SecondTS).Range(16*telem.SecondTS),
-							))
+							)).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
-							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
-								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
+							f := MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, data, data2),
+							)
+							Expect(f.Get(data).Series).To(HaveExactElements(
+								MatchSeriesDataV[int64](100),
+							))
+							Expect(f.Get(data2).Series).To(HaveExactElements(
+								MatchSeriesDataV[int64](200),
+								MatchSeriesDataV[int64](204),
 							))
 						},
 					)

@@ -43,7 +43,8 @@ func (p Phase) IsValid() bool {
 	}
 }
 
-// Step is a step of the start of a Core, in the order that the Core takes them.
+// Step is a step of the start of a Core, in the order that the Core takes them. A Core
+// that reached serve served, and then its start is over.
 type Step string
 
 const (
@@ -52,13 +53,14 @@ const (
 	StepServices Step = "services"
 	StepPort     Step = "port"
 	StepDriver   Step = "driver"
+	StepServe    Step = "serve"
 )
 
 // IsValid reports whether s is one of the defined Step
 // values.
 func (s Step) IsValid() bool {
 	switch s {
-	case StepConfig, StepData, StepServices, StepPort, StepDriver:
+	case StepConfig, StepData, StepServices, StepPort, StepDriver, StepServe:
 		return true
 	default:
 		return false
@@ -564,10 +566,33 @@ func (u *Activity) SetBase(base BaseActivity) {
 type Address struct {
 	// Host is the host that the Core listens on.
 	Host string `json:"host" msgpack:"host"`
+	// NetworkHost is the name of this computer on its network. It is set when other
+	// computers can connect and host does not name this computer.
+	NetworkHost *string `json:"network_host,omitzero" msgpack:"network_host,omitempty"`
 	// Port is the port that the Core listens on.
 	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
 	Secure bool `json:"secure" msgpack:"secure"`
+	// Loopback is whether only programs on this computer can connect to the address.
+	Loopback bool `json:"loopback" msgpack:"loopback"`
+	// PlainLoopback is whether the address also serves a program on this computer
+	// without TLS. It does not tell who can connect, as loopback does.
+	PlainLoopback bool `json:"plain_loopback" msgpack:"plain_loopback"`
+}
+
+// Authority is the certificate authority that signs the certificates of a Core. A
+// computer that trusts it trusts the Core.
+type Authority struct {
+	// Certificate is the certificate of the authority, in PEM.
+	Certificate string `json:"certificate" msgpack:"certificate"`
+	// Fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+	// letters.
+	Fingerprint string `json:"fingerprint" msgpack:"fingerprint"`
+	// Starts is when the certificate starts. A clock that shows an earlier time is
+	// wrong.
+	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
+	// Expires is when the certificate ends.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // GoBack is the undo of the last update of a Core.
@@ -620,9 +645,15 @@ type State struct {
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`
 	// GoBack is the undo of the last update, when this computer can do it.
 	GoBack *GoBack `json:"go_back,omitzero" msgpack:"go_back,omitempty"`
+	// Ca is the certificate authority of the Core, when the Core serves TLS and can
+	// read it.
+	Ca *Authority `json:"ca,omitzero" msgpack:"ca,omitempty"`
 	// Setup is the first setup, while the password that the Core made at its first
 	// start still logs in.
 	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
+	// ConsoleUpdates is whether the Core lets an administrator update it from the
+	// Console. The setting in the config file decides, and this only shows it.
+	ConsoleUpdates bool `json:"console_updates" msgpack:"console_updates"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -739,6 +770,10 @@ type Update struct {
 	WhenIdle bool `json:"when_idle" msgpack:"when_idle"`
 	// Undo is whether the Core goes back to the version before an update.
 	Undo bool `json:"undo" msgpack:"undo"`
+	// Refused is whether the update failed after the new Core opened the data. The data
+	// is back as it was, and the Core refuses this version until an administrator of
+	// the computer allows it again.
+	Refused bool `json:"refused" msgpack:"refused"`
 	// Process is the ID of the process of the updater.
 	Process uint32 `json:"process" msgpack:"process"`
 	// Started is when that process started.
@@ -813,6 +848,28 @@ type Backup struct {
 	Version string `json:"version" msgpack:"version"`
 }
 
+// UpdateBlock is a reason why the Console cannot update a Core: the Core is not a
+// service of Windows or macOS, an administrator of its computer did not allow it, or
+// the Console connects without TLS that ends at the Core.
+type UpdateBlock string
+
+const (
+	UpdateBlockNoService    UpdateBlock = "no_service"
+	UpdateBlockSettingOff   UpdateBlock = "setting_off"
+	UpdateBlockNotEncrypted UpdateBlock = "not_encrypted"
+)
+
+// IsValid reports whether u is one of the defined UpdateBlock
+// values.
+func (u UpdateBlock) IsValid() bool {
+	switch u {
+	case UpdateBlockNoService, UpdateBlockSettingOff, UpdateBlockNotEncrypted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Info is what an administrator of a Core sees about its service.
 type Info struct {
 	// State is what the Core reports about itself.
@@ -822,6 +879,16 @@ type Info struct {
 	// FreeSpace is the free space on the disk that holds the data. It is absent for a
 	// Core that keeps its data in memory.
 	FreeSpace *telem.Size `json:"free_space,omitzero" msgpack:"free_space,omitempty"`
+	// Update is the update that waits or goes on, or that failed. It is absent once the
+	// Core has the version of the update.
+	Update *Update `json:"update,omitzero" msgpack:"update,omitempty"`
+	// UpdateBlocks are the reasons why this Console cannot update the Core now. It is
+	// empty when it can.
+	UpdateBlocks []UpdateBlock `json:"update_blocks" msgpack:"update_blocks"`
+	// RefusedVersion is the version whose update failed after it opened the data, so
+	// the Core undid it. The Core refuses that version until someone runs `synnax
+	// update retry` on its computer. It is absent when there is none.
+	RefusedVersion *string `json:"refused_version,omitzero" msgpack:"refused_version,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -829,5 +896,8 @@ type Info struct {
 func (i Info) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(i.State.Validate(), "state") })
+	if i.Update != nil {
+		v.Exec(func() error { return validate.PathedError(i.Update.Validate(), "update") })
+	}
 	return v.Error()
 }

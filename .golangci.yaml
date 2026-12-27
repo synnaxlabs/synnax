@@ -33,6 +33,7 @@ linters:
     - errvar
     - receive
     - fprint
+    - ginkgohelper
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -75,7 +76,6 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
-    - ginkgohelper # Each module's helpers get GinkgoHelper() in a separate PR.
   settings:
     asasalint:
       use-builtin-exclusions: false

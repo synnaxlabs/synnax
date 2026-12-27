@@ -18,7 +18,7 @@ export const Selectable: Selector.Selectable = {
   type: video.TYPE_RESOURCE_ID.type,
   title: "Video",
   icon: <Icon.Video />,
-  description: "A live camera view",
+  description: "Live and past video",
   useOnSelect: Video.useCreate,
   useVisible: () => Access.useCreateGranted(video.TYPE_RESOURCE_ID),
 };

@@ -10,7 +10,9 @@
 package setup_test
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"io"
 	"io/fs"
@@ -42,6 +44,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
@@ -49,6 +53,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -237,6 +242,18 @@ var _ = Describe("ReadConfig", func() {
 	})
 })
 
+// otherCA returns the certificate of a CA that signed nothing.
+func otherCA() []byte {
+	GinkgoHelper()
+	files := xfs.NewMem()
+	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		FS:      files,
+		KeySize: sectestutil.SmallKeySize,
+	}))
+	Expect(f.CreateCAPair()).To(Succeed())
+	return MustSucceed(f.Loader.TrustAnchorsPEM())
+}
+
 var _ = Describe("Finish", func() {
 	const username = "synnax"
 	var (
@@ -256,9 +273,10 @@ var _ = Describe("Finish", func() {
 		DeferCleanup(server.Close)
 		u := MustSucceed(url.Parse(server.URL))
 		reporter.Running([]installation.Address{{
-			Host:   host,
-			Port:   MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
-			Secure: u.Scheme == "https",
+			Host:          host,
+			Port:          MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
+			Secure:        u.Scheme == "https",
+			PlainLoopback: u.Scheme == "https",
 		}})
 		// The Reporter syncs the file after Running returns, and a busy disk can take
 		// seconds for that.
@@ -269,9 +287,7 @@ var _ = Describe("Finish", func() {
 		return func() (string, error) { return password, nil }
 	}
 	never := func() (string, error) {
-		defer GinkgoRecover()
-		Fail("Finish asked for a password")
-		return "", nil
+		return "", errors.New("Finish asked for a password")
 	}
 	logIn := func(ctx SpecContext, password string) error {
 		GinkgoHelper()
@@ -401,24 +417,40 @@ var _ = Describe("Finish", func() {
 			server.Start()
 			return server
 		}
+		// listenBoth listens on one port at ip and on the loopback interface. Another
+		// program can hold a port on only one of them, so it tries until one port is
+		// free on both.
+		listenBoth := func(ip string) (net.Listener, net.Listener) {
+			GinkgoHelper()
+			for range 100 {
+				lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+				if err != nil {
+					Skip("this computer has no address " + ip)
+				}
+				addr, ok := lis.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				loopback, err := net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)
+				if err == nil {
+					return lis, loopback
+				}
+				Expect(lis.Close()).To(Succeed())
+			}
+			Fail("found no port that is free at " + ip + " and at 127.0.0.1")
+			return nil, nil
+		}
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
 		listen := func(ctx context.Context, ip string) *atomic.Bool {
 			GinkgoHelper()
-			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
-			if err != nil {
-				Skip("this computer has no address " + ip)
-			}
-			addr, ok := lis.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
+			lis, loopback := listenBoth(ip)
 			serve(ctx, at(lis, router), ip)
 			var asked atomic.Bool
 			other := at(
-				MustSucceed(net.Listen(
-					"tcp",
-					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
-				)),
+				loopback,
 				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					asked.Store(true)
 				}),
@@ -504,15 +536,119 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "mine")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
-		It("Should send no password to a server with another certificate", func(
+		It("Should send nothing to a server with a certificate from another CA", func(
 			ctx SpecContext,
 		) {
+			var reached atomic.Bool
 			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.Config.Handler = http.HandlerFunc(
+				func(http.ResponseWriter, *http.Request) { reached.Store(true) },
+			)
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			serve(ctx, server, "127.0.0.1")
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+				ContainSubstring("so it got no password"),
+				ContainSubstring(start.RootPasswordFilename),
+			)))
+			Expect(reached.Load()).To(BeFalse())
+			Expect(file).To(BeAnExistingFile())
+		}, SpecTimeout(time.Minute))
+
+		DescribeTable("Should tell why it cannot trust the CA of the Core",
+			func(ctx SpecContext, age time.Duration) {
+				fc := cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: sectestutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				f := MustSucceed(cert.NewFactory(fc))
+				server.Close()
+				server = httptest.NewUnstartedServer(router)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{Certificates: []tls.Certificate{
+					*MustSucceed(f.SignNodeCert([]string{"127.0.0.1"})),
+				}}
+				server.StartTLS()
+				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
+					TrustAnchorsPEM
+				serve(ctx, server, "127.0.0.1")
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+					ContainSubstring("so it got no password"),
+					ContainSubstring("Check the date and time of this computer"),
+					ContainSubstring("tls#replace-the-ca"),
+				)))
+				Expect(file).To(BeAnExistingFile())
+			},
+			Entry(
+				"while the clock is behind",
+				-365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+			Entry(
+				"after it ended",
+				21*365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+		)
+
+		It("Should not trust the certificates of the operating system", func(
+			ctx SpecContext,
+		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).
-				To(MatchError(ContainSubstring("certificate")))
-			Expect(file).To(BeAnExistingFile())
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
+				ContainSubstring(
+					"the certificate folder of the Core holds no certificate",
+				),
+			))
+		}, SpecTimeout(time.Minute))
+
+		It("Should send no password to a silent program at the port", func(
+			ctx SpecContext,
+		) {
+			server.Close()
+			silent := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := silent.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			got := make(chan []byte, 1)
+			finishing, stop := context.WithCancel(ctx)
+			defer stop()
+			go func() {
+				defer GinkgoRecover()
+				conn := MustSucceed(silent.Accept())
+				hello := bufio.NewReader(conn)
+				MustSucceed(hello.Peek(1))
+				stop()
+				got <- MustSucceed(io.ReadAll(hello))
+				Expect(conn.Close()).To(Succeed())
+			}()
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			reporter.Running([]installation.Address{{
+				Host:          "localhost",
+				Port:          uint16(addr.Port),
+				Secure:        true,
+				Loopback:      true,
+				PlainLoopback: true,
+			}})
+			Eventually(installation.ReadState).WithContext(ctx).
+				WithArguments(cfg.StateDir).
+				Should(HaveField("Phase", installation.PhaseRunning))
+			Expect(setup.Finish(finishing, cfg, ask("mine"))).
+				To(MatchError(context.Canceled))
+			var hello []byte
+			Eventually(ctx, got).Should(Receive(&hello))
+			// 22 is the type of a TLS handshake record.
+			Expect(hello[0]).To(Equal(byte(22)))
+			Expect(string(hello)).ToNot(Or(
+				ContainSubstring(made),
+				ContainSubstring("mine"),
+				ContainSubstring(username),
+				ContainSubstring("HTTP"),
+			))
 		}, SpecTimeout(time.Minute))
 	})
 

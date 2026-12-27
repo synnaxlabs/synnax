@@ -94,6 +94,13 @@ class TestICD:
         keys = [msg.key, *(f.key for f in payload.fields)]
         assert len(set(keys)) == len(keys)
 
+    def test_create_in_project(self, client: sy.Synnax) -> None:
+        """Should create an ICD in a project and retrieve it by that project."""
+        project = client.projects.create(name=str(uuid4()))
+        ic = client.icds.create(name="Flow meter", project=project.key)
+        assert ic.project == project.key
+        assert client.icds.retrieve(projects=project.key) == [ic]
+
     def test_create_multi_frame(self, client: sy.Synnax) -> None:
         """Should keep the transport of a CAN message."""
         identifiers = [

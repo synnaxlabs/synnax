@@ -42,6 +42,7 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
         client.http.servers,
         client.kafka.clusters,
         client.labjack.devices,
+        client.logix.controllers,
         client.modbus.servers,
         client.mqtt.brokers,
         client.ni.chassis,

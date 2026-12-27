@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group, imex
+from synnax import group, imex, project
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.group import member as group_member
 from synnax.schematic.symbol import actions_gen
@@ -77,8 +77,8 @@ class Client:
     def create(self, symbols: list[Symbol]) -> list[Symbol]: ...
 
     def create(self, symbols: Symbol | list[Symbol]) -> Symbol | list[Symbol]:
-        """Creates one or more symbols. A symbol's ``group`` places it; a symbol with
-        no group sits in none.
+        """Creates one or more symbols. A symbol's ``group`` places it, in the project
+        of that group. A symbol with no group sits in none.
 
         :param symbols: A single symbol or a list of them.
         :returns: The created symbol, or a list of created symbols when ``symbols`` is
@@ -99,6 +99,7 @@ class Client:
         key: Key,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -115,6 +116,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -132,6 +134,7 @@ class Client:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -161,6 +164,7 @@ class Client:
         :param groups: Keeps symbols in any of these groups.
         :param grouped: Keeps only symbols in a group when True, and only symbols in no
             group when False.
+        :param projects: Keeps the symbols of any of these projects.
         :param and_: Keeps symbols that match every filter in the list.
         :param or_: Keeps symbols that match any filter in the list.
         :param not_: Keeps symbols that do not match the filter.

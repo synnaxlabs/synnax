@@ -8,59 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, direction, location, xy } from "@synnaxlabs/x";
+import { direction, type location, xy } from "@synnaxlabs/x";
 
 import type { diagram } from "@/vis/diagram/aether";
 
-export interface PrepareNodeProps {
-  sourceStumpTip: xy.XY;
-  sourceOrientation: location.Outer;
-  sourceBox: box.Box;
-  targetStumpTip: xy.XY;
-  targetOrientation: location.Outer;
-  targetBox: box.Box;
-}
-
-export const prepareNode = ({
-  sourceStumpTip: sourcePos,
-  sourceOrientation,
-  sourceBox,
-  targetStumpTip: targetPos,
-  targetOrientation,
-  targetBox,
-}: PrepareNodeProps): Segment | undefined => {
-  // A final line that does not overlap the node needs no extra segment.
-  if (!needToGoAround({ sourcePos, sourceOrientation, targetPos })) return;
-
-  const sourceDirection = direction.construct(sourceOrientation);
-  const swappedSourceDirection = direction.swap(sourceDirection);
-
-  let orientationToTravelIn = orientationFromLength(
-    swappedSourceDirection,
-    targetPos[swappedSourceDirection] - sourcePos[swappedSourceDirection],
-  );
-
-  const nodeEdge = box.loc(sourceBox, orientationToTravelIn);
-
-  // Opposite orientations go around the node when no connector fits between the two
-  // nodes.
-  if (location.swap(sourceOrientation) === targetOrientation) {
-    const targetNodeEdge = box.loc(targetBox, location.swap(orientationToTravelIn));
-    if (Math.abs(nodeEdge - targetNodeEdge) < STUMP_LENGTH)
-      orientationToTravelIn = location.swap(orientationToTravelIn);
-  }
-  return {
-    direction: swappedSourceDirection,
-    length:
-      nodeEdge -
-      sourcePos[swappedSourceDirection] +
-      setOrientationOnLength(orientationToTravelIn, STUMP_LENGTH),
-  };
-};
-
 export type Segment = schematic.Segment;
 
-export const travelSegments = (source: xy.XY, ...segments: Segment[]): xy.XY => {
+const travelSegments = (source: xy.XY, ...segments: Segment[]): xy.XY => {
   let current = source;
   for (const segment of segments)
     current = xy.translate(current, segment.direction, segment.length);
@@ -78,17 +32,7 @@ export const segmentsToPoints = (source: xy.XY, segments: Segment[]): xy.XY[] =>
   ];
 };
 
-export interface BuildNew {
-  source: diagram.EdgeEndpoint;
-  target: diagram.EdgeEndpoint;
-  sourceBox: box.Box;
-  targetBox: box.Box;
-}
-
-export const STUMP_LENGTH = 10;
-
-const orientationMagnitude = (or: location.Outer): number =>
-  or === "top" || or === "left" ? -1 : 1;
+const STUMP_LENGTH = 10;
 
 const setOrientationOnLength = (or: location.Outer, length: number): number =>
   or === "top" || or === "left" ? -length : length;
@@ -104,38 +48,15 @@ const orientationFromLength = (
 const segmentOrientation = (segment: Segment): location.Outer =>
   orientationFromLength(segment.direction, segment.length);
 
-export interface NeedToGoAroundSourceProps {
-  sourcePos: xy.XY;
-  targetPos: xy.XY;
-  sourceOrientation: location.Outer;
-}
-
-export const needToGoAround = ({
-  sourcePos,
-  targetPos,
-  sourceOrientation,
-}: NeedToGoAroundSourceProps): boolean => {
-  const sourceDirection = direction.construct(sourceOrientation);
-  const delta = targetPos[sourceDirection] - sourcePos[sourceDirection];
-  return setOrientationOnLength(sourceOrientation, delta) < 0;
-};
-
-export const stump = (orientation: location.Outer): Segment => ({
+const stump = (orientation: location.Outer): Segment => ({
   direction: direction.construct(orientation),
   length: setOrientationOnLength(orientation, STUMP_LENGTH),
 });
 
-const STUMPS = {
-  top: stump("top"),
-  bottom: stump("bottom"),
-  left: stump("left"),
-  right: stump("right"),
-};
-
 const COMPRESSION_THRESHOLD = 4;
 const DIRECT_REMOVAL_THRESHOLD = 0.25;
 
-export const compressSegments = (segments: Segment[]): Segment[] =>
+const compressSegments = (segments: Segment[]): Segment[] =>
   removeSameOrientationSegments(
     removeShortSegments(removeSameOrientationSegments(segments)),
   );
@@ -234,202 +155,6 @@ const removeSameOrientationSegments = (segments: Segment[]): Segment[] => {
   return next;
 };
 
-export const createConnector = (props: BuildNew): Segment[] =>
-  compressSegments(internalNewConnector(props));
-
-const internalNewConnector = ({
-  source,
-  target,
-  sourceBox,
-  targetBox,
-}: BuildNew): Segment[] => {
-  let sourceStumpOrientation = source.orientation;
-  let targetStumpOrientation = target.orientation;
-
-  let sourceStump = { ...STUMPS[source.orientation] };
-  let sourceStumpTip = travelSegments(source.position, sourceStump);
-
-  const targetStump = { ...STUMPS[target.orientation] };
-  let targetStumpTip = travelSegments(target.position, targetStump);
-
-  const xDist = Math.abs(sourceStumpTip.x - targetStumpTip.x);
-  const yDist = Math.abs(sourceStumpTip.y - targetStumpTip.y);
-  if (xDist < 2 * STUMP_LENGTH && yDist < 10) {
-    sourceStump.length -= xDist / 2;
-    targetStump.length += xDist / 2;
-    sourceStumpTip = travelSegments(source.position, sourceStump);
-    targetStumpTip = travelSegments(target.position, targetStump);
-  }
-
-  // When the handles face each other and the nodes are close enough that their stubs
-  // have crossed, there is no room to route between them: splitting the gap folds the
-  // path back over itself, and the per-node go-around logic below compounds it into a
-  // self-crossing loop. Approach the target perpendicular-first and drop the opposing
-  // stub instead, which honors the source stub without doubling back.
-  if (location.swap(source.orientation) === target.orientation) {
-    const dir = direction.construct(source.orientation);
-    const stubsCrossed =
-      (targetStumpTip[dir] - sourceStumpTip[dir]) *
-        orientationMagnitude(source.orientation) <=
-      0;
-    if (stubsCrossed) {
-      const swappedDir = direction.swap(dir);
-      return [
-        sourceStump,
-        {
-          direction: swappedDir,
-          length: target.position[swappedDir] - sourceStumpTip[swappedDir],
-        },
-        { direction: dir, length: target.position[dir] - sourceStumpTip[dir] },
-      ];
-    }
-  }
-
-  const segments = [sourceStump];
-  const extraSourceSeg = prepareNode({
-    sourceStumpTip,
-    sourceOrientation: source.orientation,
-    sourceBox,
-    targetStumpTip,
-    targetOrientation: target.orientation,
-    targetBox,
-  });
-  if (extraSourceSeg != null) {
-    segments.push(extraSourceSeg);
-    sourceStumpTip = travelSegments(sourceStumpTip, extraSourceSeg);
-    sourceStumpOrientation = segmentOrientation(extraSourceSeg);
-    sourceStump = extraSourceSeg;
-  }
-
-  const extraTargetSeg = prepareNode({
-    sourceStumpTip: targetStumpTip,
-    sourceOrientation: targetStumpOrientation,
-    sourceBox: targetBox,
-    targetStumpTip: sourceStumpTip,
-    targetOrientation: sourceStumpOrientation,
-    targetBox: sourceBox,
-  });
-
-  if (extraTargetSeg != null) {
-    targetStumpTip = travelSegments(targetStumpTip, extraTargetSeg);
-    targetStumpOrientation = orientationFromLength(
-      extraTargetSeg.direction,
-      extraTargetSeg.length,
-    );
-  }
-
-  const addTargetSegments = (): void => {
-    // Swap the orientations of the target stumps so that the segments trace the path.
-    if (extraTargetSeg != null) {
-      extraTargetSeg.length *= -1;
-      segments.push(extraTargetSeg);
-    }
-    targetStump.length *= -1;
-    segments.push(targetStump);
-  };
-
-  // Facing stumps split the delta in half and draw three lines.
-  if (location.swap(sourceStumpOrientation) === target.orientation) {
-    const dir = direction.construct(sourceStumpOrientation);
-    const dist = (targetStumpTip[dir] - sourceStumpTip[dir]) / 2;
-    segments.push({ direction: dir, length: dist });
-    const swappedDir = direction.swap(dir);
-    segments.push({
-      direction: swappedDir,
-      length: targetStumpTip[swappedDir] - sourceStumpTip[swappedDir],
-    });
-    segments.push({ direction: dir, length: dist });
-    addTargetSegments();
-    return segments;
-  }
-
-  // All other stumps draw two lines.
-  const delta =
-    targetStumpTip[sourceStump.direction] - sourceStumpTip[sourceStump.direction];
-  let swapped = direction.swap(sourceStump.direction);
-  const swappedDelta = sourceStumpTip[swapped] - targetStumpTip[swapped];
-  let firstSeg: Segment;
-  if (
-    orientationFromLength(sourceStump.direction, delta) === sourceStumpOrientation &&
-    orientationFromLength(swapped, swappedDelta) === targetStumpOrientation
-  )
-    firstSeg = {
-      direction: sourceStump.direction,
-      length: delta,
-    };
-  else {
-    firstSeg = {
-      direction: swapped,
-      length: targetStumpTip[swapped] - sourceStumpTip[swapped],
-    };
-    swapped = direction.swap(swapped);
-  }
-
-  segments.push(firstSeg);
-  const secondSeg = {
-    direction: swapped,
-    length: targetStumpTip[swapped] - sourceStumpTip[swapped],
-  };
-  segments.push(secondSeg);
-  addTargetSegments();
-  return segments;
-};
-
-export interface MoveConnectorProps {
-  segments: Segment[];
-  index: number;
-  magnitude: number;
-}
-
-export const dragSegment = (props: MoveConnectorProps): Segment[] =>
-  compressSegments(internalDragSegment(props));
-
-const internalDragSegment = ({
-  segments,
-  index,
-  magnitude,
-}: MoveConnectorProps): Segment[] => {
-  const next = [...segments];
-  const seg = next[index];
-  const dir = direction.swap(seg.direction);
-  const orientation = segmentOrientation(seg);
-
-  // A drag on a stump adds two segments.
-  if (index === 0) {
-    next.unshift({ direction: dir, length: magnitude });
-    const stumpLength = setOrientationOnLength(orientation, STUMP_LENGTH);
-    next.unshift({ direction: seg.direction, length: stumpLength });
-    index += 2;
-    // The new stump runs in the direction of the old one, so subtract its length from
-    // the segment.
-    next[index] = { ...next[index], length: next[index].length - stumpLength };
-  } else if (next[index - 1].direction === seg.direction) {
-    // A collinear neighbor cannot absorb the drag, so a new segment joins the two.
-    next.splice(index, 0, { direction: dir, length: magnitude });
-    index++;
-  } else
-    next[index - 1] = {
-      direction: next[index - 1].direction,
-      length: next[index - 1].length + magnitude,
-    };
-
-  // A drag on the target stump adds two segments.
-  if (index === next.length - 1) {
-    next.push({ direction: dir, length: -magnitude });
-    const stumpLength = setOrientationOnLength(orientation, STUMP_LENGTH);
-    next.push({ direction: seg.direction, length: stumpLength });
-    next[index] = { ...next[index], length: next[index].length - stumpLength };
-  } else if (next[index + 1].direction === seg.direction)
-    next.splice(index + 1, 0, { direction: dir, length: -magnitude });
-  else
-    next[index + 1] = {
-      direction: next[index + 1].direction,
-      length: next[index + 1].length - magnitude,
-    };
-
-  return next;
-};
-
 const findIndexBackwards = (
   segments: Segment[],
   cb: (seg: Segment, i: number) => boolean,
@@ -451,68 +176,47 @@ const findNonTargetIdx = (
     : segments.findIndex(internalCB);
 };
 
-export interface NodePositionChange {
+/** EdgePath is the part of an edge that a move of its symbols reads. */
+interface EdgePath {
   key: string;
-  newPos: xy.XY;
+  source: { node: string };
+  target: { node: string };
+  config: { segments: Segment[] };
 }
 
-export interface EdgeSegmentUpdate {
-  key: string;
-  segments: Segment[];
-}
-
-export interface UpdateSegmentsForPositionChangesProps {
-  nodes: Array<{ key: string; position: xy.XY }>;
-  edges: Array<{
-    key: string;
-    source: { node: string };
-    target: { node: string };
-    config: { segments: Segment[] };
-  }>;
-  changes: NodePositionChange[];
-}
-
-export const updateSegmentsForPositionChanges = ({
-  nodes,
-  edges,
-  changes,
-}: UpdateSegmentsForPositionChangesProps): EdgeSegmentUpdate[] => {
-  const deltas = new Map<string, xy.XY>();
-  for (const change of changes) {
-    const node = nodes.find((n) => n.key === change.key);
-    if (node != null) deltas.set(change.key, xy.sub(change.newPos, node.position));
-  }
-  const updates: EdgeSegmentUpdate[] = [];
-  for (const edge of edges) {
-    const sourceDelta = deltas.get(edge.source.node);
-    const targetDelta = deltas.get(edge.target.node);
-    if (sourceDelta == null && targetDelta == null) continue;
-    if (
-      sourceDelta != null &&
-      targetDelta != null &&
-      xy.equals(sourceDelta, targetDelta, 0.001)
-    )
-      continue;
-    let { segments } = edge.config;
+/**
+ * carry moves the dragged path of each edge with the symbols at its ends, whose moves
+ * are in deltas. It leaves out an edge whose path stays as it is.
+ */
+export const carry = (
+  edges: readonly EdgePath[],
+  deltas: ReadonlyMap<string, xy.XY>,
+): { key: string; segments: Segment[] }[] => {
+  const updates: { key: string; segments: Segment[] }[] = [];
+  for (const { key, source, target, config } of edges) {
+    let { segments } = config;
     if (segments.length === 0) continue;
-    if (sourceDelta != null && !xy.equals(sourceDelta, xy.ZERO))
+    const sourceDelta = deltas.get(source.node) ?? xy.ZERO;
+    const targetDelta = deltas.get(target.node) ?? xy.ZERO;
+    if (xy.equals(sourceDelta, targetDelta, 0.001)) continue;
+    if (!xy.equals(sourceDelta, xy.ZERO))
       segments = moveSourceNode({ delta: sourceDelta, segments });
-    if (targetDelta != null && !xy.equals(targetDelta, xy.ZERO))
+    if (!xy.equals(targetDelta, xy.ZERO))
       segments = moveTargetNode({ delta: xy.scale(targetDelta, -1), segments });
-    updates.push({ key: edge.key, segments });
+    updates.push({ key, segments });
   }
   return updates;
 };
 
-export interface MoveNodeProps {
+interface MoveNodeProps {
   delta: xy.XY;
   segments: Segment[];
 }
 
-export const moveSourceNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
+const moveSourceNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
   compressSegments(moveNodeInternal(delta, segments, false));
 
-export const moveTargetNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
+const moveTargetNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
   compressSegments(moveNodeInternal(delta, segments, true));
 
 const moveNodeInternal = (
@@ -615,7 +319,7 @@ const moveNodeInDirection = (
   return segments;
 };
 
-export interface StitchEdgeProps {
+interface StitchEdgeProps {
   source: diagram.EdgeEndpoint;
   target: diagram.EdgeEndpoint;
   middleSegments: Segment[];
@@ -653,21 +357,3 @@ export const stitchEdge = ({
     { ...tgtStump, length: -tgtStump.length },
   ]);
 };
-
-export interface BuildProps extends BuildNew {
-  middleSegments: Segment[];
-}
-
-/**
- * @brief routes an edge's full segment list: a fresh orthogonal connector when there
- * are no middle segments, otherwise the user's middle segments stitched to the
- * endpoints.
- */
-export const build = ({ middleSegments, ...endpoints }: BuildProps): Segment[] =>
-  middleSegments.length === 0
-    ? createConnector(endpoints)
-    : stitchEdge({
-        source: endpoints.source,
-        target: endpoints.target,
-        middleSegments,
-      });
