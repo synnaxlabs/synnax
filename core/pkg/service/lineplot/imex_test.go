@@ -78,14 +78,16 @@ var _ = Describe("ImEx", func() {
 			lp := defaults.Fill(lineplot.LinePlot{
 				Project:  &proj.Key,
 				Name:     "drawn",
-				Channels: lineplot.Channels{Y1: []channel.Key{12}},
+				Channels: lineplot.Channels{Y1: []channel.Key{ch4}},
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &lp)
 			})).To(Succeed())
 			Expect(lp.Lines).To(ConsistOf(HaveField("Key", Not(BeEmpty()))))
 			env := MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(lp.Key)))
-			var body struct{ Lines []map[string]any }
+			var body struct {
+				Lines []map[string]any `json:"lines"`
+			}
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
 			Expect(body.Lines).To(ConsistOf(SatisfyAll(
 				HaveKeyWithValue("y_axis", "y1"), Not(HaveKey("key")),
