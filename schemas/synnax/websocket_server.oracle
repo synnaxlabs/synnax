@@ -148,25 +148,25 @@ Server struct {
         @validate min 1
     }
     reads            map<string, ReadChannels> = {} {
-        @go imex omit
         @cpp omit
         @doc value        """
             holds the channels that deploying read tasks made for each message, keyed by
             the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
         """
+        @go imex          omit
         @patch
         @pb omit
         @ts preserve_keys
     }
     writes           map<string, WriteChannel> = {} {
-        @go imex omit
         @cpp omit
         @doc value        """
             holds the command channel that deploying write tasks made for each bound
             field, keyed by the key of the write target and the key of the field joined
             as <target>#<field>. The next deploy reuses them.
         """
+        @go imex          omit
         @patch
         @pb omit
         @ts preserve_keys

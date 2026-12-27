@@ -23,10 +23,7 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Socket that name other records.
-var Links = []imex.Link{
-	{Path: "reads.*.channels.*", Type: "channel"},
-	{Path: "writes.*.channel", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Socket
 // shape and lifts it through the per-version migration chain to the current shape. A

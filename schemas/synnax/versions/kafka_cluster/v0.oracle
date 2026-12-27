@@ -133,8 +133,8 @@ Cluster struct {
         @doc value "is the authentication that the brokers require."
     }
     reads     Read[] = [] {
-        @go imex omit
         @doc value "bind the values that read tasks consume to channels."
+        @go imex   omit
     }
     status    Status?       {
         @doc value  "is the current connection status of the cluster."

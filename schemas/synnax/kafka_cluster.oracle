@@ -163,8 +163,8 @@ Cluster struct {
         @patch
     }
     reads     Read[] = [] {
-        @go imex omit
         @doc value "bind the values that read tasks consume to channels."
+        @go imex   omit
         @patch
     }
     status    Status?       {

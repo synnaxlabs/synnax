@@ -23,9 +23,7 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Cluster that name other records.
-var Links = []imex.Link{
-	{Path: "reads.*.channel", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Cluster
 // shape and lifts it through the per-version migration chain to the current shape. A

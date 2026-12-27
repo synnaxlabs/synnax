@@ -325,18 +325,18 @@ Broker struct {
         @patch
     }
     reads         Read[] = [] {
-        @go imex omit
         @doc value "bind the values that read tasks receive to channels."
+        @go imex   omit
         @patch
     }
     writes        Write[] = [] {
-        @go imex omit
         @doc value "bind the channels whose commands write tasks publish."
+        @go imex   omit
         @patch
     }
     edge_commands EdgeCommand[] = [] {
-        @go imex omit
         @doc value "bind the tags that the Core publishes as an edge node to channels."
+        @go imex   omit
         @patch
     }
     status        Status?        {

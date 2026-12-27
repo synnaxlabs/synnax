@@ -72,20 +72,20 @@ Server struct {
         @doc value "is the host and port of the server."
     }
     reads   map<string, ReadChannels> = {} {
-        @go imex omit
         @doc value """
             holds the channels that deploying read tasks made for each message, keyed by
             the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
         """
+        @go imex   omit
     }
     writes  map<string, WriteChannel> = {} {
-        @go imex omit
         @doc value """
             holds the command channel that deploying write tasks made for each bound
             field, keyed by the key of the write target and the key of the field joined
             as <target>#<field>. The next deploy reuses them.
         """
+        @go imex   omit
     }
     status  Status?                   {
         @doc value  "is the current connection status of the server."

@@ -23,11 +23,7 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Broker that name other records.
-var Links = []imex.Link{
-	{Path: "reads.*.channel", Type: "channel"},
-	{Path: "writes.*.channel", Type: "channel"},
-	{Path: "edge_commands.*.channel", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Broker
 // shape and lifts it through the per-version migration chain to the current shape. A
