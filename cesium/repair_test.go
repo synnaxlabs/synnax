@@ -96,11 +96,19 @@ var _ = Describe("Repair", func() {
 		}
 		return db, err
 	}
+	// repair repairs the root, and checks that no file of it stays open.
 	repair := func(
 		ctx context.Context,
 		confirm func(cesium.Report) bool,
 	) (cesium.Report, error) {
-		return cesium.Repair(ctx, "", confirm, opts()...)
+		GinkgoHelper()
+		files := newOpenFS(fs)
+		rep, err := cesium.Repair(ctx, "", confirm, append(
+			opts(),
+			cesium.WithFS(files),
+		)...)
+		Expect(files.openAll()).To(BeEmpty())
+		return rep, err
 	}
 	yes := func(cesium.Report) bool { return true }
 	// frame returns a frame of chs at seconds: stamps for the index and the seconds as
@@ -986,6 +994,39 @@ var _ = Describe("Repair", func() {
 			return slices.DeleteFunc(frames, func(at int64) bool { return at < bad })
 		}),
 	)
+
+	It("Should keep each valid frame that is larger than a window of reads", func(
+		ctx SpecContext,
+	) {
+		more := make([]cesium.ChannelKey, 2000)
+		for i := range more {
+			more[i] = GenerateChannelKey()
+		}
+		session(ctx, func(db *cesium.DB) {
+			commitEach(
+				ctx,
+				db,
+				slices.Concat(keys, more),
+				stretch(10, 2),
+				stretch(12, 2),
+				stretch(14, 1),
+			)
+		}, more...)
+		offsets, ends, kinds := frames()
+		commits := 0
+		for i := range offsets {
+			if slices.Contains(kinds[i], "Commit") {
+				Expect(ends[i] - offsets[i]).To(BeNumerically(">", 16*log.BlockSize))
+				commits++
+			}
+		}
+		Expect(commits).To(Equal(3))
+		breakCommits(1)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.BadFrames).To(HaveLen(1))
+		Expect(rep.Rebuilt).To(HaveLen(len(keys) + len(more)))
+		expectRead(ctx, seconds(numbers(10, 5)...), numbers(10, 5))
+	})
 
 	It("Should rebuild a lost commit of a variable-density channel by the lengths of "+
 		"its samples", func(ctx SpecContext) {
@@ -5542,11 +5583,10 @@ var _ = Describe("Repair", func() {
 			},
 		)
 
-		It(
+		// Each entry gives an offset. The first valid frame of the log comes after it.
+		DescribeTable(
 			"Should list the first frame of a log with no header when it fails too",
-			func(
-				ctx SpecContext,
-			) {
+			func(ctx SpecContext, past int64) {
 				session(ctx, func(db *cesium.DB) {
 					commitOn(ctx, db, GenerateChannelKey(), switchedTo(2))
 					commitEach(
@@ -5559,20 +5599,31 @@ var _ = Describe("Repair", func() {
 				})
 				damage(2)
 				offsets, _, _ := frames()
-				zero(1, 0, log.FramesStart+log.FrameHeaderSize)
+				i := slices.IndexFunc(offsets, func(at int64) bool { return at > past })
+				Expect(i).To(BeNumerically(">", 0))
+				b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
+				valid := MustSucceed(log.DecodeFrame(
+					b[offsets[i]:],
+					logDB(),
+					1,
+					uint64(offsets[i]),
+				))
+				zero(1, 0, offsets[i-1]+log.FrameHeaderSize)
 				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
 				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.BadFiles).To(ConsistOf(headerless(1, offsets[1])))
+				Expect(rep.BadFiles).To(ConsistOf(headerless(1, offsets[i])))
 				Expect(rep.BadFrames).To(ConsistOf(cesium.BadFrame{
 					Generation:    1,
 					Offset:        log.FramesStart,
 					FirstSequence: 1,
-					LastSequence:  1,
+					LastSequence:  valid.Sequence - 1,
 					Name:          log.Name(1) + ".damaged",
 				}))
 				Expect(rep.Lost).To(BeEmpty())
 				expectRead(ctx, seconds(20, 21), []int64{20, 21})
 			},
+			Entry("alone", int64(log.FramesStart)),
+			Entry("with each frame of the first windows of reads", int64(1<<20)),
 		)
 
 		It(
