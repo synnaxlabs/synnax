@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -125,9 +126,9 @@ describe("Scale.Settings", () => {
 
   it("should mark only a calibration that is past due", async () => {
     const prefix = uniqueName("due");
-    const now = TimeStamp.now();
-    await createScale({ name: `${prefix}-past`, due: now.sub(TimeSpan.days(3)) });
-    await createScale({ name: `${prefix}-later`, due: now.add(TimeSpan.days(3)) });
+    const today = Telem.Text.toUTCDay(TimeStamp.now());
+    await createScale({ name: `${prefix}-past`, due: today.sub(TimeSpan.days(3)) });
+    await createScale({ name: `${prefix}-later`, due: today.add(TimeSpan.days(3)) });
     await createScale({ name: `${prefix}-none` });
     await renderScales();
     await search(prefix, 3);
