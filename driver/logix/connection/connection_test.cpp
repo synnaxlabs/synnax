@@ -186,6 +186,34 @@ TEST_F(ClientTest, BadPath) {
     );
 }
 
+/// @brief it should blame the path for each later tag too. The library refuses these at
+/// once, sometimes before it has finished creating them. Many threads make that likely.
+TEST_F(ClientTest, BadPathAgain) {
+    constexpr std::size_t THREADS = 8;
+    constexpr std::size_t ROUNDS = 20;
+    auto config = config_of(this->controller);
+    config.path = "1,7";
+    std::vector<std::thread> threads;
+    threads.reserve(THREADS);
+    for (const auto group: take_groups(THREADS))
+        threads.emplace_back([&config, group] {
+            Batch batch;
+            Client wrong(config, batch, {group});
+            const auto first = wrong.open("Count");
+            ASSERT_NIL(wrong.wait());
+            for (std::size_t round = 0; round < ROUNDS; round++) {
+                std::vector<std::unique_ptr<Handle>> handles;
+                for (std::size_t i = 1; i < TAGS_PER_CONNECTION; i++)
+                    handles.push_back(wrong.open("Count"));
+                ASSERT_NIL(wrong.wait());
+                for (const auto &handle: handles)
+                    ASSERT_OCCURRED_AS(handle->error(), errors::BAD_PATH);
+            }
+        });
+    for (auto &thread: threads)
+        thread.join();
+}
+
 /// @brief it should give up on a controller that is off, and read once it is on.
 TEST_F(ClientTest, ControllerOff) {
     this->controller.stop();

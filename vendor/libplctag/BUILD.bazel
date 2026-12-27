@@ -50,6 +50,18 @@ generate(
 )
 
 generate(
+    name = "lib",
+    srcs = ["libplctag/src/libplctag/lib/lib.c"],
+    outs = ["src_patched/lib.c"],
+    arguments = [
+        "$(execpath libplctag/src/libplctag/lib/lib.c)",
+        "{out}",
+    ],
+    stem = "lib.c",
+    tool = ":patch",
+)
+
+generate(
     name = "session",
     srcs = ["libplctag/src/libplctag/protocols/ab/session.c"],
     outs = ["src_patched/session.c"],
@@ -72,12 +84,14 @@ cc_library(
             "libplctag/src/utils/*.h",
         ],
         exclude = [
+            "libplctag/src/libplctag/lib/lib.c",
             "libplctag/src/libplctag/lib/libplctag.h",
             "libplctag/src/libplctag/protocols/ab/eip_cip.c",
             "libplctag/src/libplctag/protocols/ab/session.c",
         ],
     ) + [
         "src_patched/eip_cip.c",
+        "src_patched/lib.c",
         "src_patched/session.c",
         ":generate_version_h",
     ] + select({
