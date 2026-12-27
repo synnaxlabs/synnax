@@ -12,9 +12,11 @@ package server
 import (
 	"context"
 	"net"
+	"sync"
 
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
@@ -22,8 +24,16 @@ import (
 // serveConnections serves the connections of Connections on the Branches that a
 // connection of a Listener can reach after its handshake.
 func (s *Server) serveConnections(sCtx signal.Context) {
-	lis := &sharedListener{Listener: s.Connections}
-	s.listeners = append(s.listeners, lis)
+	given := &sharedListener{Listener: s.Connections}
+	s.listeners = append(s.listeners, given)
+	lis := &drainedListener{
+		Listener: given,
+		conns:    make(chan net.Conn),
+		done:     make(chan struct{}),
+	}
+	sCtx.Go(func(context.Context) error {
+		return filterCloserError(lis.serve())
+	}, signal.WithKey("connections"), signal.RecoverWithErrOnPanic())
 	mux, kind := newMux(lis), connKindPlain
 	if !*s.Security.Insecure {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
@@ -33,6 +43,49 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 	sCtx.Go(func(context.Context) error {
 		return filterCloserError(mux.Serve())
 	}, signal.WithKey("connections_mux"), signal.RecoverWithErrOnPanic())
+}
+
+// drainedListener gives the Branches the connections of its Listener. Close of the
+// Listener ends each connection, so Close of a Branch only ends Accept here, and the
+// Branch can finish its calls.
+type drainedListener struct {
+	net.Listener
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
+}
+
+// serve hands each connection to Accept until the Listener closes.
+func (l *drainedListener) serve() error {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return errors.Combine(err, l.Close())
+		}
+		select {
+		case l.conns <- conn:
+		case <-l.done:
+			if err := conn.Close(); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// Accept implements net.Listener.
+func (l *drainedListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+// Close implements net.Listener.
+func (l *drainedListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
 }
 
 // tlsOnlyListener closes each connection that no TLS connection carries.

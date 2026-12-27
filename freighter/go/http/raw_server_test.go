@@ -64,10 +64,11 @@ var _ = Describe("RawServer", func() {
 		DescribeTable(
 			"should serve each shape of pattern",
 			func(ctx SpecContext, pattern, path, name, value string) {
+				values := make(chan string, 1)
 				router.NewRawServer(pattern).BindHandler(
-					func(w http.ResponseWriter, r *http.Request) error {
-						_, err := io.WriteString(w, r.PathValue(name))
-						return err
+					func(_ http.ResponseWriter, r *http.Request) error {
+						values <- r.PathValue(name)
+						return nil
 					},
 				)
 				addr := serveRouter(router)
@@ -75,7 +76,7 @@ var _ = Describe("RawServer", func() {
 					request(ctx, http.MethodGet, "http://"+string(addr)+path, nil),
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(string(res.Body)).To(Equal(value))
+				Expect(values).To(Receive(Equal(value)))
 				Expect(router.Report()["routes"]).To(Equal([]string{pattern}))
 			},
 			Entry("a plain path", "GET /files", "/files", "", ""),
@@ -196,6 +197,20 @@ var _ = Describe("RawServer", func() {
 			url = "http://" + string(addr) + "/files"
 			return stop
 		}
+		// open calls the route on a connection of its own, and sends rest after the
+		// request.
+		open := func(ctx SpecContext, rest string) net.Conn {
+			GinkgoHelper()
+			host := strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/files")
+			conn := MustSucceed((&net.Dialer{}).DialContext(ctx, "tcp", host))
+			DeferCleanup(func() {
+				Expect(conn.Close()).To(Or(Succeed(), MatchError(net.ErrClosed)))
+			})
+			MustSucceed(io.WriteString(
+				conn, "GET /files HTTP/1.1\r\nHost: "+host+"\r\n\r\n"+rest,
+			))
+			return conn
+		}
 
 		It("should answer an error before the first write as a typed error", func(
 			ctx SpecContext,
@@ -306,10 +321,7 @@ var _ = Describe("RawServer", func() {
 					}
 				}
 			})
-			res := MustSucceed(
-				client.Do(request(ctx, http.MethodGet, url, nil)),
-			)
-			DeferCleanup(res.Body.Close)
+			open(ctx, "")
 			Eventually(ended).Should(Receive(MatchError(ContainSubstring("timeout"))))
 		})
 
@@ -342,15 +354,9 @@ var _ = Describe("RawServer", func() {
 				close(ended)
 				return r.Context().Err()
 			})
-			reqCtx, leave := context.WithCancel(ctx)
-			defer leave()
-			go func() {
-				defer GinkgoRecover()
-				Expect(client.Do(request(reqCtx, http.MethodGet, url, nil))).
-					Error().To(MatchError(context.Canceled))
-			}()
+			peer := open(ctx, "")
 			Eventually(entered).Should(BeClosed())
-			leave()
+			Expect(peer.Close()).To(Succeed())
 			Eventually(ended).Should(BeClosed())
 		})
 
@@ -365,12 +371,7 @@ var _ = Describe("RawServer", func() {
 				}
 				return err
 			})
-			host := strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/files")
-			peer := MustSucceed((&net.Dialer{}).DialContext(ctx, "tcp", host))
-			DeferCleanup(peer.Close)
-			MustSucceed(io.WriteString(
-				peer, "GET /files HTTP/1.1\r\nHost: "+host+"\r\n\r\n",
-			))
+			peer := open(ctx, "")
 			var conn net.Conn
 			Eventually(hijacked).Should(Receive(&conn))
 			DeferCleanup(conn.Close)
@@ -400,12 +401,7 @@ var _ = Describe("RawServer", func() {
 				<-release
 				return errors.Combine(err, conn.Close())
 			})
-			host := strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/files")
-			conn := MustSucceed((&net.Dialer{}).DialContext(ctx, "tcp", host))
-			DeferCleanup(conn.Close)
-			MustSucceed(io.WriteString(
-				conn, "GET /files HTTP/1.1\r\nHost: "+host+"\r\n\r\nping\n",
-			))
+			conn := open(ctx, "ping\n")
 			Expect(bufio.NewReader(conn).ReadString('\n')).To(Equal("ping\n"))
 			stopped := make(chan struct{})
 			go func() {

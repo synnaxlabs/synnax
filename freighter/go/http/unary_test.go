@@ -243,6 +243,20 @@ func (e writerEncoder) EncodeStream(_ context.Context, w io.Writer, _ any) error
 	return e(w)
 }
 
+// slowReader takes what a slow client reads, with a pause after each 512 KiB.
+type slowReader struct {
+	pause time.Duration
+	taken int
+}
+
+func (s *slowReader) Write(p []byte) (int, error) {
+	if s.taken += len(p); s.taken >= 512<<10 {
+		s.taken = 0
+		time.Sleep(s.pause)
+	}
+	return len(p), nil
+}
+
 // writeOnce returns an encoder that writes size bytes at once.
 func writeOnce(size int) func(io.Writer) error {
 	return func(w io.Writer) error {
@@ -1050,21 +1064,8 @@ var _ = Describe("Unary", func() {
 					size int,
 				) {
 					res := stream(ctx, http2, encode)
-					var (
-						got  int
-						part = make([]byte, 512<<10)
-					)
-					for {
-						n, err := io.ReadFull(res.Body, part)
-						got += n
-						if errors.Is(err, io.EOF) ||
-							errors.Is(err, io.ErrUnexpectedEOF) {
-							break
-						}
-						Expect(err).To(Succeed())
-						time.Sleep(pause)
-					}
-					Expect(got).To(Equal(size))
+					Expect(io.Copy(&slowReader{pause: pause}, res.Body)).
+						To(BeEquivalentTo(size))
 				},
 				Entry("of one block that a slow HTTP/1 client reads",
 					false, writeOnce(16<<20), deadline/10, 16<<20),
