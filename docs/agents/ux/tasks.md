@@ -101,7 +101,8 @@
   before its status dot. A port counts once, and a disabled entry still holds its port.
   A port that a channel needs beside its own counts too, such as the negative input of a
   differential pair. A click opens the list of the free ports in short form ("AIN4–13").
-  With a task that the user cannot see, the device shows no count, never a wrong one.
+  A user who cannot see every task gets no count, never a wrong one. Beside the count,
+  the location gives up all of its width before the name fades.
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.

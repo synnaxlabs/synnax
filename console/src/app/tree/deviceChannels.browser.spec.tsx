@@ -535,6 +535,7 @@ describe("channels of a device", () => {
       await createReadTask(on, device, [{ port: "AIN3", channel: ch }]);
       await renderRecords(toResource(device));
       await open(device.name);
+      await findTreeRow(ch.name);
       fireEvent.click(await findCount(1, 39));
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText("Free ports")).toBeVisible();
@@ -593,27 +594,51 @@ describe("channels of a device", () => {
       expect(within(dialog).getByText("port1/line0–7")).toBeVisible();
     });
 
-    it("should show no count when a task on the device is hidden", async () => {
-      const on = await createRack();
-      const device = await createLabJack(on);
-      const ch = await newStoredChannel(client);
-      await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
-      const limited = await createTestClientWithPolicy(client, {
-        name: uniqueName("policy"),
-        objects: [
-          { type: "channel", key: "" },
-          { type: "labjack_device", key: "" },
-        ],
-        actions: ["retrieve"],
+    describe("for a user who cannot see the tasks", () => {
+      const renderLimited = async (device: labjack.device.Device): Promise<void> => {
+        const limited = await createTestClientWithPolicy(client, {
+          name: uniqueName("policy"),
+          objects: [
+            { type: "channel", key: "" },
+            { type: "labjack_device", key: "" },
+          ],
+          actions: ["retrieve"],
+        });
+        await awaitGranted(limited, { type: "channel", key: "" }, "retrieve");
+        await renderRecordsFor(limited, toResource(device));
+        await open(device.name);
+      };
+
+      const expectNoCount = async (): Promise<void> =>
+        await expectAlways(
+          () => expect(screen.queryByRole("button", { name: COUNT })).toBeNull(),
+          TimeSpan.milliseconds(1000),
+        );
+
+      it("should show no count beside the channels of a task", async () => {
+        const on = await createRack();
+        const device = await createLabJack(on);
+        const ch = await newStoredChannel(client);
+        await createReadTask(on, device, [{ port: "AIN0", channel: ch }]);
+        await renderLimited(device);
+        await waitFor(() => expect(linesOf(ch)).toHaveLength(1));
+        await expectNoCount();
       });
-      await awaitGranted(limited, { type: "channel", key: "" }, "retrieve");
-      await renderRecordsFor(limited, toResource(device));
-      await open(device.name);
-      await waitFor(() => expect(linesOf(ch)).toHaveLength(1));
-      await expectAlways(
-        () => expect(screen.queryByRole("button", { name: COUNT })).toBeNull(),
-        TimeSpan.milliseconds(1000),
-      );
+
+      it("should show no count for a task with no channel yet", async () => {
+        const on = await createRack();
+        const device = await createLabJack(on);
+        await on.createTask({
+          name: uniqueName("read"),
+          type: "labjack_read",
+          config: {
+            device: device.key,
+            channels: [{ type: "analog", key: "0", port: "AIN0" }],
+          },
+        });
+        await renderLimited(device);
+        await expectNoCount();
+      });
     });
   });
 });

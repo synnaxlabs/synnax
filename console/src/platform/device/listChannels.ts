@@ -12,26 +12,13 @@ import { compare, unique } from "@synnaxlabs/x";
 
 import { Tree } from "@/platform/tree";
 
-/** Selects the channels that tasks use on the device, each with its uses. */
-export const channelsOn = (device: resource.ID) => ({
-  where: { devices: [device] },
-  includeUses: true,
-});
-
 // Every task counts, since several can use one channel. What the device remembers does
 // not: a port keeps its channel there after the task moves.
-/** Returns the points on the device where tasks use a channel. */
-export const pointsOn = (
-  device: resource.ID,
-  uses: readonly channel.Use[],
-): channel.Point[] =>
-  uses
+const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place => {
+  const points = uses
     .filter(({ id }) => id.type === "task")
     .flatMap(({ points }) => points)
     .filter((p) => p.device != null && resource.idsEqual(p.device, device));
-
-const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place => {
-  const points = pointsOn(device, uses);
   const addresses = points.map(({ address }) => address).filter((a) => a !== "");
   return {
     addresses: unique.unique(addresses).toSorted(compare.natural),
@@ -43,7 +30,7 @@ const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place 
 export const listChannels: Tree.Children = ({ client, id }) => [
   Tree.createSource(
     client.channels,
-    channelsOn(id),
+    { where: { devices: [id] }, includeUses: true },
     (ch) =>
       Tree.placeIn(
         id,

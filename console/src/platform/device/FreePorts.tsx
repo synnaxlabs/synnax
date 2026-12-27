@@ -9,16 +9,15 @@
 
 import "@/platform/device/FreePorts.css";
 
-import type { resource, task } from "@synnaxlabs/client";
+import { type resource, task } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { Channel, Task } from "@synnaxlabs/pluto";
+import { Access, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import { channelsOn, pointsOn } from "@/platform/device/listChannels";
 import { countPorts, formatBank, freePorts, type Ports } from "@/platform/device/ports";
 
 const B = "free-ports";
@@ -37,13 +36,13 @@ export interface FreePortsProps {
  * free ones. Hidden while the answer is unknown.
  */
 export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | null => {
-  const { data: tasks } = Task.useResultMultiple({ where: { devices: [device] } });
-  const { data: channels } = Channel.useResultMultiple(channelsOn(device));
-  if (tasks == null || channels == null) return null;
-  // A channel with no point here belongs to a task that the user cannot see, whose
-  // ports would show as free.
-  if (channels.some(({ uses }) => pointsOn(device, uses ?? []).length === 0))
-    return null;
+  // The Core leaves out the tasks that the user cannot see, whose ports would show as
+  // free.
+  const seesTasks = Access.useRetrieveGranted(task.TYPE_RESOURCE_ID);
+  const { data: tasks } = Task.useResultMultiple(
+    seesTasks ? { where: { devices: [device] } } : null,
+  );
+  if (tasks == null) return null;
   const ports = portsOf(tasks);
   if (ports == null) return null;
   const { used, total } = countPorts(ports);
