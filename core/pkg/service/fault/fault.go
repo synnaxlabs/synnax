@@ -233,7 +233,23 @@ func (r *Reporter) Run(ctx context.Context) error {
 			continue
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			return write(ctx, tx, statuses.NewWriter(tx), pending, gone, !cleared)
+			w := statuses.NewWriter(tx)
+			ended := !cleared || gone.Contains(diskFullKey)
+			shown, err := trackDiskFull(ctx, tx, w, pending, ended)
+			if err != nil {
+				return err
+			}
+			if !cleared {
+				if err := clearStale(ctx, tx, w, pending); err != nil {
+					return err
+				}
+			}
+			if len(gone) > 0 {
+				if err := w.Delete(ctx, gone.Slice()...); err != nil {
+					return err
+				}
+			}
+			return raise(ctx, w, pending, shown)
 		}); err != nil {
 			r.cfg.L.Error(
 				"failed to raise the statuses of storage faults",
@@ -247,33 +263,16 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 }
 
-// write writes the statuses in pending through w and deletes those in gone. On the
-// first write of a Core, it also clears the statuses that an earlier run left.
-func write(
+// raise writes the statuses in pending through w. When fullShown is true, a status
+// of the full disk shows already, so raise leaves it out.
+func raise(
 	ctx context.Context,
-	tx gorp.Tx,
 	w status.Writer,
 	pending map[string]status.Status[any],
-	gone set.Set[string],
-	first bool,
+	fullShown bool,
 ) error {
-	ended := first || gone.Contains(diskFullKey)
-	shown, err := trackDiskFull(ctx, tx, w, pending, ended)
-	if err != nil {
-		return err
-	}
-	if first {
-		if err := clearStale(ctx, tx, w, pending); err != nil {
-			return err
-		}
-	}
-	if len(gone) > 0 {
-		if err := w.Delete(ctx, gone.Slice()...); err != nil {
-			return err
-		}
-	}
 	for _, st := range pending {
-		if shown && st.Key == diskFullKey {
+		if fullShown && st.Key == diskFullKey {
 			continue
 		}
 		if err := w.Set(ctx, &st); err != nil {
@@ -343,7 +342,8 @@ func build(err error) status.Status[any] {
 		st.Description = repairedDescription(repaired.Report)
 		return st
 	}
-	if !describeDisk(&st, err) && !describeStore(&st, err) {
+	if !describeDisk(&st, err) && !describeUpkeep(&st, err) &&
+		!describeSamples(&st, err) {
 		describeConversion(&st, err)
 	}
 	return st
@@ -368,9 +368,9 @@ func describeDisk(st *status.Status[any], err error) bool {
 	return true
 }
 
-// describeStore makes st the status of err when err is a fault of the Cesium store, and
-// reports whether it is.
-func describeStore(st *status.Status[any], err error) bool {
+// describeUpkeep makes st the status of err when err is about a delete, a clean, or a
+// checkpoint of the storage, and reports whether it is.
+func describeUpkeep(st *status.Status[any], err error) bool {
 	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
@@ -395,6 +395,16 @@ func describeStore(st *status.Status[any], err error) bool {
 				"A later checkpoint that succeeds clears this status. %s",
 			err.Error(),
 		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeSamples makes st the status of err when err is about samples or channels that
+// the storage lost or cannot read, or writes that it failed, and reports whether it is.
+func describeSamples(st *status.Status[any], err error) bool {
+	switch {
 	case errors.Is(err, cesium.ErrSamplesTakenBack):
 		// A take back after a failed log sync also matches ErrLogSyncFailed, so this
 		// case comes first and the status names each channel.
