@@ -26,7 +26,23 @@ type HistoryChange struct {
 	Key channel.Key `json:"key"`
 	// TimeRange holds every sample that the change added or removed.
 	TimeRange telem.TimeRange `json:"time_range"`
+	// Kind is how the stored data changed. The signal to clients leaves it out, because
+	// it merges the changes of a channel and also names changes to calculations.
+	Kind HistoryKind `json:"-"`
 }
+
+// HistoryKind is how a HistoryChange changed the stored data.
+type HistoryKind = cesium.HistoryKind
+
+const (
+	// HistoryAdded is a write of samples before the newest data of the channel.
+	HistoryAdded = cesium.HistoryAdded
+	// HistoryDeleted is a delete that a client asked for.
+	HistoryDeleted = cesium.HistoryDeleted
+	// HistoryLost is a loss of samples that no client asked for, such as a failed sync
+	// of a file.
+	HistoryLost = cesium.HistoryLost
+)
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
 // on this Core. Changes to channels stored on other Cores never arrive. Storage calls
@@ -35,6 +51,10 @@ func (s *Service) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {
 	return s.cfg.TS.OnHistoryChange(func(ctx context.Context, c cesium.HistoryChange) {
-		handler(ctx, HistoryChange{Key: channel.Key(c.Key), TimeRange: c.TimeRange})
+		handler(ctx, HistoryChange{
+			Key:       channel.Key(c.Key),
+			TimeRange: c.TimeRange,
+			Kind:      c.Kind,
+		})
 	})
 }

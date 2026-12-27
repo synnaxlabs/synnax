@@ -30,7 +30,7 @@ type checkpoint struct {
 	idle telem.TimeStamp
 	// always reports the checkpoint though nothing changed.
 	always bool
-	// filled holds, by the id of each fill, the time before which all of it is sent.
+	// filled holds, by the ID of each fill, the time before which all of it is sent.
 	filled map[uint64]telem.TimeStamp
 }
 
@@ -68,7 +68,7 @@ type liveEnd struct {
 
 // newReader returns a reader that starts from p, with the ingestion config id.
 func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
-	e.cfg.Fills.restart()
+	e.cfg.Fills.Restart()
 	return &reader{
 		engine:   e,
 		out:      out,
@@ -227,7 +227,7 @@ func (r *reader) catchUp(ctx context.Context) error {
 	// Only now is every sample ahead of the positions sent. Until then, a failed
 	// attempt must find the fills again.
 	for _, t := range ahead {
-		r.filled[t.id] = t.TimeRange.End
+		r.filled[t.ID] = t.TimeRange.End
 	}
 	return nil
 }

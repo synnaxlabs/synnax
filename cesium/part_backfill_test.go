@@ -89,8 +89,8 @@ var _ = Describe("Commits before the last stamp in parts", func() {
 			of := func(stamp telem.TimeStamp) []cesium.HistoryChange {
 				tr := (stamp * telem.SecondTS).Range(stamp*telem.SecondTS + 1)
 				return []cesium.HistoryChange{
-					{Key: clock1, TimeRange: tr},
-					{Key: data1, TimeRange: tr},
+					{Key: clock1, TimeRange: tr, Kind: cesium.HistoryAdded},
+					{Key: data1, TimeRange: tr, Kind: cesium.HistoryAdded},
 				}
 			}
 			commit(30)

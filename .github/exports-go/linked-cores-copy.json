@@ -1,0 +1,8 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/framer",
+    "name": "HistoryDeleted",
+    "caller": "linked-cores-copy"
+  }
+]

@@ -56,6 +56,7 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	HistoryKind             = framer.HistoryKind
 	Usage                   = framer.Usage
 )
 
@@ -74,6 +75,9 @@ const (
 	IteratorCommandError           = iterator.CommandError
 	IteratorCommandSetBounds       = iterator.CommandSetBounds
 	IteratorAutoSpan               = iterator.AutoSpan
+	HistoryAdded                   = framer.HistoryAdded
+	HistoryDeleted                 = framer.HistoryDeleted
+	HistoryLost                    = framer.HistoryLost
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit
