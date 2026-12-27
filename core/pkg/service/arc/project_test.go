@@ -147,6 +147,27 @@ var _ = Describe("Projects", func() {
 			return w.ApplyDirectory(ctx, key, setDirectoryProject(p))
 		})
 	}
+	// moveWithDirectory puts a in a new directory of its project and moves the
+	// directory to p.
+	moveWithDirectory := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
+		GinkgoHelper()
+		d := createDirectory(ctx, "interlocks", root, a.Base().Project)
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, d.Key, root, a.ResourceID())
+			})).To(Succeed())
+		})
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.Move(ctx, root, d.Key, a.ResourceID())
+		})).To(Succeed())
+		return moveDirectory(ctx, d.Key, p)
+	}
+	// afterResync waits for a debounced resync, which can take over a second to compile
+	// on a loaded computer.
+	afterResync := func(actual any) AsyncAssertion {
+		GinkgoHelper()
+		return Eventually(actual).WithTimeout(5 * time.Second)
+	}
 
 	Describe("Placement", func() {
 		It("Should store the project of a new Arc in the root directory", func(
@@ -622,28 +643,31 @@ var _ = Describe("Projects", func() {
 					"monitor",
 					reading("pressure.pt_01"),
 				)
-				Eventually(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
+				afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
 				Expect(move(ctx, a)).To(Succeed())
 				Expect(storedArc(ctx, a).Project).To(Equal(stand4))
 				Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
-				Eventually(storedReads(ctx, a)).Should(ConsistOf(at4.Key()))
+				afterResync(storedReads(ctx, a)).Should(ConsistOf(at4.Key()))
 			},
 			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
 				return moveArc(ctx, a, stand4)
 			}),
 			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
-				d := createDirectory(ctx, "interlocks", root, stand3)
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(write(ctx, func(w arc.Writer) error {
-						return w.Move(ctx, d.Key, root, a.ResourceID())
-					})).To(Succeed())
-				})
-				Expect(write(ctx, func(w arc.Writer) error {
-					return w.Move(ctx, root, d.Key, a.ResourceID())
-				})).To(Succeed())
-				return moveDirectory(ctx, d.Key, stand4)
+				return moveWithDirectory(ctx, a, stand4)
 			}),
 		)
+
+		It("Should move a program that reads a deleted channel", func(ctx SpecContext) {
+			a := createArc(
+				ctx, arc.TypeAutomation, stand3, "monitor", reading("pressure.pt_01"),
+			)
+			afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, at3.Key(), false)
+			})).To(Succeed())
+			Expect(moveArc(ctx, a, stand4)).To(Succeed())
+			Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+		})
 
 		It("Should keep the channels that the Driver took when a deployed program "+
 			"moves, until the next deploy", func(ctx SpecContext) {
@@ -670,11 +694,15 @@ var _ = Describe("Projects", func() {
 				arc.TypeAutomation,
 				stand3,
 				"monitor",
-				reading("pressure.pt_01 + facility.pt_01"),
+				reading("pressure.pt_01 + facility.pt_01")+
+					"\n\nfacility.pt_01 * 2.0 -> pressure.pt_01",
 			)
-			Eventually(storedReads(ctx, a)).Should(ConsistOf(at3.Key(), wide.Key()))
+			afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key(), wide.Key()))
+			Expect(storedArc(ctx, a).Writes).To(ConsistOf(at3.Key()))
 			Expect(moveArc(ctx, a, nil)).To(Succeed())
-			Expect(storedReads(ctx, a)()).To(ConsistOf(wide.Key()))
+			stored := storedArc(ctx, a)
+			Expect(stored.Reads).To(ConsistOf(wide.Key()))
+			Expect(stored.Writes).To(BeEmpty())
 			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
 				To(MatchError(ContainSubstring("pressure.pt_01")))
 		})
@@ -898,12 +926,6 @@ var _ = Describe("Projects", func() {
 		configHash := func(ctx SpecContext, key task.Key) func() string {
 			return func() string { return retrieveTask(ctx, db, key).ConfigHash }
 		}
-		// afterResync waits for a debounced resync, which can take over a second to
-		// compile on a loaded computer.
-		afterResync := func(actual any) AsyncAssertion {
-			GinkgoHelper()
-			return Eventually(actual).WithTimeout(5 * time.Second)
-		}
 		// settled waits until no resync changes the hash of the task and returns it.
 		settled := func(ctx SpecContext, key task.Key) string {
 			GinkgoHelper()
@@ -948,16 +970,7 @@ var _ = Describe("Projects", func() {
 				return moveArc(ctx, a, stand3)
 			}),
 			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
-				d := createDirectory(ctx, "interlocks", root, nil)
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(write(ctx, func(w arc.Writer) error {
-						return w.Move(ctx, d.Key, root, a.ResourceID())
-					})).To(Succeed())
-				})
-				Expect(write(ctx, func(w arc.Writer) error {
-					return w.Move(ctx, root, d.Key, a.ResourceID())
-				})).To(Succeed())
-				return moveDirectory(ctx, d.Key, stand3)
+				return moveWithDirectory(ctx, a, stand3)
 			}),
 		)
 

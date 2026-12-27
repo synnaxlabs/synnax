@@ -296,15 +296,15 @@ view and a global view that share a top-level name today.
 
 **Links go one way**: A project record points at its own project's records or at global
 records. A global record points only at global records. Nothing points from one project
-into another. Three types may point anywhere: a range and the record of the Arc program
-that a Driver last took, which are not configuration, and an access policy, which
-controls access to the records that it names. A policy's file names each record by type,
-project, and path. On a rebuilt Core, the Global tier applies before the projects exist.
-So its plan leaves out each policy that names a missing record and lists it, and the
-next apply of the Global tier creates it. Gorp checks this rule in the write, beside the
-unique and acyclic checks (`gorp/reference.go:116-129`). The schema marks each record's
-owner field, so Gorp knows owners, not projects. The rule covers each link by default,
-and the tables of ranges and of those records are marked as exempt, so a new link type
+into another. Three types may point anywhere: a range and the record of a deployed Arc
+program, which are not configuration, and an access policy, which controls access to the
+records that it names. A policy's file names each record by type, project, and path. On
+a rebuilt Core, the Global tier applies before the projects exist. So its plan leaves
+out each policy that names a missing record and lists it, and the next apply of the
+Global tier creates it. Gorp checks this rule in the write, beside the unique and
+acyclic checks (`gorp/reference.go:116-129`). The schema marks each record's owner
+field, so Gorp knows owners, not projects. The rule covers each link by default, and the
+tables of ranges and of deployed programs are marked as exempt, so a new link type
 cannot forget the rule. A move between tiers that would break the rule is refused, and
 the plan lists the links in the way. Arc text holds paths, not links, so it stops no
 move of its program: the next compile looks up each path in the new tier. The check

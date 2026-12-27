@@ -473,9 +473,9 @@ func (w Writer) storeKeys(
 }
 
 // dropUnseen removes from the channel lists of the Arc with base each channel that its
-// project does not see. The lists only cache the last compile, so after a move they
-// hold channels of the old project, and the next compile looks up the names of the
-// source in the new one.
+// project does not see. The lists only cache the last compile, but Gorp refuses a move
+// that leaves a channel of the old project in them. The next compile fills them from
+// the new project.
 func (w Writer) dropUnseen(ctx context.Context, base Base) error {
 	listed := slices.Concat(base.Reads, base.Writes)
 	if len(listed) == 0 {

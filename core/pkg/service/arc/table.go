@@ -166,8 +166,8 @@ func openDrifts(
 	})
 }
 
-// newTaskReference returns the reference from each drift record to its task, which owns
-// the record, so deleting the task deletes the record.
+// newTaskReference returns the reference from each drift record to its task. Deleting
+// the task deletes the record.
 func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] {
 	return gorp.NewKeyReference(
 		gorp.KeyReferenceConfig[drift.Key, *drift.Record, drift.Key]{
