@@ -150,7 +150,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		})),
 		ImEx: imexSvc,
 	}))
@@ -191,7 +190,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:     imexSvc,
 		Channel:  channelSvc,
 		Arc:      arcSvc,
-		Rack:     rackSvc,
+		Task:     taskSvc,
 		Status:   statusSvc,
 		DB:       db,
 	}))

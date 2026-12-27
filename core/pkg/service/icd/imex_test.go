@@ -517,6 +517,14 @@ var _ = Describe("ImEx", func() {
 				To(Equal(&projectKey))
 		})
 
+		It("Should put the ICD of a tree file in its project", func(ctx SpecContext) {
+			projectKey := intoProject(ctx)
+			ic := importFile(ctx, export(ctx, plant), imex.ImportOptions{
+				Tree: true, Parent: project.ResourceID(projectKey),
+			})
+			Expect(ic.Project).To(Equal(&projectKey))
+		})
+
 		It("Should give each field the copy or stored record of its enumeration", func(
 			ctx SpecContext,
 		) {
@@ -575,6 +583,23 @@ var _ = Describe("ImEx", func() {
 					HaveField("Words", HaveLen(2)),
 				))
 				Expect(count(ctx)).To(Equal(before))
+			})
+
+			It("Should lift to the same file, apart from the list", func(
+				ctx SpecContext,
+			) {
+				text := func(e imex.Envelope) string {
+					GinkgoHelper()
+					frozen := MustSucceed(e.Freeze())
+					return string(MustSucceed(json.Marshal(MustSucceed(
+						frozen.WithoutFields(svc.Format("").Carried...),
+					))))
+				}
+				exported := MustSucceed(
+					exportSvc.Export(ctx, exportDB, icd.ResourceID(plant.Key)),
+				)
+				Expect(text(MustSucceed(exportSvc.Lift(ctx, env)))).
+					To(Equal(text(exported)))
 			})
 
 			It("Should refuse a file of no tree", func(ctx SpecContext) {
@@ -790,6 +815,16 @@ var _ = Describe("ImEx", func() {
 				Expect(state.EnumValues).To(HaveLen(2))
 			},
 		)
+
+		It("Should not lift a v0 file, whose states need records", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Lift(ctx, LoadEnvelope("versions/testdata/import_v0.json"))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("version: icd version 0 is too old")),
+			))
+		})
 
 		It("Should make no enumeration for a v0 file with no enum values",
 			func(ctx SpecContext) {

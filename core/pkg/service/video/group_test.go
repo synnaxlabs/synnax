@@ -38,6 +38,9 @@ func moves() svctestutil.Moves[video.Key, *video.Video, video.Action, video.Writ
 		New: func(name string, p project.Key) *video.Video {
 			return new(video.Video{Name: name, Project: &p})
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *video.Video {
+			return &video.Video{Name: name, Group: &g, Project: p}
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,

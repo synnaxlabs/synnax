@@ -281,6 +281,7 @@ LinePlot struct {
         @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

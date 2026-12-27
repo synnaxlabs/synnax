@@ -141,6 +141,7 @@ func (a *Applier) apply(
 		in:     opts,
 		strict: strict,
 		types:  applyTypes,
+		lift:   newLifter(ctx, a.cfg.ImEx),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),
@@ -149,7 +150,7 @@ func (a *Applier) apply(
 		w.types = copyTypes
 	}
 	w.res.Project = unit.Project
-	target, err := w.readFiles(unit.Path, unit.Files)
+	target, err := w.readFiles(unit.Path, unit.Files, w.lift)
 	if err != nil {
 		return UnitResult{}, err
 	}
@@ -231,7 +232,9 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		if err := errors.Join(wrong...); err != nil {
 			return err
 		}
-		w.recs.forget(t)
+		if err := w.complete(t); err != nil {
+			return err
+		}
 	}
 	if len(deletes) == 0 {
 		w.res.Holders = impact.Plan{

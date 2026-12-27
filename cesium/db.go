@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -112,25 +113,23 @@ type HeldError = claim.HeldError
 type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
-	// writers counts the writers that opened.
-	writers atomic.Uint64
-	closed  *atomic.Bool
+	// writers holds what the opens of the writers share.
+	writers *writers
 	// guard catches a skip predicate of a writer that calls into the DB.
-	guard skipGuard
+	guard *skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
-	// scan holds a value while a call of eachRecord scans whole parts.
-	scan chan struct{}
+	// reads holds what the iterators share.
+	reads *reads
 	// compact rewrites the segments that pass the candidate test of the state.
 	compact *compactor
 	// check gives each unchecked version 0 segment its check file and its checks.
 	check *checker
-	// deletes counts the channel deletes. It grows after the delete marks its channels
-	// in the keys of the engine, so a read can skip its check of them while it holds.
-	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
+	// runErr is the error of the engine, which Close returns again after Run.
+	runErr error
 }
 
 // Identity is the identity of a database, and what the Open that returned it did.
@@ -164,13 +163,7 @@ type UnreadFile struct {
 }
 
 // Identity returns the identity of the database, and what its Open did.
-func (db *DB) Identity() Identity {
-	return Identity{
-		DB:        db.engine.files.db,
-		Converted: db.engine.converted,
-		Unread:    db.engine.unread,
-	}
-}
+func (db *DB) Identity() Identity { return db.engine.opened }
 
 // Read reads from the database at the specified time range and outputs a frame.
 func (db *DB) Read(
@@ -179,7 +172,7 @@ func (db *DB) Read(
 	keys ...channel.Key,
 ) (frame Frame, err error) {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return frame, ErrDBClosed
 	}
 	_, span := db.T.Bench(ctx, "read")
@@ -198,12 +191,66 @@ func (db *DB) Read(
 	return frame, err
 }
 
+// OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
+// ErrDBClosed if db is closed. It refuses a writer that stores data while the recovery
+// entry of Open is pending, and returns the cause. When a group needs a new clock, it
+// returns the error of the function of WithClockKeys, or an error when db has none.
+func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
+	db.guard.check()
+	return db.writers.openWriter(ctx, cfgs...)
+}
+
+// SetRecordedClocks replaces the set of keys that can hold stamps and that the caller
+// records as channels, one that times no other key included. A writer open never picks
+// one of them as the clock of a group, and no delete of other keys takes their stamps.
+// An open that must pick a clock fails until the first call. Make each call with the
+// whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.check()
+	db.engine.keys.Lock()
+	defer db.engine.keys.Unlock()
+	db.engine.keys.recorded = set.New(keys...)
+}
+
+// Takeover moves keys from the writer from to the writer to, which writes them on
+// another clock. Open to with Inheriting, so that the claims of from do not refuse its
+// open. Takeover first commits the samples of from on the clock of each key, with no
+// skip, and syncs them. It leaves out a key that from does not claim, or that to claims
+// or does not write.
+//
+// to claims each moved key from its start, after the newest stored sample of the key
+// when that is later, or from its first write when it opened with no start. to starts a
+// new segment of the key, in its own data type. A write of a moved key on from fails as
+// a write of a key that another writer claims, until a Takeover moves the key back.
+// Takeover waits for a time range delete of a moved key, and never fails for stored
+// data: each commit of to checks it.
+//
+// Each clock of from moves its keys as one event. After an error, the keys of an
+// earlier clock have moved, and those of the failed clock have not. An error that is
+// marked with ErrTakeoverRefused is one of from: the caller closes from, and the next
+// write of to claims the keys. Takeover fails with a validation error when one of the
+// writers stores no samples or when both write a key on one clock, and with an error
+// that wraps errors.ErrUnsupported when from is bounded, or when a group of either
+// writer that holds a key has TimeOf. Other sessions may use from during Takeover, and
+// to may not be in use.
+func (db *DB) Takeover(
+	ctx context.Context,
+	from, to *Writer,
+	keys ...ChannelKey,
+) error {
+	db.guard.check()
+	if db.engine.keys.closed.Load() {
+		return ErrDBClosed
+	}
+	return moveKeys(ctx, db.engine, from, to, keys)
+}
+
 // Run runs the engine until ctx ends. It then waits for it to stop and returns its
 // error. Call Run once, after Open and before Close. A second Run returns an error,
 // and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	db.guard.check()
-	if db.closed.Load() {
+	if db.engine.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	if err := db.run.Begin(); err != nil {
@@ -217,16 +264,16 @@ func (db *DB) Run(ctx context.Context) error {
 // runEngine runs the engine until ctx ends, and then wakes each WaitRemoved, as no
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
-	err := db.engine.run(ctx, background{
+	db.runErr = db.engine.run(ctx, background{
 		segment: func(key ChannelKey, seg state.Segment) {
 			db.check.add(key, seg)
 			db.compact.addOld(key, seg)
 		},
 		start:         db.startWork,
-		removeDeleted: db.removeDeleted,
+		removeDeleted: func(ctx context.Context) { removeDeleted(ctx, db.engine) },
 	})
 	db.engine.keys.end()
-	return err
+	return db.runErr
 }
 
 // startWork starts the check pass and the compactor. The returned stop stops the check
@@ -267,17 +314,38 @@ func (db *DB) Close(ctx context.Context) error {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
 	db.engine.keys.Lock()
-	db.closed.Store(true)
+	db.engine.keys.closed.Store(true)
 	db.engine.keys.Unlock()
 	if !first {
 		return nil
 	}
 	if db.started.Load() {
-		return db.engine.closeErr
+		return db.runErr
 	}
 	// The owners stop only while they run, so a DB that never ran runs them with a
 	// done context, which stops them in order.
 	done, cancel := context.WithCancel(ctx)
 	cancel()
 	return db.runEngine(done)
+}
+
+// HistoryChange names a time range of a channel's stored data that changed: by a
+// delete, by a write before the channel's newest data, by a failed sync that took
+// committed samples out of view, or by the check of converted data that took out
+// samples whose stamps do not rise.
+type HistoryChange struct {
+	// Key is the channel whose data changed.
+	Key ChannelKey `json:"key"`
+	// TimeRange holds every sample the change added or removed.
+	TimeRange telem.TimeRange `json:"time_range"`
+}
+
+// OnHistoryChange registers handler to receive every HistoryChange. The DB calls
+// handlers after it releases its locks, so a handler may call the DB. The returned
+// function unregisters the handler.
+func (db *DB) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	db.guard.check()
+	return db.historyChanges.OnChange(handler)
 }

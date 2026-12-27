@@ -57,6 +57,13 @@ func (l linkImporter) Decode(_ context.Context, env imex.Envelope) (imex.Write, 
 	}, nil
 }
 
+func (linkImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
+}
+
 func (linkImporter) Match(map[string]any) bool { return false }
 
 func (linkImporter) RequiresLinks() bool { return false }
@@ -155,7 +162,7 @@ var _ = Describe("Import link checks", func() {
 				ImEx:     registry,
 				Channel:  channelSvc,
 				Arc:      arcSvc,
-				Rack:     rackSvc,
+				Task:     taskSvc,
 				Status:   statusSvc,
 				DB:       db,
 			}))

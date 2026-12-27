@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // moduleSource returns a loader source that reads the text of the module at an
@@ -87,6 +88,48 @@ func (s *Service) modulePaths(
 		}
 		return paths, nil
 	}
+}
+
+// Imported returns the key of each module that the Arcs with keys import in snap,
+// directly or through another module, each once. It leaves out an import path at which
+// the Arc sees no module. It returns query.ErrNotFound when no Arc has one of keys.
+func (s *Service) Imported(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var arcs []Arc
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&arcs).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var found []Key
+	for _, a := range arcs {
+		reader := a.Base().Project
+		seen := set.New[Key]()
+		for queue := []Arc{a}; len(queue) > 0; queue = queue[1:] {
+			for _, path := range s.importsOf(queue[0]) {
+				m, err := s.retrieveArc(ctx, snap, reader, path)
+				if errors.Is(err, symbol.ErrModuleNotFound) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				if key := m.Base().Key; m.Type() == TypeModule && !seen.Contains(key) {
+					seen.Add(key)
+					found = append(found, key)
+					queue = append(queue, m)
+				}
+			}
+		}
+	}
+	return lo.Uniq(found), nil
 }
 
 // checkedModuleSource returns a loader source like moduleSource that records each read

@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -57,31 +56,19 @@ type oldSegment struct {
 }
 
 // oldSegmentOf returns seg, a live version 0 segment of key.
-func (e *engine) oldSegmentOf(key ChannelKey, seg state.Segment) oldSegment {
+func oldSegmentOf(e *engine, key ChannelKey, seg state.Segment) oldSegment {
 	_, ready := e.state.OldCandidate(key, seg)
 	s := oldSegment{
 		id:     seg.ID,
 		first:  telem.TimeStampMax,
 		last:   telem.TimeStampMin,
-		copied: e.copySize(key, seg, int64(seg.Pointers.Size())),
+		copied: copySize(e, key, seg, int64(seg.Pointers.Size())),
 		ready:  ready,
 	}
 	for _, p := range seg.Pointers.All() {
 		s.first, s.last = min(s.first, p.First), max(s.last, p.Last)
 	}
 	return s
-}
-
-// copySize returns the size of the file of a raw copy of live stream bytes of seg, a
-// version 0 segment of key.
-func (e *engine) copySize(key ChannelKey, seg state.Segment, live int64) telem.Size {
-	if live == 0 {
-		return 0
-	}
-	com := e.files.committed(key, seg)
-	com.Bare, com.Version = false, segment.VersionOf(seg.DataType)
-	blocks := (live + segment.BlockSize - 1) / segment.BlockSize
-	return telem.Size(com.FileOffset(blocks * segment.BlockSize))
 }
 
 // addOld gives c a live version 0 segment of key. Call it only before run.
@@ -96,7 +83,7 @@ func (c *compactor) addOld(key ChannelKey, seg state.Segment) {
 	if !ok {
 		c.olds.files = slices.Insert(c.olds.files, i, &oldData{oldFile: f})
 	}
-	c.olds.files[i].segs = append(c.olds.files[i].segs, c.e.oldSegmentOf(key, seg))
+	c.olds.files[i].segs = append(c.olds.files[i].segs, oldSegmentOf(c.e, key, seg))
 }
 
 // startOld leaves out each old data file whose segments the orphan pass could not
@@ -142,7 +129,7 @@ func (c *compactor) refreshOld(changed map[ChannelKey]telem.TimeRange) {
 			return false
 		}
 		var err error
-		if d.size, err = c.e.oldFileSize(d.oldFile); err == nil {
+		if d.size, err = oldFileSize(c.e, d.oldFile); err == nil {
 			return false
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -164,14 +151,14 @@ func (c *compactor) refreshKey(key ChannelKey, tr telem.TimeRange) error {
 		kept := d.segs[:0]
 		for _, s := range d.segs {
 			if s.first < tr.End && s.last >= tr.Start {
-				seg, ok, err := c.e.record(key, s)
+				seg, ok, err := recordOfOld(c.e, key, s)
 				if err != nil {
 					return err
 				}
 				if !ok {
 					continue
 				}
-				s = c.e.oldSegmentOf(key, seg)
+				s = oldSegmentOf(c.e, key, seg)
 			}
 			kept = append(kept, s)
 		}
@@ -180,10 +167,11 @@ func (c *compactor) refreshKey(key ChannelKey, tr telem.TimeRange) error {
 	return nil
 }
 
-// record returns the live record of s, a segment of key, and false when it is gone.
-// Call it between a register and its unregister. It returns the errors of reaching.
-func (e *engine) record(key ChannelKey, s oldSegment) (state.Segment, bool, error) {
-	segs, _, err := e.reaching(key, s.first, s.last)
+// recordOfOld returns the live record of s, a segment of key, and false when it is
+// gone. Call it between a register and its unregister. It returns the errors of
+// segmentsReaching.
+func recordOfOld(e *engine, key ChannelKey, s oldSegment) (state.Segment, bool, error) {
+	segs, _, err := segmentsReaching(e, key, s.first, s.last)
 	if err != nil {
 		return state.Segment{}, false, err
 	}
@@ -264,7 +252,7 @@ func (c *compactor) copyOldSegment(
 ) (bool, error) {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	seg, ok, err := c.e.record(key, s)
+	seg, ok, err := recordOfOld(c.e, key, s)
 	if err != nil {
 		return false, err
 	}

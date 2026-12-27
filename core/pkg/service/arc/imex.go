@@ -76,15 +76,40 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	settings, err := s.settingsOf(ctx, snap, key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(a, settings)
+}
+
+// Lift implements imex.Importer. The text of a file at versions.Latest stays as it is.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	a, fields, err := s.decodeFile(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	b := a.Base()
+	if env.Version == versions.Latest {
+		fields.setText(&b)
+	}
+	if src, ok := b.Source.Variant.(TextSource); ok {
+		b.Source.Variant = withDocument(src)
+	}
+	a.SetBase(b)
+	return s.envelopeOf(a, fields.Task)
+}
+
+// envelopeOf serializes a, whose task has settings, or nil for an Arc with no task.
+func (s *Service) envelopeOf(a Arc, settings *taskSettings) (imex.Envelope, error) {
 	s.prepareExport(&a)
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
-		return imex.Envelope{}, err
-	}
-	settings, err := s.settingsOf(ctx, snap, key)
-	if err != nil {
+	if err := env.Encode(a); err != nil {
 		return imex.Envelope{}, err
 	}
 	if settings != nil {
@@ -113,21 +138,9 @@ type RetiredIndexes struct {
 // or changes the Arc opts.Record, and gives the Arc the task of the file. From any
 // other file, it makes a new global Arc in the root directory, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	a, err := versions.DecodeImExEnvelope(ctx, env)
+	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
-	}
-	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
-		return nil, err
-	}
-	var fields treeFields
-	if env.Version == versions.Latest {
-		if fields, err = env.Decode[treeFields](); err != nil {
-			return nil, err
-		}
-		if err = fields.validate(a.Type()); err != nil {
-			return nil, err
-		}
 	}
 	b := a.Base()
 	b.Project = nil
@@ -177,6 +190,29 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		return a.ResourceID(), nil
 	}, nil
+}
+
+// decodeFile returns the Arc of env, and the fields that a file of a tree adds to it.
+func (s *Service) decodeFile(
+	ctx context.Context,
+	env imex.Envelope,
+) (a Arc, fields treeFields, err error) {
+	if a, err = versions.DecodeImExEnvelope(ctx, env); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if env.Version < versions.PathVersion {
+		return a, treeFields{}, nil
+	}
+	if fields, err = env.Decode[treeFields](); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	if err = fields.validate(a.Type()); err != nil {
+		return Arc{}, treeFields{}, err
+	}
+	return a, fields, nil
 }
 
 // writePaths writes, in each text of a, the path of each global channel of tx in a

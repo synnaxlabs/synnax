@@ -14,6 +14,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -48,10 +49,10 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given table, assigning a new key when t.Key is zero. The table
-// must belong to a project. A table in a group belongs to the project that holds the
-// group. Create returns an error wrapping validate.ErrValidation when a table with
-// t.Key exists, or another one has its name in its group or project.
+// Create creates the given table, assigning a new key when t.Key is zero. A table with
+// no project is global, and one in a group belongs to the project that holds the group.
+// Create returns an error wrapping validate.ErrValidation when a table with t.Key
+// exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, t *Table) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -89,9 +90,6 @@ func (w Writer) write(
 	if err := t.Validate(); err != nil {
 		return err
 	}
-	if err := project.CheckMember(t.Project); err != nil {
-		return err
-	}
 	if err := validateUniqueKeys(*t); err != nil {
 		return err
 	}
@@ -109,31 +107,31 @@ func (w Writer) write(
 	return nil
 }
 
-// setProject moves the tables with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
+// setProject moves the tables with keys into p, or makes them global when p is nil. It
+// attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
 	var moved []Key
 	if err := w.tbl.NewUpdate().
 		Where(gorp.And(
 			gorp.MatchKeys[Key, *Table](keys...),
 			gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
+				return lo.FromPtr(e.Project) != lo.FromPtr(p), nil
 			}),
 		)).
 		Change(func(_ gorp.Context, e *Table) *Table {
 			moved = append(moved, e.Key)
-			e.Project = &p
+			e.Project = p
 			return e
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
@@ -234,7 +232,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := validateUniqueKeys(next); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

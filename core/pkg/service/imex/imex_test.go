@@ -487,9 +487,10 @@ var _ = Describe("ImEx", func() {
 				)
 				var env imex.Envelope
 				Expect(json.Unmarshal(src, &env)).To(Succeed())
-				Expect(env.Decode[wirePayload]()).Error().To(
+				Expect(env.Decode[wirePayload]()).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("decode envelope body")),
-				)
+				))
 			})
 		})
 
@@ -1117,6 +1118,17 @@ var _ = Describe("ImEx", func() {
 		})
 	})
 
+	Describe("NewErrTooOld", func() {
+		It("Should name the type, the version, and the oldest one", func() {
+			Expect(imex.NewErrTooOld("icd", 0, 1)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"version: icd version 0 is too old for a tree (oldest: 1)",
+				)),
+			))
+		})
+	})
+
 	Describe("NewErrUnsupportedVersion", func() {
 		It(
 			"Should produce a message naming the resource type, given, and supported versions",
@@ -1128,6 +1140,14 @@ var _ = Describe("ImEx", func() {
 				))
 			},
 		)
+
+		It("Should name an older version that no export wrote", func() {
+			Expect(imex.NewErrUnsupportedVersion("color", 0, 1)).To(MatchError(
+				ContainSubstring(
+					"color version 0 is not one that an export wrote (latest: 1)",
+				),
+			))
+		})
 
 		It("Should mention validation in the error message", func() {
 			Expect(imex.NewErrUnsupportedVersion("log", 5, 1)).

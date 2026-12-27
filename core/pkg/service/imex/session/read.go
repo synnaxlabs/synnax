@@ -38,9 +38,10 @@ type unitFiles struct {
 	records []fileRecord
 }
 
-// fileRecord is one record that a file of a tree holds.
+// fileRecord is one record that a file of a tree holds, as an export writes it today.
 type fileRecord struct {
-	// text is the text of the file of the record alone.
+	// text is the text of the file of the record alone. It can lack the key of a part
+	// that env holds (liftedFile).
 	text string
 	// file is the path of the file from the root of the tree.
 	file string
@@ -58,6 +59,11 @@ type fileRecord struct {
 // at returns err, an error of the record, with the path of the file and of its entry.
 func (r fileRecord) at(err error) error {
 	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
+}
+
+// path returns the path that names the record in the files.
+func (r fileRecord) path() string {
+	return strings.Join(append(slices.Clip(r.folders), r.env.Name), pathSeparator)
 }
 
 // uniqueTypes are the types whose name is unique among all records of the type in a
@@ -95,10 +101,17 @@ func (r fileRecord) place() string {
 // with slashes. It returns the units by folder, sorted. It passes over each file whose
 // name or folder starts with a dot, and each file that is not JSON and not the text of
 // a record, such as a README. The error names every file that it cannot read. readFiles
-// does not look at the links or the fields of a record.
-func readFiles(registry *imex.Service, files map[string]string) ([]unitFiles, error) {
+// does not look for the records that the links name. lift brings each record to the
+// form that an export writes today. A nil lift means that an export of this Core wrote
+// files.
+func readFiles(
+	registry *imex.Service,
+	files map[string]string,
+	lift *lifter,
+) ([]unitFiles, error) {
 	r := fileReader{
 		registry: registry,
+		lift:     lift,
 		files:    files,
 		units:    map[string]*unitFiles{"": {}},
 		folders:  make(map[string]string),
@@ -127,6 +140,7 @@ func isHidden(p string) bool {
 
 type fileReader struct {
 	registry *imex.Service
+	lift     *lifter
 	files    map[string]string
 	units    map[string]*unitFiles
 	// folders holds the true name of each folder that has a file with one.
@@ -192,8 +206,10 @@ func (r *fileReader) readProject(unit, p string) error {
 			validate.ErrValidation, "must be %q", resource.TypeProject,
 		), "type")
 	}
-	if env.Version != projectversions.Latest {
-		return checkVersion(env, imex.Format{Version: projectversions.Latest})
+	if env.Version > projectversions.Latest {
+		return imex.NewErrUnsupportedVersion(
+			env.Type, env.Version, projectversions.Latest,
+		)
 	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
@@ -256,6 +272,18 @@ func (r *fileReader) readRecords(p string) error {
 			rec.beside = &text
 		}
 	}
+	return r.add(unit, rec)
+}
+
+// add adds rec to unit, in the form that an export writes today.
+func (r *fileReader) add(unit *unitFiles, rec fileRecord) error {
+	if r.lift != nil {
+		to, err := r.lift.lift(rec.env, rec.text, rec.beside)
+		if err != nil {
+			return err
+		}
+		rec.env, rec.text, rec.beside = to.env, to.text, to.beside
+	}
 	unit.records = append(unit.records, rec)
 	return nil
 }
@@ -295,10 +323,12 @@ func (r *fileReader) addList(
 			rec.env.Name == "" {
 			err = validate.PathedError(validate.ErrRequired, "name")
 		}
+		if err == nil {
+			err = r.add(unit, rec)
+		}
 		if err != nil {
 			return validate.PathedError(err, rec.entry...)
 		}
-		unit.records = append(unit.records, rec)
 	}
 	return nil
 }

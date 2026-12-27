@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -78,20 +77,36 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	return s.envelopeOf(p)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	p, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(p)
+}
+
+func (s *Service) envelopeOf(p Panel) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: p.Name,
 	}
-	if err = env.Encode(p, "owner", "project"); err != nil {
+	if err := env.Encode(p, "owner", "project"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
 }
 
-// Decode decodes env into a shared Panel that its Write persists in opts.Parent, which
-// must be a project. The key on the wire is discarded: a new panel gets a new key, and
-// opts.Record keeps its own. The Write returns a validation error for a file outside a
-// tree, since DecodeBundle reads the panels of a project bundle. An unknown envelope
-// version is a path-scoped validation error.
+// Decode decodes env into a shared Panel that its Write persists in the project of its
+// import (project.ViewOwner). The key on the wire is discarded: a new panel gets a new
+// key, and opts.Record keeps its own. The Write returns a validation error for a file
+// outside a tree, since DecodeBundle reads the panels of a project bundle. An unknown
+// envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	p, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -105,11 +120,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := opts.CheckTree(resource.TypePanel); err != nil {
 			return resource.ID{}, err
 		}
-		proj, err := project.KeyFromResourceID(opts.Parent)
+		proj, err := project.ViewOwner(opts.Parent, opts.Tree)
 		if err != nil {
-			return resource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, err
 		}
-		p.Project, p.Owner = &proj, nil
+		p.Project, p.Owner = proj, nil
 		w := s.NewWriter(tx)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &p)

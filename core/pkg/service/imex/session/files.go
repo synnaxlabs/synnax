@@ -212,15 +212,8 @@ func (t *Tree) Header() (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	env := imex.Envelope{
-		Version: projectversions.Latest,
-		Type:    string(resource.TypeProject),
-		Name:    p.Name,
-	}
-	if err = env.Encode(struct{}{}); err != nil {
-		return TreeFile{}, err
-	}
-	if env, err = env.Freeze(); err != nil {
+	env, err := projectFile(p.Name)
+	if err != nil {
 		return TreeFile{}, err
 	}
 	return TreeFile{
@@ -228,6 +221,19 @@ func (t *Tree) Header() (TreeFile, error) {
 		Envelope: env,
 		Records:  []resource.ID{p.ID},
 	}, nil
+}
+
+// projectFile returns the file of the project with name.
+func projectFile(name string) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: projectversions.Latest,
+		Type:    string(resource.TypeProject),
+		Name:    name,
+	}
+	if err := env.Encode(struct{}{}); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env.Freeze()
 }
 
 // root returns the path of the folder that holds the files of the project, or "" for

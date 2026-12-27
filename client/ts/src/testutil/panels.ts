@@ -13,8 +13,8 @@ import type Synnax from "@/client";
 import type { project } from "@/project";
 
 /**
- * Creates a throwaway project and returns its key. A panel must belong to a project or
- * a range, so tests that create panels directly put them here.
+ * Creates a throwaway project and returns its key. The name of a global panel is taken
+ * in every project, so tests that create panels directly put them here.
  */
 export const createPanelProject = async (client: Synnax): Promise<project.Key> =>
   (await client.projects.create({ name: `project-${id.create()}` })).key;

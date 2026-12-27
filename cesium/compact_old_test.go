@@ -261,7 +261,7 @@ var _ = Describe("Copies of old data files", func() {
 		db, _ := openConverted(ctx, fs, options(roomy)...)
 		Consistently(created.Load).Should(BeEquivalentTo(4))
 		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-		Expect(segFiles(disk, oldIndex)).To(HaveLen(1))
+		Expect(segments(disk, oldIndex)).To(HaveLen(1))
 		Expect(errs.sent()).To(BeEmpty())
 	})
 
@@ -344,7 +344,7 @@ var _ = Describe("Copies of old data files", func() {
 			Eventually(func() (map[cesium.ChannelKey]int, error) {
 				return checkFiles(disk, keys...)
 			}).Should(HaveEach(2))
-			Consistently(func() []string { return segFiles(disk, oldIndex) }).
+			Consistently(func() []string { return segments(disk, oldIndex) }).
 				Should(BeEmpty())
 			closeDB()
 			Expect(errs.sent()).To(ConsistOf(
@@ -382,7 +382,7 @@ var _ = Describe("Copies of old data files", func() {
 				Eventually(errs.sent).Should(
 					ContainElement(MatchError(cesium.ErrPartReadFailed)),
 				)
-				Consistently(func() []string { return segFiles(disk, oldIndex) }).
+				Consistently(func() []string { return segments(disk, oldIndex) }).
 					Should(BeEmpty())
 				closeDB()
 				Expect(errs.sent()).ToNot(ContainElement(
@@ -424,7 +424,7 @@ var _ = Describe("Copies of old data files", func() {
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
 		closeDB()
 		Expect(errs.sent()).To(ConsistOf(MatchError(place.ErrCorrupt)))
-		Expect(segFiles(disk, oldIndex)).To(BeEmpty())
+		Expect(segments(disk, oldIndex)).To(BeEmpty())
 	})
 
 	It("Should keep an old data file whose segment failed its check", func(
@@ -701,7 +701,7 @@ var _ = Describe("Copies of old data files", func() {
 		db, _ := openConverted(ctx, noRenameFS{FS: disk}, options(roomy)...)
 		Eventually(disk.Exists).WithArguments("2/1.domain_temp").Should(BeFalse())
 		Eventually(olds).Should(BeEmpty())
-		Expect(segFiles(disk, oldData)).To(HaveLen(1))
+		Expect(segments(disk, oldData)).To(HaveLen(1))
 		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 		Expect(errs.sent()).To(BeEmpty())
 	})
@@ -726,7 +726,7 @@ var _ = Describe("Copies of old data files", func() {
 			Eventually(olds).Should(BeEmpty())
 			held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
 			Expect(held).To(HaveLen(8 * (oldSamples - 10)))
-			Expect(segFiles(disk, oldData)).To(HaveLen(1))
+			Expect(segments(disk, oldData)).To(HaveLen(1))
 			Expect(errs.sent()).To(BeEmpty())
 		},
 	)
@@ -765,7 +765,7 @@ var _ = Describe("Copies of old data files", func() {
 					db, closeDB = openConverted(ctx, fs, options(roomy)...)
 					Eventually(oldPathsOf).WithArguments(fs).Should(BeEmpty())
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-					Expect(segFiles(fs, oldData)).To(HaveLen(1))
+					Expect(segments(fs, oldData)).To(HaveLen(1))
 					closeDB()
 				}
 				im.list[i] = rewriteImage{}

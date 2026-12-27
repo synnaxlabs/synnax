@@ -135,7 +135,8 @@ describe("Schematic editing", () => {
     const PAIRS = 10;
     const SIZES = [PAIRS, 2 * PAIRS];
 
-    /** pairs returns count pairs of valves with a pipe in each, in columns of ten. */
+    /** pairs returns count pairs of parts with a pipe in each, in columns of ten. A
+     * part has no state, so no late answer from the Core draws it again. */
     const pairs = (count: number): [NewNode[], NewEdge[]] => {
       const at = (i: number): xy.XY => ({
         x: 20 + 480 * Math.floor(i / PAIRS),
@@ -144,8 +145,8 @@ describe("Schematic editing", () => {
       const indexes = Array.from({ length: count }, (_, i) => i);
       return [
         indexes.flatMap((i) => [
-          valve(`a${i}`, at(i)),
-          valve(`b${i}`, xy.translate(at(i), { x: 250, y: 0 })),
+          part(`a${i}`, at(i)),
+          part(`b${i}`, xy.translate(at(i), { x: 250, y: 0 })),
         ]),
         indexes.map((i) => pipe(`p${i}`, [`a${i}`, "2"], [`b${i}`, "1"])),
       ];

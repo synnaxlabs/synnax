@@ -38,11 +38,15 @@ func readTree(
 	env imex.Envelope,
 ) (imex.Envelope, *resource.ID, error) {
 	opts := f.Options
+	lifted, err := newLifter(ctx, registry).lift(env, f.Text, f.Beside)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
 	format, err := registry.Format(env)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	if env, err = openFile(env, format, f.Beside); err != nil {
+	if env, err = putText(lifted.env, format, lifted.beside); err != nil {
 		return imex.Envelope{}, nil, err
 	}
 	links := recordLinks(format)
@@ -98,27 +102,6 @@ func keepLeftOut(
 		name, err := recs.nameOf(l, key)
 		return name == imex.Name{}, err
 	}, channels.LinkWriter(ctx, snap, recs.readable))
-}
-
-// openFile returns env, a file of a tree, as its importer takes it: with beside, the
-// text of the file beside it, and without copies of other records. It returns a
-// validation error when env has no name or is not at the version of format.
-func openFile(
-	env imex.Envelope,
-	format imex.Format,
-	beside *string,
-) (imex.Envelope, error) {
-	if env.Name == "" {
-		return imex.Envelope{}, validate.PathedError(validate.ErrRequired, "name")
-	}
-	if err := checkVersion(env, format); err != nil {
-		return imex.Envelope{}, err
-	}
-	env, err := env.WithoutFields(format.Carried...)
-	if err != nil || format.Text == (imex.TextFile{}) {
-		return env, err
-	}
-	return env.PutText(format.Text, beside)
 }
 
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
@@ -179,20 +162,6 @@ func exportFor(
 		), "type")
 	}
 	return stored, nil
-}
-
-// checkVersion returns an error when env is not at the version that an export of its
-// type stamps today.
-func checkVersion(env imex.Envelope, format imex.Format) error {
-	if env.Version == format.Version {
-		return nil
-	}
-	return validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"the file is at version %d, and this Core reads a tree at version %d",
-		env.Version,
-		format.Version,
-	), "version")
 }
 
 // resolveLinks returns env with the key of the record in place of the path of each of

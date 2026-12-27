@@ -54,6 +54,7 @@ type MigrateConfig struct {
 func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	tx := cfg.DB.OpenTx()
 	defer func() { err = errors.Combine(err, tx.Close()) }()
+	tx.txIdentity().migrating = true
 	applied, err := readAppliedMigrations(tx, cfg.Namespace)
 	if err != nil {
 		return err
