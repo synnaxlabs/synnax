@@ -63,7 +63,6 @@ type_to_pb(const std::string &cpp) {
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
         {TYPE_ICD, ::service::resource::pb::TYPE_ICD},
         {TYPE_ENUMERATION, ::service::resource::pb::TYPE_ENUMERATION},
-        {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
         {TYPE_MQTT_BROKER, ::service::resource::pb::TYPE_MQTT_BROKER},
         {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
         {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
@@ -77,6 +76,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
         {TYPE_LOGIX_CONTROLLER, ::service::resource::pb::TYPE_LOGIX_CONTROLLER},
         {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
+        {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -161,8 +161,6 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_ICD, x::errors::NIL};
         case ::service::resource::pb::TYPE_ENUMERATION:
             return {TYPE_ENUMERATION, x::errors::NIL};
-        case ::service::resource::pb::TYPE_SCALE:
-            return {TYPE_SCALE, x::errors::NIL};
         case ::service::resource::pb::TYPE_MQTT_BROKER:
             return {TYPE_MQTT_BROKER, x::errors::NIL};
         case ::service::resource::pb::TYPE_KAFKA_CLUSTER:
@@ -189,6 +187,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_LOGIX_CONTROLLER, x::errors::NIL};
         case ::service::resource::pb::TYPE_COMMIT:
             return {TYPE_COMMIT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SCALE:
+            return {TYPE_SCALE, x::errors::NIL};
         default:
             return {
                 {},

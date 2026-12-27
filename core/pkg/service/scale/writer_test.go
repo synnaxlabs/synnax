@@ -57,8 +57,8 @@ var _ = Describe("Writer", func() {
 				Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
 			}},
 			SerialNumber: "88213",
-			Calibrated:   new(telem.SecondTS),
-			Due:          new(2 * telem.SecondTS),
+			Calibrated:   new(telem.TimeStamp(telem.Day)),
+			Due:          new(telem.TimeStamp(366 * telem.Day)),
 		}
 	}
 
@@ -124,6 +124,16 @@ var _ = Describe("Writer", func() {
 				},
 				"curve.pre_scaled",
 			),
+			Entry(
+				"a calibration with a time of day",
+				func(s *scale.Scale) { s.Calibrated = new(telem.SecondTS) },
+				"calibrated: must be midnight UTC of a day",
+			),
+			Entry(
+				"a due date with a time of day",
+				func(s *scale.Scale) { s.Due = new(telem.SecondTS) },
+				"due: must be midnight UTC of a day",
+			),
 		)
 
 		It("Should stop at the first scale that is not valid", func(ctx SpecContext) {
@@ -178,6 +188,14 @@ var _ = Describe("Writer", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("curve.pre_scaled")),
 				))
+			Expect(retrieve(ctx, s.Key)).To(Equal(s))
+		})
+
+		It("Should refuse a due date with a time of day", func(ctx SpecContext) {
+			Expect(w.Apply(ctx, s.Key, set(telem.SecondTS, "due"))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("due: must be midnight UTC of a day")),
+			))
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 		})
 

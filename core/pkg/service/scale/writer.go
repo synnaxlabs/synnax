@@ -16,6 +16,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, changes, and deletes scales in a transaction.
@@ -40,11 +42,28 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
+// check returns an error wrapping validate.ErrValidation when s breaks its schema, or
+// when a date of its calibration is not midnight UTC. It does not round the date,
+// because the day of an instant depends on the time zone of the caller.
+func check(s Scale) error {
+	const msg = "must be midnight UTC of a day, such as 2027-03-03T00:00:00Z"
+	v := validate.New()
+	v.Exec(s.Validate)
+	v.Ternary("calibrated", !isDay(s.Calibrated), msg)
+	v.Ternary("due", !isDay(s.Due), msg)
+	return v.Error()
+}
+
+// isDay reports whether ts is midnight UTC, or nil.
+func isDay(ts *telem.TimeStamp) bool {
+	return ts == nil || telem.TimeSpan(*ts)%telem.Day == 0
+}
+
 func (w Writer) create(ctx context.Context, s *Scale) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := s.Validate(); err != nil {
+	if err := check(*s); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
@@ -80,7 +99,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := next.Validate(); err != nil {
+			if err := check(next); err != nil {
 				return nil, err
 			}
 			return &next, nil

@@ -50,7 +50,6 @@ constexpr const char *TYPE_CERTIFICATE = "certificate";
 constexpr const char *TYPE_COLOR = "color";
 constexpr const char *TYPE_ICD = "icd";
 constexpr const char *TYPE_ENUMERATION = "enumeration";
-constexpr const char *TYPE_SCALE = "scale";
 constexpr const char *TYPE_MQTT_BROKER = "mqtt_broker";
 constexpr const char *TYPE_KAFKA_CLUSTER = "kafka_cluster";
 constexpr const char *TYPE_SIFT_ENVIRONMENT = "sift_environment";
@@ -64,4 +63,5 @@ constexpr const char *TYPE_RTSP_CAMERA = "rtsp_camera";
 constexpr const char *TYPE_VIDEO = "video";
 constexpr const char *TYPE_LOGIX_CONTROLLER = "logix_controller";
 constexpr const char *TYPE_COMMIT = "commit";
+constexpr const char *TYPE_SCALE = "scale";
 }

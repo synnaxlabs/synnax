@@ -101,9 +101,6 @@ Type enum {
     enumeration      = "enumeration" {
         @doc value "identifies an enumeration."
     }
-    scale            = "scale" {
-        @doc value "identifies a scale."
-    }
     mqtt_broker      = "mqtt_broker" {
         @doc value "identifies an MQTT broker."
     }
@@ -142,6 +139,9 @@ Type enum {
     }
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
+    }
+    scale            = "scale" {
+        @doc value "identifies a scale."
     }
 
     @doc value           "is the type of the resource."

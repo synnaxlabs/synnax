@@ -39,7 +39,7 @@ const createScale = async (c = client): Promise<scale.Scale> =>
 describe("scale.Client", () => {
   describe("create", () => {
     it("should create a scale with the facts from a calibration sheet", async () => {
-      const calibrated = TimeStamp.now();
+      const calibrated = new TimeStamp("2026-03-03T00:00:00Z");
       const due = calibrated.add(TimeSpan.days(365));
       const created = await client.scales.create({
         name: `PT-104 ${id.create()}`,
@@ -59,6 +59,16 @@ describe("scale.Client", () => {
         due,
       });
       expect(await createTestClient().scales.retrieve(created.key)).toEqual(created);
+    });
+
+    it("should reject a due date that is not midnight UTC", async () => {
+      await expect(
+        client.scales.create({
+          name: `scale-${id.create()}`,
+          curve: PRESSURE,
+          due: new TimeStamp("2027-03-03T18:30:00Z"),
+        }),
+      ).rejects.toThrow("must be midnight UTC of a day");
     });
 
     it("should reject a table whose readings do not increase", async () => {
@@ -189,7 +199,7 @@ describe("scale.Client", () => {
     it("should set and clear the due date", async () => {
       const { key } = await createScale();
       await client.scales.retrieve(key);
-      const due = TimeStamp.now();
+      const due = new TimeStamp("2027-03-03T00:00:00Z");
       await client.scales.dispatch(key, scale.set({ path: ["due"], value: due }));
       expect((await createTestClient().scales.retrieve(key)).due).toEqual(due);
       await client.scales.dispatch(key, scale.remove({ path: [], key: "due" }));

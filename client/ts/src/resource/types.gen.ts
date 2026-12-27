@@ -49,7 +49,6 @@ export const TYPES = [
   "color",
   "icd",
   "enumeration",
-  "scale",
   "mqtt_broker",
   "kafka_cluster",
   "sift_environment",
@@ -63,6 +62,7 @@ export const TYPES = [
   "video",
   "logix_controller",
   "commit",
+  "scale",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

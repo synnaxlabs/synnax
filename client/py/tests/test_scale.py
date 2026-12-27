@@ -53,7 +53,7 @@ class TestScaleClient:
         "day",
         [
             date(2027, 3, 3),
-            datetime(2027, 3, 3, 23, 30),  # noqa: DTZ001
+            datetime.fromisoformat("2027-03-03T23:30"),
             datetime(2027, 3, 3, 23, 30, tzinfo=timezone(timedelta(hours=-7))),
             sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=UTC)),
         ],

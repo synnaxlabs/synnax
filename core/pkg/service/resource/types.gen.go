@@ -85,8 +85,6 @@ const (
 	TypeICD Type = versions.TypeICD
 	// TypeEnumeration identifies an enumeration.
 	TypeEnumeration Type = versions.TypeEnumeration
-	// TypeScale identifies a scale.
-	TypeScale Type = versions.TypeScale
 	// TypeMqttBroker identifies an MQTT broker.
 	TypeMqttBroker Type = versions.TypeMqttBroker
 	// TypeKafkaCluster identifies a Kafka cluster.
@@ -113,6 +111,8 @@ const (
 	TypeLogixController Type = versions.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = versions.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = versions.TypeScale
 )
 
 // ID is a unique identifier for a Resource. An example:
