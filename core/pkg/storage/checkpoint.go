@@ -24,9 +24,11 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-// checkpointsDir holds a copy of the key-value store for each backup that WriteBackup
-// makes at the moment.
-const checkpointsDir = "checkpoints"
+// checkpointsDir is the directory in the key-value store that holds a copy of the store
+// for each backup that WriteBackup makes at the moment. The store can be on a disk of
+// its own, and a copy shares the files of the store only on the same disk. The store
+// can be at the top of that disk, so the name must be one that no person uses there.
+const checkpointsDir = "synnax-kv.checkpoints"
 
 // WriteBackup writes a new backup of the metadata to w while the Layer is in use. The
 // backup is a tar archive of the key-value store and of the file that holds the version
@@ -53,12 +55,14 @@ type checkpoints struct {
 }
 
 // clear removes the checkpoints that a crash left.
-func (c checkpoints) clear() error {
-	return c.kvFS.RemoveAll(c.kvFS.PathJoin(c.dirname, checkpointsDir))
+func (c checkpoints) clear() error { return c.kvFS.RemoveAll(c.path()) }
+
+func (c checkpoints) path() string {
+	return c.kvFS.PathJoin(c.dirname, kvDir, checkpointsDir)
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {
-	dir := c.kvFS.PathJoin(c.dirname, checkpointsDir, uuid.New().String())
+	dir := c.kvFS.PathJoin(c.path(), uuid.New().String())
 	if err = c.db.Checkpoint(dir); err != nil {
 		return err
 	}

@@ -41,6 +41,11 @@ func (f noRoomFS) Create(
 	return f.FS.Create(name, category)
 }
 
+// keepingFS is a vfs.FS that fails to remove a folder and its files.
+type keepingFS struct{ vfs.FS }
+
+func (keepingFS) RemoveAll(string) error { return syscall.EACCES }
+
 // brokenWriter fails each write after the first size bytes.
 type brokenWriter struct {
 	size int
@@ -96,7 +101,8 @@ var _ = Describe("WriteBackup", func() {
 	// expectNoCheckpoint asserts that the data directory holds no checkpoint.
 	expectNoCheckpoint := func() {
 		GinkgoHelper()
-		Expect(filepath.Glob(filepath.Join(dir, "checkpoints", "*"))).To(BeEmpty())
+		Expect(filepath.Glob(filepath.Join(dir, "kv", "synnax-kv.checkpoints", "*"))).
+			To(BeEmpty())
 	}
 
 	It("Should open in an empty folder when taken during writes", func(
@@ -108,7 +114,7 @@ var _ = Describe("WriteBackup", func() {
 		Expect(l.KV.Set(ctx, []byte("before"), []byte("stored"))).To(Succeed())
 		stopWrites := GoRun(ctx, func(ctx context.Context) error {
 			for i := 0; ctx.Err() == nil; i++ {
-				key := []byte(fmt.Sprintf("during-%d", i))
+				key := fmt.Appendf(nil, "during-%d", i)
 				if err := l.KV.Set(ctx, key, bytes.Repeat(key, 1000)); err != nil {
 					return err
 				}
@@ -158,6 +164,20 @@ var _ = Describe("WriteBackup", func() {
 		Expect(newBackups(dir).List()).To(BeEmpty())
 	})
 
+	It("Should leave nothing behind while the store has a table open", func(
+		ctx SpecContext,
+	) {
+		l := openLayer(ctx, dir, version)
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		// An open flushes the log of the last one to a table, and a read opens the
+		// table.
+		l = DeferCloseContext(openLayer(ctx, dir, version))
+		Expect(value(l, "key")).To(Equal("value"))
+		Expect(archiveEntries(backUp(ctx, l))).To(ContainElement(HaveSuffix(".sst")))
+		expectNoCheckpoint()
+	})
+
 	It("Should hold no version when no Core recorded one", func(ctx SpecContext) {
 		l := OpenLayer(ctx)
 		DeferCleanup(l.Close)
@@ -198,10 +218,19 @@ var _ = Describe("WriteBackup", func() {
 	})
 
 	It("Should remove at the open what a crash left", func(ctx SpecContext) {
-		left := filepath.Join(dir, "checkpoints", "left")
+		left := filepath.Join(dir, "kv", "synnax-kv.checkpoints", "left")
 		Expect(os.MkdirAll(left, 0o700)).To(Succeed())
 		writeFile(filepath.Join(left, "000001.log"), "log")
 		DeferCloseContext(openLayer(ctx, dir, version))
 		expectNoCheckpoint()
+	})
+
+	It("Should open when it cannot remove what a crash left", func(ctx SpecContext) {
+		DeferCloseContext(MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:     dir,
+			Version:     version,
+			KVFS:        keepingFS{FS: vfs.Default},
+			LogFileSize: LogFileSize,
+		})))
 	})
 })

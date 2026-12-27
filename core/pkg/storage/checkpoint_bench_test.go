@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"io"
 	"slices"
@@ -39,16 +40,22 @@ func benchmarkSet(b *testing.B, backups bool) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	// Random bytes do not compress, so the files of the store are as large as its
+	// values.
+	value := make([]byte, 100_000)
+	if _, err = rand.Read(value); err != nil {
+		b.Fatal(err)
+	}
 	set := func(ctx context.Context, i, size int) error {
 		return l.KV.Set(
 			ctx,
 			binary.BigEndian.AppendUint64(nil, uint64(i)),
-			make([]byte, size),
+			value[:size],
 		)
 	}
 	const stored = 1000
 	for i := range stored {
-		if err = set(ctx, i, 100_000); err != nil {
+		if err = set(ctx, i, len(value)); err != nil {
 			b.Fatal(err)
 		}
 	}

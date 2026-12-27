@@ -351,6 +351,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 
+	// This comes before checkData, whose backup can need the space.
+	l.checkpoints = checkpoints{dirname: cfg.Dirname, kvFS: kvFS, fs: tsFS}
+	if err := l.checkpoints.clear(); err != nil {
+		cfg.L.Warn(
+			"failed to remove what an unfinished backup left, so it uses disk space "+
+				"until the next start",
+			zap.Error(err),
+		)
+	}
+
 	if !*cfg.InMemory {
 		backups, update, err = checkData(cfg, kvFS, tsFS)
 		if update != nil {
@@ -366,10 +376,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 
-	l.checkpoints = checkpoints{dirname: cfg.Dirname, kvFS: kvFS, fs: tsFS}
-	if err = l.checkpoints.clear(); !ok(err, nil) {
-		return nil, err
-	}
 	if l.KV, l.checkpoints.db, err = openKV(cfg, kvFS, cache); !ok(err, l.KV) {
 		return nil, err
 	}
