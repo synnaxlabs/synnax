@@ -77,6 +77,7 @@ import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
+import { scale } from "@/scale";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -372,6 +373,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
   rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
+  scale: changes(scale.ACTION_CHANNEL_NAME, scale.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -428,6 +430,7 @@ export default class Synnax extends framer.Client {
   readonly labels: label.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
+  readonly scales: scale.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -679,6 +682,7 @@ export default class Synnax extends framer.Client {
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
+    this.scales = new scale.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
