@@ -420,7 +420,7 @@ export interface CreateConsoleWrapperParams {
   telemetry?: boolean;
   /** Defaults to a portal that cannot be reached. */
   portal?: Portal.Client;
-  /** The connection status that the Synnax context reports. Defaults to disconnected. */
+  /** Connection status the Synnax context reports. Defaults to disconnected. */
   connectionStatus?: connection.Status;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
   skipPermissionLoad?: boolean;
