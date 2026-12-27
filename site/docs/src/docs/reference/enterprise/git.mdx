@@ -1,6 +1,7 @@
 ---
 title: "Connect a Git repository"
-description: "Let a Synnax Core read a Git repository with a credential of your Git host."
+description:
+  "Let a Synnax Core read a Git repository with a credential of your Git host."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -20,8 +21,8 @@ The Core works with these hosts:
 - **GitLab**, on GitLab.com or on your own computers
 - **Bitbucket Cloud**
 
-Other hosts, such as Azure DevOps and AWS CodeCommit, need a part of the Git protocol
-that the Core does not support.
+The Core refuses other hosts. Azure DevOps, for example, needs a part of the Git
+protocol that the Core does not support.
 
 Only the **Owner** and **Engineer** roles can connect a repository. You connect it with
 a client library.
@@ -37,8 +38,8 @@ Give the Core a credential that can read one repository and nothing else.
 1. In your organization or account, open **Settings** -> **Developer settings** ->
    **GitHub Apps**, and click **New GitHub App**.
 2. Enter a name and a homepage URL. Under **Webhook**, clear **Active**.
-3. Under **Repository permissions**, set **Contents** to **Read-only**, and create the
-   app.
+3. Under **Repository permissions**, set **Contents** to **Read-only**, and click
+   **Create GitHub App**.
 4. Copy the **Client ID**, and generate a private key. GitHub downloads it as a PEM
    file.
 5. Click **Install App**, select **Only select repositories**, and select the
@@ -232,10 +233,10 @@ console.log(status.message, status.description);
   </Fragment>
 </Client.Tabs>
 
-| Message                     | Meaning                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------ |
-| `Fetched <branch>`          | The Core has the newest commit of the branch.                                        |
-| `Access token expires soon` | The Core has the newest commit, and the GitLab token expires within 30 days.         |
+| Message                     | Meaning                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `Fetched <branch>`          | The Core has the newest commit of the branch.                                     |
+| `Access token expires soon` | The Core has the newest commit, and the GitLab token expires within 30 days.      |
 | `Failed to fetch <branch>`  | The last fetch failed. The description gives the cause, and the Core tries again. |
 
 <Divider.Divider x />
@@ -274,12 +275,12 @@ remote. Its secrets stay, so delete them too, and revoke the credential on the h
 
 ## Remote options
 
-| Field    | Default  | Notes                                                                                                                                                                     |
-| -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`    |          | The address of the repository, `https://` or `ssh://`. It cannot hold a password or a token.                                                                              |
-| `branch` | `"main"` | The branch that the Core follows.                                                                                                                                         |
-| `folder` | `""`     | The folder of the configuration in the repository, such as `"synnax"`. Empty for the root.                                                                                |
-| `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.                                                                                     |
+| Field    | Default  | Notes                                                                                        |
+| -------- | -------- | -------------------------------------------------------------------------------------------- |
+| `url`    |          | The address of the repository, `https://` or `ssh://`. It cannot hold a password or a token. |
+| `branch` | `"main"` | The branch that the Core follows.                                                            |
+| `folder` | `""`     | The folder of the configuration in the repository, such as `"synnax"`. Empty for the root.   |
+| `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.        |
 
 A repository can hold files of 10 MB at most, in older commits too, and a fetch can
 download 256 MB at most.

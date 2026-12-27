@@ -21,7 +21,7 @@ const URL = "https://127.0.0.1:9/fridge/rig.git";
 const client = createTestClient();
 
 const clear = async (): Promise<void> => {
-  const remotes = await createTestClient().git.remotes.retrieve();
+  const remotes = await createTestClient().git.remotes.retrieve({});
   await client.git.remotes.delete(remotes.map(({ key }) => key));
 };
 
@@ -77,7 +77,7 @@ describe("git.remote.Client", () => {
       const remote = await create();
       const fresh = createTestClient();
       expect(await fresh.git.remotes.retrieve({ one: true })).toEqual(remote);
-      expect(await fresh.git.remotes.retrieve()).toEqual([remote]);
+      expect(await fresh.git.remotes.retrieve({})).toEqual([remote]);
     });
 
     it("should not find a remote that is not there", async () => {
@@ -144,7 +144,7 @@ describe("git.remote.Client", () => {
     it("should delete the remote", async () => {
       const { key } = await create();
       await client.git.remotes.delete(key);
-      expect(await createTestClient().git.remotes.retrieve()).toEqual([]);
+      expect(await createTestClient().git.remotes.retrieve({})).toEqual([]);
     });
   });
 });

@@ -49,6 +49,7 @@ var _ = Describe("Routes", func() {
 	var (
 		u       user.User
 		remotes = resource.ID{Type: resource.TypeGitRemote}
+		secrets = resource.ID{Type: resource.TypeSecret}
 	)
 	BeforeEach(func(ctx SpecContext) { u = CreateUser(ctx, db, svc) })
 
@@ -102,6 +103,7 @@ var _ = Describe("Routes", func() {
 	Describe("Create", func() {
 		It("Should store the remote when create is granted", func(ctx SpecContext) {
 			grant(ctx, access.ActionCreate, u.ResourceID(), remotes)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), secrets)
 			r := newRemote(ctx)
 			remove(r.Key)
 			res := MustSucceed(create(AuthedCtx(ctx, u), apiremote.CreateRequest{
@@ -122,7 +124,7 @@ var _ = Describe("Routes", func() {
 
 		It("Should return the same remote for a retry", func(ctx SpecContext) {
 			grant(ctx, access.ActionCreate, u.ResourceID(), remotes)
-			grant(ctx, access.ActionRetrieve, u.ResourceID(), remotes)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), remotes, secrets)
 			req := apiremote.CreateRequest{Remotes: []remote.Remote{newRemote(ctx)}}
 			remove(req.Remotes[0].Key)
 			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
@@ -137,6 +139,18 @@ var _ = Describe("Routes", func() {
 			Expect(create(AuthedCtx(ctx, u), apiremote.CreateRequest{
 				Remotes: []remote.Remote{r},
 			})).Error().To(Denied(u, access.ActionCreate, r.ResourceID()))
+			Expect(stored(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse a secret that the subject cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, access.ActionCreate, u.ResourceID(), remotes)
+			r := newRemote(ctx)
+			token := r.Auth.Variant.(remote.TokenAuth).Token
+			Expect(create(AuthedCtx(ctx, u), apiremote.CreateRequest{
+				Remotes: []remote.Remote{r},
+			})).Error().To(Denied(u, access.ActionRetrieve, secret.ResourceID(token)))
 			Expect(stored(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
