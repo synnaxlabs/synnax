@@ -10,7 +10,7 @@
 import { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { connector } from "@/schematic/edge/common/segmented/connector";
+import { connector } from "@/schematic/edge/common/connector";
 
 describe("connector", () => {
   const edge = (key: string, segments: connector.Segment[]) => ({

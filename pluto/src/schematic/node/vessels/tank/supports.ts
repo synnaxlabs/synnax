@@ -61,12 +61,9 @@ export const floor = (
  * the opening of a door. */
 export type Look = "front" | "back" | "door";
 
-/** Steel is one member of a support, as SVG path data. */
-export interface Steel {
+/** Steel is one member of a support. */
+export interface Steel extends Sketch.Shape {
   look: Look;
-  d: string;
-  /** lit is the edge of the member that catches the light. */
-  lit?: string;
 }
 
 /** Support is one piece of what a vessel stands or hangs on, such as a leg with its
@@ -87,48 +84,20 @@ export interface Pipe {
 
 const { round: n } = Sketch;
 
-/** rounded returns a rectangle centered on cx, cy with corners of radius r. */
-const rounded = (cx: number, cy: number, w: number, h: number, r: number): string => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  const a = (x: number, y: number): string => `A${n(r)},${n(r)} 0 0 1 ${n(x)},${n(y)}`;
-  return (
-    `M${n(x0 + r)},${n(y0)}H${n(x1 - r)}${a(x1, y0 + r)}V${n(y1 - r)}` +
-    `${a(x1 - r, y1)}H${n(x0 + r)}${a(x0, y1 - r)}V${n(y0 + r)}${a(x0 + r, y0)}Z`
-  );
-};
-
-/** plate returns a plate with its top left at x, y. Its top edge catches the light. */
+/** plate returns a plate with its top left at x, y. */
 const plate = (
   x: number,
   y: number,
   w: number,
   h: number,
   look: Look = "front",
-): Steel => ({
-  look,
-  d: rounded(x + w / 2, y + h / 2, w, h, Math.min(1, h / 2, w / 2)),
-  lit: `M${n(x + 1.2)},${n(y + 0.6)}H${n(x + w - 1.2)}`,
-});
+): Steel => ({ look, ...Sketch.plate(x, y, w, h) });
 
-/** member returns a straight bar of width w from a to b. Its upper left edge catches
- * the light. */
-const member = (a: xy.XY, b: xy.XY, w: number, look: Look = "front"): Steel => {
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
-  let [nx, ny] = [-(b.y - a.y) / len, (b.x - a.x) / len];
-  if (nx > 0 || (nx === 0 && ny > 0)) [nx, ny] = [-nx, -ny];
-  const [ox, oy] = [(nx * w) / 2, (ny * w) / 2];
-  const [tx, ty] = [(b.x - a.x) / len, (b.y - a.y) / len];
-  const k = w / 2 - 0.6;
-  return {
-    look,
-    d:
-      `M${n(a.x + ox)},${n(a.y + oy)}L${n(b.x + ox)},${n(b.y + oy)}` +
-      `L${n(b.x - ox)},${n(b.y - oy)}L${n(a.x - ox)},${n(a.y - oy)}Z`,
-    lit:
-      `M${n(a.x + nx * k + tx * 0.6)},${n(a.y + ny * k + ty * 0.6)}` +
-      `L${n(b.x + nx * k - tx * 0.6)},${n(b.y + ny * k - ty * 0.6)}`,
-  };
-};
+/** member returns a straight bar of width w from a to b. */
+const member = (a: xy.XY, b: xy.XY, w: number, look: Look = "front"): Steel => ({
+  look,
+  ...Sketch.member(a.x, a.y, b.x, b.y, w),
+});
 
 /** Body is what a support needs to know of the vessel it holds up. */
 interface Body {
@@ -225,13 +194,18 @@ const skirt = (b: Body, sphere: boolean, pipes: Pipe[]): Support => {
     );
   const shell: Steel = {
     look: "front",
-    d: rounded(cx, (top + low - 3) / 2, span, low - 3 - top, 0.5),
+    d: Sketch.rounded(cx, (top + low - 3) / 2, span, low - 3 - top, 0.5),
     lit: `M${n(xl + 0.6)},${n(top + 1)}V${n(low - 4)}`,
   };
   const opening: Steel[] =
     door == null
       ? []
-      : [{ look: "door", d: rounded(door, low - 17, DOOR.width, DOOR.height, 3) }];
+      : [
+          {
+            look: "door",
+            d: Sketch.rounded(door, low - 17, DOOR.width, DOOR.height, 3),
+          },
+        ];
   return [shell, ...opening, plate(xl - 4, low - 3, span + 8, 3)];
 };
 

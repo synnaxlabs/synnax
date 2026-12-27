@@ -639,12 +639,7 @@ export const Diagram = ({
           {visible && isSized && (
             <ReactFlow
               {...gestureProps}
-              className={CSS.cls(
-                className,
-                CSS.B("diagram"),
-                CSS.editable(editable),
-                CSS.BE("symbol", "container"),
-              )}
+              className={CSS.cls(className, CSS.B("diagram"), CSS.editable(editable))}
               nodes={rfNodes}
               edges={rfEdges}
               nodeTypes={nodeTypes}
