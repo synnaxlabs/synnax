@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -64,8 +65,10 @@ type filler struct {
 	live *readTask
 	// missed holds the groups that store data.
 	missed []*missedGroup
-	// lost counts the records that Kafka deleted before the task saved them.
-	lost int64
+	// deleted counts the records that Kafka deleted before the task saved them.
+	deleted int64
+	// late counts the rows that are not after the last one saved of their group.
+	late int64
 	// failure is the first error of a group in the current pass.
 	failure error
 }
@@ -118,14 +121,24 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 			Description: f.live.factoryCfg.Channel.NameErrors(ctx, err, nil).Error() +
 				". The task tries again.",
 		}
-	case f.lost > 0:
-		w = driver.Warning{
-			Message: "Lost records from the time of the full disk",
-			Description: fmt.Sprintf(
+	case f.deleted > 0 || f.late > 0:
+		var causes []string
+		if f.deleted > 0 {
+			causes = append(causes, fmt.Sprintf(
 				"Kafka deleted up to %d records before the task could save them. "+
 					"To keep records longer, raise the retention time of the topic.",
-				f.lost,
-			),
+				f.deleted,
+			))
+		}
+		if f.late > 0 {
+			causes = append(causes, fmt.Sprintf(
+				"The task did not save up to %d records that are out of time order.",
+				f.late,
+			))
+		}
+		w = driver.Warning{
+			Message:     "Lost records from the time of the full disk",
+			Description: strings.Join(causes, " "),
 		}
 	}
 	f.live.SetBackground(ctx, w)
@@ -242,7 +255,7 @@ func (f *filler) pass(ctx context.Context) (err error) {
 }
 
 // lanes returns a lane for each gap that Kafka still holds records of. It moves the
-// start of a gap past the records that Kafka deleted, and counts them as lost.
+// start of a gap past the records that Kafka deleted, and counts them.
 func (f *filler) lanes(ctx context.Context) (lanes, error) {
 	open := f.live.gaps.list()
 	if len(open) == 0 {
@@ -268,7 +281,7 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 			)
 		}
 		if start.Offset > g.from {
-			f.lost += min(start.Offset, g.end) - g.from
+			f.deleted += min(start.Offset, g.end) - g.from
 			closed = f.live.gaps.advance(p, start.Offset) || closed
 			g.from = start.Offset
 		}
@@ -376,7 +389,7 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 	if err != nil {
 		return f.fail(g, err)
 	}
-	free, waits := g.free(stored, held)
+	free, late, waits := g.free(stored, held)
 	for i, rows := range free {
 		// Only the first stretch can go on with the writer of the last batch.
 		if i > 0 || len(stored) > 0 && stored[0].Start <= rows[0].ts {
@@ -388,33 +401,37 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 			return f.fail(g, err)
 		}
 	}
+	f.late += late
 	g.waits = waits
 	return nil
 }
 
 // free returns the rows of g that can be stored, split where a time range of stored
-// lies between them. It drops each row whose time holds data. waits is true when it
+// lies between them. It drops each row whose time holds data, and each one that is not
+// after the last row of the current pass, which late counts. waits is true when it
 // leaves out rows from held on.
 func (g *missedGroup) free(
 	stored []telem.TimeRange,
 	held telem.TimeStamp,
-) (free [][]row, waits bool) {
+) (free [][]row, late int64, waits bool) {
 	split := true
 	for _, r := range g.rows {
 		for len(stored) > 0 && stored[0].End <= r.ts {
 			stored, split = stored[1:], true
 		}
+		tie := !g.Stamped && r.ts/telem.MillisecondTS == g.last/telem.MillisecondTS
+		if r.ts <= g.last && !tie {
+			late++
+			continue
+		}
 		if len(stored) > 0 && stored[0].Start <= r.ts {
 			continue
 		}
 		if r.ts <= g.last {
-			if g.Stamped || r.ts/telem.MillisecondTS != g.last/telem.MillisecondTS {
-				continue
-			}
 			r.ts = g.last + 1
 		}
 		if r.ts >= held {
-			return free, true
+			return free, late, true
 		}
 		g.last = r.ts
 		if split {
@@ -422,7 +439,7 @@ func (g *missedGroup) free(
 		}
 		free[len(free)-1] = append(free[len(free)-1], r)
 	}
-	return free, false
+	return free, late, false
 }
 
 // stored returns the parts of tr that hold data of a channel of g, in time order.

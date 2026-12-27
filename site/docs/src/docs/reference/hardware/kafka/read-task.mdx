@@ -240,6 +240,7 @@ holds which records the task still has to save, such as `synnax1:120-450` in its
 metadata, so they are also saved after a restart.
 
 - Kafka must still have the records. If it deleted some first, the task shows how many.
+- Records that are out of time order can be lost. The task shows how many.
 - The records of a message are saved after its next live record, or when the task starts
   again.
 - For a message with Kafka timestamps, some records with the same millisecond as a saved

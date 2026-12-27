@@ -681,8 +681,13 @@ var _ = Describe("Read task", func() {
 		}
 		// openLongGap leaves a stopped task with a gap of 11 MB, from second 11 to 34,
 		// which a fill reads in fetches of a few records. The Kafka timestamps start at
-		// second 11, one every step.
-		openLongGap := func(ctx context.Context, r reading, step time.Duration) {
+		// second 11, one every step. The records of late go before the last one.
+		openLongGap := func(
+			ctx context.Context,
+			r reading,
+			step time.Duration,
+			late ...*kgo.Record,
+		) {
 			GinkgoHelper()
 			start(ctx, r.Task, r.task)
 			send(ctx, r, 10)
@@ -695,7 +700,7 @@ var _ = Describe("Read task", func() {
 					pad(recs[i : i+1])
 				}
 			}
-			produce(ctx, recs...)
+			produce(ctx, slices.Insert(recs, len(recs)-1, late...)...)
 			Eventually(func() float64 {
 				var last float64
 				for {
@@ -1024,6 +1029,26 @@ var _ = Describe("Read task", func() {
 			expectValues(ctx, r, 10, 11, 12, 13)
 			Eventually(current).WithTimeout(15 * time.Second).
 				Should(HaveField("Message", "Started task"))
+		})
+
+		It("Should report the records that are out of time order", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			late := record(r.topic, 0, "", 33)
+			late.Value = []byte(`{"ts": 12500000000, "v": 12.5}`)
+			openLongGap(ctx, r, time.Second, late)
+			start(ctx, r.Task, r.task)
+			expectValues(ctx, r, seconds(10, 35)...)
+			Eventually(func() task.Status { return taskStatus(ctx, r.task) }).
+				WithTimeout(15 * time.Second).
+				Should(And(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "Lost records from the time of the full disk"),
+					HaveField("Description", "The task did not save up to 1 records "+
+						"that are out of time order."),
+					HaveField("Details.Running", true),
+				))
 		})
 
 		DescribeTable("Should report the records that Kafka deleted first",
