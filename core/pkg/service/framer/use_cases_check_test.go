@@ -174,8 +174,14 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 			}
 		}
 		Expect(stamps).To(HaveLen(int(d.Len())))
-		for k, v := range d.Unmarshal[float64]() {
-			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
+		for k, stamp := range stamps {
+			var v float64
+			if d.DataType == telem.Float32T {
+				v = float64(d.ValueAt[float32](k))
+			} else {
+				v = d.ValueAt[float64](k)
+			}
+			outputs = append(outputs, useOutput{useSeconds(stamp), v})
 		}
 	}
 	return outputs

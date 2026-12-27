@@ -97,12 +97,12 @@ var _ = Describe("Calculations while others change", func() {
 						return written
 					},
 				}
-				one = e.stored(ctx, "one", telem.Float64T)
+				one = e.stored(ctx, "one", telem.Float32T)
 				two = e.stored(ctx, "two", telem.Float64T)
 			)
 			for _, name := range []string{"slow", "idle"} {
 				e.create(ctx, channel.Channel{
-					Name: name, DataType: telem.Float64T, Virtual: true,
+					Name: name, DataType: telem.Float32T, Virtual: true,
 				})
 			}
 			average := []calculation.Operation{{Variant: calculation.AvgOperation{}}}
@@ -123,7 +123,7 @@ var _ = Describe("Calculations while others change", func() {
 				{Name: "one_third", Expression: "one + 9"},
 				{Name: "two_other", Expression: "two + 7"},
 				{Name: "two_third", Expression: "two + 9"},
-				{Name: "both", Expression: "one_double + two_double"},
+				{Name: "both", Expression: "f64(one_double) + two_double"},
 				{Name: "slow_other", Expression: "slow * 3"},
 				{Name: "one_slow_other", Expression: "one_double + slow_other"},
 				// Each of these reads one and one more channel, so the group of each
@@ -197,7 +197,7 @@ var _ = Describe("Calculations while others change", func() {
 					k := float64(written)
 					mu.Unlock()
 					Expect(w.Write(framed(w, []telem.Series{
-						telem.NewSeriesV(useStamp(k)), telem.NewSeriesV(k),
+						telem.NewSeriesV(useStamp(k)), telem.NewSeriesV(float32(k)),
 						telem.NewSeriesV(useStamp(k)), telem.NewSeriesV(10 * k),
 					}, one, two))).To(BeTrue())
 					Eventually(received).WithTimeout(timeout).
@@ -302,7 +302,7 @@ var _ = Describe("Calculations while others change", func() {
 				closeOthers := read(ctx, e, "one_other", "two_other")
 				for i := range 6 {
 					edit(ctx, e, "one_other", fmt.Sprintf("one + %d", i))
-					edit(ctx, e, "two_other", fmt.Sprintf("one + two + %d", i))
+					edit(ctx, e, "two_other", fmt.Sprintf("f64(one) + two + %d", i))
 					edit(ctx, e, "two_other", fmt.Sprintf("two + %d", i))
 				}
 				closeOthers()
