@@ -30,13 +30,15 @@ Client::Client(
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
-x::errors::Error Client::create(std::vector<Master> &masters) const {
+x::errors::Error
+Client::create(std::vector<Master> &masters, const CreateOptions &options) const {
     grpc::ethercat_master::CreateRequest req;
     for (const auto &m: masters) {
         auto [pb, err] = m.to_proto();
         if (err) return err;
         *req.add_masters() = std::move(pb);
     }
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ethercat/master/create", req);
     if (err) return err;
     if (res.masters_size() != static_cast<int>(masters.size()))
@@ -45,14 +47,16 @@ x::errors::Error Client::create(std::vector<Master> &masters) const {
         auto [key, key_err] = x::uuid::UUID::parse(res.masters(i).key());
         if (key_err) return key_err;
         masters[i].key = key;
+        masters[i].name = res.masters(i).name();
     }
     return x::errors::NIL;
 }
 
-x::errors::Error Client::create(Master &master) const {
+x::errors::Error Client::create(Master &master, const CreateOptions &options) const {
     std::vector list{master};
-    if (const auto err = this->create(list)) return err;
+    if (const auto err = this->create(list, options)) return err;
     master.key = list[0].key;
+    master.name = list[0].name;
     return x::errors::NIL;
 }
 

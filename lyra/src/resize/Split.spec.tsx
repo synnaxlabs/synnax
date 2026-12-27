@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Resize } from "@/resize";
+import { drag } from "@/resize/testutil";
 import { mockBoundingClientRect } from "@/testutil";
 
 const PARENT_SIZE = 1000;
@@ -26,34 +26,8 @@ const renderSplit = (
     </Resize.Split>,
   );
 
-const handleOf = (c: ReturnType<typeof render>): HTMLElement => {
-  const handle = c.container.querySelector<HTMLElement>(".lyra-resize__handle");
-  if (handle == null) throw new Error("resize handle not found");
-  return handle;
-};
-
 const panesOf = (c: ReturnType<typeof render>): HTMLElement[] =>
   Array.from(c.container.querySelectorAll<HTMLElement>(".lyra-resize"));
-
-const drag = async (
-  c: ReturnType<typeof render>,
-  { from, to }: { from: number; to: number },
-): Promise<void> => {
-  // Cursor.useDrag captures the pointer on the handle, then tracks moves/up on window
-  // (capture bubbles them up). The from -> to distance must exceed the activation
-  // threshold for the drag to begin.
-  fireEvent.pointerDown(handleOf(c), {
-    pointerId: 1,
-    button: 0,
-    isPrimary: true,
-    clientX: from,
-    clientY: 0,
-  });
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: to, clientY: 0 });
-  // Moves are coalesced onto the next animation frame; let one land before release.
-  await act(async () => await scheduler.nextFrame());
-  fireEvent.pointerUp(window, { pointerId: 1, clientX: to, clientY: 0 });
-};
 
 const lastSize = (onResize: ReturnType<typeof vi.fn>): number =>
   onResize.mock.lastCall?.[0] as number;
@@ -94,35 +68,35 @@ describe("Resize.Split", () => {
   it("should grow the first pane when the handle is dragged forward", async () => {
     const onResize = vi.fn();
     const c = renderSplit({ size: 0.5, onResize });
-    await drag(c, { from: 500, to: 600 });
+    await drag(c, { x: 500, y: 0 }, { x: 600, y: 0 });
     expect(lastSize(onResize)).toBeCloseTo(0.6);
   });
 
   it("should shrink the first pane when the handle is dragged backward", async () => {
     const onResize = vi.fn();
     const c = renderSplit({ size: 0.5, onResize });
-    await drag(c, { from: 500, to: 350 });
+    await drag(c, { x: 500, y: 0 }, { x: 350, y: 0 });
     expect(lastSize(onResize)).toBeCloseTo(0.35);
   });
 
   it("should clamp the first pane to the minimum size", async () => {
     const onResize = vi.fn();
     const c = renderSplit({ size: 0.5, minSize: 100, onResize });
-    await drag(c, { from: 500, to: -10000 });
+    await drag(c, { x: 500, y: 0 }, { x: -10000, y: 0 });
     expect(lastSize(onResize)).toBeCloseTo(100 / PARENT_SIZE);
   });
 
   it("should clamp so the second pane keeps the minimum size", async () => {
     const onResize = vi.fn();
     const c = renderSplit({ size: 0.5, minSize: 100, onResize });
-    await drag(c, { from: 500, to: 10000 });
+    await drag(c, { x: 500, y: 0 }, { x: 10000, y: 0 });
     expect(lastSize(onResize)).toBeCloseTo(1 - 100 / PARENT_SIZE);
   });
 
   it("should commit the final ratio once on drag end", async () => {
     const onResizeEnd = vi.fn();
     const c = renderSplit({ size: 0.5, onResizeEnd });
-    await drag(c, { from: 500, to: 600 });
+    await drag(c, { x: 500, y: 0 }, { x: 600, y: 0 });
     expect(onResizeEnd).toHaveBeenCalledTimes(1);
     expect(lastSize(onResizeEnd)).toBeCloseTo(0.6);
   });

@@ -37,13 +37,14 @@ const lengthSize = 4
 // errNoFit stops the first read of an encoding that takes more than its limit.
 var errNoFit = errors.New("progressions do not fit")
 
-// compactor rewrites the candidates of the state into new segments that hold only their
-// live bytes, one segment at a time. Each job of a rewrite runs on the executor: it
-// reads, checks, and copies at most rewriteChunk live bytes of the old segment.
+// compactor rewrites the candidates of the state, and the segments of the old data
+// files of olds, into new segments that hold only their live bytes, one segment at a
+// time. Each job of a rewrite runs on the executor: it reads, checks, and copies at
+// most rewriteChunk live bytes of the old segment.
 type compactor struct {
 	e *engine
-	// reads paces the bytes that the jobs read, and files the rewrites that only
-	// encode. One that frees space makes its file at once.
+	// reads paces the bytes that the jobs read, and files the copies that free no
+	// space. One that frees space makes its file at once.
 	reads, files *pacer
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
@@ -53,6 +54,7 @@ type compactor struct {
 	// unopened holds the candidates whose file failed to open since the last open of
 	// it, so that each failure goes to the error handler once.
 	unopened set.Set[uint64]
+	olds     oldFiles
 	rd       *segment.Reader
 	buf      []byte
 	job      rewrite
@@ -78,7 +80,7 @@ type rewrite struct {
 	read int64
 }
 
-func newCompactor(e *engine, reads, files *limiter) *compactor {
+func newCompactor(e *engine, reads, files *limiter, cfg *rootConfig) *compactor {
 	c := &compactor{
 		e:        e,
 		reads:    newPacer(e.clock, reads, nil),
@@ -89,6 +91,7 @@ func newCompactor(e *engine, reads, files *limiter) *compactor {
 		buf:      make([]byte, rewriteChunk),
 		stepped:  make(chan error, 1),
 	}
+	c.olds.room, c.olds.threshold = cfg.version0Room, cfg.threshold
 	c.step = func() { c.stepped <- c.copyChunk() }
 	return c
 }
@@ -98,10 +101,12 @@ func newCompactor(e *engine, reads, files *limiter) *compactor {
 // would remove the file of a rewrite in progress. It returns before the state and the
 // log stop, so a Replace in the log always ends.
 func (c *compactor) run(ctx context.Context) {
+	c.startOld()
 	for ctx.Err() == nil {
+		c.olds.short = false
 		removals := c.e.rewrites.removals.Load()
 		err := c.pass(ctx)
-		if xfs.IsDiskFull(err) {
+		if xfs.IsDiskFull(err) || c.olds.short {
 			c.e.rewrites.starve(removals)
 		}
 		// A failed state returns its error from its own Run.
@@ -124,49 +129,102 @@ func (c *compactor) run(ctx context.Context) {
 // The next candidate does not meet it.
 var errSourceFailed = errors.New("failed to read the file of the segment")
 
-// pass rewrites the candidates of the state: first each one that a rewrite frees enough
-// of, the one with the fewest live bytes first, then the ones that a rewrite only
-// encodes, in rising order of identity. On a full disk, the copy of the first one needs
-// the least space, and the space that it frees makes room for the next. The pass ends
-// between two of the latter once a signal waits, so that run frees the space of a new
-// delete first. The next pass goes on after the last of them that it tried, and wraps
-// around, so a clock that deletes keep changing holds up no other. It ends at the first
-// failure that the next candidate would meet too, such as a refused log write, and at
-// the end of ctx.
+// unit is what one step of a pass copies: a candidate of the state, or old, an old data
+// file, when it is not nil.
+type unit struct {
+	cand state.Candidate
+	old  *oldData
+	// rank orders the units, and size those of one rank: the bytes to copy, or zero for
+	// a candidate that a rewrite only encodes.
+	rank rank
+	size telem.Size
+}
+
+// rank is the place of a unit in the order of a pass.
+type rank int8
+
+const (
+	// reclaims is a unit whose copy frees enough space.
+	reclaims rank = iota
+	// encodesNext is a candidate that a rewrite only encodes, past the last one that a
+	// pass tried, and encodes is each other one.
+	encodesNext
+	encodes
+	// converts is an old data file whose copy frees too little space.
+	converts
+)
+
+// files returns the number of files that the copy of u leaves.
+func (u unit) files() int64 {
+	if u.old != nil {
+		return int64(len(u.old.segs))
+	}
+	return 1
+}
+
+// units returns candidates and the old data files that can go, in the order of a pass:
+// first each one that a rewrite frees enough of, the one with the fewest live bytes
+// first, then the candidates that a rewrite only encodes, in rising order of identity
+// from the last one that a pass tried, then the other old data files, the one with the
+// smallest copy first.
+func (c *compactor) units(candidates []state.Candidate) []unit {
+	units := make([]unit, 0, len(candidates)+len(c.olds.files))
+	for _, cand := range candidates {
+		u := unit{cand: cand, rank: encodes}
+		switch {
+		case c.failed.Contains(cand.Segment.ID):
+			continue
+		case cand.Reclaimable:
+			u.rank, u.size = reclaims, cand.Segment.Pointers.Size()
+		case cand.Segment.ID > c.tried:
+			u.rank = encodesNext
+		}
+		units = append(units, u)
+	}
+	c.e.keys.RLock()
+	defer c.e.keys.RUnlock()
+	for _, d := range c.olds.files {
+		copied, ready := d.copied()
+		switch {
+		// Replace refuses a segment of a deleted key, such as a clock that the data of
+		// other keys still uses.
+		case !ready || c.e.deleteRunning(d.key):
+		case c.olds.reclaimable(d, copied):
+			units = append(units, unit{old: d, size: copied})
+		default:
+			units = append(units, unit{old: d, rank: converts, size: copied})
+		}
+	}
+	slices.SortStableFunc(units, func(a, b unit) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.size, b.size))
+	})
+	return units
+}
+
+// pass rewrites the candidates of the state and the old data files, in the order of
+// units. On a full disk, the copy of the first one needs the least space, and the space
+// that it frees makes room for the next. The pass ends between two that free nothing
+// once a signal waits, so that run frees the space of a new delete first. The next pass
+// goes on after the last candidate that it tried to encode, and wraps around, so a
+// clock that deletes keep changing holds up no other. It ends at the first failure that
+// the next one would meet too, such as a refused log write, at the first old data file
+// that frees nothing and has no room, and at the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
+	// Candidates returns after the state applied each of these changes, so refreshOld
+	// reads them.
+	changed := c.e.rewrites.takeChanged()
 	candidates, err := c.e.state.Candidates()
 	if err != nil {
 		return err
 	}
-	rank := func(cand state.Candidate) int {
-		switch {
-		case cand.Reclaimable:
-			return 0
-		case cand.Segment.ID > c.tried:
-			return 1
-		default:
-			return 2
-		}
-	}
-	live := make(map[uint64]telem.Size)
-	for _, cand := range candidates {
-		if cand.Reclaimable {
-			live[cand.Segment.ID] = cand.Segment.Pointers.Size()
-		}
-	}
-	slices.SortStableFunc(candidates, func(a, b state.Candidate) int {
-		return cmp.Or(
-			cmp.Compare(rank(a), rank(b)),
-			cmp.Compare(live[a.Segment.ID], live[b.Segment.ID]),
-		)
-	})
-	encoding := false
-	yields := func() bool { return encoding && len(c.e.rewrites.wake) > 0 }
-	for _, cand := range candidates {
-		if c.failed.Contains(cand.Segment.ID) {
+	c.refreshOld(changed)
+	paced := false
+	yields := func() bool { return paced && len(c.e.rewrites.wake) > 0 }
+	for _, u := range c.units(candidates) {
+		if u.old != nil && !c.olds.has(u.old) {
 			continue
 		}
-		if !cand.Reclaimable {
+		if u.rank != reclaims {
 			// A new delete gets nothing from the wait, so look for one first.
 			if yields() {
 				return nil
@@ -177,73 +235,94 @@ func (c *compactor) pass(ctx context.Context) error {
 			if yields() {
 				return nil
 			}
-			encoding, c.tried = true, cand.Segment.ID
-			c.files.limit.reserve(newFileCost)
+			paced = true
+			if u.rank == converts && u.size > c.olds.room() {
+				// No later copy is smaller. The next removal of a file can make the
+				// room.
+				c.olds.short = true
+				return nil
+			}
+			c.files.limit.reserve(u.files() * newFileCost)
 		}
-		if err = c.rewrite(ctx, cand); err != nil {
+		if u.old != nil {
+			err = c.copyOld(ctx, u.old)
+		} else {
+			if u.rank != reclaims {
+				c.tried = u.cand.Segment.ID
+			}
+			err = c.rewrite(ctx, u.cand)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// rewrite copies the live bytes of cand into a new segment, then replaces cand with it,
-// and asks for the removal of the old file. A candidate of encoding whose progressions
-// do not fit, and that no rewrite frees enough of, gets a Kept mark in place of a copy.
-// It does nothing when the state no longer holds cand, or when its file fails to open.
-// A stale Replace removes the new file and returns nil. A segment whose file fails a
-// read or a block check goes to the
-// error handler once and stays out of the rewrites until the next open. Any other error
-// ends the pass. A Replace that the log refused and does not hold removes the new file
-// too.
-// After any other failure of a Replace the file stays, since the log can hold the
-// Replace, and the next open removes it when the log does not.
+// rewrite replaces cand with a copy of its live bytes, as replace does. It does nothing
+// when the state no longer holds cand.
 func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	count := c.e.register()
 	defer c.e.unregister(count)
-	if !c.e.holds(cand.Key, cand.Segment.ID) {
+	if !holdsSegment(c.e, cand.Key, cand.Segment.ID) {
 		c.unopened.Remove(cand.Segment.ID)
 		return nil
 	}
+	_, err := c.replace(ctx, cand)
+	return err
+}
+
+// replace copies the live bytes of cand into a new segment, then replaces cand with it,
+// asks for the removal of the old file, and returns true. A candidate of encoding whose
+// progressions do not fit, and that no rewrite frees enough of, gets a Kept mark in
+// place of a copy. It does nothing when the file of cand fails to open. A stale Replace
+// removes the new file and returns no error. A segment whose file fails a read or a
+// block check goes to the error handler once and stays out of the rewrites until the
+// next open. Any other error ends the pass. A Replace that the log refused and does not
+// hold removes the new file too. After any other failure of a Replace the file stays,
+// since the log can hold the Replace, and the next open removes it when the log does
+// not. Call it between a register and its unregister, with a segment that is live after
+// the register.
+func (c *compactor) replace(ctx context.Context, cand state.Candidate) (bool, error) {
 	file, release := c.open(cand)
 	if file == nil {
-		return nil
+		return false, nil
 	}
 	defer release()
 	id, err := c.e.state.NewID()
 	if err != nil {
-		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
+		return false, errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
 	r, encoded, err := c.copyLive(ctx, cand, id, file)
 	if errors.Is(err, errSourceFailed) {
 		c.skip(cand.Segment.ID, err)
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
+		return false, errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
 	switch {
 	case r == nil:
 		err = c.e.state.Keep(cand.Segment)
 	case encoded:
-		err = c.e.state.Encode(r)
+		err = c.e.state.Encode(cand.Key, r)
 	default:
-		err = c.e.state.Replace(r)
+		err = c.e.state.Replace(cand.Key, r)
 	}
 	switch {
 	case err == nil:
-		return nil
+		return true, nil
 	case errors.Is(err, state.ErrStale) && r == nil:
-		return nil
+		return false, nil
 	case errors.Is(err, state.ErrStale):
-		return errors.Mark(c.remove(cand.Key, id), ErrCleanFailed)
+		return false, errors.Mark(c.remove(cand.Key, id), ErrCleanFailed)
 	case errors.Is(err, state.ErrNotLogged) && r != nil:
-		return errors.Join(
+		return false, errors.Join(
 			errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID),
 			errors.Mark(c.remove(cand.Key, id), ErrCleanFailed),
 		)
 	default:
-		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
+		return false, errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
 }
 
@@ -318,19 +397,20 @@ func logPointers(ps state.Pointers) (out []log.Pointer, live int64) {
 // Replace of cand by it, and whether the new segment holds progressions. A candidate of
 // encoding is first written as version 2, which must take at most half of its live
 // bytes. When that does not fit and no rewrite frees enough of cand, copyLive returns a
-// nil Replace. Otherwise the copy is padded to whole blocks. The file of a returned
-// Replace is synced, and each other file that copyLive writes is removed.
+// nil Replace. Otherwise the copy is padded to whole blocks. A copy of a version 0
+// segment has the version of new segments. The file of a returned Replace is synced,
+// and each other file that copyLive writes is removed.
 func (c *compactor) copyLive(
 	ctx context.Context,
 	cand state.Candidate,
 	id uint64,
 	file io.ReaderAt,
 ) (*log.Replace, bool, error) {
-	c.job = rewrite{
-		old:  cand.Segment,
-		src:  c.e.files.committed(cand.Key, cand.Segment),
-		file: file,
+	src, err := c.e.files.checkedCommitted(cand.Key, cand.Segment)
+	if err != nil {
+		return nil, false, errors.Mark(err, errSourceFailed)
 	}
+	c.job = rewrite{old: cand.Segment, src: src, file: file}
 	var live int64
 	c.job.ptrs, live = logPointers(cand.Segment.Pointers)
 	defer func() {
@@ -355,10 +435,14 @@ func (c *compactor) copyLive(
 			return r, true, nil
 		}
 	}
+	version := cand.Segment.Version
+	if version == 0 {
+		version = segment.VersionOf(cand.Segment.DataType)
+	}
 	r, err := c.write(
 		cand.Key,
 		id,
-		cand.Segment.Version,
+		version,
 		func(w *segment.Writer) (bool, error) {
 			if err := c.readLive(ctx, w.Write); err != nil {
 				return false, err
@@ -384,7 +468,7 @@ func (c *compactor) write(
 		return nil, err
 	}
 	cfg := c.job.src.Config
-	cfg.ID, cfg.Version = id, version
+	cfg.ID, cfg.Version, cfg.Bare = id, version, false
 	w, err := segment.NewWriter(dst, cfg)
 	fits := false
 	if err == nil {
@@ -522,9 +606,9 @@ func wholeSamples(b []byte) int {
 	return n
 }
 
-// holds reports whether the state holds segment id of key. After a register, the file
-// of a segment that the state holds stays until the unregister.
-func (e *engine) holds(key ChannelKey, id uint64) bool {
+// holdsSegment reports whether the state holds segment id of key. After a register, the
+// file of a segment that the state holds stays until the unregister.
+func holdsSegment(e *engine, key ChannelKey, id uint64) bool {
 	chs := []*state.Channel{nil}
 	e.state.Load([]uint32{key}, chs)
 	if chs[0] == nil {

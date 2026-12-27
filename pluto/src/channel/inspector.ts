@@ -31,7 +31,7 @@ interface Inspector {
   current: Handle["current"];
   refresh: () => void;
   activate: (
-    target: channel.Use,
+    target: Pick<channel.Use, "id" | "direction">,
     dispatch: (record: resource.Resource, output?: channel.Key) => void,
     onSelect?: () => void,
   ) => Promise<void>;

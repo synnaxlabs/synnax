@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 import { useRef } from "react";
 
 import { containerOf, place, type SelectionParams, take } from "@/schematic/copy/items";
 import { Node } from "@/schematic/node";
-import { useDispatch, useRead, useSingleDispatch } from "@/schematic/queries";
-import { Scope } from "@/schematic/scope";
+import { useRead, useSingleDispatch } from "@/schematic/queries";
 
 /** The last copy, which the next duplicate of the copy repeats. */
 interface Repeat {
@@ -25,12 +24,11 @@ interface Repeat {
   offset: xy.XY;
 }
 
-/** A drag, held open until it ends so that its moves undo in one step. */
-interface Drag {
-  tx: actions.Transaction<schematic.Action>;
-  /** copied maps each node that an Option-drag copied to where it started, or is null
-   * when the drag copies nothing. */
-  copied: Map<string, xy.XY> | null;
+/** DragCopy is the copy that an ⌥-drag leaves where it starts. */
+interface DragCopy {
+  actions: schematic.Action[];
+  /** from maps each node that the drag moves to where it started. */
+  from: ReadonlyMap<string, xy.XY>;
 }
 
 export interface UseDuplicateParams extends SelectionParams {
@@ -44,30 +42,21 @@ export interface UseDuplicateReturn {
    * copy repeats the move the person gave it.
    */
   duplicate: () => void;
-  /** Starts the undo step of a drag, and leaves a copy of the dragged nodes at the
-   * start when copy is true. */
-  onDragStart: (dragged: Array<{ id: string }>, opts: { copy: boolean }) => void;
-  /** Ends the undo step of the drag, however long it paused. It drops the copy of an
-   * Option-drag that moved nothing. */
-  onDragStop: () => void;
+  /** Builds the copy that an ⌥-drag of the nodes leaves, or returns null when the keys
+   * name no node. The next duplicate repeats the drag. */
+  copyForDrag: (s: schematic.Schematic, keys: readonly string[]) => DragCopy | null;
 }
 
-/**
- * useDuplicate duplicates the selection, by a key or a menu, and by an Option-drag. As
- * the hook that holds a drag, it makes each drag one undo step.
- */
+/** useDuplicate duplicates the selection, by a key or a menu, and by an ⌥-drag. */
 export const useDuplicate = ({
   selected,
   onSelect,
   sizeOf,
   besideOf,
 }: UseDuplicateParams): UseDuplicateReturn => {
-  const key = Scope.use();
   const read = useRead();
   const dispatch = useSingleDispatch();
-  const { beginTransaction } = useDispatch();
   const repeatRef = useRef<Repeat | null>(null);
-  const dragRef = useRef<Drag | null>(null);
 
   const duplicate = (): void => {
     const s = read();
@@ -99,18 +88,13 @@ export const useDuplicate = ({
     };
   };
 
-  const onDragStart = (dragged: Array<{ id: string }>, { copy }: { copy: boolean }) => {
-    const s = read();
-    if (s == null) return;
-    const tx = beginTransaction({ key });
-    dragRef.current = { tx, copied: null };
-    const items = take(
-      s,
-      dragged.map((n) => n.id),
-      "between",
-    );
+  const copyForDrag = (
+    s: schematic.Schematic,
+    keys: readonly string[],
+  ): DragCopy | null => {
+    const items = take(s, keys, "between");
     const { nodes } = items;
-    if (!copy || nodes.length === 0) return;
+    if (nodes.length === 0) return null;
     // A copy stays where its original was, so no drag takes it out of its container.
     const containers = new Set(
       s.nodes.filter((n) => Node.GroupBox.isContainer(n.config)).map((n) => n.key),
@@ -137,32 +121,16 @@ export const useDuplicate = ({
         schematic.addEdge({ edge: next }),
       ];
     });
-    tx.add([...actions, ...moved]);
-    dragRef.current = {
-      tx,
-      copied: new Map(nodes.map((n) => [n.key, n.position])),
-    };
     repeatRef.current = {
       copies: nodes.map((n) => n.key),
       source: nodes[0].position,
       offset: xy.ZERO,
     };
+    return {
+      actions: [...actions, ...moved],
+      from: new Map(nodes.map((n) => [n.key, n.position])),
+    };
   };
 
-  const onDragStop = (): void => {
-    const drag = dragRef.current;
-    if (drag == null) return;
-    dragRef.current = null;
-    const { tx, copied } = drag;
-    const still =
-      copied != null &&
-      read()?.nodes.some((n) => {
-        const from = copied.get(n.key);
-        return from != null && !xy.equals(from, n.position);
-      }) !== true;
-    if (still) tx.abort();
-    else void tx.commit({ gathers: true });
-  };
-
-  return { duplicate, onDragStart, onDragStop };
+  return { duplicate, copyForDrag };
 };

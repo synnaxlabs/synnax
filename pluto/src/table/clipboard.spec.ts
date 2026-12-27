@@ -541,6 +541,30 @@ describe("table clipboard", () => {
     );
   });
 
+  it("keeps the width of a column whose cell keeps its type", async () => {
+    const result = await renderClipboard(["b"]);
+    const { minWidth = 0 } = Table.Cell.REGISTRY.setpoint;
+    const paste = async (units: string) => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", units });
+      const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "b")).toMatchObject({ units }),
+      );
+    };
+    const width = () => result.current.retrieve?.columns[1].size;
+    await paste("psi");
+    expect(width()).toBe(minWidth);
+    const { key = "", columns = [] } = result.current.retrieve ?? {};
+    await client.tables.dispatch(
+      key,
+      table.resizeCol({ key: columns[1].key, size: 60 }),
+    );
+    await waitFor(() => expect(width()).toBe(60));
+    await paste("bar");
+    expect(width()).toBe(60);
+  });
+
   describe("round-trip", () => {
     it("copy then paste at a new anchor reproduces the source region", async () => {
       const created = await createTable();

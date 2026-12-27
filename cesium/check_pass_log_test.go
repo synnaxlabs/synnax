@@ -223,6 +223,7 @@ type flipFS struct {
 	xfs.FS
 	mu     sync.Mutex
 	suffix string
+	from   int64
 	masks  []byte
 	reads  map[string]int
 }
@@ -245,17 +246,20 @@ func (f *flipFS) Open(name string, flag int) (xfs.File, error) {
 // arm changes, from now on, read i at each offset of each file whose name ends with
 // suffix by masks[i]. The reads after the last mask, and the reads of the other files,
 // return the bytes on the disk.
-func (f *flipFS) arm(suffix string, masks ...byte) {
+func (f *flipFS) arm(suffix string, masks ...byte) { f.armFrom(0, suffix, masks...) }
+
+// armFrom is arm for the offsets from from on.
+func (f *flipFS) armFrom(from int64, suffix string, masks ...byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.suffix, f.masks, f.reads = suffix, masks, make(map[string]int)
+	f.from, f.suffix, f.masks, f.reads = from, suffix, masks, make(map[string]int)
 }
 
 // flip returns the mask of the first byte of a read at off of name.
 func (f *flipFS) flip(name string, off int64) byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !strings.HasSuffix(name, f.suffix) {
+	if off < f.from || !strings.HasSuffix(name, f.suffix) {
 		return 0
 	}
 	at := name + "@" + strconv.FormatInt(off, 10)
@@ -799,53 +803,19 @@ var _ = Describe("Check pass on the pointer log", func() {
 			}
 			return nil
 		}
-		var (
-			mu       sync.Mutex
-			taking   bool
-			images   int
-			failures []string
-		)
-		take := func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !taking {
-				return
-			}
-			image, err := disk.Crash(fault.CrashConfig{
-				RunKey:            uint64(images),
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-			})
-			if err == nil {
-				err = check(image)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
-			}
-			images++
-		}
+		crashFS, startCrashes, stopCrashes := takeCrashes(disk, check)
 		db, closeDB := startPass(
 			ctx,
-			eventFS{FS: disk, onEvent: take},
-			func() {
-				mu.Lock()
-				taking = true
-				mu.Unlock()
-			},
+			crashFS,
+			startCrashes,
 			cesium.WithInstrumentation(ins),
 		)
 		// A failed spec checks no more images while its cleanup closes db.
-		DeferCleanup(func() {
-			mu.Lock()
-			taking = false
-			mu.Unlock()
-		})
+		DeferCleanup(func() { stopCrashes() })
 		// The pass checks a crash image at each of its events before it goes on, so it
 		// takes about half the default wait alone under the race detector.
 		Eventually(counted(logs, roundDone)).WithTimeout(time.Minute).Should(Equal(1))
-		mu.Lock()
-		taking = false
-		mu.Unlock()
+		images, failures := stopCrashes()
 		Expect(dataOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		Expect(images).To(BeNumerically(">", 10))

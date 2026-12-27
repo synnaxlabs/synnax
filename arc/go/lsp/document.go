@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -230,19 +232,32 @@ func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
 	return sym
 }
 
+// toRunes converts the character of pos from the UTF-16 units that LSP clients count to
+// the runes that ANTLR counts.
+func (d *document) toRunes(pos protocol.Position) protocol.Position {
+	if line, ok := lsp.GetLine(d.displayContent(), pos.Line); ok {
+		pos.Character = xmath.MustNarrow[uint32](
+			utf8.RuneCountInString(line[:lsp.CharacterToByte(line, pos.Character)]),
+		)
+	}
+	return pos
+}
+
+// resolveSymbolAtPosition returns the symbol at pos, a position of an LSP client.
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	scope := d.findScopeAtPosition(pos)
+	at := d.toRunes(pos)
+	scope := d.findScopeAtPosition(at)
 	if scope == nil {
 		return nil, nil
 	}
-	if param, argument := d.argumentAt(ctx, pos); argument {
+	if param, argument := d.argumentAt(ctx, at); argument {
 		return d.declaredHere(param), nil
 	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
-	if p, ok := d.pathAt(pos); ok {
+	if p, ok := d.pathAt(at); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
 		// The words of a quoted name are no names of their own.
 		if p.name.Quoted {
@@ -251,7 +266,7 @@ func (d *document) resolveSymbolAtPosition(
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
-		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+		if member := copyMember(ctx, scope, p.prefixAt(at)); member != nil {
 			return d.declaredHere(member), nil
 		}
 	}
@@ -261,7 +276,7 @@ func (d *document) resolveSymbolAtPosition(
 	}
 	return scope.ResolveName(
 		ctx,
-		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		parser.Name{Head: word, Callee: d.calleeAt(at)},
 		symbol.WithoutUsageTracking,
 		symbol.AsDeclared,
 	)

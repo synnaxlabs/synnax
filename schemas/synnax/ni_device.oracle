@@ -38,7 +38,9 @@ Device struct {
     name           string                             {
         @doc value         "is a human-readable name for the device."
         @filter
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -142,6 +144,7 @@ Device struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -68,9 +69,11 @@ func (s *Service) legacyMigration(
 			if err != nil {
 				return err
 			}
+			var renames legacy.Renames
 			for _, d := range rows {
 				if err := s.move(
 					ctx, tx, ins, statuses, channels, d, paired[legacy.TypedKey(d.Key)],
+					&renames,
 				); err != nil {
 					return err
 				}
@@ -78,7 +81,7 @@ func (s *Service) legacyMigration(
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -155,6 +158,7 @@ func (s *Service) move(
 	channels *channel.Service,
 	d legacy.Device,
 	paired map[channel.Key]set.Set[string],
+	renames *legacy.Renames,
 ) error {
 	next, unknown, err := typedDevice(d)
 	if err != nil {
@@ -171,7 +175,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -184,6 +188,8 @@ func (s *Service) move(
 		}
 		return err
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
@@ -223,13 +229,6 @@ func dropPorts(
 			zap.Uint32("channel", uint32(pc.Channel)),
 		)
 	}
-}
-
-func optional(k channel.Key) *channel.Key {
-	if k == 0 {
-		return nil
-	}
-	return &k
 }
 
 // modelPort is the type of the ports of one kind that a model has.
@@ -273,7 +272,7 @@ func outputs[P modelPort](
 		}
 		out[P(port)] = channel.CommandStatePair{
 			Command: p.Command,
-			State:   optional(p.State),
+			State:   lo.EmptyableToPtr(p.State),
 		}
 	}
 	return out
@@ -430,29 +429,33 @@ func dropMissing(
 	d *device.Device,
 	exists func(channel.Key) (bool, error),
 ) (bool, error) {
-	var results [2]bool
-	var err error
 	switch p := d.Ports.Variant.(type) {
 	case device.T4Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T7Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T8Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	}
+	return false, nil
+}
+
+// dropOutputs removes each analog and digital output whose command channel does not
+// exist. It reports whether it removed one.
+func dropOutputs[A, D comparable](
+	analog map[A]channel.CommandStatePair,
+	digital map[D]channel.CommandStatePair,
+	exists func(channel.Key) (bool, error),
+) (bool, error) {
+	droppedAnalog, err := dropCommands(analog, exists)
 	if err != nil {
 		return false, err
 	}
-	return results[0] || results[1], nil
+	droppedDigital, err := dropCommands(digital, exists)
+	if err != nil {
+		return false, err
+	}
+	return droppedAnalog || droppedDigital, nil
 }
 
 func dropCommands[P comparable](
