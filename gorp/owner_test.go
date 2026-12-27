@@ -509,11 +509,9 @@ var _ = Describe("Owner", func() {
 					Channels: []string{"pt_3"},
 				})).To(Succeed())
 			}
-			owner, ok := errors.AsType[gorp.OwnerError](
+			Expect(MustBeOK(errors.AsType[gorp.OwnerError](
 				moveChannel(ctx, db, "pt_3", "stand_4"),
-			)
-			Expect(ok).To(BeTrue())
-			Expect(owner.Links).To(HaveLen(10))
+			)).Links).To(HaveLen(10))
 		})
 
 		It("Should accept a move of an entry that the transaction deletes", func(
@@ -657,13 +655,11 @@ var _ = Describe("Owner", func() {
 		})
 
 		It("Should list at most ten links", func(ctx SpecContext) {
-			owner, ok := errors.AsType[gorp.OwnerError](check(
+			Expect(MustBeOK(errors.AsType[gorp.OwnerError](check(
 				ctx,
 				ownView{Key: "v"},
 				slices.Repeat([]gorp.Target{target("channel", "pt_3")}, 12)...,
-			))
-			Expect(ok).To(BeTrue())
-			Expect(owner.Links).To(HaveLen(10))
+			))).Links).To(HaveLen(10))
 		})
 
 		It("Should see the writes of the transaction", func(ctx SpecContext) {

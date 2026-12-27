@@ -101,8 +101,6 @@ type Reference[K Key, E Entry[K]] interface {
 	// bind registers the reference at position in the references of the table named
 	// owner.
 	bind(owner string, position int)
-	// targets returns the targets that e holds.
-	targets(e E) []Target
 	// detachTarget removes target from e. It reports false when the reference has no
 	// Detach.
 	detachTarget(e E, target Target) bool
@@ -128,6 +126,14 @@ type Reference[K Key, E Entry[K]] interface {
 	// checkRelations checks that e holds no target that another entry holds through a
 	// unique reference, and no cycle through an acyclic one.
 	checkRelations(ctx context.Context, tx Tx, t *Table[K, E], e E) error
+	entryLinks[K, E]
+	registeredReference
+}
+
+// entryLinks is the part of a Reference that reads what one entry holds.
+type entryLinks[K Key, E Entry[K]] interface {
+	// targets returns the targets that e holds.
+	targets(e E) []Target
 	// links appends the links that e holds to out.
 	links(out []Link, e E) []Link
 	// indexedLinks appends to out the links that the index holds for the entry with key
@@ -137,7 +143,6 @@ type Reference[K Key, E Entry[K]] interface {
 	// heldBy returns the targets that the index holds for the entry with key k, with
 	// the changes of tx applied. It waits for the index to load.
 	heldBy(ctx context.Context, tx Tx, k K) ([]Target, error)
-	registeredReference
 }
 
 // referenceSpec is the part of a reference that does not depend on its target type.
@@ -922,15 +927,8 @@ func (r *reference[K, E, T]) check(
 	if movesOwner && r.changesOwner(scopeOf(tx), k, stored, held) {
 		state.moved = append(state.moved, NewTarget(t.name, k))
 	}
-	if r.checkTarget != nil {
-		for _, v := range held {
-			if err := r.checkTarget(ctx, tx, e, v); err != nil {
-				if _, pathed := errors.AsType[validate.PathError](err); pathed {
-					return false, err
-				}
-				return false, r.atTarget(e, v, err)
-			}
-		}
+	if err := r.checkTargets(ctx, tx, e, held); err != nil {
+		return false, err
 	}
 	if relations {
 		if err := r.checkRelations(ctx, tx, t, e); err != nil {
@@ -938,6 +936,27 @@ func (r *reference[K, E, T]) check(
 		}
 	}
 	return current, nil
+}
+
+// checkTargets runs KeyReferenceConfig.Check on each of held, the targets of e.
+func (r *reference[K, E, T]) checkTargets(
+	ctx context.Context,
+	tx Tx,
+	e E,
+	held []T,
+) error {
+	if r.checkTarget == nil {
+		return nil
+	}
+	for _, v := range held {
+		if err := r.checkTarget(ctx, tx, e, v); err != nil {
+			if _, pathed := errors.AsType[validate.PathError](err); pathed {
+				return err
+			}
+			return r.atTarget(e, v, err)
+		}
+	}
+	return nil
 }
 
 // checkExists returns an error when the target v of e is not a key that a table of

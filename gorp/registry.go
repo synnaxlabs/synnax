@@ -64,6 +64,12 @@ type registeredTable interface {
 	// targetSet runs the hook of the table for a set of an entry of the table named
 	// table, with the entry of the text key k.
 	targetSet(ctx context.Context, tx Tx, k, table string) error
+	linkedTable
+}
+
+// linkedTable is the part of a registeredTable that reads the owner and the links of
+// its entries.
+type linkedTable interface {
 	// owned reports whether the table has an Owner reference.
 	owned() bool
 	// linksAnyOwner reports TableConfig.LinksAnyOwner.
@@ -102,6 +108,12 @@ type registeredReference interface {
 	// ownerReference reports KeyReferenceConfig.Owner.
 	ownerReference() bool
 	targetTables() []string
+	holderIndex
+}
+
+// holderIndex is the part of a registeredReference that finds the entries that hold a
+// target.
+type holderIndex interface {
 	// dependents returns, at each position of targets, the text keys of the entries
 	// that hold that target, or nil when no entry holds any of targets. keys is nil or
 	// a slice of the keys of targets, which a reference whose values have that type

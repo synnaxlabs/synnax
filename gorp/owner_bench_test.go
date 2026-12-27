@@ -28,39 +28,48 @@ type ownerBench struct {
 	channels []string
 }
 
+// openOwnerTable opens the table that cfg sets and closes it when b ends.
+func openOwnerTable[K gorp.Key, E gorp.Entry[K]](
+	b *testing.B,
+	cfg gorp.TableConfig[K, E],
+) *gorp.Table[K, E] {
+	b.Helper()
+	t, err := gorp.OpenTable(b.Context(), cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := t.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	return t
+}
+
 // openOwnerBench opens an ownerBench whose folder holds 2*n channels. The projects own
 // their records when owned is true.
 func openOwnerBench(b *testing.B, n int, owned bool) ownerBench {
 	b.Helper()
-	ctx := b.Context()
-	s := ownerBench{db: openBenchDB(b), channels: make([]string, 2*n)}
-	projects, err := gorp.OpenTable(ctx, gorp.TableConfig[string, *ownProject]{
-		DB: s.db, Name: "project",
+	db := openBenchDB(b)
+	projects := openOwnerTable(b, gorp.TableConfig[string, *ownProject]{
+		DB: db, Name: "project",
 	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	if s.folders, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *ownTask]{
-		DB:   s.db,
+	folders := openOwnerTable(b, gorp.TableConfig[string, *ownTask]{
+		DB:   db,
 		Name: "folder",
 		References: []gorp.Reference[string, *ownTask]{placedIn(
 			"project", "project", owned, func(f *ownTask) string { return f.Project },
 		)},
-	}); err != nil {
-		b.Fatal(err)
-	}
-	channels, err := gorp.OpenTable(ctx, gorp.TableConfig[string, *ownChannel]{
-		DB:   s.db,
+	})
+	channels := openOwnerTable(b, gorp.TableConfig[string, *ownChannel]{
+		DB:   db,
 		Name: "channel",
 		References: []gorp.Reference[string, *ownChannel]{placedIn(
 			"folder", "folder", owned, func(c *ownChannel) string { return c.Project },
 		)},
 	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	if s.views, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *ownView]{
-		DB:   s.db,
+	views := openOwnerTable(b, gorp.TableConfig[string, *ownView]{
+		DB:   db,
 		Name: "view",
 		References: []gorp.Reference[string, *ownView]{
 			placedIn("project", "project", owned, func(v *ownView) string {
@@ -74,37 +83,26 @@ func openOwnerBench(b *testing.B, n int, owned bool) ownerBench {
 				Targets:  func(v *ownView) []string { return v.Channels },
 			}),
 		},
-	}); err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-		if err := errors.Join(
-			s.views.Close(), channels.Close(), s.folders.Close(), projects.Close(),
-		); err != nil {
-			b.Error(err)
-		}
 	})
+	keys := make([]string, 2*n)
 	entries := make([]*ownChannel, 2*n)
 	for i := range entries {
-		s.channels[i] = strconv.Itoa(i)
-		entries[i] = &ownChannel{Key: s.channels[i], Project: "pressure"}
+		keys[i] = strconv.Itoa(i)
+		entries[i] = &ownChannel{Key: keys[i], Project: "pressure"}
 	}
-	if err = s.db.WithTx(ctx, func(tx gorp.Tx) error {
-		if err := projects.NewCreate().
+	ctx := b.Context()
+	if err := errors.Join(
+		projects.NewCreate().
 			Entries(&[]*ownProject{{Key: "stand_3"}, {Key: "stand_4"}}).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-		if err := s.folders.NewCreate().
+			Exec(ctx, db),
+		folders.NewCreate().
 			Entry(&ownTask{Key: "pressure", Project: "stand_3"}).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-		return channels.NewCreate().Entries(&entries).Exec(ctx, tx)
-	}); err != nil {
+			Exec(ctx, db),
+		channels.NewCreate().Entries(&entries).Exec(ctx, db),
+	); err != nil {
 		b.Fatal(err)
 	}
-	return s
+	return ownerBench{db: db, folders: folders, views: views, channels: keys}
 }
 
 // BenchmarkOwnerWrite measures an edit of a view that holds n channels: one that keeps
