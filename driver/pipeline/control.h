@@ -58,7 +58,7 @@ struct ArrivalTimes {
 
 /// @brief a command that got older than the max command age before a write took it.
 struct Drop {
-    synnax::channel::Key channel;
+    synnax::channel::Key channel = 0;
     /// @brief true if the command was too old when it reached the Driver.
     bool late = false;
 };
