@@ -91,10 +91,9 @@ Kept struct {
 ### 3.1 Which rule applies
 
 The nearest rule wins: that of the channel, then of its folder, of each folder above, of
-the project, and of the Core. A channel sits in one folder and a folder in one parent,
-so two rules never tie. A rule can name a project before a channel can sit in one, which
-RFC 0135 adds in its Phase 7. The other common answer, the shortest time wins
-(VictoriaMetrics, S3), cannot say "keep this one channel longer".
+the project, and of the Core. A channel sits in one folder or directly in one project,
+and a folder in one parent, so two rules never tie. The other common answer, the
+shortest time wins (VictoriaMetrics, S3), cannot say "keep this one channel longer".
 
 A range covers time, not channels, so "any range" also keeps the data of other rigs from
 that time. A label on the ranges of one rig, on the rule of its folder, separates them.

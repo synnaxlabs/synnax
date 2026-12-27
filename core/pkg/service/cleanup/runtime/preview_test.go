@@ -89,15 +89,12 @@ var _ = Describe("Service", func() {
 	createFolder := func(ctx SpecContext, parent resource.ID) resource.ID {
 		GinkgoHelper()
 		g := group.Group{
-			Key:    uuid.New(),
 			Name:   UniqueChannelName(),
 			Scope:  resource.TypeChannel,
 			Parent: &parent,
 		}
-		// The Writer takes no channel folder at the top of a project, so this stores
-		// each folder with no check.
 		write(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+			return services.Group.NewWriter(tx).Create(ctx, &g)
 		})
 		return g.ResourceID()
 	}
@@ -109,15 +106,20 @@ var _ = Describe("Service", func() {
 		})
 		return p.ResourceID()
 	}
-	// createChannel creates a channel in folder with one sample for each hour of the
-	// last days before now.
+	// createChannel creates a channel in parent, a folder or a project, with one sample
+	// for each hour of the last days before now.
 	createChannel := func(
-		ctx SpecContext, folder *resource.ID, days int,
+		ctx SpecContext, parent *resource.ID, days int,
 	) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
-		if folder != nil {
-			ch.Group = new(MustSucceed(resource.ParseUUIDKey(*folder)))
+		if parent != nil {
+			key := MustSucceed(resource.ParseUUIDKey(*parent))
+			if parent.Type == resource.TypeProject {
+				ch.Project = &key
+			} else {
+				ch.Group = &key
+			}
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			return services.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -240,11 +242,12 @@ var _ = Describe("Service", func() {
 					// The counts of days differ, so each set of channels has its own
 					// size.
 					channels = map[string]channel.Channel{
-						"in outer": createChannel(ctx, &outer, 41),
-						"in inner": createChannel(ctx, &inner, 42),
-						"own":      createChannel(ctx, &inner, 44),
-						"in other": createChannel(ctx, &other, 48),
-						"loose":    createChannel(ctx, nil, 56),
+						"in outer":   createChannel(ctx, &outer, 41),
+						"in inner":   createChannel(ctx, &inner, 42),
+						"own":        createChannel(ctx, &inner, 44),
+						"in other":   createChannel(ctx, &other, 48),
+						"loose":      createChannel(ctx, nil, 56),
+						"in project": createChannel(ctx, &engine, 72),
 					}
 				)
 				targets["own"] = new(channels["own"].ResourceID())
@@ -269,9 +272,12 @@ var _ = Describe("Service", func() {
 			Entry("for a folder", nil, "inner", "in inner", "own"),
 			Entry("for a folder that holds folders", nil, "outer",
 				"in outer", "in inner", "own"),
-			Entry("for a project", nil, "project", "in outer", "in inner", "own"),
+			Entry("for a project", nil, "project",
+				"in project", "in outer", "in inner", "own"),
+			Entry("for a project with a rule on a folder in it", []string{"outer"},
+				"project", "in project"),
 			Entry("for the whole Core", nil, "core",
-				"in outer", "in inner", "own", "in other", "loose"),
+				"in project", "in outer", "in inner", "own", "in other", "loose"),
 			Entry("for a folder with a rule on a channel", []string{"own"}, "inner",
 				"in inner"),
 			Entry("for a folder with a rule on a folder in it", []string{"inner"},
