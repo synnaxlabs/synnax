@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, record, zod } from "@synnaxlabs/x";
+import { array, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -237,9 +237,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /**
    * Exports the project as a zip archive with one JSON file per record, in a folder per
-   * type. It also holds each global color, enumeration, custom symbol, ICD, task, and
-   * Arc that the project uses. The caller pipes the stream wherever it likes without the
-   * client buffering the whole archive.
+   * type. It also holds each global item that the project uses. The caller pipes the
+   * stream wherever it likes without the client buffering the whole archive.
    * @param options - the export options, including the serialization the files are
    * written in.
    * @returns the archive as a stream of zip bytes.
@@ -286,13 +285,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /** Subscribes to every project delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
     return util.onDelete(this.store, handler);
-  }
-
-  // Undefined fields are dropped: the server keeps prior values for them.
-  private mergeThrough(key: Key, changes: Partial<Project>): void {
-    const prev = this.store.get(key);
-    if (prev != null)
-      this.store.set(key, { ...prev, ...record.purgeUndefined(changes) });
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Project>> {

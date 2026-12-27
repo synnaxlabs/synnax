@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
@@ -83,6 +84,7 @@ var _ = Describe("Applier", func() {
 				resource.TypeColor,
 				resource.TypeLineplot,
 				resource.TypePanel,
+				resource.TypeSchematic,
 			}
 		}
 		tree := session.NewTree(
@@ -515,6 +517,39 @@ var _ = Describe("Applier", func() {
 			unit.Base, unit.BaseFiles = &unit.Commit, unit.Files
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
+		})
+
+		It("Should write schematics that open each other", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := applied(ctx, p)
+			createPages(ctx, c, &p.Key)
+			files := filesOf(ctx, &p)
+			c.write(ctx, func(tx gorp.Tx) error {
+				var all []schematic.Schematic
+				if err := c.Schematic.NewRetrieve().
+					Entries(&all).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return c.Schematic.NewWriter(tx).Delete(ctx, lo.Map(all, func(
+					s schematic.Schematic,
+					_ int,
+				) schematic.Key {
+					return s.Key
+				})...)
+			})
+			unit.Files = maps.Clone(files)
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(files))
+
+			unit = applied(ctx, p)
+			detail := standFolder + "/schematics/detail.json"
+			unit.Files[standFolder+"/schematics/zoom.json"] = unit.Files[detail]
+			delete(unit.Files, detail)
+			edit(unit.Files, standFolder+"/schematics/zoom.json", "Detail", "Zoom")
+			edit(unit.Files, standFolder+"/schematics/overview.json", "Detail", "Zoom")
+			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
 		It("Should keep an edit in the Core that the files did not make", func(

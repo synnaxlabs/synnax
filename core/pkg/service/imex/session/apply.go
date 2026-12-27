@@ -231,7 +231,9 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		if err := errors.Join(wrong...); err != nil {
 			return err
 		}
-		w.recs.forget(t)
+		if err := w.complete(t); err != nil {
+			return err
+		}
 	}
 	if len(deletes) == 0 {
 		w.res.Holders = impact.Plan{

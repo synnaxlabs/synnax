@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"os"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -66,9 +65,9 @@ var _ = Describe("Repair of a short data segment", func() {
 	// segmentOf returns the path of the one segment file of key.
 	segmentOf := func(key cesium.ChannelKey) string {
 		GinkgoHelper()
-		names := segFiles(dir, key)
+		names := segments(dir, key)
 		Expect(names).To(HaveLen(1))
-		return strconv.Itoa(int(key)) + "/" + names[0]
+		return names[0]
 	}
 	shorten := func(size int64) {
 		GinkgoHelper()

@@ -121,18 +121,17 @@ var _ = Describe("Writer", func() {
 			Expect(res.Channels[0].Precision).To(HaveValue(BeZero()))
 		})
 
-		It(
-			"Should reject a log with no project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				l := defaults.Fill(log.Log{Name: "orphan"})
-				Expect(
-					svc.NewWriter(tx).Create(ctx, &l),
-				).To(MatchError(ContainSubstring(
-					"project: must belong to a project",
-				)))
-			},
-		)
+		It("Should create a global log", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			l := defaults.Fill(log.Log{Name: "global"})
+			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+			var res log.Log
+			Expect(svc.NewRetrieve().
+				Where(log.MatchKeys(l.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
 
 		It("Should reject a log whose project does not exist", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())

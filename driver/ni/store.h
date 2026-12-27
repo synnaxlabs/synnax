@@ -199,7 +199,7 @@ public:
     }
 
     x::errors::Error create(std::vector<D> &created) override {
-        return this->resources().create(created);
+        return this->resources().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error update_identity(const D &stored, const D &merged) override {

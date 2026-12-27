@@ -296,18 +296,24 @@ view and a global view that share a top-level name today.
 
 **Links go one way**: A project record points at its own project's records or at global
 records. A global record points only at global records. Nothing points from one project
-into another. Two types may point anywhere: a range, which is not configuration, and an
-access policy, which controls access to the records that it names. A policy's file names
-each record by type, project, and path. On a rebuilt Core, the Global tier applies
-before the projects exist. So its plan leaves out each policy that names a missing
-record and lists it, and the next apply of the Global tier creates it. Gorp checks this
-rule in the write, beside the unique and acyclic checks (`gorp/reference.go:116-129`).
-The schema marks each record's owner field and each link that the rule covers, so Gorp
-knows owners, not projects. A move between tiers that would break the rule is refused,
-and the plan lists the links in the way. The check covers only the links that a write
-adds, so a link that an older release stored keeps working, such as a panel's link to a
-view of another project. No path can name its target, so an export leaves the link out
-and lists it, and an apply keeps the record's link, as for a marked field (§4.0).
+into another. Three types may point anywhere: a range and the record of a deployed Arc
+program, which are not configuration, and an access policy, which controls access to the
+records that it names. A policy's file names each record by type, project, and path. On
+a rebuilt Core, the Global tier applies before the projects exist. So its plan leaves
+out each policy that names a missing record and lists it, and the next apply of the
+Global tier creates it. Gorp checks this rule in the write, beside the unique and
+acyclic checks (`gorp/reference.go:116-129`). The schema marks each record's owner
+field, so Gorp knows owners, not projects. The rule covers each link by default, and the
+tables of ranges and of deployed programs are marked as exempt, so a new link type
+cannot forget the rule. A move between tiers that would break the rule is refused, and
+the plan lists the links in the way. Arc text holds paths, not links, so it stops no
+move of its program: the next compile looks up each path in the new tier. The check
+covers only the links that a write adds, so a link that an older release stored keeps
+working, such as a panel's link to a view of another project. No path can name its
+target, so an export leaves the link out and lists it, and an apply keeps the record's
+link, as for a marked field (§4.0). The tabs of a panel and the pages of a schematic are
+checked only when a write adds one. A panel moves alone, and most of its tabs show views
+of the project that it leaves, so a move keeps them.
 
 ### 4.3 Devices and wiring
 
@@ -477,13 +483,19 @@ confirms or changes it before the copy applies. Racks, hardware facts, and secre
 never travel. The copy binds secrets and certificates by name. The plan lists each link
 with no match on the target, such as a secret or a global channel.
 
-A copy carries each custom symbol, named color, and enumeration that its views use. A
-copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
-record of the new project, so it needs no global access. On the target, a missing one is
-created. One at the same path with other contents keeps the target's version by default,
-and the plan offers the copied one with its uses. This departs from RFC 0114's rule that
-a schematic import carries no symbols, because a copied view with missing symbols is
-broken.
+A copy carries each global record that its files name, such as a named color, a custom
+symbol, or a view that a panel shows. It also carries each Arc module that the text of
+its Arcs imports, since that text would not compile without it. A copy of a whole tree
+keeps the tier of each one. A copy of one project makes each one a record of the new
+project, so it needs no global access. On the target, a missing one is created. One at
+the same path with other contents keeps the target's version by default, and the plan
+offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
+import carries no symbols, because a copied view with missing symbols is broken.
+
+A copied Arc is not deployed, and the import lists each one that was. A copied task
+keeps its auto start, so a stand that moves to a new Core comes back after a restart.
+When a task of the target already starts on the same device, the copy's auto start is
+off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 

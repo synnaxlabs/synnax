@@ -22,6 +22,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,16 +30,41 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// openLayer opens a service layer on a new node, and returns it with the DB of the
+// node.
+func openLayer(ctx SpecContext) (*service.Layer, *gorp.DB) {
+	GinkgoHelper()
+	node := testutil.NewNode(ctx)
+	return MustOpenContext(svclayer.Open(ctx, node)), node.DB
+}
+
+// createProject creates a project named name.
+func createProject(
+	ctx SpecContext,
+	db *gorp.DB,
+	layer *service.Layer,
+	name string,
+) project.Project {
+	GinkgoHelper()
+	proj := project.Project{Name: name}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return layer.Project.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
+	return proj
+}
 
 // openRoutes opens the impact API on layer, and a binder that checks access through
 // the RBAC and task holders of layer.

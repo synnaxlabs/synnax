@@ -32,8 +32,7 @@ func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
 // and directly under a project. Such a record is Core-wide or belongs to one project.
 func Tiered(t resource.Type) bool { return memberRules[t].tiered }
 
-// InProject reports whether each record of type t belongs to one project, so that a
-// group that holds one sits under a project.
+// InProject reports whether a group that holds records of type t sits under a project.
 func InProject(t resource.Type) bool {
 	return memberRules[t].scope == resource.TypeProject
 }

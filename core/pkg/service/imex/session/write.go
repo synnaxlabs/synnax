@@ -46,7 +46,14 @@ type writerOptions struct {
 	// leave takes a link of the record of a file that names no record, by its type, its
 	// path in the file, and its text. The writer leaves the link out when leave returns
 	// true, and else refuses the file. Nil refuses each one.
-	leave func(rec fileRecord, t resource.Type, at []string, name string) bool
+	leave func(rec fileRecord, t resource.Type, at []string, name imex.Name) bool
+	// change returns env, the file of rec with a key in each link, with the changes
+	// that the writer makes to a new record. Nil changes nothing.
+	change func(
+		rec fileRecord,
+		env imex.Envelope,
+		format imex.Format,
+	) (imex.Envelope, error)
 }
 
 // writer writes records of files of one unit in one transaction, in folders that it
@@ -66,6 +73,14 @@ type writer struct {
 	// listed.
 	folders map[string]resource.ID
 	listed  set.Set[resource.Type]
+	// halves are the records that write wrote without a link, for complete.
+	halves []half
+}
+
+// half is a record that has no link yet to another record of its type.
+type half struct {
+	rec fileRecord
+	id  resource.ID
 }
 
 func newWriter(
@@ -101,13 +116,87 @@ func (w *writer) readable(id resource.ID) bool {
 
 // write writes rec in place of the stored record, or as a new record when stored is
 // nil. The record gets the name and the folder of rec. An update keeps what an export
-// leaves out.
+// leaves out. write leaves out each link to a record of the type of rec, since that
+// record may not be there yet: call complete once each record of the type is written.
 func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error) {
-	env, err := w.open(rec)
+	env, format, err := w.read(rec)
 	if err != nil {
 		return resource.ID{}, err
 	}
+	whole := true
+	if env, err = env.MapLinks(recordLinks(format), func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		own := l.Type == rec.typ && name.Project == ""
+		whole = whole && !own
+		return name, !own, nil
+	}); err != nil {
+		return resource.ID{}, err
+	}
+	if env, err = w.link(rec, env, format); err != nil {
+		return resource.ID{}, err
+	}
+	if stored == nil && w.opts.change != nil {
+		if env, err = w.opts.change(rec, env, format); err != nil {
+			return resource.ID{}, err
+		}
+	}
+	id, err := w.put(rec, env, stored)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	if stored == nil {
+		w.made.Add(id)
+	}
+	if !whole {
+		w.halves = append(w.halves, half{rec: rec, id: id})
+	}
+	return id, nil
+}
+
+// complete writes the links that write left out of the records of type t.
+func (w *writer) complete(t resource.Type) error {
+	w.recs.forget(t)
+	var wrong []error
+	for _, h := range w.halves {
+		err := w.completeOne(h)
+		if err != nil && !errors.Is(err, validate.ErrValidation) {
+			return h.rec.at(err)
+		}
+		if err != nil {
+			wrong = append(wrong, h.rec.at(err))
+		}
+	}
+	w.halves = nil
+	return errors.Join(wrong...)
+}
+
+func (w *writer) completeOne(h half) error {
+	env, err := w.open(h.rec)
+	if err != nil {
+		return err
+	}
+	stored, _, err := w.recs.get(h.id)
+	if err != nil {
+		return err
+	}
+	// A new record has another name than its file when freeNames gave it one.
+	env.Name = stored.Name
+	_, err = w.put(h.rec, env, &h.id)
+	return err
+}
+
+// put writes env, the file of rec with a key in each link, to the stored record, or to
+// a new one when stored is nil.
+func (w *writer) put(
+	rec fileRecord,
+	env imex.Envelope,
+	stored *resource.ID,
+) (resource.ID, error) {
 	if stored != nil {
+		var err error
 		if env, err = keepLeftOut(
 			w.ctx, w.cfg.ImEx, w.cfg.Channel, w.tx, w.recs, *stored, env,
 		); err != nil {
@@ -123,18 +212,14 @@ func (w *writer) write(rec fileRecord, stored *resource.ID) (resource.ID, error)
 		Retrievable:   w.readable,
 		Allows:        w.opts.allows,
 	}
-	if err = w.place(rec, &opts); err != nil {
+	if err := w.place(rec, &opts); err != nil {
 		return resource.ID{}, err
 	}
 	write, err := w.imp.Decode(env, rec.file)
 	if err != nil {
 		return resource.ID{}, err
 	}
-	id, err := write(w.ctx, w.tx, opts)
-	if err == nil && stored == nil {
-		w.made.Add(id)
-	}
-	return id, err
+	return write(w.ctx, w.tx, opts)
 }
 
 // checkChannels returns a validation error that lists each channel path of recs that
@@ -168,25 +253,38 @@ func (w *writer) checkChannels(recs []fileRecord) error {
 
 // open returns the envelope of rec with the key of a record in each of its links.
 func (w *writer) open(rec fileRecord) (imex.Envelope, error) {
+	env, format, err := w.read(rec)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return w.link(rec, env, format)
+}
+
+// read returns the file of rec as its importer takes it, and its format.
+func (w *writer) read(rec fileRecord) (imex.Envelope, imex.Format, error) {
 	format, err := w.cfg.ImEx.Format(rec.env)
 	if err != nil {
-		return imex.Envelope{}, err
+		return imex.Envelope{}, imex.Format{}, err
 	}
 	env, err := openFile(rec.env, format, rec.beside)
-	if err != nil {
-		return imex.Envelope{}, err
-	}
-	if env, err = resolveLinks(env, recordLinks(format), w.recs, func(
+	return env, format, err
+}
+
+// link returns env, the file of rec, with the key of a record in each of its links.
+func (w *writer) link(
+	rec fileRecord,
+	env imex.Envelope,
+	format imex.Format,
+) (imex.Envelope, error) {
+	env, err := resolveLinks(env, recordLinks(format), w.recs, func(
 		l imex.Link,
 		at []string,
 		name imex.Name,
 	) bool {
-		return w.opts.leave != nil && w.opts.leave(rec, l.Type, at, name.Text)
-	}); err != nil {
-		return imex.Envelope{}, err
-	}
-	if rec.typ != resource.TypeArc || !w.opts.rack.IsZero() {
-		return env, nil
+		return w.opts.leave != nil && w.opts.leave(rec, l.Type, at, name)
+	})
+	if err != nil || rec.typ != resource.TypeArc || !w.opts.rack.IsZero() {
+		return env, err
 	}
 	return w.withoutTask(rec, env)
 }
@@ -204,7 +302,7 @@ func (w *writer) withoutTask(
 		return imex.Envelope{}, err
 	}
 	if body.Task == nil || w.opts.leave == nil ||
-		!w.opts.leave(rec, resource.TypeRack, []string{"task"}, "") {
+		!w.opts.leave(rec, resource.TypeRack, []string{"task"}, imex.Name{}) {
 		return env, nil
 	}
 	return env.WithoutFields("task")

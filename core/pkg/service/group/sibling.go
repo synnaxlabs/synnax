@@ -27,7 +27,7 @@ import (
 // one for each project, and the device scope has one for each rack. A name at the top
 // of the global tree is at the top of no project. A namespaced scope keeps each Sibling
 // unique among its records and its groups. Any other scope keeps it unique among its
-// groups, and NewNameIndex keeps it unique among the records of one type.
+// groups, and NewNameIndex keeps it unique among the records of one space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
@@ -133,7 +133,18 @@ func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
 }
 
 // vowelTypes holds the types whose words take "an".
-var vowelTypes = set.New(resource.TypeEnumeration, resource.TypeICD)
+var vowelTypes = set.New(
+	resource.TypeEnumeration,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeHTTPServer,
+	resource.TypeICD,
+	resource.TypeMqttBroker,
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeRTSPCamera,
+)
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {

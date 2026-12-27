@@ -1469,6 +1469,7 @@ func sameReference(a, b refInfo) bool {
 	return a.OnDelete == b.OnDelete &&
 		a.Kind == b.Kind &&
 		a.Direction == b.Direction &&
+		a.Owner == b.Owner &&
 		a.Unique == b.Unique &&
 		a.Acyclic == b.Acyclic &&
 		a.IsID == b.IsID &&

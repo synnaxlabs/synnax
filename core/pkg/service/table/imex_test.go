@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ImEx", func() {
@@ -148,6 +149,17 @@ var _ = Describe("ImEx", func() {
 				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
 			},
 		)
+
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			env := LoadEnvelope("versions/testdata/import_v1.json")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
+			))
+		})
 
 		It(
 			"Should refuse a group that is not in the parent project",

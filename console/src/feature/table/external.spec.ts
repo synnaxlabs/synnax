@@ -39,6 +39,21 @@ describe("Table.TABS restore", () => {
     expect(restored.project).toEqual(to.key);
   });
 
+  it("should keep a restored global table global", async () => {
+    const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.tables.create({ name: uniqueName("global") });
+    await client.tables.retrieve(key);
+    await client.tables.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tables.watch(key).getCached())).toBe(true),
+    );
+    await restore({ client, project, resource: table.resourceID(key) });
+    const restored = await createTestClient().tables.retrieve(key);
+    expect(restored.project).toBeUndefined();
+  });
+
   it("should number a restored table whose name another one took", async () => {
     const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
     assert(restore != null);

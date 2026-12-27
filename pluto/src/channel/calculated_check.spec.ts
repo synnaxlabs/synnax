@@ -134,29 +134,20 @@ describe("Check: the calculated channel line", () => {
   });
 
   describe("live lists", () => {
-    it("should keep a new calculation's output out of a list of other channels", async () => {
-      const folder = await newFolder();
-      const result = await renderList(folder, { calculated: false });
-      const output = await folder.calculated();
-      await settle(result, folder.virtual);
-      expect(result.current.data).not.toContain(output.key);
-    });
-
-    it("should keep a new calculation's output out of the stored channel list", async () => {
-      const folder = await newFolder();
-      const result = await renderList(folder, { virtual: false, calculated: false });
-      const output = await folder.calculated();
-      await settle(result, folder.stored);
-      expect(result.current.data).not.toContain(output.key);
-    });
-
-    it("should keep a new calculation's output out of a list of channels that are not virtual", async () => {
-      const folder = await newFolder();
-      const result = await renderList(folder, { virtual: false });
-      const output = await folder.calculated();
-      await settle(result, folder.stored);
-      expect(result.current.data).not.toContain(output.key);
-    });
+    it.each<[string, Where, "virtual" | "stored"]>([
+      ["not calculated", { calculated: false }, "virtual"],
+      ["stored", { virtual: false, calculated: false }, "stored"],
+      ["not virtual", { virtual: false }, "stored"],
+    ])(
+      "should keep a new calculation's output out of a list of channels that are %s",
+      async (_, where, marker) => {
+        const folder = await newFolder();
+        const result = await renderList(folder, where);
+        const output = await folder.calculated();
+        await settle(result, folder[marker]);
+        expect(result.current.data).not.toContain(output.key);
+      },
+    );
 
     it.each<[string, Where]>([
       ["calculated", { calculated: true }],

@@ -168,7 +168,7 @@ func (s *Service) writeFile(
 ) (resource.ID, error) {
 	ic := f.icd
 	var err error
-	if ic.Project, err = project.SharedOwner(opts); err != nil {
+	if ic.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
 		return resource.ID{}, err
 	}
 	if f.enumerations == nil && !opts.Tree {

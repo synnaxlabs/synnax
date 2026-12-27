@@ -39,8 +39,9 @@ import (
 //
 // A move into another directory takes the Arc into the project of the directory, and a
 // new project alone moves it to the root directory. Apply attaches that change as a
-// batch with an empty dispatch key too, and moves the Arc's task into the new project
-// in the same transaction.
+// batch with an empty dispatch key too. In the same transaction, it moves the Arc's
+// task into the new project and drops from the Arc's channel lists each channel that
+// the new project does not see.
 //
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
 // rename or a move leaves a name that the directory of the Arc cannot hold.
@@ -90,7 +91,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if sameProject(prev.Project, next.Project) {
 		return nil
 	}
-	return gorp.Derive(w.tx, func() error { return w.moveTasks(ctx, next) })
+	return gorp.Derive(w.tx, func() error {
+		if err := w.dropUnseen(ctx, next); err != nil {
+			return err
+		}
+		return w.moveTasks(ctx, next)
+	})
 }
 
 // placeArc moves a, the result of an edit of the Arc prev, to where the edit leaves it

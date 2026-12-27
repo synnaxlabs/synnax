@@ -34,7 +34,8 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::ni {
-/// @brief creates an NI device on rack with the given model and alias.
+/// @brief creates an NI device on rack with the given model and alias, whose name
+/// starts with name.
 synnax::ni::device::Device create_device(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::rack::Key rack,
@@ -44,7 +45,7 @@ synnax::ni::device::Device create_device(
 ) {
     auto dev = synnax::ni::device::Device{
         .rack = rack,
-        .name = name,
+        .name = make_unique_name(name),
         .resource_name = x::uuid::create().to_string(),
         .alias = alias,
         .model = model,

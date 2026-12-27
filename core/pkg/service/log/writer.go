@@ -68,8 +68,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given log, assigning a new key when l.Key is zero. The log must
-// belong to a project. A log in a group belongs to the project that holds the group.
+// Create creates the given log, assigning a new key when l.Key is zero. A log with no
+// project is global, and one in a group belongs to the project that holds the group.
 // Create returns an error wrapping validate.ErrValidation when a log with l.Key exists,
 // or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, l *Log) error {
@@ -107,9 +107,6 @@ func (w Writer) write(
 		l.Project = proj
 	}
 	if err := validateWrite(*l); err != nil {
-		return err
-	}
-	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
 	if err := store(ctx, w.tx); err != nil {
@@ -202,7 +199,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := validateWrite(next); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

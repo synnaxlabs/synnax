@@ -54,7 +54,6 @@ func OpenServices(ctx context.Context, node testutil.Node) Services {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: s.Channel,
-			Framer:  node.Framer,
 		},
 	))
 	s.ChannelGraph = xtestutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
