@@ -81,8 +81,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			updated.Key = key
+			if err = w.check(ctx, updated); err != nil {
+				return nil, err
+			}
 			moved = updated.URL != r.URL
-			return &updated, w.check(ctx, updated)
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err

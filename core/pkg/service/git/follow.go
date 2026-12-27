@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/types"
 )
 
 // remoteName is the name of the one remote of the repository, as git clone calls it.
@@ -24,6 +25,10 @@ const remoteName = "origin"
 
 // ErrMoved is returned when a branch no longer holds the commit that a caller read.
 var ErrMoved = errors.New("the branch moved")
+
+// MirrorTables returns the table of the branches, which a delete or another address of
+// the remote removes beside it. Pass it as part of bind.ServiceConfig.Mirrors.
+func MirrorTables() []string { return []string{types.Name[Ref]()} }
 
 func remoteRef(branch string) string {
 	return plumbing.NewRemoteReferenceName(remoteName, branch).String()

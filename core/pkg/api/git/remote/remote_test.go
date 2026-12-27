@@ -19,6 +19,7 @@ import (
 	apiremote "github.com/synnaxlabs/synnax/pkg/api/git/remote"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -91,6 +92,23 @@ var _ = Describe("Routes", func() {
 		remove(r.Key)
 		return r
 	}
+	// follow stores a branch as the first fetch of a remote does.
+	follow := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.Git.NewWriter(tx)
+			hash, err := w.Commit(ctx, "main", git.Change{
+				Author:  git.Author{Name: "Ana Ruiz"},
+				Message: "Add the fridge",
+				Files:   map[string]string{"channels.json": "{}"},
+			})
+			if err != nil {
+				return err
+			}
+			return w.Follow(ctx, "main", "", hash)
+		})).To(Succeed())
+		Expect(svc.Git.NewReader(db).Heads(ctx)).To(HaveLen(2))
+	}
 	stored := func(ctx context.Context, key remote.Key) (remote.Remote, error) {
 		var r remote.Remote
 		err := svc.GitRemote.NewRetrieve().
@@ -147,10 +165,11 @@ var _ = Describe("Routes", func() {
 		) {
 			grant(ctx, access.ActionCreate, u.ResourceID(), remotes)
 			r := newRemote(ctx)
-			token := r.Auth.Variant.(remote.TokenAuth).Token
+			auth, ok := r.Auth.Variant.(remote.TokenAuth)
+			Expect(ok).To(BeTrue())
 			Expect(create(AuthedCtx(ctx, u), apiremote.CreateRequest{
 				Remotes: []remote.Remote{r},
-			})).Error().To(Denied(u, access.ActionRetrieve, secret.ResourceID(token)))
+			})).Error().To(Denied(u, access.ActionRetrieve, secret.ResourceID(auth.Token)))
 			Expect(stored(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -207,6 +226,20 @@ var _ = Describe("Routes", func() {
 			Expect(MustSucceed(stored(ctx, r.Key)).Folder).To(Equal("synnax"))
 		})
 
+		It("Should forget the branches of the old address", func(ctx SpecContext) {
+			r := store(ctx)
+			follow(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			MustSucceed(dispatch(AuthedCtx(ctx, u), apiremote.DispatchRequest{
+				Key: r.Key,
+				Actions: []remote.Action{remote.NewSetAction(remote.SetPayload{
+					Path:  []string{"url"},
+					Value: "https://127.0.0.1:9/fridge/stand.git",
+				})},
+			}))
+			Expect(svc.Git.NewReader(db).Heads(ctx)).To(BeEmpty())
+		})
+
 		It("Should refuse the actions when update is not granted", func(
 			ctx SpecContext,
 		) {
@@ -227,6 +260,16 @@ var _ = Describe("Routes", func() {
 				Keys: []remote.Key{r.Key},
 			}))
 			Expect(stored(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should delete a remote that the Core fetched", func(ctx SpecContext) {
+			r := store(ctx)
+			follow(ctx)
+			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
+			MustSucceed(del(AuthedCtx(ctx, u), apiremote.DeleteRequest{
+				Keys: []remote.Key{r.Key},
+			}))
+			Expect(svc.Git.NewReader(db).Heads(ctx)).To(BeEmpty())
 		})
 
 		It("Should refuse the delete when it is not granted", func(ctx SpecContext) {

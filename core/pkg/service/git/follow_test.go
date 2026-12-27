@@ -36,7 +36,11 @@ func remoteCommit(content string, parents ...git.Hash) []plumbing.EncodedObject 
 	Expect((&object.Tree{Entries: []object.TreeEntry{
 		{Name: "channels.json", Mode: filemode.Regular, Hash: blob.Hash()},
 	}}).Encode(tree)).To(Succeed())
-	who := object.Signature{Name: "Ben", Email: "ben@example.com", When: time.Unix(0, 0)}
+	who := object.Signature{
+		Name:  "Ben",
+		Email: "ben@example.com",
+		When:  time.Unix(0, 0),
+	}
 	commit := new(plumbing.MemoryObject)
 	Expect((&object.Commit{
 		Author:    who,
@@ -160,6 +164,26 @@ var _ = Describe("Follow", func() {
 			Expect(follow(ctx, "main", "", hashOf(remoteCommit("a")[0]))).
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewReader(db).Heads(ctx)).To(BeEmpty())
+		})
+	})
+
+	Describe("MirrorTables", func() {
+		It("Should name each table that Forget changes", func(ctx SpecContext) {
+			Expect(follow(ctx, "main", "", store(ctx, "a"))).To(Succeed())
+			var tables []string
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Forget(ctx); err != nil {
+					return err
+				}
+				for _, c := range gorp.ChangesOf(tx) {
+					tables = append(tables, c.Record.Table)
+				}
+				return nil
+			})).To(Succeed())
+			Expect(tables).To(And(
+				HaveLen(2),
+				HaveEach(BeElementOf(git.MirrorTables())),
+			))
 		})
 	})
 
