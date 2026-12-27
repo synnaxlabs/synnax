@@ -184,6 +184,17 @@ var _ = Describe("Repair", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
 	}
+	// del deletes the samples of chs from second start to second end.
+	del := func(
+		ctx context.Context,
+		db *cesium.DB,
+		chs []cesium.ChannelKey,
+		start, end telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		tr := (start * telem.SecondTS).Range(end * telem.SecondTS)
+		Expect(db.DeleteTimeRange(ctx, chs, nil, tr)).To(Succeed())
+	}
 	// step writes and commits seconds through w as its own frame of the log.
 	step := func(
 		ctx context.Context,
@@ -426,6 +437,13 @@ var _ = Describe("Repair", func() {
 		f := readKeys(ctx, keys...)
 		return samplesOf(f, idx), samplesOf(f, data)
 	}
+	// expectRead expects each sample of the index and of the data channel, in order.
+	expectRead := func(ctx context.Context, stamps, values []int64) {
+		GinkgoHelper()
+		gotStamps, gotValues := read(ctx)
+		Expect(gotStamps).To(Equal(stamps))
+		Expect(gotValues).To(Equal(values))
+	}
 	// framesOf returns the offset and the end in log g of each frame, with the kinds of
 	// its records.
 	framesOf := func(g uint64) (offsets, ends []int64, kinds [][]string) {
@@ -543,12 +561,7 @@ var _ = Describe("Repair", func() {
 		session(ctx, func(db *cesium.DB) {
 			commitEach(ctx, db, keys[:1], stretch(10, 4))
 			commitEach(ctx, db, keys[1:], stretch(10, 2), stretch(12, 2))
-			Expect(db.DeleteTimeRange(
-				ctx,
-				keys[1:],
-				nil,
-				(10 * telem.SecondTS).Range(12*telem.SecondTS),
-			)).To(Succeed())
+			del(ctx, db, keys[1:], 10, 12)
 			if more != nil {
 				more(db)
 			}
@@ -797,10 +810,7 @@ var _ = Describe("Repair", func() {
 						want = append(want, s.Data...)
 					}
 				}
-				Expect(db.DeleteTimeRange(
-					ctx, chs, nil,
-					(3 * telem.SecondTS).Range(6*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, chs, 3, 6)
 				commitFrames(ctx, db, chs, 3*telem.SecondTS,
 					telem.UnaryFrame(data, telem.NewSeriesV("a", "b", "c")))
 				Expect(db.DeleteTimeRange(ctx, chs, nil, cut)).To(Succeed())
@@ -1017,12 +1027,7 @@ var _ = Describe("Repair", func() {
 				[]telem.TimeStamp{13, 14, 15},
 				[]telem.TimeStamp{16, 17},
 			)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				keys,
-				nil,
-				(14 * telem.SecondTS).Range(17*telem.SecondTS),
-			)).To(Succeed())
+			del(ctx, db, keys, 14, 17)
 		})
 		breakCommits(1)
 		rep := MustSucceed(repair(ctx, yes))
@@ -1059,12 +1064,7 @@ var _ = Describe("Repair", func() {
 		Expect(values).To(Equal([]int64{13, 14, 15}))
 		db := MustSucceed(open(ctx))
 		stop := StartRun(db.Run)
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{data},
-			nil,
-			(14 * telem.SecondTS).Range(15*telem.SecondTS),
-		)).To(Succeed())
+		del(ctx, db, []cesium.ChannelKey{data}, 14, 15)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		_, values = read(ctx)
@@ -1081,12 +1081,7 @@ var _ = Describe("Repair", func() {
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys[:1], []telem.TimeStamp{5},
 					[]telem.TimeStamp{10, 19, 20, 30})
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys[:1],
-					nil,
-					(15 * telem.SecondTS).Range(25*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys[:1], 15, 25)
 				w := live(ctx, db, 40, idx)
 				b := behind(ctx, db, stamps[0], idx)
 				// frame turns its seconds into stamps in place.
@@ -1482,9 +1477,7 @@ var _ = Describe("Repair", func() {
 			fs = disk
 			Expect(repair(ctx, yes)).To(Equal(want))
 			Expect(fs.Exists(checkpoint.Name(g))).To(BeTrue())
-			gotStamps, gotValues := read(ctx)
-			Expect(gotStamps).To(Equal(stamps))
-			Expect(gotValues).To(Equal(values))
+			expectRead(ctx, stamps, values)
 		},
 		Entry("when it holds only zeros", func(ctx context.Context) uint64 {
 			damaged(ctx)
@@ -2182,9 +2175,11 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Skipped).To(BeEmpty())
 			Expect(append(segmentIDs(idx), segmentIDs(data)...)).To(Equal(files))
 			Expect(xfs.ReadFile(fs, partFile)).To(Equal(part))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 20, 21, 22, 23, 24)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 20, 21, 22, 23, 24}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 12, 13, 20, 21, 22, 23, 24),
+				[]int64{10, 11, 12, 13, 20, 21, 22, 23, 24},
+			)
 			// 18 samples of 8 B.
 			Expect(diskSize(ctx)).To(Equal(telem.Size(144)))
 		})
@@ -2217,9 +2212,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Samples", BeEquivalentTo(2)),
 					HaveField("Reason", freeStamp),
 				)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-				Expect(values).To(Equal([]int64{102}))
+				expectRead(ctx, seconds(10, 11, 12, 13, 100, 101, 102), []int64{102})
 			},
 		)
 
@@ -2233,9 +2226,11 @@ var _ = Describe("Repair", func() {
 			breakCommits(2)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Untimed).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 20, 21, 22, 23, 24)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 20, 21, 22, 23, 24}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 12, 13, 20, 21, 22, 23, 24),
+				[]int64{10, 11, 12, 13, 20, 21, 22, 23, 24},
+			)
 		})
 
 		DescribeTable("Should apply a delete of its samples", func(
@@ -2244,12 +2239,7 @@ var _ = Describe("Repair", func() {
 		) {
 			parted(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, []telem.TimeStamp{20}, []telem.TimeStamp{21})
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys,
-					nil,
-					(11 * telem.SecondTS).Range(13*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 11, 13)
 				commitEach(ctx, db, keys, []telem.TimeStamp{22}, []telem.TimeStamp{23},
 					[]telem.TimeStamp{24})
 			})
@@ -2259,9 +2249,11 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Skipped).To(BeEmpty())
 			// The second open reads the head of a switch or of the repair alone.
 			for range 2 {
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 13, 20, 21, 22, 23, 24)))
-				Expect(values).To(Equal([]int64{10, 13, 20, 21, 22, 23, 24}))
+				expectRead(
+					ctx,
+					seconds(10, 13, 20, 21, 22, 23, 24),
+					[]int64{10, 13, 20, 21, 22, 23, 24},
+				)
 			}
 			// The repair cut the records in the part: 14 samples of 8 B are left.
 			Expect(diskSize(ctx)).To(Equal(telem.Size(112)))
@@ -2282,9 +2274,11 @@ var _ = Describe("Repair", func() {
 				Segment:   seg,
 				TimeRange: old,
 			}}))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 20, 21, 22, 23, 24)))
-			Expect(values).To(Equal([]int64{20, 21, 22, 23, 24}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 12, 13, 20, 21, 22, 23, 24),
+				[]int64{20, 21, 22, 23, 24},
+			)
 		})
 
 		It("Should take it out of its part when the segment of its clock is gone", func(
@@ -2306,9 +2300,7 @@ var _ = Describe("Repair", func() {
 				HaveField("TimeRange", old),
 			)))
 			Expect(rep.Unrecovered).To(HaveExactElements(HaveField("Segment", seg)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(20, 21, 22, 23, 24)))
-			Expect(values).To(Equal([]int64{20, 21, 22, 23, 24}))
+			expectRead(ctx, seconds(20, 21, 22, 23, 24), []int64{20, 21, 22, 23, 24})
 		})
 
 		It("Should leave out the records of a channel that a Drop took out", func(
@@ -2366,11 +2358,11 @@ var _ = Describe("Repair", func() {
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.Removed).To(BeEmpty())
 			Expect(rep.Unrecovered).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(
+			expectRead(
+				ctx,
 				seconds(10, 11, 12, 13, 15, 16, 20, 21, 22, 23, 24),
-			))
-			Expect(values).To(Equal([]int64{15, 16, 20, 21, 22, 23, 24}))
+				[]int64{15, 16, 20, 21, 22, 23, 24},
+			)
 		})
 
 		It("Should keep it when its head names a segment of its key with no pointer",
@@ -2433,9 +2425,11 @@ var _ = Describe("Repair", func() {
 				).To(Equal([]cesium.RepairSegment{{Key: data, Segment: id}}))
 				Expect(rep.BadFrames).To(HaveLen(1))
 				Expect(rep.Unrecovered).To(BeEmpty())
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 20, 21, 22, 23, 24)))
-				Expect(values).To(Equal([]int64{10, 11, 12, 13, 20, 21, 22, 23, 24}))
+				expectRead(
+					ctx,
+					seconds(10, 11, 12, 13, 20, 21, 22, 23, 24),
+					[]int64{10, 11, 12, 13, 20, 21, 22, 23, 24},
+				)
 				// A read that starts inside the part, and the size of the channel, see
 				// the samples of the part only while the channel keeps the last stamp
 				// and the size of its records in parts.
@@ -2483,9 +2477,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Key", data),
 					HaveField("Samples", int64(2)),
 				)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(20, 21, 22, 23, 24)))
-				Expect(values).To(Equal([]int64{20, 21, 24}))
+				expectRead(ctx, seconds(20, 21, 22, 23, 24), []int64{20, 21, 24})
 			},
 		)
 	})
@@ -2537,9 +2529,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", data),
 			))
 			Expect(rep.Tails).To(HaveEach(HaveField("Bytes", BeEquivalentTo(24))))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12)))
-			Expect(values).To(Equal([]int64{10, 11, 12}))
+			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		})
 
 	It("Should end a lost range at the length of a later Seal in a newer log", func(
@@ -2569,9 +2559,7 @@ var _ = Describe("Repair", func() {
 			ended(data),
 			HaveField("Reason", unproven),
 		)))
-		stamps, values := read(ctx)
-		Expect(stamps).To(Equal(seconds(10, 11, 12)))
-		Expect(values).To(Equal([]int64{10, 11}))
+		expectRead(ctx, seconds(10, 11, 12), []int64{10, 11})
 	})
 
 	It("Should give a lost commit an alignment above the Reserve of its bad frame",
@@ -2877,9 +2865,11 @@ var _ = Describe("Repair", func() {
 				Samples: 2,
 				Reason:  unproven,
 			}}))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 100, 101, 102, 103, 104)))
-			Expect(values).To(Equal([]int64{10, 11, 104}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 100, 101, 102, 103, 104),
+				[]int64{10, 11, 104},
+			)
 		})
 
 		It(
@@ -2904,9 +2894,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Samples", BeEquivalentTo(2)),
 				)))
 				Expect(rep.Unplaced).To(HaveExactElements(unplacedPair(freeStamp)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15, 16)))
-				Expect(values).To(Equal([]int64{10, 13}))
+				expectRead(ctx, seconds(10, 11, 12, 13, 14, 15, 16), []int64{10, 13})
 			},
 		)
 
@@ -2932,9 +2920,11 @@ var _ = Describe("Repair", func() {
 						HaveField("Samples", BeEquivalentTo(2)),
 					),
 				))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(20, 21, 22, 50, 51)))
-				Expect(values).To(Equal([]int64{20, 21, 22, 50, 51}))
+				expectRead(
+					ctx,
+					seconds(20, 21, 22, 50, 51),
+					[]int64{20, 21, 22, 50, 51},
+				)
 			},
 			Entry("that its writer took over", func(
 				ctx context.Context,
@@ -2974,9 +2964,11 @@ var _ = Describe("Repair", func() {
 				HaveField("Samples", BeEquivalentTo(2)),
 			))
 			Expect(rep.Unplaced).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 100, 101, 102)))
-			Expect(values).To(Equal([]int64{10, 11, 100, 101, 102}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 100, 101, 102),
+				[]int64{10, 11, 100, 101, 102},
+			)
 		})
 
 		It("Should not place it when its clock has a file that no record names", func(
@@ -3009,9 +3001,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Samples", BeEquivalentTo(2)),
 				HaveField("Reason", aside),
 			)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(100, 101, 102, 103, 104)))
-			Expect(values).To(Equal([]int64{100, 101, 104}))
+			expectRead(ctx, seconds(100, 101, 102, 103, 104), []int64{100, 101, 104})
 		})
 
 		// Each entry loses a commit of the clock at 100 and 101 seconds, which starts a
@@ -3035,9 +3025,11 @@ var _ = Describe("Repair", func() {
 					HaveField("Samples", BeEquivalentTo(2)),
 				)))
 				Expect(rep.Unplaced).To(HaveExactElements(unplacedPair(freeStamp)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-				Expect(values).To(Equal(append(numbers(10, len(before)), 102)))
+				expectRead(
+					ctx,
+					seconds(10, 11, 12, 13, 100, 101, 102),
+					append(numbers(10, len(before)), 102),
+				)
 			},
 			Entry("and it is of the older stamps", []telem.TimeStamp{10, 11},
 				[]telem.TimeStamp{12, 13}, 2),
@@ -3051,12 +3043,7 @@ var _ = Describe("Repair", func() {
 			"can have", func(ctx SpecContext) {
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, stretch(10, 4))
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys,
-					nil,
-					(13 * telem.SecondTS).Range(14*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 13, 14)
 				commitEach(ctx, db, keys[:1], stretch(13, 3))
 				commitEach(ctx, db, keys[1:], stretch(13, 1))
 				commitLost(ctx, db, stretch(14, 2)...)
@@ -3067,9 +3054,11 @@ var _ = Describe("Repair", func() {
 			breakFrames("Tombstone", 0)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Unplaced).To(ContainElement(unplacedPair(freeStamp)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 102}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 12, 13, 100, 101, 102),
+				[]int64{10, 11, 12, 13, 102},
+			)
 		})
 
 		// Each entry loses the Creates and commits of a second segment of the clock,
@@ -3091,12 +3080,7 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys[1:], stretch(50, 2))
 					Expect(b.Close(ctx)).To(Succeed())
 					made = len(segmentIDs(idx))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(50 * telem.SecondTS).Range(54*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 50, 54)
 					step(ctx, w, keys[:1], later+2)
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{later + 2})
@@ -3108,9 +3092,11 @@ var _ = Describe("Repair", func() {
 				Expect(rep.BadFrames).To(HaveLen(1))
 				Expect(rep.Unplaced).
 					To(HaveExactElements(unplacedPair(doubted(data, 50, 54))))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-				Expect(values).To(Equal([]int64{13, 102}))
+				expectRead(
+					ctx,
+					seconds(10, 11, 12, 13, 100, 101, 102),
+					[]int64{13, 102},
+				)
 			},
 			Entry("and that a later Seal names", telem.Megabyte, 2),
 			// The commit fills the segment, so its Seal is in the gap too.
@@ -3137,12 +3123,7 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys[1:], stretch(50, 2))
 					Expect(b.Close(ctx)).To(Succeed())
 					Expect(w.Close(ctx)).To(Succeed())
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(start * telem.SecondTS).Range(end*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, start, end)
 					commitEach(ctx, db, keys[:1], stretch(later+2, 1))
 					commitEach(ctx, db, keys[1:], stretch(later+2, 1))
 				})
@@ -3152,9 +3133,7 @@ var _ = Describe("Repair", func() {
 				Expect(rep.BadFrames).To(HaveLen(1))
 				Expect(rep.Unplaced).
 					To(HaveExactElements(unplacedPair(doubted(data, start, end))))
-				gotStamps, gotValues := read(ctx)
-				Expect(gotStamps).To(Equal(seconds(stamps...)))
-				Expect(gotValues).To(Equal(values))
+				expectRead(ctx, seconds(stamps...), values)
 			},
 			Entry("from before the gap", telem.TimeStamp(13), telem.TimeStamp(57),
 				[]int64{10, 11, 12, 100, 101, 102}, []int64{10, 11, 12, 102}),
@@ -3188,9 +3167,7 @@ var _ = Describe("Repair", func() {
 				}
 				Expect(rep.Unplaced).
 					To(HaveExactElements(unplacedPair(doubted(key, start, end))))
-				gotStamps, gotValues := read(ctx)
-				Expect(gotStamps).To(Equal(seconds(stamps...)))
-				Expect(gotValues).To(Equal([]int64{13, next}))
+				expectRead(ctx, seconds(stamps...), []int64{13, next})
 			},
 			Entry("lost stamps before a known stamp of its clock",
 				func(ctx context.Context, db *cesium.DB) {
@@ -3203,10 +3180,7 @@ var _ = Describe("Repair", func() {
 					Expect(b.Close(ctx)).To(Succeed())
 					step(ctx, w, keys[:1], 30, 31)
 					commitEach(ctx, db, keys[1:], stretch(20, 2))
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(20 * telem.SecondTS).Range(24*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 20, 24)
 					step(ctx, w, keys[:1], 32)
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
@@ -3224,15 +3198,9 @@ var _ = Describe("Repair", func() {
 					step(ctx, b, keys[:1], stretch(20, 4)...)
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(20, 2))
-					Expect(db.DeleteTimeRange(
-						ctx, keys[1:], nil,
-						(20 * telem.SecondTS).Range(22*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 20, 22)
 					step(ctx, w, keys[:1], 30, 31)
-					Expect(db.DeleteTimeRange(
-						ctx, keys[:1], nil,
-						(20 * telem.SecondTS).Range(24*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[:1], 20, 24)
 					step(ctx, w, keys[:1], 32)
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
@@ -3251,10 +3219,7 @@ var _ = Describe("Repair", func() {
 					step(ctx, w, keys[:1], stretch(50, 4)...)
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(50, 2))
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(50 * telem.SecondTS).Range(54*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 50, 54)
 					step(ctx, b, keys[:1], 60)
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(60, 1))
@@ -3273,10 +3238,7 @@ var _ = Describe("Repair", func() {
 					step(ctx, w, keys[:1], stretch(50, 4)...)
 					Expect(w.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(50, 2))
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(50 * telem.SecondTS).Range(54*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 50, 54)
 					step(ctx, b, keys[:1], 32)
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
@@ -3293,12 +3255,7 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys[1:], stretch(13, 1))
 					step(ctx, b, keys[:1], 30, 31)
 					commitEach(ctx, db, keys[1:], stretch(later, 2))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[1:],
-						nil,
-						(later * telem.SecondTS).Range((later+2)*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], later, later+2)
 					step(ctx, b, keys[:1], 32)
 					Expect(b.Close(ctx)).To(Succeed())
 					commitEach(ctx, db, keys[1:], stretch(32, 1))
@@ -3350,10 +3307,7 @@ var _ = Describe("Repair", func() {
 				commitEach(ctx, db, keys[:1], stretch(32, 1))
 				commitEach(ctx, db, keys[1:], stretch(32, 1))
 				before = segmentIDs(data)
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(20 * telem.SecondTS).Range(24*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 20, 24)
 				Eventually(func() []uint64 { return segmentIDs(data) }).
 					Should(SatisfyAll(HaveLen(1), Not(ContainElements(before))))
 			})
@@ -3459,10 +3413,7 @@ var _ = Describe("Repair", func() {
 						frame(keys, 14, 15))
 				}
 				before := segmentIDs(target)
-				Expect(db.DeleteTimeRange(
-					ctx, dels, nil,
-					(from * telem.SecondTS).Range((from+2)*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, dels, from, from+2)
 				Eventually(func() []uint64 { return segmentIDs(target) }).
 					ShouldNot(ContainElement(before[0]))
 			})
@@ -3538,10 +3489,7 @@ var _ = Describe("Repair", func() {
 					frame(keys, 13, 14))
 				commitEach(ctx, db, keys, stretch(20, 1))
 				oldIdx, oldData := segmentIDs(idx)[0], segmentIDs(data)[0]
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(11 * telem.SecondTS).Range(13*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 11, 13)
 				Eventually(func() []uint64 { return segmentIDs(idx) }).
 					ShouldNot(ContainElement(oldIdx))
 				Eventually(func() []uint64 { return segmentIDs(data) }).
@@ -3555,9 +3503,7 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Unrecovered).To(BeEmpty())
 			Expect(rep.Unplaced).To(BeEmpty())
 			Expect(rep.Untimed).To(BeEmpty())
-			stamps, got := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 13, 14, 20)))
-			Expect(got).To(Equal([]int64{10, 13, 14, 20}))
+			expectRead(ctx, seconds(10, 13, 14, 20), []int64{10, 13, 14, 20})
 		})
 
 		It("Should not place it when a later delete took out its samples before a new "+
@@ -3577,10 +3523,7 @@ var _ = Describe("Repair", func() {
 				commitEach(ctx, db, keys[:1], stretch(30, 2))
 				commitEach(ctx, db, keys[:1], stretch(32, 1))
 				commitEach(ctx, db, keys[1:], stretch(32, 1))
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(20 * telem.SecondTS).Range(27*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 20, 27)
 			})
 			within(ctx, func(*cesium.DB) {})
 			breakBetween(2, 4)
@@ -3588,9 +3531,7 @@ var _ = Describe("Repair", func() {
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.Unplaced).
 				To(HaveExactElements(unplacedPair(doubted(data, 20, 27))))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 30, 31, 32)))
-			Expect(values).To(Equal([]int64{13, 32}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 30, 31, 32), []int64{13, 32})
 		})
 
 		It("Should not place it when the gap holds the delete of a segment of its "+
@@ -3604,10 +3545,7 @@ var _ = Describe("Repair", func() {
 				Expect(b.Close(ctx)).To(Succeed())
 				commitEach(ctx, db, keys[1:], stretch(20, 2))
 				step(ctx, w, keys[:1], 30, 31)
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(20 * telem.SecondTS).Range(22*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 20, 22)
 				step(ctx, w, keys[:1], 32)
 				Expect(w.Close(ctx)).To(Succeed())
 				commitEach(ctx, db, keys[1:], stretch(32, 1))
@@ -3617,9 +3555,7 @@ var _ = Describe("Repair", func() {
 			breakBetween(2, 4)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Unplaced).To(HaveExactElements(unplacedPair(freeStamp)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 30, 31, 32)))
-			Expect(values).To(Equal([]int64{13, 32}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 30, 31, 32), []int64{13, 32})
 		})
 
 		It("Should not place it when the gap made a segment of its clock that a later "+
@@ -3640,12 +3576,7 @@ var _ = Describe("Repair", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				commitEach(ctx, db, keys[1:], stretch(17, 1))
 				commitEach(ctx, db, keys[1:], stretch(22, 1))
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys,
-					nil,
-					(14 * telem.SecondTS).Range(20*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 14, 20)
 			})
 			within(ctx, func(*cesium.DB) {})
 			Expect(segmentIDs(idx)).To(HaveLen(2))
@@ -3653,9 +3584,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
 			Expect(rep.Unplaced).To(ContainElement(unplacedPair(doubted(data, 14, 20))))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 20, 21, 22)))
-			Expect(values).To(Equal([]int64{22}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 20, 21, 22), []int64{22})
 		})
 
 		It("Should not place it when a full segment that its clock lost is gone", func(
@@ -3680,9 +3609,7 @@ var _ = Describe("Repair", func() {
 			breakBetween(2, 4)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Unplaced).To(ContainElement(unplacedPair(unproven)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 20, 21, 22)))
-			Expect(values).To(Equal([]int64{14}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14, 20, 21, 22), []int64{14})
 		})
 
 		DescribeTable(
@@ -3737,9 +3664,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Unplaced).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(numbers(10, 6)...)))
-			Expect(values).To(Equal(numbers(10, 6)))
+			expectRead(ctx, seconds(numbers(10, 6)...), numbers(10, 6))
 		})
 
 		It("Should place it when deletes between two gaps took out a segment of its "+
@@ -3773,9 +3698,11 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(2))
 			Expect(rep.Unplaced).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(numbers(int64(later), 4)...)))
-			Expect(values).To(Equal(numbers(int64(later), 4)))
+			expectRead(
+				ctx,
+				seconds(numbers(int64(later), 4)...),
+				numbers(int64(later), 4),
+			)
 		})
 
 		It("Should place it when a later delete took out only data that the gap made",
@@ -3794,9 +3721,7 @@ var _ = Describe("Repair", func() {
 				breakCommits(0)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Unplaced).To(BeEmpty())
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13)))
-				Expect(values).To(Equal(numbers(10, 4)))
+				expectRead(ctx, seconds(10, 11, 12, 13), numbers(10, 4))
 			},
 		)
 
@@ -3812,12 +3737,7 @@ var _ = Describe("Repair", func() {
 				step(ctx, b, keys[:1], stretch(50, 3)...)
 				step(ctx, w, keys, later+1)
 				Expect(b.Close(ctx)).To(Succeed())
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys,
-					nil,
-					(50 * telem.SecondTS).Range(53*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 50, 53)
 				step(ctx, w, keys, later+2)
 				Expect(w.Close(ctx)).To(Succeed())
 			})
@@ -3826,9 +3746,7 @@ var _ = Describe("Repair", func() {
 			breakBetween(1, 2)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Unplaced).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(100, 101, 102)))
-			Expect(values).To(Equal([]int64{100, 101, 102}))
+			expectRead(ctx, seconds(100, 101, 102), []int64{100, 101, 102})
 		})
 
 		DescribeTable(
@@ -3847,20 +3765,13 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys, stretch(later, 2))
 					commitEach(ctx, db, keys, stretch(10, 4), stretch(14, 4),
 						stretch(18, 2), stretch(20, 1))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(start * telem.SecondTS).Range(end*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, start, end)
 				})
 				breakCommits(3)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Rebuilt).ToNot(BeEmpty())
 				Expect(rep.Unplaced).To(BeEmpty())
-				gotStamps, gotValues := read(ctx)
-				Expect(gotStamps).To(Equal(seconds(stamps...)))
-				Expect(gotValues).To(Equal(stamps))
+				expectRead(ctx, seconds(stamps...), stamps)
 			},
 			Entry("in one segment", 32*telem.Byte, telem.TimeStamp(11),
 				telem.TimeStamp(13), int64(10), int64(13), int64(14), int64(15),
@@ -3952,9 +3863,11 @@ var _ = Describe("Repair", func() {
 					HaveField("Samples", BeEquivalentTo(1)),
 					HaveField("Reason", freeStamp),
 				)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-				Expect(values).To(Equal([]int64{10, 11, 100, 102}))
+				expectRead(
+					ctx,
+					seconds(10, 11, 12, 13, 100, 101, 102),
+					[]int64{10, 11, 100, 102},
+				)
 			},
 			Entry("that a writer of data alone goes on with", false),
 			// The last frame names the segment of 12 seconds and the clock.
@@ -3983,9 +3896,11 @@ var _ = Describe("Repair", func() {
 				HaveField("Samples", BeEquivalentTo(1)),
 				HaveField("Reason", freeStamp),
 			)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(append([]int64{10}, numbers(12, 6)...)...)))
-			Expect(values).To(Equal([]int64{12, 13, 14, 16, 17}))
+			expectRead(
+				ctx,
+				seconds(append([]int64{10}, numbers(12, 6)...)...),
+				[]int64{12, 13, 14, 16, 17},
+			)
 		})
 
 		It(
@@ -4000,10 +3915,7 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys, stretch(10, 1))
 					commitEach(ctx, db, keys, stretch(12, 1), stretch(13, 1),
 						stretch(14, 1), stretch(15, 1), stretch(16, 1), stretch(17, 1))
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(9 * telem.SecondTS).Range(11*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 9, 11)
 				})
 				breakBetween(3, 3)
 				rep := MustSucceed(repair(ctx, yes))
@@ -4014,9 +3926,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Samples", BeEquivalentTo(1)),
 					HaveField("Reason", doubted(data, 9, 11)),
 				)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(numbers(12, 6)...)))
-				Expect(values).To(Equal([]int64{12, 13, 15, 16, 17}))
+				expectRead(ctx, seconds(numbers(12, 6)...), []int64{12, 13, 15, 16, 17})
 			},
 		)
 
@@ -4138,9 +4048,11 @@ var _ = Describe("Repair", func() {
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Unplaced).To(HaveLen(2))
 				Expect(rep.Unplaced).To(HaveEach(HaveField("Key", idx)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 12, 100, 102, 103, 104)))
-				Expect(values).To(Equal([]int64{102, 103, 104}))
+				expectRead(
+					ctx,
+					seconds(10, 12, 100, 102, 103, 104),
+					[]int64{102, 103, 104},
+				)
 			},
 		)
 
@@ -4166,9 +4078,7 @@ var _ = Describe("Repair", func() {
 				Expect(rep.Removed).
 					To(HaveExactElements(HaveField("Segment", clocks[0])))
 				Expect(rep.Unplaced).To(ContainElement(unplacedPair(freeStamp)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(100, 101, 102)))
-				Expect(values).To(Equal([]int64{102}))
+				expectRead(ctx, seconds(100, 101, 102), []int64{102})
 			},
 		)
 
@@ -4191,27 +4101,12 @@ var _ = Describe("Repair", func() {
 						[]telem.TimeStamp{10, 18, 20, 30, 31, 32},
 					)
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{10, 18})
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[:1],
-						nil,
-						(20 * telem.SecondTS).Range(21*telem.SecondTS),
-					)).To(Succeed())
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(12 * telem.SecondTS).Range(19*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[:1], 20, 21)
+					del(ctx, db, keys, 12, 19)
 					commitEach(ctx, db, keys, stretch(12, 4))
 					commitEach(ctx, db, keys[:1], stretch(16, 2))
 					commitEach(ctx, db, keys, []telem.TimeStamp{25})
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[1:],
-						nil,
-						(13 * telem.SecondTS).Range(15*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 13, 15)
 					commitLost(ctx, db, stretch(30, 2)...)
 				})
 				clocks := segmentIDs(idx)
@@ -4223,9 +4118,7 @@ var _ = Describe("Repair", func() {
 				Expect(rep.Removed).
 					To(HaveExactElements(HaveField("Segment", clocks[0])))
 				Expect(rep.Unplaced).To(ContainElement(unplacedPair(freeStamp)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(25, 100, 101, 102)))
-				Expect(values).To(Equal([]int64{25, 102}))
+				expectRead(ctx, seconds(25, 100, 101, 102), []int64{25, 102})
 			},
 		)
 
@@ -4290,9 +4183,11 @@ var _ = Describe("Repair", func() {
 					HaveField("Key", idx),
 					HaveField("Key", data),
 				))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-				Expect(values).To(Equal([]int64{13, 100, 101, 102}))
+				expectRead(
+					ctx,
+					seconds(10, 11, 12, 13, 100, 101, 102),
+					[]int64{13, 100, 101, 102},
+				)
 			},
 			Entry("which are older than the channel",
 				func(ctx context.Context, db *cesium.DB) {
@@ -4302,12 +4197,7 @@ var _ = Describe("Repair", func() {
 			Entry("which a delete took out",
 				func(ctx context.Context, db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 4))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[1:],
-						nil,
-						(10 * telem.SecondTS).Range(13*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 10, 13)
 				}, 1),
 		)
 
@@ -4335,9 +4225,7 @@ var _ = Describe("Repair", func() {
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Unrecovered).To(BeEmpty())
 				Expect(rep.Unplaced).To(BeEmpty())
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
-				Expect(values).To(Equal(numbers(10, 5)))
+				expectRead(ctx, seconds(10, 11, 12, 13, 14), numbers(10, 5))
 			})
 
 		// In each entry, two lost commits have as many samples: one of both channels in
@@ -4448,18 +4336,12 @@ var _ = Describe("Repair", func() {
 				Expect(d.Close(ctx)).To(Succeed())
 				clock := segmentIDs(idx)[0]
 				if sh.deleted {
-					Expect(db.DeleteTimeRange(
-						ctx, keys[1:], nil,
-						(12 * telem.SecondTS).Range(14*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 12, 14)
 				}
 				if sh.before != nil {
 					sh.before(ctx, db)
 				}
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(6 * telem.SecondTS).Range(10*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 6, 10)
 				gone(idx, clock)
 				if sh.after != nil {
 					sh.after(ctx, db)
@@ -4607,10 +4489,7 @@ var _ = Describe("Repair", func() {
 			before := copied(
 				ctx,
 				shape{before: func(ctx context.Context, db *cesium.DB) {
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(13 * telem.SecondTS).Range(14*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 13, 14)
 					w := live(ctx, db, 13, keys...)
 					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeriesSecondsTSV(13),
@@ -4672,12 +4551,7 @@ var _ = Describe("Repair", func() {
 					Expect(wr.Close(ctx)).To(Succeed())
 				}
 				clock := segmentIDs(idx)[0]
-				Expect(db.DeleteTimeRange(
-					ctx,
-					[]cesium.ChannelKey{idx, data, other},
-					nil,
-					(6 * telem.SecondTS).Range(10*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, []cesium.ChannelKey{idx, data, other}, 6, 10)
 				gone(idx, clock)
 			}, other)
 			// Commits 4 to 6 hold 12 and 13 seconds of the three channels.
@@ -4705,19 +4579,13 @@ var _ = Describe("Repair", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(d.Close(ctx)).To(Succeed())
 				ids := segmentIDs(idx)
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(6 * telem.SecondTS).Range(8*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 6, 8)
 				gone(idx, ids[0])
 				// first is the copy that the first Replace made.
 				first := slices.DeleteFunc(segmentIDs(idx), func(id uint64) bool {
 					return slices.Contains(ids, id)
 				})[0]
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(8 * telem.SecondTS).Range(10*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 8, 10)
 				gone(idx, first)
 			})
 			_, before := read(ctx)
@@ -4768,10 +4636,7 @@ var _ = Describe("Repair", func() {
 					}
 					Expect(w.Close(ctx)).To(Succeed())
 					Expect(d.Close(ctx)).To(Succeed())
-					Expect(db.DeleteTimeRange(
-						ctx, keys[:1], nil,
-						(100 * telem.SecondTS).Range(104*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[:1], 100, 104)
 					gone(idx, clock)
 				})
 				// Commits 8 and 9, of 110 and 111 seconds, are the second gap. Commits
@@ -4811,10 +4676,7 @@ var _ = Describe("Repair", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(d.Close(ctx)).To(Succeed())
 				seg = segmentIDs(data)[0]
-				Expect(db.DeleteTimeRange(
-					ctx, keys[1:], nil,
-					(6 * telem.SecondTS).Range(10*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys[1:], 6, 10)
 				gone(data, seg)
 			})
 			// Commits 6 and 7, of 12 and 13 seconds, are the gap, and they end both
@@ -4831,9 +4693,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", data),
 				HaveField("Segment", seg),
 			)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(dense(6, 7, 8, 9, 10, 11, 14, 15)))
-			Expect(values).To(Equal([]int64{10, 11, 14, 15}))
+			expectRead(ctx, dense(6, 7, 8, 9, 10, 11, 14, 15), []int64{10, 11, 14, 15})
 		})
 
 		It("Should leave each crash of the repair to the next repair, or in the state",
@@ -4928,12 +4788,7 @@ var _ = Describe("Repair", func() {
 				commitEach(ctx, db, keys, []telem.TimeStamp{10, 11, 12},
 					[]telem.TimeStamp{13, 14, 15}, []telem.TimeStamp{16, 17},
 					[]telem.TimeStamp{18})
-				Expect(db.DeleteTimeRange(
-					ctx,
-					keys[1:],
-					nil,
-					(14 * telem.SecondTS).Range(17*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys[1:], 14, 17)
 			})
 			breakCommits(1)
 		}
@@ -4965,20 +4820,10 @@ var _ = Describe("Repair", func() {
 			func(ctx SpecContext) {
 				session(ctx, func(db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 4))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(11 * telem.SecondTS).Range(13*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 11, 13)
 					commitEach(ctx, db, keys[:1], []telem.TimeStamp{11, 12})
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{11, 12})
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[1:],
-						nil,
-						(12 * telem.SecondTS).Range(13*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 12, 13)
 				})
 				breakFrames("Tombstone", 0)
 				clocks := segmentIDs(idx)
@@ -5015,20 +4860,10 @@ var _ = Describe("Repair", func() {
 					dataTypes[text] = telem.StringT
 					commitFrames(ctx, db, all, 5*telem.SecondTS,
 						wide(stretch(5, 5)...), wide(stretch(10, 4)...))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						all,
-						nil,
-						(11 * telem.SecondTS).Range(13*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, all, 11, 13)
 					commitEach(ctx, db, keys[:1], []telem.TimeStamp{11, 12})
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{11, 12})
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys[1:],
-						nil,
-						(12 * telem.SecondTS).Range(13*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[1:], 12, 13)
 				})
 				breakFrames("Tombstone", 0)
 				clocks, texts := segmentIDs(idx), segmentIDs(text)
@@ -5041,9 +4876,7 @@ var _ = Describe("Repair", func() {
 					SatisfyAll(HaveField("Key", idx), HaveField("Segment", clocks[1])),
 					SatisfyAll(HaveField("Key", text), HaveField("Segment", texts[0])),
 				))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(numbers(5, 5)...)))
-				Expect(values).To(Equal(numbers(5, 5)))
+				expectRead(ctx, seconds(numbers(5, 5)...), numbers(5, 5))
 			},
 		)
 
@@ -5091,18 +4924,12 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, keys[:1], stretch(12, 3))
 				}
 				commitEach(ctx, db, keys[1:], stretch(12, 3))
-				Expect(db.DeleteTimeRange(
-					ctx, lost, nil,
-					(13 * telem.SecondTS).Range(15*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, lost, 13, 15)
 				for i := range lost {
 					commitEach(ctx, db, lost[i:i+1], stretch(13, 2))
 				}
 				release := hold(db)
-				Expect(db.DeleteTimeRange(
-					ctx, keys[1:], nil,
-					(14 * telem.SecondTS).Range(15*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys[1:], 14, 15)
 				release()
 			})
 			Expect(segmentIDs(data)).To(HaveLen(1))
@@ -5128,10 +4955,7 @@ var _ = Describe("Repair", func() {
 			return func(db *cesium.DB) func() {
 				clock = segmentIDs(idx)[0]
 				base := fake.Pending()
-				Expect(db.DeleteTimeRange(
-					ctx, keys[:1], nil,
-					(1 * telem.SecondTS).Range(9*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys[:1], 1, 9)
 				Eventually(fake.Pending).Should(Equal(base + 1))
 				return func() {
 					fake.Advance(time.Second)
@@ -5155,9 +4979,7 @@ var _ = Describe("Repair", func() {
 			)))
 			Expect(rep.Skipped).To(HaveLen(1))
 			Expect(rep.Removed).To(removed)
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(12, 13, 14)))
-			Expect(values).To(Equal([]int64{12, 13}))
+			expectRead(ctx, seconds(12, 13, 14), []int64{12, 13})
 		}
 
 		It(
@@ -5249,25 +5071,13 @@ var _ = Describe("Repair", func() {
 					// The delete makes the first segment a candidate for a rewrite, and
 					// the clock holds the rewrite until the end.
 					base := fake.Pending()
-					Expect(db.DeleteTimeRange(
-						ctx, keys[:1], nil,
-						(1 * telem.SecondTS).Range(9*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[:1], 1, 9)
 					Eventually(fake.Pending).Should(Equal(base + 1))
-					Expect(db.DeleteTimeRange(
-						ctx, keys, nil,
-						(33 * telem.SecondTS).Range(35*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 33, 35)
 					commitEach(ctx, db, keys[:1], stretch(33, 2))
 					commitEach(ctx, db, keys[1:], stretch(33, 2))
-					Expect(db.DeleteTimeRange(
-						ctx, keys[:1], nil,
-						(21 * telem.SecondTS).Range(29*telem.SecondTS),
-					)).To(Succeed())
-					Expect(db.DeleteTimeRange(
-						ctx, keys[1:], nil,
-						(34 * telem.SecondTS).Range(35*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys[:1], 21, 29)
+					del(ctx, db, keys[1:], 34, 35)
 					Eventually(func() []uint64 {
 						fake.Advance(time.Second)
 						return segmentIDs(idx)
@@ -5290,9 +5100,7 @@ var _ = Describe("Repair", func() {
 						(32*telem.SecondTS).Range(34*telem.SecondTS+1),
 					),
 				)))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(9, 10, 11, 32)))
-				Expect(values).To(Equal([]int64{9, 10, 11}))
+				expectRead(ctx, seconds(9, 10, 11, 32), []int64{9, 10, 11})
 			},
 		)
 
@@ -5300,10 +5108,7 @@ var _ = Describe("Repair", func() {
 			"state, with the rule of the state", func(ctx SpecContext) {
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, stretch(10, 2))
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(10 * telem.SecondTS).Range(12*telem.SecondTS),
-				)).To(Succeed())
+				del(ctx, db, keys, 10, 12)
 				w := live(ctx, db, 10, keys...)
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11),
@@ -5340,9 +5145,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", data),
 				HaveField("Samples", int64(2)),
 			)))
-			stamps, values = read(ctx)
-			Expect(stamps).To(Equal(seconds(20)))
-			Expect(values).To(Equal([]int64{20}))
+			expectRead(ctx, seconds(20), []int64{20})
 		})
 	})
 
@@ -5371,12 +5174,7 @@ var _ = Describe("Repair", func() {
 	It("Should list a Tombstone of a bad frame as lost", func(ctx SpecContext) {
 		session(ctx, func(db *cesium.DB) {
 			commitEach(ctx, db, keys, []telem.TimeStamp{10, 11, 12})
-			Expect(db.DeleteTimeRange(
-				ctx,
-				keys,
-				nil,
-				(11 * telem.SecondTS).Range(12*telem.SecondTS),
-			)).To(Succeed())
+			del(ctx, db, keys, 11, 12)
 			commitEach(ctx, db, keys, []telem.TimeStamp{20, 21})
 		})
 		breakLast("Tombstone")
@@ -5487,9 +5285,7 @@ var _ = Describe("Repair", func() {
 				for _, f := range lost {
 					Expect(rep.Unrecovered).To(ContainElement(f))
 				}
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11)))
-				Expect(values).To(Equal([]int64{10, 11}))
+				expectRead(ctx, seconds(10, 11), []int64{10, 11})
 				for _, f := range lost {
 					Expect(fs.Exists(f.Name)).To(BeTrue())
 				}
@@ -5532,9 +5328,7 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Unrecovered).ToNot(ContainElement(
 				HaveField("Key", BeElementOf(idx, data)),
 			))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 30, 31)))
-			Expect(values).To(Equal([]int64{10, 11, 30, 31}))
+			expectRead(ctx, seconds(10, 11, 30, 31), []int64{10, 11, 30, 31})
 		})
 
 		// zero writes zeros over n bytes at off of log g.
@@ -5626,9 +5420,7 @@ var _ = Describe("Repair", func() {
 			Expect(
 				rep.BadFiles,
 			).To(ConsistOf(missing(2), headerless(3, log.FramesStart)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 30, 31)))
-			Expect(values).To(Equal([]int64{10, 11, 30, 31}))
+			expectRead(ctx, seconds(10, 11, 30, 31), []int64{10, 11, 30, 31})
 		})
 
 		It(
@@ -5653,9 +5445,7 @@ var _ = Describe("Repair", func() {
 				Expect(rep.BadFrames).To(BeEmpty())
 				Expect(rep.Rebuilt).To(BeEmpty())
 				Expect(rep.Unrecovered).To(BeEmpty())
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(20, 21)))
-				Expect(values).To(Equal([]int64{20, 21}))
+				expectRead(ctx, seconds(20, 21), []int64{20, 21})
 			},
 		)
 
@@ -5688,9 +5478,7 @@ var _ = Describe("Repair", func() {
 					Name:          log.Name(1) + ".damaged",
 				}))
 				Expect(rep.Lost).To(BeEmpty())
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(20, 21)))
-				Expect(values).To(Equal([]int64{20, 21}))
+				expectRead(ctx, seconds(20, 21), []int64{20, 21})
 			},
 		)
 
@@ -5776,9 +5564,7 @@ var _ = Describe("Repair", func() {
 				Expect(rep.BadFrames).To(HaveLen(1))
 				Expect(rep.BadFrames[0].Generation).To(Equal(uint64(1)))
 				Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 20, 21)))
-				Expect(values).To(Equal([]int64{10, 11, 20, 21}))
+				expectRead(ctx, seconds(10, 11, 20, 21), []int64{10, 11, 20, 21})
 			},
 		)
 	})
@@ -5886,9 +5672,7 @@ var _ = Describe("Repair", func() {
 		// expectAll expects the root to open with 10, 11, and 12 of both channels.
 		expectAll := func(ctx context.Context) {
 			GinkgoHelper()
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12)))
-			Expect(values).To(Equal([]int64{10, 11, 12}))
+			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		}
 
 		It("Should rebuild the state from the logs, and list each head", func(
@@ -5998,8 +5782,7 @@ var _ = Describe("Repair", func() {
 			db := MustSucceed(open(ctx))
 			stop := StartRun(db.Run)
 			// The delete cuts a segment of part 1, so a switch writes it again.
-			Expect(db.DeleteTimeRange(ctx, keys, nil,
-				(10 * telem.SecondTS).Range(11*telem.SecondTS))).To(Succeed())
+			del(ctx, db, keys, 10, 11)
 			commitEach(ctx, db, keys, []telem.TimeStamp{13}, []telem.TimeStamp{14})
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -6156,8 +5939,7 @@ var _ = Describe("Repair", func() {
 				commitOn(ctx, db, other, switched)
 				step(ctx, w, keys, 13)
 				Expect(w.Close(ctx)).To(Succeed())
-				Expect(db.DeleteTimeRange(ctx, keys, nil,
-					(10 * telem.SecondTS).Range(11*telem.SecondTS))).To(Succeed())
+				del(ctx, db, keys, 10, 11)
 			})
 			h, s := MustSucceed2(checkpoint.Read(fs, 2))
 			writePart(h.DB, 7, 2, *s)
@@ -6169,9 +5951,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", data),
 				HaveField("Samples", int64(1)),
 			)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(11, 12, 13)))
-			Expect(values).To(Equal([]int64{11, 12, 13}))
+			expectRead(ctx, seconds(11, 12, 13), []int64{11, 12, 13})
 		})
 
 		It("Should list a missing part of a head that passes as a bad part, not "+
@@ -6219,8 +5999,7 @@ var _ = Describe("Repair", func() {
 						[]telem.TimeStamp{13},
 						[]telem.TimeStamp{14},
 					)
-					Expect(db.DeleteTimeRange(ctx, keys, nil,
-						(11 * telem.SecondTS).Range(13*telem.SecondTS))).To(Succeed())
+					del(ctx, db, keys, 11, 13)
 					commitEach(
 						ctx,
 						db,
@@ -6253,8 +6032,7 @@ var _ = Describe("Repair", func() {
 						[]telem.TimeStamp{11},
 						[]telem.TimeStamp{12},
 					)
-					Expect(db.DeleteTimeRange(ctx, keys, nil,
-						(10 * telem.SecondTS).Range(13*telem.SecondTS))).To(Succeed())
+					del(ctx, db, keys, 10, 13)
 					commitEach(
 						ctx,
 						db,
@@ -6305,19 +6083,9 @@ var _ = Describe("Repair", func() {
 						stretch(10, 10),
 						stretch(20, 10),
 					)
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(14 * telem.SecondTS).Range(17*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 14, 17)
 					commitEach(ctx, db, []cesium.ChannelKey{idx}, stretch(14, 3))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{data},
-						nil,
-						(17 * telem.SecondTS).Range(19*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, []cesium.ChannelKey{data}, 17, 19)
 				})
 				capped = []cesium.Option{cesium.WithFileSizeCap(16 * telem.Byte)}
 				within(ctx, func(db *cesium.DB) {
@@ -6371,8 +6139,7 @@ var _ = Describe("Repair", func() {
 				commitEach(ctx, db, keys, []telem.TimeStamp{10}, []telem.TimeStamp{11},
 					[]telem.TimeStamp{12})
 				commitOn(ctx, db, other, switched)
-				Expect(db.DeleteTimeRange(ctx, keys, nil,
-					(11 * telem.SecondTS).Range(12*telem.SecondTS))).To(Succeed())
+				del(ctx, db, keys, 11, 12)
 			})
 			h, s := MustSucceed2(checkpoint.Read(fs, 2))
 			writePart(h.DB, 7, 2, *s)
@@ -6392,8 +6159,7 @@ var _ = Describe("Repair", func() {
 				commitEach(ctx, db, keys, []telem.TimeStamp{10}, []telem.TimeStamp{11},
 					[]telem.TimeStamp{12})
 				commitOn(ctx, db, first, switched)
-				Expect(db.DeleteTimeRange(ctx, keys, nil,
-					(11 * telem.SecondTS).Range(12*telem.SecondTS))).To(Succeed())
+				del(ctx, db, keys, 11, 12)
 				commitOn(ctx, db, second, switchedTo(3))
 			})
 			Expect(fs.Exists(log.Name(1))).To(BeFalse())
@@ -6486,9 +6252,7 @@ var _ = Describe("Repair", func() {
 		// expectFour expects the root to open with 10 to 13 of both channels.
 		expectFour := func(ctx context.Context) {
 			GinkgoHelper()
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13}))
+			expectRead(ctx, seconds(10, 11, 12, 13), []int64{10, 11, 12, 13})
 		}
 
 		// expectNoneLost expects rep to list no segment of either channel as lost.
@@ -6658,9 +6422,7 @@ var _ = Describe("Repair", func() {
 					) + " holds only some of its samples",
 					Name: older + ".unrecovered",
 				}))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 12, 13)))
-				Expect(values).To(Equal(left))
+				expectRead(ctx, seconds(10, 11, 12, 13), left)
 				Expect(MustSucceed(xfs.ReadFile(fs, older+".unrecovered"))).To(Equal(b))
 			},
 			// The newer segment is what a rewrite leaves after a delete of 12 and 13.
@@ -6800,9 +6562,7 @@ var _ = Describe("Repair", func() {
 				)))
 				Expect(MustSucceed(xfs.ReadFile(fs, old))).To(Equal(b))
 				Expect(MustSucceed(fs.Exists(old + ".unrecovered"))).To(BeFalse())
-				stamps2, values := read(ctx)
-				Expect(stamps2).To(Equal(seconds(10, 11, 12, 13)))
-				Expect(values).To(Equal([]int64{10, 11}))
+				expectRead(ctx, seconds(10, 11, 12, 13), []int64{10, 11})
 			},
 		)
 
@@ -7050,11 +6810,11 @@ var _ = Describe("Repair", func() {
 			Open:    true,
 			Reason:  "no later record ends it, so its count is not known",
 		}}))
-		stamps, values := read(ctx)
-		Expect(
-			stamps,
-		).To(Equal(seconds(append([]int64{10, 11}, numbers(12, 8190)...)...)))
-		Expect(values).To(Equal([]int64{10, 11}))
+		expectRead(
+			ctx,
+			seconds(append([]int64{10, 11}, numbers(12, 8190)...)...),
+			[]int64{10, 11},
+		)
 	})
 
 	It("Should start a rebuilt range at the committed length, so a delete of the "+
@@ -7072,12 +6832,7 @@ var _ = Describe("Repair", func() {
 			}))
 			MustSucceed2(w.Write(ctx, frame(keys, stretch(11, 10_000)...), nil))
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(db.DeleteTimeRange(
-				ctx,
-				keys,
-				nil,
-				(9 * telem.SecondTS).Range(11*telem.SecondTS),
-			)).To(Succeed())
+			del(ctx, db, keys, 9, 11)
 			commitOn(ctx, db, other, func(s telem.TimeStamp) bool { return s > 3 })
 		})
 		// The second Commit of other.
@@ -7099,11 +6854,11 @@ var _ = Describe("Repair", func() {
 			Open:    true,
 			Reason:  "no later record ends it, so its count is not known",
 		}))
-		stamps, values := read(ctx)
-		Expect(
-			stamps,
-		).To(Equal(seconds(append(numbers(1, 8), numbers(11, 8182)...)...)))
-		Expect(values).To(Equal(numbers(1, 8)))
+		expectRead(
+			ctx,
+			seconds(append(numbers(1, 8), numbers(11, 8182)...)...),
+			numbers(1, 8),
+		)
 	})
 
 	Describe("A later Commit with a slot that breaks a rule", func() {
@@ -7144,12 +6899,7 @@ var _ = Describe("Repair", func() {
 						[]cesium.ChannelKey{idx},
 						[]telem.TimeStamp{14, 15},
 					)
-					Expect(db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{data},
-						nil,
-						(10 * telem.SecondTS).Range(12*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, []cesium.ChannelKey{data}, 10, 12)
 					chs := []cesium.ChannelKey{data, other}
 					commitEach(ctx, db, chs, []telem.TimeStamp{10, 11})
 					commitEach(ctx, db, chs, []telem.TimeStamp{14, 15})
@@ -7182,19 +6932,9 @@ var _ = Describe("Repair", func() {
 				chs := []cesium.ChannelKey{data, other}
 				session(ctx, func(db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 4))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{data},
-						nil,
-						(10 * telem.SecondTS).Range(12*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, []cesium.ChannelKey{data}, 10, 12)
 					commitEach(ctx, db, chs, []telem.TimeStamp{10, 11})
-					Expect(db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{data},
-						nil,
-						(10 * telem.SecondTS).Range(14*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, []cesium.ChannelKey{data}, 10, 14)
 				}, other)
 				within(ctx, func(*cesium.DB) {})
 				Expect(segmentIDs(data)).To(BeEmpty())
@@ -7218,12 +6958,7 @@ var _ = Describe("Repair", func() {
 				chs := []cesium.ChannelKey{idx, other}
 				session(ctx, func(db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 4))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(10 * telem.SecondTS).Range(12*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 10, 12)
 					commitEach(ctx, db, chs, []telem.TimeStamp{10, 11})
 					commitEach(ctx, db, chs, []telem.TimeStamp{16, 17})
 				}, other)
@@ -7266,12 +7001,7 @@ var _ = Describe("Repair", func() {
 						[]cesium.ChannelKey{other},
 						[]telem.TimeStamp{1, 2},
 					)
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(10 * telem.SecondTS).Range(14*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 10, 14)
 					commitFrames(
 						ctx,
 						db,
@@ -7317,12 +7047,7 @@ var _ = Describe("Repair", func() {
 			func(ctx SpecContext) {
 				session(ctx, func(db *cesium.DB) {
 					commitEach(ctx, db, keys, []telem.TimeStamp{1, 2}, stretch(10, 4))
-					Expect(db.DeleteTimeRange(
-						ctx,
-						keys,
-						nil,
-						(10 * telem.SecondTS).Range(14*telem.SecondTS),
-					)).To(Succeed())
+					del(ctx, db, keys, 10, 14)
 					start := 10 * telem.SecondTS
 					clock := []cesium.ChannelKey{idx}
 					commitFrames(ctx, db, clock, start, uneven(clock))
@@ -7368,9 +7093,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Skipped).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13)))
-			Expect(values).To(Equal([]int64{11, 12}))
+			expectRead(ctx, seconds(10, 11, 12, 13), []int64{11, 12})
 		})
 	})
 
@@ -7486,9 +7209,7 @@ var _ = Describe("Repair", func() {
 			}}))
 			Expect(fs.Exists(name)).To(BeFalse())
 			Expect(xfs.ReadFile(fs, name+".unrecovered")).To(HaveLen(70))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
 		})
 
 		It("Should leave out the file of a segment that a Drop before the bad frame "+
@@ -7512,9 +7233,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.Unrecovered).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
 			reopen(ctx, path.Dir(name))
 		})
 
@@ -7534,9 +7253,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.Unrecovered).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
-			Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
 			reopen(ctx, path.Dir(name))
 		})
 	})
@@ -7641,9 +7358,7 @@ var _ = Describe("Repair", func() {
 				Samples: 2,
 				Reason:  "its clock has no bytes in the gap",
 			}}))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15)))
-			Expect(values).To(Equal([]int64{10, 11, 14, 15}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14, 15), []int64{10, 11, 14, 15})
 		})
 
 		It("Should list closed data that holds another number of samples than its "+
@@ -7672,9 +7387,11 @@ var _ = Describe("Repair", func() {
 				Samples: 3,
 				Reason:  "it holds another number of samples than its clock",
 			}}))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15, 16, 17)))
-			Expect(values).To(Equal([]int64{10, 11, 15}))
+			expectRead(
+				ctx,
+				seconds(10, 11, 12, 13, 14, 15, 16, 17),
+				[]int64{10, 11, 15},
+			)
 		})
 
 		DescribeTable(
@@ -7724,9 +7441,7 @@ var _ = Describe("Repair", func() {
 						Reason:  rise,
 					},
 				))
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(10, 11, 9012)))
-				Expect(values).To(Equal([]int64{10, 11, 9012}))
+				expectRead(ctx, seconds(10, 11, 9012), []int64{10, 11, 9012})
 			},
 			Entry(
 				"a first stamp at the last stamp of the pointer before it or below",
@@ -7782,9 +7497,7 @@ var _ = Describe("Repair", func() {
 					},
 				))
 				want := append(append([]int64{10, 11}, numbers(12, 8190)...), 20_012)
-				stamps, values := read(ctx)
-				Expect(stamps).To(Equal(seconds(want...)))
-				Expect(values).To(Equal(want))
+				expectRead(ctx, seconds(want...), want)
 			},
 		)
 
@@ -7820,9 +7533,7 @@ var _ = Describe("Repair", func() {
 				},
 			))
 			want := append(append([]int64{10, 11}, numbers(12, 8190)...), 20_012)
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(want...)))
-			Expect(values).To(Equal(want))
+			expectRead(ctx, seconds(want...), want)
 		})
 
 		It("Should list variable-density samples that do not end at the length of the "+
@@ -8003,9 +7714,7 @@ var _ = Describe("Repair", func() {
 				},
 			}))
 			Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Commit")))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14)))
-			Expect(values).To(Equal([]int64{10, 11}))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11})
 		})
 	})
 })
