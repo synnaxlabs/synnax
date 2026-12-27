@@ -26,8 +26,8 @@ import (
 )
 
 // devicesFolder is the folder of a tree that holds the files of every type of device.
-// The
-// name of a device is unique among the devices of every type, so they can share one.
+// The name of a device is unique among the devices of every type, so they can share
+// one.
 const devicesFolder = "devices"
 
 // typeFolders are the folders of a tree that hold the files of each type.
@@ -71,8 +71,7 @@ var typeFolders = map[resource.Type]string{
 
 // isDevice reports whether t is a type of device. The path of a device is its name
 // alone, wherever it sits, because the folders of devices stand below racks, and no
-// path
-// names a rack.
+// path names a rack.
 func isDevice(t resource.Type) bool { return typeFolders[t] == devicesFolder }
 
 const (
