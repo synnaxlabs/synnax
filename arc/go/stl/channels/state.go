@@ -10,16 +10,11 @@
 package channels
 
 import (
-	"cmp"
-	"fmt"
-	"math"
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/unsafe"
 )
 
 // Digest provides metadata about a channel for state initialization.
@@ -151,38 +146,14 @@ const (
 // in the order they were ingested.
 func (b *buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 
-// group holds what the state knows of a Group while the program runs.
-type group struct {
-	// times holds the timestamps of the group's samples this cycle.
-	times telem.Series
-	// last holds what Flush wrote to the time of the group in earlier cycles.
-	last  lastStamp
-	clock uint32
-	// writers counts the outputs of the group that wrote this cycle.
-	writers int
-	// active is true when Flush sends times.
-	active bool
-}
-
 // ProgramState manages channel I/O buffers and the time groups of the outputs.
 type ProgramState struct {
+	outputs
+	// digests holds the digest of each channel that the program names. Storage or a
+	// calculator picks the clocks, and a channel can leave a clock for good.
+	digests map[uint32]Digest
 	// reads holds each buffer by pointer, so Ingest and ClearReads change it in place.
 	reads map[uint32]*buffer
-	// writes holds this cycle's samples, except the writes that unstamped holds.
-	writes map[uint32]telem.Series
-	// unstamped holds body writes to grouped channels until Flush stamps them.
-	unstamped map[uint32]telem.Series
-	// positions records where body writes fall among each channel's timestamped writes.
-	positions       map[uint32][]position
-	activeWriteKeys []uint32
-	// groups holds the groups of the program, numbered at load.
-	groups []group
-	// groupOf holds the number of the group of each output that has one.
-	groupOf map[uint32]int
-	// activeGroups holds the numbers of the groups that Flush sends.
-	activeGroups []int
-	// written holds the numbers of the groups that an output wrote to this cycle.
-	written []int
 	// waiting holds each buffer with series that wait for their times. ClearReads fills
 	// it again on each call.
 	waiting []*buffer
@@ -199,21 +170,14 @@ type ProgramState struct {
 	skips []Skip
 	// timed holds the time buffers that ClearReads trims or drops after the others.
 	timed []timedBuffer
-	// digests holds the digest of each channel that the program names. Storage or a
-	// calculator picks the clocks, and a channel can leave a clock for good.
-	digests map[uint32]Digest
 	// inUse holds each clock out of digests that times the newest series of a channel.
 	// ClearReads fills it again on each call.
 	inUse set.Set[uint32]
-	// reserved is the last timestamp that the clock of this cycle gave to a node.
-	reserved telem.TimeStamp
 	// arrivals holds the buffer of each series with no clock that this cycle ingested.
 	arrivals []*buffer
 	// reserve takes timestamps from the clock of the cycle for the arrival stamps that
 	// a function body reads.
 	reserve func(n int) telem.TimeStamp
-	// writeErr is the first body write error since the last TakeWriteError.
-	writeErr error
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
 	// mostAdded is the most series ingested for one channel that the program names
@@ -227,34 +191,16 @@ type ProgramState struct {
 // program's outputs. A write to a channel in no group goes out with no time.
 func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	ps := &ProgramState{
-		reads:     make(map[uint32]*buffer),
-		writes:    make(map[uint32]telem.Series),
-		unstamped: make(map[uint32]telem.Series),
-		positions: make(map[uint32][]position),
-		digests:   make(map[uint32]Digest, len(digests)),
-		inUse:     make(set.Set[uint32]),
-		awaited:   make(map[uint32]telem.Alignment),
-		groups:    make([]group, len(groups)),
-		groupOf:   make(map[uint32]int),
+		outputs: newOutputs(digests, groups),
+		digests: make(map[uint32]Digest, len(digests)),
+		reads:   make(map[uint32]*buffer),
+		inUse:   make(set.Set[uint32]),
+		awaited: make(map[uint32]telem.Alignment),
 	}
 	for _, d := range digests {
 		ps.digests[d.Key] = d
 	}
-	for i, g := range groups {
-		ps.groups[i] = group{clock: g.Clock, last: lastStamp{noStamp, noStamp}}
-		for _, key := range g.Channels {
-			ps.groupOf[key] = i
-		}
-	}
 	return ps
-}
-
-// SetClock sets the clock of the group of output to clock, so the next Flush sends the
-// time of the group under clock. It does nothing when output is in no group.
-func (ps *ProgramState) SetClock(output, clock uint32) {
-	if g, ok := ps.groupOf[output]; ok {
-		ps.groups[g].clock = clock
-	}
 }
 
 // Ingest adds external channel data to the read buffer. It records a Truncation for the
@@ -532,11 +478,6 @@ func (ps *ProgramState) TakeTruncations() []Truncation {
 	return truncations
 }
 
-// SetReserved sets the last timestamp that the clock of this cycle gave to a node, or
-// zero when it gave none. Call it after each scheduler cycle, before Flush. Flush does
-// not count the timestamps from now through last as supplied.
-func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
-
 // Flush extracts buffered channel writes into a frame and clears the write buffer. Only
 // channels written in the current cycle are flushed, and then the time of each group
 // that has a clock, under its clock. A channel alone in its group gets its samples in
@@ -553,284 +494,7 @@ func (ps *ProgramState) Flush(
 	now telem.TimeStamp,
 ) (telem.Frame[uint32], telem.TimeStamp, bool) {
 	ps.stampArrivals(now)
-	if len(ps.activeWriteKeys) == 0 {
-		return fr, 0, false
-	}
-	highest := ps.stampGroups(now)
-	flushed := false
-	for _, key := range ps.activeWriteKeys {
-		data, ok := ps.writes[key]
-		if !ok || len(data.Data) == 0 {
-			continue
-		}
-		fr = fr.Append(key, data.DeepCopy())
-		flushed = true
-		ps.writes[key] = cleared(data)
-	}
-	for _, g := range ps.activeGroups {
-		grp := &ps.groups[g]
-		if grp.clock != 0 && len(grp.times.Data) > 0 {
-			fr = fr.Append(grp.clock, grp.times.DeepCopy())
-			flushed = true
-		}
-		grp.times, grp.active = cleared(grp.times), false
-	}
-	ps.activeWriteKeys = ps.activeWriteKeys[:0]
-	ps.activeGroups = ps.activeGroups[:0]
-	return fr, highest, flushed
-}
-
-// cleared returns s with no samples, keeping its buffer.
-func cleared(s telem.Series) telem.Series {
-	s.Data = s.Data[:0]
-	s.TimeRange = telem.TimeRangeZero
-	s.Alignment = 0
-	return s
-}
-
-// stampGroups gives every sample written this cycle to a grouped channel a timestamp
-// and returns the highest timestamp it synthesized.
-func (ps *ProgramState) stampGroups(now telem.TimeStamp) (highest telem.TimeStamp) {
-	for _, key := range ps.activeWriteKeys {
-		if g, ok := ps.groupOf[key]; ok {
-			if ps.groups[g].writers == 0 {
-				ps.written = append(ps.written, g)
-			}
-			ps.groups[g].writers++
-		}
-	}
-	for _, g := range ps.written {
-		if ps.groups[g].writers > 1 {
-			highest = max(highest, ps.breakTies(g, noStamp, now))
-		}
-	}
-	for _, key := range ps.activeWriteKeys {
-		g, ok := ps.groupOf[key]
-		if !ok {
-			continue
-		}
-		var last telem.TimeStamp
-		if ps.groups[g].writers == 1 {
-			last = ps.stampAlone(key, g, now)
-		} else {
-			last = ps.stampGroup(key, g, now)
-		}
-		highest = max(highest, last)
-	}
-	for _, g := range ps.activeGroups {
-		if ps.groups[g].writers == 0 {
-			highest = max(highest, ps.breakTies(g, noStamp, now))
-		}
-	}
-	for _, g := range ps.written {
-		ps.groups[g].writers = 0
-	}
-	ps.written = ps.written[:0]
-	return highest
-}
-
-// stampAlone gives the body writes of key, the one writer of group g, a timestamp and
-// puts all of its samples in time order. It returns the last timestamp it synthesized,
-// or zero when it synthesized none.
-func (ps *ProgramState) stampAlone(
-	key uint32,
-	g int,
-	now telem.TimeStamp,
-) telem.TimeStamp {
-	grp := &ps.groups[g]
-	data, times := ps.writes[key], grp.times
-	var (
-		order   []int
-		highest = noStamp
-	)
-	if body := ps.unstamped[key]; len(body.Data) > 0 {
-		if len(times.Data) == 0 {
-			times = telem.Series{
-				DataType:  telem.TimestampT,
-				Data:      times.Data[:0],
-				Alignment: body.Alignment,
-				TimeRange: body.TimeRange,
-			}
-			ps.activateGroup(g)
-		}
-		stamped, n := int(times.Len()), int(body.Len())
-		highest = max(now, grp.last.next)
-		times.Data = slices.Grow(times.Data, n*int(telem.TimestampT.Density()))
-		for range n {
-			times.Data = telem.ByteOrder.AppendUint64(times.Data, uint64(highest))
-		}
-		data = ps.appendBody(data, key)
-		if pos := ps.positions[key]; len(pos) > 0 {
-			order = writeOrder(stamped, n, pos)
-			ps.positions[key] = pos[:0]
-		}
-	}
-	sortByTime(&data, &times, order)
-	ps.writes[key], grp.times = data, times
-	return max(highest, ps.breakTies(g, highest, now))
-}
-
-// stampGroup appends key's body writes to its timestamped samples. When group g has no
-// timestamps yet, it stamps one per sample of key, starting at the later of now and 1ns
-// after the last timestamp of the group, and returns the last one. Otherwise it returns
-// zero.
-func (ps *ProgramState) stampGroup(
-	key uint32,
-	g int,
-	now telem.TimeStamp,
-) telem.TimeStamp {
-	grp := &ps.groups[g]
-	data := ps.appendBody(ps.writes[key], key)
-	ps.writes[key] = data
-	ps.positions[key] = ps.positions[key][:0]
-	if len(grp.times.Data) > 0 {
-		return 0
-	}
-	count := data.Len()
-	if count == 0 {
-		return 0
-	}
-	start := max(now, grp.last.next)
-	stamps := telem.Arrange(start, int(count), 1*telem.NanosecondTS)
-	grp.last.next = start + telem.TimeStamp(count)
-	stamps.Alignment = data.Alignment
-	stamps.TimeRange = data.TimeRange
-	grp.times = stamps
-	ps.activateGroup(g)
-	return stamps.ValueAt[telem.TimeStamp](-1)
-}
-
-// activateGroup records group g as written this cycle, unless it already is.
-func (ps *ProgramState) activateGroup(g int) {
-	if !ps.groups[g].active {
-		ps.groups[g].active = true
-		ps.activeGroups = append(ps.activeGroups, g)
-	}
-}
-
-// appendBody moves key's body writes to the end of data and returns the result.
-func (ps *ProgramState) appendBody(data telem.Series, key uint32) telem.Series {
-	body := ps.unstamped[key]
-	if len(body.Data) == 0 {
-		return data
-	}
-	if len(data.Data) == 0 {
-		data.DataType = body.DataType
-		data.Alignment = body.Alignment
-		data.TimeRange = body.TimeRange
-	}
-	data.Data = append(data.Data, body.Data...)
-	body.Data = body.Data[:0]
-	ps.unstamped[key] = body
-	return data
-}
-
-// position holds the sample counts of a channel's body writes and timestamped writes
-// when a timestamped write arrives after a body write.
-type position struct{ body, stamped int }
-
-// writeOrder returns the order the program wrote a channel's samples in. Indexes below
-// stamped are timestamped samples, and the rest are body writes.
-func writeOrder(stamped, body int, positions []position) []int {
-	order := make([]int, 0, stamped+body)
-	var s, b int
-	take := func(p position) {
-		for ; s < p.stamped; s++ {
-			order = append(order, s)
-		}
-		for ; b < p.body; b++ {
-			order = append(order, stamped+b)
-		}
-	}
-	for _, p := range positions {
-		take(p)
-	}
-	take(position{body: body, stamped: stamped})
-	return order
-}
-
-// sortByTime reorders the samples of data and times together so that times does not
-// decrease. Samples with equal timestamps keep their place in order, or their place in
-// times when order is nil. When data and times hold different numbers of samples, it
-// changes neither, and the writer refuses the frame.
-func sortByTime(data, times *telem.Series, order []int) {
-	stamps := unsafe.CastSlice[byte, telem.TimeStamp](times.Data)
-	if order == nil {
-		if slices.IsSorted(stamps) {
-			return
-		}
-		order = make([]int, len(stamps))
-		for i := range order {
-			order[i] = i
-		}
-	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		return cmp.Compare(stamps[a], stamps[b])
-	})
-	if slices.IsSorted(order) || data.Len() != int64(len(stamps)) {
-		return
-	}
-	sortedStamps := make([]byte, 0, len(times.Data))
-	for _, i := range order {
-		sortedStamps = telem.ByteOrder.AppendUint64(sortedStamps, uint64(stamps[i]))
-	}
-	sortedData := make([]byte, 0, len(data.Data))
-	if data.DataType.IsVariable() {
-		samples := slices.AppendSeq(make([][]byte, 0, len(order)), data.Samples())
-		for _, i := range order {
-			sortedData = telem.ByteOrder.AppendUint32(
-				sortedData,
-				uint32(len(samples[i])),
-			)
-			sortedData = append(sortedData, samples[i]...)
-		}
-	} else {
-		den := int(data.DataType.Density())
-		for _, i := range order {
-			sortedData = append(sortedData, data.Data[i*den:(i+1)*den]...)
-		}
-	}
-	times.Data, data.Data = sortedStamps, sortedData
-}
-
-// noStamp is the timestamp of a group that has none yet. It is below every timestamp
-// that a program writes.
-const noStamp = telem.TimeStamp(math.MinInt64)
-
-// lastStamp holds what Flush wrote to the time of a group in earlier cycles: next, 1ns
-// after the last timestamp, and supplied, the last one that the program supplied. Each
-// is noStamp until the group has one.
-type lastStamp struct{ supplied, next telem.TimeStamp }
-
-// breakTies moves each timestamp written to group g this cycle that is not after the
-// last one to 1ns after it, unless the program supplied it and it is below the last one
-// that the program supplied. The first one is checked against the last timestamp of g.
-// A timestamp that the clock of this cycle gave to a node, or equal to made, the one
-// that the body writes to g got, does not count as supplied. breakTies returns the last
-// timestamp it moved that the program did not supply, or zero when there is none.
-func (ps *ProgramState) breakTies(g int, made, now telem.TimeStamp) telem.TimeStamp {
-	var (
-		moved  telem.TimeStamp
-		grp    = &ps.groups[g]
-		last   = grp.last
-		stamps = unsafe.CastSlice[byte, telem.TimeStamp](grp.times.Data)
-	)
-	for i, stamp := range stamps {
-		own := stamp >= now && stamp <= max(now, ps.reserved)
-		supplied := stamp != made && !own
-		if stamp < last.next && (!supplied || stamp >= last.supplied) {
-			stamps[i] = last.next
-			if !supplied {
-				moved = last.next
-			}
-		}
-		if supplied {
-			last.supplied = stamp
-		}
-		last.next = stamps[i] + 1
-	}
-	grp.last = last
-	return moved
+	return ps.flush(fr, now)
 }
 
 // clearReadsReallocThreshold is the backing array capacity above which
@@ -1060,183 +724,4 @@ func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 		return telem.Series{}, false
 	}
 	return ms.Series[len(ms.Series)-1], true
-}
-
-// writeValue buffers a value that a function body writes to key, converted to the data
-// type of the channel. It drops a value that does not convert, and TakeWriteError
-// returns the error of the first one.
-func (ps *ProgramState) writeValue(key uint32, value telem.Series) {
-	value, err := ps.convert(key, value)
-	if err != nil {
-		if ps.writeErr == nil {
-			ps.writeErr = err
-		}
-		return
-	}
-	ps.appendWriteSeries(ps.bodyWrites(key), key, value)
-}
-
-// TakeWriteError returns and clears the error of the first function body write that
-// did not convert to its channel's data type. It returns nil if every write converted.
-func (ps *ProgramState) TakeWriteError() error {
-	err := ps.writeErr
-	ps.writeErr = nil
-	return err
-}
-
-// bodyWrites returns the buffer that body writes to key go into. Writes to a grouped
-// channel wait in unstamped until Flush stamps them.
-func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if _, ok := ps.groupOf[key]; ok {
-		return ps.unstamped
-	}
-	return ps.writes
-}
-
-// activate records key as written this cycle, unless it already is.
-func (ps *ProgramState) activate(key uint32) {
-	if len(ps.writes[key].Data) == 0 && len(ps.unstamped[key].Data) == 0 {
-		ps.activeWriteKeys = append(ps.activeWriteKeys, key)
-	}
-}
-
-// appendFixedWriteSample buffers a value that a function body writes to key. A value
-// of another type than the channel's goes through writeValue, which converts it.
-func appendFixedWriteSample[T telem.FixedSample](
-	ps *ProgramState,
-	key uint32,
-	value T,
-) {
-	dt := telem.InferDataType[T]()
-	if d, ok := ps.digests[key]; ok && d.DataType != dt {
-		ps.writeValue(key, telem.NewSeriesV(value))
-		return
-	}
-	buf := ps.bodyWrites(key)
-	acc := buf[key]
-	if len(acc.Data) == 0 {
-		ps.activate(key)
-		acc.DataType = dt
-	}
-	if acc.DataType != dt && len(acc.Data) > 0 {
-		buf[key] = telem.NewSeriesV(value)
-		return
-	}
-	den := int(dt.Density())
-	sampleStart := len(acc.Data)
-	acc.Data = slices.Grow(acc.Data, den)
-	acc.Data = acc.Data[:sampleStart+den]
-	unsafe.CastSlice[byte, T](acc.Data)[sampleStart/den] = value
-	buf[key] = acc
-}
-
-// writeChannel buffers data and time for key, with data converted to the data type of
-// the channel. It fails, and buffers nothing, when data does not convert.
-func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error {
-	data, err := ps.convert(key, data)
-	if err != nil {
-		return err
-	}
-	g, ok := ps.groupOf[key]
-	if !ok {
-		ps.appendWriteSeries(ps.writes, key, data)
-		return nil
-	}
-	ps.markPosition(key, g)
-	ps.stampWrite(key, g, data, time)
-	return nil
-}
-
-// stampWrite buffers data for key and time for group g. Channels that share g write the
-// same samples of its time. Where the samples of key meet samples of the time that
-// another channel wrote this cycle, the time keeps the later of the two timestamps.
-func (ps *ProgramState) stampWrite(key uint32, g int, data, time telem.Series) {
-	start := int(ps.writes[key].Len())
-	ps.appendWriteSeries(ps.writes, key, data)
-	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.groups[g].times.Data)
-	incoming := unsafe.CastSlice[byte, telem.TimeStamp](time.Data)
-	shared := min(max(len(stamps)-start, 0), len(incoming))
-	for i, stamp := range incoming[:shared] {
-		stamps[start+i] = max(stamps[start+i], stamp)
-	}
-	time.Data = time.Data[shared*int(telem.TimestampT.Density()):]
-	ps.appendTimes(g, time)
-}
-
-// convert returns data in the data type of the channel of key.
-func (ps *ProgramState) convert(key uint32, data telem.Series) (telem.Series, error) {
-	converted, err := telem.Convert(data, ps.digests[key].DataType)
-	if err != nil {
-		return telem.Series{}, errors.Wrapf(err, "write to %s", ps.channelText(key))
-	}
-	return converted, nil
-}
-
-// channelText returns the channel of key as errors name it.
-func (ps *ProgramState) channelText(key uint32) string {
-	if name := ps.digests[key].Name; name != "" {
-		return fmt.Sprintf("channel %s (%d)", name, key)
-	}
-	return fmt.Sprintf("channel %d", key)
-}
-
-// markPosition records how many body writes to key came before a timestamped write.
-func (ps *ProgramState) markPosition(key uint32, g int) {
-	body := int(ps.unstamped[key].Len())
-	if body == 0 {
-		return
-	}
-	pos := ps.positions[key]
-	if len(pos) > 0 && pos[len(pos)-1].body == body {
-		return
-	}
-	ps.positions[key] = append(pos, position{
-		body:    body,
-		stamped: int(ps.groups[g].times.Len()),
-	})
-}
-
-// appendTimes appends source to the time of group g this cycle.
-func (ps *ProgramState) appendTimes(g int, source telem.Series) {
-	ps.activateGroup(g)
-	ps.groups[g].times = appendSeries(ps.groups[g].times, source)
-}
-
-func (ps *ProgramState) appendWriteSeries(
-	buf map[uint32]telem.Series,
-	key uint32,
-	source telem.Series,
-) {
-	acc := buf[key]
-	if len(acc.Data) == 0 {
-		ps.activate(key)
-	}
-	buf[key] = appendSeries(acc, source)
-}
-
-// appendSeries appends the samples of source to acc and returns the result. When the
-// two have different data types, the result is a copy of source.
-func appendSeries(acc, source telem.Series) telem.Series {
-	if len(acc.Data) == 0 {
-		acc.DataType = source.DataType
-	}
-	if len(source.Data) == 0 {
-		return acc
-	}
-	if acc.DataType != source.DataType && len(acc.Data) > 0 {
-		return source.DeepCopy()
-	}
-	if len(acc.Data) == 0 {
-		acc.TimeRange = source.TimeRange
-		acc.Alignment = source.Alignment
-	} else {
-		if source.TimeRange.Start < acc.TimeRange.Start {
-			acc.TimeRange.Start = source.TimeRange.Start
-		}
-		if source.TimeRange.End > acc.TimeRange.End {
-			acc.TimeRange.End = source.TimeRange.End
-		}
-	}
-	acc.Data = append(acc.Data, source.Data...)
-	return acc
 }
