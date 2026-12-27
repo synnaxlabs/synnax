@@ -127,9 +127,10 @@ All nine Driver read tasks go through `common::ReadTask` (`driver/common/read_ta
 which already applies the tare. It takes the channel, the raw channel, and the curve of
 each input, and does three steps on each frame: copy the reading to the raw channel,
 apply the curve, subtract the tare. The Go `ReadTask` does the first two for MQTT and
-Kafka. The copies in `driver/labjack/read_task.h` and `driver/ethercat/read_task.h` go
-away. The gain and offset that an EtherCAT module holds stay in its source, because they
-say what the device sent.
+Kafka, which have no tare today and gain none here. The copies in
+`driver/labjack/read_task.h` and `driver/ethercat/read_task.h` go away. The gain and
+offset that an EtherCAT module holds stay in its source, because they say what the
+device sent.
 
 The Driver reads the records when it configures the task, as it reads ICDs
 (`driver/icd/retrieve.cpp`). A deleted or unreadable scale fails the deploy.
@@ -221,9 +222,9 @@ checks against the first list. It goes away.
 
 ### 3.8 Migration
 
-The versions of the NI, LabJack, and task schemas on `main` have not shipped, so they
-change in place. EtherCAT does too. The step lifts what `core/v0.62.1` stored, in one
-transaction at Core start, and an import of an old task file takes the same path.
+No stable release holds the version of any task schema that is on `main`, so each one
+changes in place. The step lifts what `core/v0.62.1` stored, in one transaction at Core
+start. An import of an old task file takes the same path.
 
 - **One record for each scaled input**: It takes the name of the input's channel, with a
   number when the name is taken, and the project of the task. Two inputs with equal
