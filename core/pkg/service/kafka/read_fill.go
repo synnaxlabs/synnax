@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -185,23 +184,25 @@ func (l *lane) take(limit telem.TimeStamp) []*kgo.Record {
 type lanes []*lane
 
 // limit returns the time up to which each lane has read its records. The records up to
-// it can be stored in time order.
+// it can be stored in time order. The next records of a lane can have the timestamp of
+// the last one, so limit is before it.
 func (ls lanes) limit() telem.TimeStamp {
 	limit := telem.TimeStampMax
 	for _, l := range ls {
 		if !l.done() {
-			limit = min(limit, l.at)
+			limit = min(limit, l.at-1)
 		}
 	}
 	return limit
 }
 
-// pause stops the fetches of each lane that waits for others to reach its time, so that
-// cl holds few of its records.
+// pause stops the fetches of each lane that is past the others, so that few of its
+// records wait.
 func (ls lanes) pause(cl *kgo.Client) {
+	limit := ls.limit()
 	ahead, behind := make(map[string][]int32), make(map[string][]int32)
 	for _, l := range ls {
-		if len(l.records) > 0 || l.done() {
+		if l.done() || l.at-1 > limit {
 			ahead[l.topic] = append(ahead[l.topic], l.id)
 		} else {
 			behind[l.topic] = append(behind[l.topic], l.id)
@@ -260,7 +261,7 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 	}
 	var (
 		ls     lanes
-		closed bool
+		closed []partition
 	)
 	for p, g := range open {
 		start, ok := starts.Lookup(p.topic, p.id)
@@ -277,16 +278,16 @@ func (f *filler) lanes(ctx context.Context) (lanes, error) {
 		}
 		if start.Offset > g.from {
 			f.lost += min(start.Offset, g.end) - g.from
-			closed = f.gaps.advance(p, start.Offset) || closed
+			if f.gaps.advance(p, start.Offset) {
+				closed = append(closed, p)
+			}
 			g.from = start.Offset
 		}
 		if g.from < g.end {
 			ls = append(ls, &lane{partition: p, gap: g, read: g.from, taken: g.from})
 		}
 	}
-	if closed {
-		f.commitClosed(ctx)
-	}
+	f.commitClosed(ctx, closed)
 	return ls, nil
 }
 
@@ -352,17 +353,17 @@ func (f *filler) store(ctx context.Context, ls lanes) error {
 			return err
 		}
 	}
-	closed := false
+	var closed []partition
 	for _, l := range ls {
 		from := l.taken
 		if offset, ok := f.waiting[l.partition]; ok {
 			from = min(from, offset)
 		}
-		closed = f.gaps.advance(l.partition, from) || closed
+		if f.gaps.advance(l.partition, from) {
+			closed = append(closed, l.partition)
+		}
 	}
-	if closed {
-		f.commitClosed(ctx)
-	}
+	f.commitClosed(ctx, closed)
 	return nil
 }
 
@@ -377,7 +378,7 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 	slices.SortStableFunc(g.rows, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
 	// Each row can move a nanosecond past the one before it.
 	last := g.rows[len(g.rows)-1].ts + telem.TimeStamp(len(g.rows))
-	held := f.gaps.reserve(g.live, last)
+	heldFrom := f.gaps.reserve(g.live, last)
 	from := g.rows[0].ts
 	if g.writer != nil {
 		from = min(from, g.last+1)
@@ -387,7 +388,7 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 		f.fail(g, g.rows, err)
 		return nil
 	}
-	free, waiting := g.free(stored, held)
+	free, waiting := g.free(stored, heldFrom)
 	for i, rows := range free {
 		// Only the first stretch can go on with the writer of the last batch.
 		if i > 0 || len(stored) > 0 && stored[0].Start <= rows[0].ts {
@@ -411,12 +412,12 @@ func (f *filler) storeGroup(ctx context.Context, g *missedGroup) error {
 	return nil
 }
 
-// free returns the stretches of the rows of g that no time of stored splits and that
-// the live writer, which holds held, does not write, and the rows that wait for it. It
-// drops each row whose time holds data.
+// free returns the rows of g before heldFrom, split where a time range of stored lies
+// between them, and the rows from heldFrom on, which wait. It drops each row whose time
+// holds data.
 func (g *missedGroup) free(
 	stored []telem.TimeRange,
-	held hold,
+	heldFrom telem.TimeStamp,
 ) (free [][]row, waiting []row) {
 	split := true
 	for i, r := range g.rows {
@@ -432,11 +433,8 @@ func (g *missedGroup) free(
 			}
 			r.ts = g.last + 1
 		}
-		if held.start != 0 && r.ts >= held.start {
-			if held.ended {
-				return free, g.rows[i:]
-			}
-			continue
+		if r.ts >= heldFrom {
+			return free, g.rows[i:]
 		}
 		g.last = r.ts
 		if split {
@@ -524,10 +522,22 @@ func (f *filler) closeWriters() (err error) {
 	return err
 }
 
-// commitClosed commits the committed offsets again, so that they no longer name a gap
-// that closed. A topic with no new record gets no other commit.
-func (f *filler) commitClosed(ctx context.Context) {
-	offsets := maps.Clone(f.client.CommittedOffsets())
+// commitClosed commits the committed offsets of closed again, so that they no longer
+// name a gap. A topic with no new record gets no other commit.
+func (f *filler) commitClosed(ctx context.Context, closed []partition) {
+	offsets := make(map[string]map[int32]kgo.EpochOffset, len(closed))
+	committed := f.client.CommittedOffsets()
+	for _, p := range closed {
+		// A partition that moved to another member has none.
+		offset, ok := committed[p.topic][p.id]
+		if !ok {
+			continue
+		}
+		if offsets[p.topic] == nil {
+			offsets[p.topic] = make(map[int32]kgo.EpochOffset)
+		}
+		offsets[p.topic][p.id] = offset
+	}
 	if len(offsets) == 0 {
 		return
 	}

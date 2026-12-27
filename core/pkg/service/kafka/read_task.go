@@ -61,8 +61,9 @@ type readGroup struct {
 	last telem.TimeStamp
 	// replaying is true until the first record past last arrives.
 	replaying bool
-	// hold is the time that the live writer holds. The gaps of the task guard it and
-	// last.
+	// reserved is the time up to which the filler of the task can store samples.
+	reserved telem.TimeStamp
+	// hold is the time that the live writer holds.
 	hold hold
 }
 
@@ -328,7 +329,7 @@ func (t *readTask) open(
 	if err != nil {
 		return nil, err
 	}
-	t.gaps = newGaps()
+	t.gaps = newGaps(t.groups)
 	cl, err := conn.open(t.consumerOpts()...)
 	if err != nil {
 		return nil, err
@@ -425,15 +426,17 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 // until a record passes it.
 func (t *readTask) resetGroups(ctx context.Context) error {
 	for _, g := range t.groups {
-		g.last, g.replaying, g.hold = 0, false, hold{}
-		if g.Virtual {
-			continue
+		var last telem.TimeStamp
+		if !g.Virtual {
+			var err error
+			last, err = driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
+			if err != nil {
+				return err
+			}
 		}
-		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
-		if err != nil {
-			return err
-		}
-		g.last, g.replaying = last, true
+		t.gaps.mu.Lock()
+		g.last, g.replaying = max(last, g.reserved), !g.Virtual
+		t.gaps.mu.Unlock()
 	}
 	return nil
 }
@@ -675,8 +678,8 @@ func (t *readTask) keepGroups() (keys, size int) {
 		}
 		keys += len(g.keys)
 		size += g.size()
-		if g.hold == (hold{}) {
-			g.hold.start = g.rows[0].ts
+		if !g.Virtual && g.hold.state == holdNone {
+			g.hold = hold{start: g.rows[0].ts, state: holdPending}
 		}
 	}
 	return keys, size
@@ -698,9 +701,8 @@ func (t *readTask) frame(keyCount, size int) frame.Frame {
 }
 
 // convert decodes rec into the samples of the groups of its message, and returns false
-// when no record of rs has its key. It calls skip with the reason for a record that
-// does
-// not decode. A group that loses a field leaves nothing in that group.
+// when no record of rs has its key. It calls skip with the reason when rec does not
+// decode. A group that loses a field leaves nothing in that group.
 func (rs *readRecords) convert(rec *kgo.Record, skip func(row, string)) bool {
 	keys := rs.records[rec.Topic]
 	rd, ok := keys[string(rec.Key)]
