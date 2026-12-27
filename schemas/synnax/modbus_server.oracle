@@ -322,7 +322,6 @@ WriteLocation union on table extends BaseLocation {
 Read struct {
     key      string = create {
         @doc value         "uniquely identifies the binding within the server."
-        @go imex           omit
         @validate required
     }
     location Location    {
@@ -343,7 +342,6 @@ Read struct {
 Write struct {
     key      string = create {
         @doc value         "uniquely identifies the binding within the server."
-        @go imex           omit
         @validate required
     }
     location WriteLocation {

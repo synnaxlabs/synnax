@@ -52,7 +52,6 @@ Auth union on type {
 Read struct {
     key     string = create {
         @doc value         "uniquely identifies the binding within the camera."
-        @go imex           omit
         @validate required
     }
     path    string      {

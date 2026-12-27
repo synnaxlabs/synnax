@@ -132,7 +132,6 @@ ReadRequest struct {
 Read struct {
     key     string = create {
         @doc value         "uniquely identifies the binding within the server."
-        @go imex           omit
         @validate required
     }
     request ReadRequest     {
@@ -156,7 +155,6 @@ Read struct {
 Write struct {
     key     string = create {
         @doc value         "uniquely identifies the binding within the server."
-        @go imex           omit
         @validate required
     }
     request Request       {
