@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -800,6 +801,33 @@ var _ = Describe("RetireIndexes", func() {
 			})).To(Succeed())
 			extra := keep(ctx, index.Key())
 			Expect(extra.Name).To(Equal("clock_extra_2"))
+		})
+
+		It("Should make a channel at the top of the project of the index", func(
+			ctx SpecContext,
+		) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: node.DB},
+			))
+			stand := project.Project{Name: "stand_3"}
+			var extra channel.Channel
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				if err = projects.NewWriter(tx).Create(ctx, &stand); err != nil {
+					return err
+				}
+				w := svc.NewWriter(tx)
+				clock := channel.Channel{
+					Name: "clock", DataType: telem.TimestampT, Project: &stand.Key,
+				}
+				if err = w.Create(ctx, &clock); err != nil {
+					return err
+				}
+				extra, err = w.CreateExtra(ctx, clock.Key())
+				return err
+			})).To(Succeed())
+			Expect(extra.Name).To(Equal("clock_extra"))
+			Expect(extra.Project).To(HaveValue(Equal(stand.Key)))
+			Expect(extra.Group).To(BeNil())
 		})
 
 		It("Should make a channel with no samples for an index with no such stamp",
