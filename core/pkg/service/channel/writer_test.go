@@ -459,13 +459,7 @@ var _ = Describe("Writer", func() {
 						},
 					})
 					slowSvc := openService(ctx, slow)
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(slow.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return slowSvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
+					ch := createTyped(ctx, slow.DB, slowSvc, telem.Float64T)
 					writeSamples(ctx, tsDB, ch.Key())
 					removing := make(chan struct{})
 					release := make(chan struct{})
@@ -520,13 +514,7 @@ var _ = Describe("Writer", func() {
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
 					StartRun(faultySvc.Run)
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return faultySvc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
+					ch := createTyped(ctx, faulty.DB, faultySvc, telem.Float64T)
 					writeSamples(ctx, tsDB, ch.Key())
 					// The delete fails when its log append fails.
 					fsys.SetOptions(xfstestutil.WithFailWriteAt())
@@ -560,13 +548,7 @@ var _ = Describe("Writer", func() {
 						),
 					)))
 					fsys.SetOptions()
-					later := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return faultySvc.NewWriter(tx).Create(ctx, &later)
-					})).To(Succeed())
+					createTyped(ctx, faulty.DB, faultySvc, telem.Float64T)
 				},
 			)
 		})
@@ -621,13 +603,7 @@ var _ = Describe("Writer", func() {
 				"Should fail an open iterator with the key of a channel at its next call "+
 					"after the delete of the channel lands, and keep the data it read",
 				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
+					ch := createTyped(ctx, db, svc, telem.Float64T)
 					key := uint32(ch.Key())
 					writeSamples(ctx, dist.Storage.TS, ch.Key())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
@@ -764,13 +740,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should not delete any channels when the batch contains a built-in channel",
 				func(ctx SpecContext) {
-					externalCh := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float64T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &externalCh)
-					})).To(Succeed())
+					externalCh := createTyped(ctx, db, svc, telem.Float64T)
 					keys := channel.Keys{externalCh.Key(), builtinCh.Key()}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return Delete(ctx, svc, tx, keys...)
@@ -890,13 +860,7 @@ var _ = Describe("Writer", func() {
 			rollback = errors.New("rollback")
 			create   = func(ctx SpecContext) channel.Channel {
 				GinkgoHelper()
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				ch := createTyped(ctx, db, svc, telem.Float64T)
 				return ch
 			}
 			createFree = func(ctx SpecContext) channel.Channel {
