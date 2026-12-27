@@ -519,6 +519,34 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(stored(ctx, other)).To(BeZero())
 	})
 
+	It("Should end a domain beside a channel that another writer claims", func(
+		ctx SpecContext,
+	) {
+		other := newOther()
+		Expect(committedFirst(ctx, clock, data).Close(ctx)).To(Succeed())
+		holder := openOther(ctx, other)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
+		// domain writes a sample at second at, and returns its alignment domain.
+		domain := func(at telem.TimeStamp) uint32 {
+			GinkgoHelper()
+			fr, skipped := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at),
+					telem.NewSeriesV[int64](5),
+				},
+			), nil))
+			Expect(skipped).To(BeFalse())
+			return fr.Get(data).Series[0].Alignment.DomainIndex()
+		}
+		first := domain(14)
+		Expect(domain(15)).To(Equal(first))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		Expect(domain(16)).To(BeNumerically(">", first))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
+	})
+
 	It("Should allocate nothing for a write that skips a channel that another writer "+
 		"claims", func(ctx SpecContext) {
 		other := newOther()
