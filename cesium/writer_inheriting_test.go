@@ -530,13 +530,14 @@ var _ = Describe("An inheriting writer", func() {
 		domain := func(at telem.TimeStamp) uint32 {
 			GinkgoHelper()
 			fr, skipped := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
+				[]cesium.ChannelKey{clock, data, other},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(at),
 					telem.NewSeriesV[int64](5),
+					telem.NewSeriesV[int64](5),
 				},
-			), nil))
-			Expect(skipped).To(BeFalse())
+			), func(k cesium.ChannelKey) bool { return k == other }))
+			Expect(skipped).To(BeTrue())
 			return fr.Get(data).Series[0].Alignment.DomainIndex()
 		}
 		first := domain(14)
