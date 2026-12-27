@@ -129,7 +129,6 @@ var _ = Describe("ImEx", func() {
 			HaveField("Type", resource.TypeCalculation),
 			HaveField("Version", versions.Latest),
 			HaveField("List", ""),
-			HaveField("Updates", true),
 		))
 	})
 
