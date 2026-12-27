@@ -295,6 +295,7 @@ TEST(WriterStream, AnswersEchoRequests) {
     grpc::framer::WriterResponse ask, committed;
     ask.set_echo_requested(true);
     committed.set_command(static_cast<std::int32_t>(WriterCommand::Commit));
+    committed.mutable_error()->set_type(x::errors::NIL.type());
     const auto script = std::make_shared<Script>(
         Script{.responses = {grpc::framer::WriterResponse(), ask, committed, ask}}
     );
