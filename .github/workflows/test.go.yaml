@@ -865,6 +865,9 @@ jobs:
             ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
             inputs.ginkgo_flags }}
           COVER: ${{ runner.os != 'macOS' }}
+          # The race detector sleeps 1 s when each suite exits, to catch a race in a
+          # goroutine that still runs. The queue skips the sleep; the other runs keep it.
+          GORACE: ${{ github.event_name == 'merge_group' && 'atexit_sleep_ms=0' || '' }}
           BUILT: ${{ steps.build.outcome == 'success' }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           RUNS: ${{ steps.build.outputs.runs }}

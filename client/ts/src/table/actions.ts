@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, patch, record } from "@synnaxlabs/x";
+import { id, map, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
 import {
   type Action,
   addCol,
+  type AddColPayload,
   addRow,
+  type AddRowPayload,
   createReduceAll,
   type HandlerResult,
   type Handlers,
@@ -30,18 +32,13 @@ import {
   type Cell,
   type CellConfig,
   cellConfigZ,
-  columnZ,
-  rowZ,
+  cellZ,
   type Table,
   tableZ,
 } from "@/table/types.gen";
 
 /** The least size in px of a row or a column. */
 export const MIN_CELL_DIM = 32;
-// baseRow and baseCol are the entries an action gives the opposing axis when it
-// bootstraps that axis on an empty table. Both take their size from the schema.
-const baseRow = (key: string) => rowZ.parse({ key });
-const baseCol = (key: string) => columnZ.parse({ key });
 
 // deriveKey returns the index-th key derived from base. Both reducers run the same
 // scheme so optimistic client state agrees with the server.
@@ -57,24 +54,25 @@ const move = <T>(items: T[], from: number, to: number): void => {
   items.splice(to, 0, ...items.splice(from, 1));
 };
 
-// expandTemplate returns count replicas of template with keys derived via deriveKey.
-// Each replica is its own copy, as an edit to one changes it in place.
-const expandTemplate = (template: Cell, count: number): Cell[] =>
-  Array.from({ length: count }, (_, i) => ({
-    ...structuredClone(template),
-    key: deriveKey(template.key, i),
-  }));
+// cellsAcross returns the cells of a new row or column, one for each of the columns or
+// rows that it crosses. Each copy of the template is its own, as an edit to one changes
+// it in place.
+const cellsAcross = (
+  axis: Array<{ key: string }>,
+  { cells, cellTemplate }: Pick<AddRowPayload, "cells" | "cellTemplate">,
+): Cell[] =>
+  axis.map(
+    ({ key }, i) =>
+      cells[key] ?? {
+        ...structuredClone(cellTemplate),
+        key: deriveKey(cellTemplate.key, i),
+      },
+  );
 
-// fitCells returns the cells for a new row or column across an axis of count entries. A
-// template fills the entries that cells does not reach, and with one, extra cells are
-// dropped. Another client can change the axis after the cells were made.
-const fitCells = (cells: Cell[], template: Cell | undefined, count: number): Cell[] =>
-  template == null
-    ? cells
-    : [
-        ...cells.slice(0, count),
-        ...expandTemplate(template, Math.max(0, count - cells.length)),
-      ];
+// blankCell returns a cell with a new key, for an inverse to copy into a row or column
+// that arrives before the undo.
+const blankCell = (): Cell =>
+  cellZ.parse({ key: id.create(), config: { variant: "text" } });
 
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
@@ -114,16 +112,31 @@ const setConfig = (
   return undefined;
 };
 
-// removeColAt removes the cell at index from every row that holds one, and returns the
-// removed cells. A row with no cell at index is skipped, not padded.
-const removeColAt = (state: Draft<Table>, index: number): Cell[] => {
-  const removed: Cell[] = [];
-  for (const row of state.rows) {
-    if (index >= row.cells.length) continue;
-    removed.push(actions.snapshotDraft(row.cells[index]));
-    row.cells.splice(index, 1);
-  }
-  return removed;
+// removeRowAt removes the row at index, and returns the action that adds it back.
+const removeRowAt = (state: Draft<Table>, index: number): AddRowPayload => {
+  const { key, size, cells } = actions.snapshotDraft(state.rows[index]);
+  state.rows.splice(index, 1);
+  return {
+    index,
+    key,
+    size,
+    cells: Object.fromEntries(state.columns.map((c, i) => [c.key, cells[i]])),
+    cellTemplate: blankCell(),
+  };
+};
+
+// removeColAt removes the column at index with its cell in each row, and returns the
+// action that adds it back.
+const removeColAt = (state: Draft<Table>, index: number): AddColPayload => {
+  const [{ key, size }] = state.columns.splice(index, 1);
+  const cells = Object.fromEntries(
+    state.rows.map((row) => {
+      const cell = actions.snapshotDraft(row.cells[index]);
+      row.cells.splice(index, 1);
+      return [row.key, cell];
+    }),
+  );
+  return { index, key, size, cells, cellTemplate: blankCell() };
 };
 
 const handlers: Handlers = {
@@ -133,90 +146,45 @@ const handlers: Handlers = {
   },
 
   addRow: (state, payload) => {
-    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
-    const cells = fitCells(
-      payload.cells,
-      payload.cellTemplate,
-      isEmpty ? Math.max(1, payload.cells.length) : state.columns.length,
-    );
-    const inverse: Action[] = [removeRow({ key: payload.key })];
-    if (state.columns.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++) {
-        const col = baseCol(deriveKey(payload.key, i));
-        state.columns.push(col);
-        inverse.push(removeCol({ key: col.key }));
-      }
+    const { key, size } = payload;
+    const cells = cellsAcross(state.columns, payload);
     const index = Math.min(payload.index, state.rows.length);
-    state.rows.splice(index, 0, {
-      key: payload.key,
-      size: Math.max(payload.size, MIN_CELL_DIM),
-      cells: [...cells],
-    });
+    state.rows.splice(index, 0, { key, size: Math.max(size, MIN_CELL_DIM), cells });
     return {
-      inverse,
-      targets: [
-        payload.key,
-        ...keysOf(cells),
-        ...keysOf(state.columns.slice(0, cells.length)),
-      ],
+      inverse: [removeRow({ key })],
+      targets: [key, ...keysOf(cells), ...keysOf(state.columns)],
     };
   },
 
   removeRow: (state, { key }) => {
     const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
-    const { size, cells } = actions.snapshotDraft(state.rows[index]);
-    state.rows.splice(index, 1);
+    const removed = removeRowAt(state, index);
     return {
-      inverse: [addRow({ index, key, size, cells })],
-      targets: [key, ...keysOf(cells)],
+      inverse: [addRow(removed)],
+      targets: [key, ...keysOf(Object.values(removed.cells))],
     };
   },
 
   addCol: (state, payload) => {
-    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
-    const cells = fitCells(
-      payload.cells,
-      payload.cellTemplate,
-      isEmpty ? Math.max(1, payload.cells.length) : state.rows.length,
-    );
-    const inverse: Action[] = [removeCol({ key: payload.key })];
-    if (state.rows.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++) {
-        const row = baseRow(deriveKey(payload.key, i));
-        state.rows.push(row);
-        inverse.push(removeRow({ key: row.key }));
-      }
-    const idx = Math.min(payload.index, state.columns.length);
-    state.columns.splice(idx, 0, {
-      key: payload.key,
-      size: Math.max(payload.size, MIN_CELL_DIM),
-    });
-    const added = cells.slice(0, state.rows.length);
-    added.forEach((cell, i) => {
-      const row = state.rows[i];
-      row.cells.splice(Math.min(idx, row.cells.length), 0, cell);
-    });
+    const { key, size } = payload;
+    const cells = cellsAcross(state.rows, payload);
+    const index = Math.min(payload.index, state.columns.length);
+    state.columns.splice(index, 0, { key, size: Math.max(size, MIN_CELL_DIM) });
+    state.rows.forEach((row, i) => row.cells.splice(index, 0, cells[i]));
     return {
-      inverse,
-      targets: [
-        payload.key,
-        ...keysOf(added),
-        ...keysOf(state.rows.slice(0, added.length)),
-      ],
+      inverse: [removeCol({ key })],
+      targets: [key, ...keysOf(cells), ...keysOf(state.rows)],
     };
   },
 
   removeCol: (state, { key }) => {
     const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
-    const { size } = state.columns[index];
-    state.columns.splice(index, 1);
-    // The inverse repopulates only the rows that held a cell at this column.
-    const cells = removeColAt(state, index);
+    const removed = removeColAt(state, index);
     return {
-      inverse: [addCol({ index, key, size, cells })],
-      targets: [key, ...keysOf(cells)],
+      inverse: [addCol(removed)],
+      targets: [key, ...keysOf(Object.values(removed.cells))],
     };
   },
 
@@ -248,8 +216,7 @@ const handlers: Handlers = {
     if (from === -1) return actions.NO_OP_RESULT;
     const clamped = Math.min(to, state.columns.length - 1);
     move(state.columns, from, clamped);
-    for (const row of state.rows)
-      if (Math.max(from, clamped) < row.cells.length) move(row.cells, from, clamped);
+    for (const row of state.rows) move(row.cells, from, clamped);
     return { inverse: [moveCol({ key, to: from })], targets: [key] };
   },
 
@@ -291,20 +258,15 @@ const handlers: Handlers = {
     const targets: string[] = [];
     // Iterate highest-first so earlier removals don't shift later indices;
     // unshift the inverse so undo replays it in ascending order.
-    for (let i = fullRowIdx.length - 1; i >= 0; i--) {
-      const index = fullRowIdx[i];
-      const { key, size, cells } = actions.snapshotDraft(state.rows[index]);
-      state.rows.splice(index, 1);
-      inverse.unshift(addRow({ index, key, size, cells }));
-      targets.push(key, ...keysOf(cells));
+    for (const index of fullRowIdx.reverse()) {
+      const removed = removeRowAt(state, index);
+      inverse.unshift(addRow(removed));
+      targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
-    for (let i = fullColIdx.length - 1; i >= 0; i--) {
-      const index = fullColIdx[i];
-      const { key, size } = state.columns[index];
-      state.columns.splice(index, 1);
-      const cells = removeColAt(state, index);
-      inverse.unshift(addCol({ index, key, size, cells }));
-      targets.push(key, ...keysOf(cells));
+    for (const index of fullColIdx.reverse()) {
+      const removed = removeColAt(state, index);
+      inverse.unshift(addCol(removed));
+      targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
     for (const key of selected) {
       const oldConfig = setConfig(state, key, structuredClone(payload.template));

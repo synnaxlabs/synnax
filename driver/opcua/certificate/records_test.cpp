@@ -35,6 +35,10 @@ protected:
     std::filesystem::path dir;
     x::telem::Timestamp now = x::telem::Timestamp::now();
     std::shared_ptr<Store> store;
+    /// @brief two rack names. The tests share a Core, where certificate names are
+    /// unique.
+    std::string plant = "Plant " + x::uuid::create().to_string();
+    std::string line = "Line 2 " + x::uuid::create().to_string();
 
     void SetUp() override {
         this->rack = ASSERT_NIL_P(this->client.racks.create("opc_records_test_rack"));
@@ -77,7 +81,7 @@ protected:
 /// @brief it should save no record for a Store with no identity.
 TEST_F(RecordsTest, SyncEmpty) {
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     ASSERT_TRUE(this->on_rack().empty());
 }
 
@@ -86,10 +90,10 @@ TEST_F(RecordsTest, SyncEmpty) {
 TEST_F(RecordsTest, SyncCurrent) {
     const auto id = ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
-    ASSERT_EQ(files[0].name, "Plant OPC UA Driver certificate");
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
     ASSERT_EQ(files[0].path, this->store->cert_path(id).string());
     ASSERT_FALSE(files[0].private_key_file.has_value());
     ASSERT_TRUE(files[0].details.has_value());
@@ -102,7 +106,7 @@ TEST_F(RecordsTest, SyncCurrent) {
 TEST_F(RecordsTest, SyncRenewal) {
     this->renew();
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto ids = ASSERT_NIL_P(this->store->list());
     auto files = this->on_rack();
     ASSERT_EQ(files.size(), 2);
@@ -112,34 +116,56 @@ TEST_F(RecordsTest, SyncRenewal) {
         &FileCertificate::path
     );
     ASSERT_NE(next, files.end());
-    ASSERT_EQ(next->name, "Plant next OPC UA Driver certificate");
+    ASSERT_EQ(next->name, this->plant + " next OPC UA Driver certificate");
     const auto next_key = next->key;
     ASSERT_NIL(this->store->promote());
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].key, next_key);
-    ASSERT_EQ(files[0].name, "Plant OPC UA Driver certificate");
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");
 }
 
 /// @brief it should rename the record when the rack is renamed.
 TEST_F(RecordsTest, SyncRackRename) {
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
-    ASSERT_NIL(records.sync("Line 2"));
+    ASSERT_NIL(records.sync(this->plant));
+    ASSERT_NIL(records.sync(this->line));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
-    ASSERT_EQ(files[0].name, "Line 2 OPC UA Driver certificate");
+    ASSERT_EQ(files[0].name, this->line + " OPC UA Driver certificate");
+}
+
+/// @brief it should number the record of a rack whose name another rack has, and keep
+/// the name of a record when a rename finds the new name taken.
+TEST_F(RecordsTest, SyncTakenName) {
+    synnax::certificate::Certificate other = FileCertificate{};
+    auto &file = std::get<FileCertificate>(other);
+    file.name = this->plant + " OPC UA Driver certificate";
+    file.path = "/etc/pki/other.pem";
+    file.rack = ASSERT_NIL_P(this->client.racks.create("opc_records_other_rack")).key;
+    ASSERT_NIL(this->client.certificates.create(other));
+    ASSERT_NIL_P(this->store->current());
+    auto records = this->records();
+    ASSERT_NIL(records.sync(this->plant));
+    auto files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
+    ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate (1)");
+    ASSERT_NIL(records.sync(this->line));
+    ASSERT_NIL(records.sync(this->plant));
+    files = this->on_rack();
+    ASSERT_EQ(files.size(), 1);
+    ASSERT_EQ(files[0].name, this->line + " OPC UA Driver certificate");
 }
 
 /// @brief it should replace the records after a regenerate.
 TEST_F(RecordsTest, SyncRegenerate) {
     this->renew();
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto id = ASSERT_NIL_P(this->store->regenerate());
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].path, this->store->cert_path(id).string());
@@ -150,12 +176,12 @@ TEST_F(RecordsTest, SyncRegenerate) {
 TEST_F(RecordsTest, SyncRestoresAtStart) {
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     ASSERT_NIL(this->client.certificates.del({this->on_rack()[0].key}));
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     ASSERT_TRUE(this->on_rack().empty());
     auto restarted = this->records();
-    ASSERT_NIL(restarted.sync("Plant"));
+    ASSERT_NIL(restarted.sync(this->plant));
     ASSERT_EQ(this->on_rack().size(), 1);
 }
 
@@ -164,13 +190,15 @@ TEST_F(RecordsTest, SyncRestoresAtStart) {
 TEST_F(RecordsTest, SyncDeletesDuplicate) {
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     synnax::certificate::Certificate duplicate = this->on_rack().at(0);
     std::get<FileCertificate>(duplicate).key = x::uuid::UUID();
-    ASSERT_NIL(this->client.certificates.create(duplicate));
+    ASSERT_NIL(
+        this->client.certificates.create(duplicate, "", {.rename_if_taken = true})
+    );
     ASSERT_EQ(this->on_rack().size(), 2);
     auto restarted = this->records();
-    ASSERT_NIL(restarted.sync("Plant"));
+    ASSERT_NIL(restarted.sync(this->plant));
     ASSERT_EQ(this->on_rack().size(), 1);
 }
 
@@ -178,11 +206,11 @@ TEST_F(RecordsTest, SyncDeletesDuplicate) {
 TEST_F(RecordsTest, SyncDeletesMovedRecords) {
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto moved = std::make_shared<Store>(StoreConfig{.dir = this->dir / "moved"});
     const auto id = ASSERT_NIL_P(moved->current());
     Records restarted(moved, this->as_rack, this->rack.key);
-    ASSERT_NIL(restarted.sync("Plant"));
+    ASSERT_NIL(restarted.sync(this->plant));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].path, moved->cert_path(id).string());
@@ -192,20 +220,20 @@ TEST_F(RecordsTest, SyncDeletesMovedRecords) {
 TEST_F(RecordsTest, SyncKeepsOtherRecords) {
     synnax::certificate::Certificate other = FileCertificate{};
     auto &file = std::get<FileCertificate>(other);
-    file.name = "Plant CA";
+    file.name = this->plant + " CA";
     file.path = "/etc/pki/ca.pem";
     file.rack = this->rack.key;
     ASSERT_NIL(this->client.certificates.create(other));
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     ASSERT_EQ(this->on_rack().size(), 2);
     ASSERT_NIL_P(this->store->regenerate());
-    ASSERT_NIL(records.sync("Plant"));
+    ASSERT_NIL(records.sync(this->plant));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 2);
     ASSERT_NE(
-        std::ranges::find(files, "Plant CA", &FileCertificate::name),
+        std::ranges::find(files, this->plant + " CA", &FileCertificate::name),
         files.end()
     );
 }

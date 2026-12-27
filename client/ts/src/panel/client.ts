@@ -57,7 +57,11 @@ const retrieveMultiParamsZ = z.union([
   util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ dispatchKey: z.string(), panels: panelZ.array() });
+const createReqZ = z.object({
+  dispatchKey: z.string(),
+  panels: panelZ.array(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const createResZ = z.object({ panels: panelZ.array() });
@@ -127,11 +131,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     return this.store.get();
   }
 
-  async create(panel: New, opts?: query.WriteOptions<Panel[]>): Promise<Panel>;
-  async create(panels: New[], opts?: query.WriteOptions<Panel[]>): Promise<Panel[]>;
+  async create(panel: New, opts?: query.CreateOptions<Panel[]>): Promise<Panel>;
+  async create(panels: New[], opts?: query.CreateOptions<Panel[]>): Promise<Panel[]>;
   async create(
     panels: New | New[],
-    opts: query.WriteOptions<Panel[]> = {},
+    opts: query.CreateOptions<Panel[]> = {},
   ): Promise<Panel | Panel[]> {
     const isMany = Array.isArray(panels);
     const optimistic = array
@@ -150,7 +154,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/panel/create",
-              { dispatchKey, panels: latest },
+              { dispatchKey, panels: latest, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

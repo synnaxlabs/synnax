@@ -11,6 +11,7 @@ package schematic_test
 
 import (
 	"encoding/json/v2"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,7 +34,7 @@ import (
 func heater() symbol.Symbol {
 	active := "active"
 	return defaults.Fill(symbol.Symbol{
-		Name: "Heater",
+		Name: uuid.New().String(),
 		Data: symbol.Spec{
 			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 			States: []symbol.State{
@@ -94,7 +95,7 @@ func createSchematic(ctx SpecContext, s *schematic.Schematic) {
 
 func symbolNode(key string, cfg schematic.SymbolNodeConfig) schematic.Node {
 	return configured(
-		node(key, 0, 0),
+		node(key),
 		defaults.Fill(schematic.NodeConfig{Variant: cfg}),
 	)
 }
@@ -161,7 +162,10 @@ var _ = Describe("Symbol nodes", func() {
 			s           schematic.Schematic
 		)
 		BeforeEach(func(ctx SpecContext) {
-			created := []enumeration.Enumeration{{Name: "Breaker"}, {Name: "Valve"}}
+			created := []enumeration.Enumeration{
+				{Name: "Breaker", Project: &proj.Key},
+				{Name: "Vent", Project: &proj.Key},
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return enumSvc.NewWriter(tx).CreateMany(ctx, created)
 			})).To(Succeed())
@@ -241,7 +245,7 @@ var _ = Describe("Symbol nodes", func() {
 						schematic.SymbolNodeConfig{Spec: builtinRef("valve")},
 					),
 				},
-				Edges: []schematic.Edge{pipe("e", "a", "o", "b", "i", "")},
+				Edges: []schematic.Edge{pipe("e", "a", "o", "b", "i")},
 			}
 		}
 

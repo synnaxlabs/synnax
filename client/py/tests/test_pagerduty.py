@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -23,7 +23,8 @@ ROUTING_KEY = UUID("6f1c2a4e-8b3d-4c5f-9a7e-0d2b4c6e8f1a")
 def routing_key(client: sy.Synnax) -> secret.Key:
     """A stored secret that holds a PagerDuty routing key."""
     return client.secrets.create(
-        name="PagerDuty routing key", value="12345678901234567890123456789012"
+        name=f"PagerDuty routing key {uuid4()}",
+        value="12345678901234567890123456789012",
     ).key
 
 

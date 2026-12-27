@@ -98,7 +98,7 @@ std::pair<std::vector<Entry>, x::errors::Error> list() {
             return {
                 {},
                 translate(
-                    "failed to list serial ports",
+                    "failed to read the device classes",
                     std::error_code(
                         static_cast<int>(GetLastError()),
                         std::system_category()
