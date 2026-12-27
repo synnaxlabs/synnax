@@ -30,6 +30,13 @@
     }
 }
 
+/* A command has no value, so its name takes that room. A long address keeps its place,
+   which the first value would move. */
+.console-channel-tree-item__place:not(.console-channel-tree-item__place--long)
+    ~ .console-channel-tree-item__value:empty {
+    display: none;
+}
+
 /* Ports sit in a column, so the names after them line up. */
 .console-channel-tree-item__place {
     display: flex;

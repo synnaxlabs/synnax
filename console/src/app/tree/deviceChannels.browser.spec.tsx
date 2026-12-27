@@ -349,6 +349,55 @@ describe("channels of a device", () => {
     expect(linesOf(ch)).toHaveLength(1);
   });
 
+  it("should line up the names beside ports with digits of different widths", async () => {
+    const on = await createRack();
+    const device = await client.ni.devices.create({
+      rack: on.key,
+      name: uniqueName("ni"),
+      resourceName: uniqueName("resource"),
+      model: "PXIe-6509",
+    });
+    const zero = await newStoredChannel(client);
+    const one = await newStoredChannel(client);
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "ni_digital_read",
+      config: {
+        channels: [zero, one].map((ch, line) => ({
+          key: `${line}`,
+          device: device.key,
+          channel: ch.key,
+          port: 0,
+          line,
+        })),
+      },
+    });
+    await renderRecords(Tree.toResource("ni_device")(device));
+    await open(device.name);
+    const left = async ({ name }: channel.Channel): Promise<number> =>
+      (await screen.findByText(name)).getBoundingClientRect().left;
+    expect(await left(one)).toBeCloseTo(await left(zero), 1);
+  });
+
+  it("should give the room of a value to a name that has none", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const live = await newStoredChannel(client);
+    const command = await newStoredChannel(client);
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: live },
+      { port: "AIN1", channel: command },
+    ]);
+    const time = TimeStamp.now().sub(TimeSpan.minutes(5));
+    await client.write(time, live.key, 42.25, { time });
+    await renderRecords(toResource(device));
+    await open(device.name);
+    await screen.findByText("42.3");
+    const width = ({ name }: channel.Channel): number =>
+      screen.getByText(name).getBoundingClientRect().width;
+    expect(width(command)).toBeGreaterThan(width(live));
+  });
+
   it("should give no tooltip to a port that the line shows in full", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
