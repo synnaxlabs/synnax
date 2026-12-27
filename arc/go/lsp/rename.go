@@ -73,7 +73,7 @@ func (s *Server) PrepareRename(
 		return nil, nil
 	}
 	s.logUnexpectedSymbolError(sym, err)
-	if p, ok := doc.pathAt(params.Position); ok && p.name.Quoted {
+	if p, ok := doc.pathAt(doc.toRunes(params.Position)); ok && p.name.Quoted {
 		return &protocol.PrepareRenamePlaceholder{
 			Range:       utf16Range(strings.Split(doc.Content, "\n"), p.last),
 			Placeholder: lastSegment(p.name),
@@ -331,9 +331,9 @@ func (s *Server) tokenRenameEdits(
 	return edits
 }
 
-// renameTarget returns the symbol that a rename at pos renames. A segment of a dotted
-// channel name other than the last names a folder, which a channel rename cannot
-// rename, so it returns no symbol there.
+// renameTarget returns the symbol that a rename at pos, a position of an LSP client,
+// renames. A segment of a dotted channel name other than the last names a folder, which
+// a channel rename cannot rename, so it returns no symbol there.
 func (d *document) renameTarget(
 	ctx context.Context,
 	pos protocol.Position,
@@ -342,8 +342,9 @@ func (d *document) renameTarget(
 	if err != nil || sym == nil || sym.Kind != symbol.KindChannel {
 		return sym, err
 	}
-	p, ok := d.pathAt(pos)
-	if ok && pos.Character < p.last.Start.Character &&
+	at := d.toRunes(pos)
+	p, ok := d.pathAt(at)
+	if ok && at.Character < p.last.Start.Character &&
 		lastSegment(p.name) != p.name.String() {
 		return nil, nil
 	}

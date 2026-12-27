@@ -866,5 +866,35 @@ func main() {
 			Entry("in code", protocol.Position{Line: 2, Character: 10}),
 			Entry("in a placeholder", protocol.Position{Line: 3, Character: 21}),
 		)
+
+		It("Should read the position after non-BMP characters in UTF-16 units", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, `func test() {
+    x f32 := 1.0
+    /* 😀😀 */ y := x+stand.pt_01
+}`)
+			By("Renaming the variable before the path")
+			result := MustSucceed(rename(ctx, 2, 20, "z"))
+			Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+				{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 4},
+						End:   protocol.Position{Line: 1, Character: 5},
+					},
+					NewText: "z",
+				},
+				{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 2, Character: 20},
+						End:   protocol.Position{Line: 2, Character: 21},
+					},
+					NewText: "z",
+				},
+			}))
+			By("Refusing the end of the folder segment")
+			Expect(rename(ctx, 2, 26, "bay")).To(BeNil())
+			Expect(renamed).ToNot(ContainElement(7))
+		})
 	})
 })
