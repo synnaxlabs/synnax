@@ -132,7 +132,7 @@ public:
         return this->sink.write(frame);
     }
 
-    void dropped(const std::vector<synnax::channel::Key> & /*channels*/) override {
+    void dropped(const std::vector<driver::pipeline::Drop> & /*drops*/) override {
         this->dropped_any = true;
     }
 };

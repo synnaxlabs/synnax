@@ -56,6 +56,13 @@ struct ArrivalTimes {
     }
 };
 
+/// @brief a command that got older than the max command age before a write took it.
+struct Drop {
+    synnax::channel::Key channel;
+    /// @brief true if the command was too old when it reached the Driver.
+    bool late = false;
+};
+
 /// @brief an object that writes data to a controller or other resource.
 class Sink {
 public:
@@ -72,10 +79,11 @@ public:
     /// out, stops the pipeline.
     virtual x::errors::Error write(x::telem::Frame &frame) = 0;
 
-    /// @brief called on the pipeline thread with the channels whose newest command got
-    /// older than the max command age before a write took it. The pipeline never
-    /// writes these commands.
-    virtual void dropped(const std::vector<synnax::channel::Key> &channels) {}
+    /// @brief called on the pipeline thread with the newest command of each channel
+    /// that got older than the max command age before a write took it. The pipeline
+    /// never writes these commands. When an earlier command of the channel could still
+    /// act, the call comes after the write that took the earlier one.
+    virtual void dropped(const std::vector<Drop> &drops) {}
 
     /// @brief called on the pipeline thread after a write that took the newest command
     /// of channels, whose earlier commands with another value waited with it. The

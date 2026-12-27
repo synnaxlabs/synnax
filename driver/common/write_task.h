@@ -409,6 +409,9 @@ class WriteTask final : public driver::task::Task {
         /// @brief the name of each channel whose newest command was dropped, until the
         /// hardware takes a later command of the channel.
         std::map<synnax::channel::Key, std::string> dropped_names;
+        /// @brief the channels in dropped_names whose command was too old when it
+        /// reached the Driver. It can name others too.
+        std::set<synnax::channel::Key> dropped_late;
         /// @brief the error of the last write, or nil after a clean write.
         x::errors::Error last_err;
         /// @brief the channels whose command the hardware refused in the last write.
@@ -439,8 +442,12 @@ class WriteTask final : public driver::task::Task {
         }
 
         /// @brief records that the hardware did not take the newest command of channel.
-        void add_dropped(const synnax::channel::Key channel) {
+        void add_dropped(const synnax::channel::Key channel, const bool late = false) {
             this->skipped_names.erase(channel);
+            if (late)
+                this->dropped_late.insert(channel);
+            else
+                this->dropped_late.erase(channel);
             this->add_name(this->dropped_names, channel);
         }
 
@@ -478,11 +485,16 @@ class WriteTask final : public driver::task::Task {
                 join(dropped),
                 this->p.max_command_age.seconds()
             );
-            const bool failed = !this->dropped_names.empty() && this->dropped_err;
-            if (failed) description += " " + error_sentence(this->dropped_err);
-            // With no error, the time can have passed before the command arrived.
+            if (!this->dropped_names.empty() && this->dropped_err)
+                description += " " + error_sentence(this->dropped_err);
+            const bool late = std::ranges::any_of(
+                this->dropped_names,
+                [this](const auto &entry) {
+                    return this->dropped_late.contains(entry.first);
+                }
+            );
             description += std::string(" Check the hardware") +
-                           (failed ? "" : " and the connection of the sender") +
+                           (late ? " and the connection of the sender" : "") +
                            ", then send the " + (one ? "command" : "commands") +
                            " again.";
             if (!skips.empty()) description += " " + skips;
@@ -574,10 +586,10 @@ class WriteTask final : public driver::task::Task {
             this->show_locked(MISSED_COMMANDS);
         }
 
-        void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        void dropped(const std::vector<pipeline::Drop> &drops) override {
             std::lock_guard lock(this->logged_mu);
-            for (const auto channel: channels)
-                this->add_dropped(channel);
+            for (const auto &[channel, late]: drops)
+                this->add_dropped(channel, late);
             this->dropped_err = this->last_err;
             this->write_warned = false;
             this->show_locked(this->standing_locked());

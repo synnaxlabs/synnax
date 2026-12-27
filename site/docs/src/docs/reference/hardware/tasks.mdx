@@ -168,9 +168,10 @@ When the hardware takes no commands, such as after a lost connection, the task s
 wrong time, so the task never keeps commands for later:
 
 - **Newest command only** -> for each command channel, the task keeps only the newest
-  command. When the hardware answers again, the task sends that command and no earlier
-  one.
-- **5 seconds** -> a command that waited more than 5 seconds is never sent.
+  command that is not too old. When the hardware answers again, the task sends that
+  command and no earlier one.
+- **5 seconds** -> a command that waited more than 5 seconds is never sent, and never
+  replaces one that the task keeps. The time in the Driver that sent it counts too.
 
 Two warnings tell you that the hardware may not be in the state that you commanded. Each
 one names the command channels, and stays until the hardware takes a later command on

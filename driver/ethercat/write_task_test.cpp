@@ -741,8 +741,7 @@ TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
             return std::string();
         },
         "The hardware did not take the last command on " + cmd_ch.name +
-            " within 5 s. Check the hardware and the connection of the sender, then "
-            "send the command again. "
+            " within 5 s. Check the hardware, then send the command again. "
             "Interrupted outputs: Lost contact with module 1 (Test Module).",
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)

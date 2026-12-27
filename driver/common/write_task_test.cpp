@@ -21,6 +21,7 @@
 
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
+#include "x/cpp/telem/uptime.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -960,8 +961,30 @@ TEST(TestCommonWriteTask, NamesADropWhenTheNewestCommandIsRefused) {
     EXPECT_EQ(
         t.ctx->snapshot().back().description,
         "The hardware did not take the last command on valve within 5 s. Check the "
+        "hardware, then send the command again."
+    );
+}
+
+/// @brief it should name the sender when a command was too old on arrival, and keep the
+/// warning when the hardware takes an earlier command that could still act.
+TEST(TestCommonWriteTask, NamesTheSenderOfALateCommand) {
+    BusTest t(1, 500 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    x::telem::Series late(uint8_t{0}, x::telem::UINT8_T);
+    late.event_time = x::telem::uptime() - x::telem::MINUTE;
+    t.bus->publish(x::telem::Frame(4, std::move(late)));
+    t.wait_for("Dropped command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The hardware did not take the last command on valve within 5 s. Check the "
         "hardware and the connection of the sender, then send the command again."
     );
+    ASSERT_EQ(t.writes->size(), 2);
+    EXPECT_EQ(t.writes->at(1).at<uint8_t>(4, 0), 1);
+    t.send(4, 1);
+    t.wait_for("Task running");
 }
 
 /// @brief it should say what to do when the task stops after its last try.
@@ -1864,8 +1887,7 @@ TEST(TestCommonWriteTask, NamesACommandThatTheSinkDropped) {
         [&] { return w.description(); },
         std::string(
             "The hardware did not take the last command on channel 1 within 5 s. "
-            "Check the hardware and the connection of the sender, then send the "
-            "command again."
+            "Check the hardware, then send the command again."
         )
     );
     EXPECT_EQ(w.message(), "Dropped command");

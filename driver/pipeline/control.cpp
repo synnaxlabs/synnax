@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,13 @@ class Held {
         std::chrono::steady_clock::time_point at;
         /// @brief true once the command replaced one with another value.
         bool skips = false;
+        /// @brief the newest command of the channel, when it was too old to replace
+        /// this one.
+        std::optional<Drop> lost;
+
+        [[nodiscard]] Drop drop(const x::telem::TimeSpan max_age) const {
+            return {this->channel, this->arrived - this->at > max_age.chrono()};
+        }
     };
     std::vector<Command> commands;
 
@@ -65,41 +73,58 @@ public:
     void
     add(const Arrival &arrival,
         const ArrivalTimes &times,
-        const std::chrono::steady_clock::time_point oldest) {
+        const std::chrono::steady_clock::time_point oldest,
+        const x::telem::TimeSpan max_age) {
         for (const auto &[key, series]: arrival.frame) {
             const auto at = times.of(key);
+            Command next{key, series.shallow_copy(), arrival.at, at};
             const auto it = std::ranges::find(this->commands, key, &Command::channel);
             if (it == this->commands.end()) {
-                this->commands.push_back({key, series.shallow_copy(), arrival.at, at});
+                this->commands.push_back(std::move(next));
                 continue;
             }
-            it->skips = it->skips || !same(it->series, series);
-            if (arrival.at < it->arrived || (at < oldest && it->at >= oldest)) continue;
-            it->series = series.shallow_copy();
-            it->arrived = arrival.at;
-            it->at = at;
+            if (next.arrived >= it->arrived && at < oldest && it->at >= oldest) {
+                it->lost = next.drop(max_age);
+                continue;
+            }
+            next.skips = it->skips || !same(it->series, series);
+            if (next.arrived < it->arrived)
+                it->skips = next.skips;
+            else
+                *it = std::move(next);
         }
     }
 
-    /// @returns the channels whose held command replaced one with another value.
+    /// @returns the newest command of each channel that lost to the held one.
+    [[nodiscard]] std::vector<Drop> lost() const {
+        std::vector<Drop> drops;
+        for (const auto &c: this->commands)
+            if (c.lost.has_value()) drops.push_back(*c.lost);
+        return drops;
+    }
+
+    /// @returns the channels whose held command is their newest one, and replaced one
+    /// with another value.
     [[nodiscard]] std::vector<synnax::channel::Key> skipped() const {
         std::vector<synnax::channel::Key> channels;
         for (const auto &c: this->commands)
-            if (c.skips) channels.push_back(c.channel);
+            if (c.skips && !c.lost.has_value()) channels.push_back(c.channel);
         return channels;
     }
 
     /// @brief removes the commands whose age started before oldest.
-    /// @returns their channels.
-    std::vector<synnax::channel::Key>
-    expire(const std::chrono::steady_clock::time_point oldest) {
-        std::vector<synnax::channel::Key> channels;
+    /// @returns the newest command of each of their channels.
+    std::vector<Drop> expire(
+        const std::chrono::steady_clock::time_point oldest,
+        const x::telem::TimeSpan max_age
+    ) {
+        std::vector<Drop> drops;
         std::erase_if(this->commands, [&](const Command &c) {
             if (c.at >= oldest) return false;
-            channels.push_back(c.channel);
+            drops.push_back(c.lost.value_or(c.drop(max_age)));
             return true;
         });
-        return channels;
+        return drops;
     }
 
     /// @returns the start of the age of each held command.
@@ -255,10 +280,11 @@ bool Control::run_once() {
         const auto oldest = now - this->max_command_age.chrono();
         const auto times = times_of(cmd, now);
         if (bounded && (!held.empty() || times.oldest() < oldest)) {
-            held.add(cmd, times, oldest);
+            held.add(cmd, times, oldest, this->max_command_age);
             while (const auto newer = this->streamer->poll())
-                held.add(*newer, times_of(*newer, now), oldest);
-            if (const auto late = held.expire(oldest); !late.empty()) {
+                held.add(*newer, times_of(*newer, now), oldest, this->max_command_age);
+            if (const auto late = held.expire(oldest, this->max_command_age);
+                !late.empty()) {
                 this->sink->dropped(late);
                 // The report can wait on the Core, so the rest get a new age check.
                 continue;
@@ -269,12 +295,15 @@ bool Control::run_once() {
         if (auto err = this->sink->write(cmd.frame)) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
                 breaker.wait(err.message())) {
-                if (bounded && held.empty()) held.add(cmd, times, oldest);
+                if (bounded && held.empty())
+                    held.add(cmd, times, oldest, this->max_command_age);
                 continue;
             }
             sink_err = err;
             break;
         }
+        // The write clears the warning of an earlier drop, so this one comes after it.
+        if (const auto lost = held.lost(); !lost.empty()) this->sink->dropped(lost);
         if (const auto skipped = held.skipped(); !skipped.empty())
             this->sink->skipped(skipped);
         held.clear();

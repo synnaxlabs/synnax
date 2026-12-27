@@ -633,6 +633,9 @@ public:
     // Stores the channels of each drop that the pipeline reported.
     x::sync::List<std::vector<synnax::channel::Key>> drops;
 
+    // Stores, for each drop, the channels whose command was too old on arrival.
+    x::sync::List<std::vector<synnax::channel::Key>> late_drops;
+
     // Stores the channels of each skip that the pipeline reported.
     x::sync::List<std::vector<synnax::channel::Key>> skips;
 
@@ -669,7 +672,13 @@ public:
 
     void missed() override { ++this->misses; }
 
-    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+    void dropped(const std::vector<Drop> &drops) override {
+        std::vector<synnax::channel::Key> channels, late;
+        for (const auto &drop: drops) {
+            channels.push_back(drop.channel);
+            if (drop.late) late.push_back(drop.channel);
+        }
+        this->late_drops.push_back(late);
         this->drops.push_back(channels);
     }
 

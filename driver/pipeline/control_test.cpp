@@ -860,6 +860,7 @@ TEST(ControlPipeline, DropsCommandPastMaxAge) {
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_TRUE(t.sink->late_drops.at(0).empty());
     EXPECT_EQ(t.sink->writes->size(), 1);
     t.sink->clock.reset();
     t.backlog->push({{1, 2}});
@@ -876,8 +877,8 @@ public:
 
     explicit SlowReportSink(const x::telem::TimeSpan wait): wait(wait) {}
 
-    void dropped(const std::vector<synnax::channel::Key> &channels) override {
-        Sink::dropped(channels);
+    void dropped(const std::vector<Drop> &drops) override {
+        Sink::dropped(drops);
         this->clock.advance(this->wait);
     }
 };
@@ -972,13 +973,14 @@ TEST(ControlPipeline, DropsOnlyTheCommandWithAnOldEvent) {
     EXPECT_EQ(t.value(0, 3), 3);
     ASSERT_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(t.sink->late_drops.at(0), std::vector<synnax::channel::Key>{1});
     const auto times = t.sink->arrivals.at(0);
     EXPECT_LT(times.of(2), arrived - std::chrono::seconds(20));
     EXPECT_EQ(times.of(3), arrived);
 }
 
 /// @brief it should keep a command that can still act when one with an event that is
-/// too old arrives after it.
+/// too old arrives after it, and report the late one as dropped, not as skipped.
 TEST(ControlPipeline, KeepsACommandWhenALateOneFollows) {
     OutageTest t(1, x::telem::MINUTE);
     ASSERT_TRUE(t.control.start());
@@ -988,8 +990,10 @@ TEST(ControlPipeline, KeepsACommandWhenALateOneFollows) {
     t.backlog->push({{1, 2}}, x::telem::TimeSpan::ZERO(), {{1, 2 * x::telem::MINUTE}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
     EXPECT_EQ(t.value(1, 1), 1);
-    EXPECT_EQ(t.sink->drops.size(), 0);
-    ASSERT_EQ(t.sink->skips.size(), 1);
+    ASSERT_EVENTUALLY_EQ(t.sink->drops.size(), 1);
+    EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(t.sink->late_drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(t.sink->skips.size(), 0);
 }
 
 /// @brief it should write each queued command in order while the sink takes them, so a
