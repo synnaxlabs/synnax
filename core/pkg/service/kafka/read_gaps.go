@@ -60,7 +60,9 @@ func parseGap(s string) gap {
 }
 
 // gaps holds the gaps of the partitions of a read task. The commit of a partition names
-// its gap, so that a gap outlives the task. It is safe for concurrent use.
+// its gap, so that a gap outlives the task. A gap closes only once Kafka deleted its
+// records or the task saved them. It stays when the group moves its partition, since
+// the last commit can miss the newest records. It is safe for concurrent use.
 type gaps struct {
 	// ready receives when a gap may have time that a fill can write.
 	ready chan struct{}
@@ -108,14 +110,20 @@ func (g *gaps) unsaved(groups []*readGroup) {
 			grp.held = 0
 		}
 		for _, r := range grp.rows {
-			p := partition{topic: r.topic, id: r.partition}
-			o, ok := g.open[p]
-			if !ok {
-				o.from = r.offset
-			}
-			g.open[p] = gap{from: min(o.from, r.offset), end: max(o.end, r.offset+1)}
+			g.widen(
+				partition{topic: r.topic, id: r.partition},
+				gap{from: r.offset, end: r.offset + 1},
+			)
 		}
 	}
+}
+
+// widen makes the gap of p cover o too. The caller holds mu.
+func (g *gaps) widen(p partition, o gap) {
+	if cur, ok := g.open[p]; ok {
+		o = gap{from: min(cur.from, o.from), end: max(cur.end, o.end)}
+	}
+	g.open[p] = o
 }
 
 // reserve returns the time from which on the live writer holds all time of grp, a live
@@ -155,17 +163,6 @@ func (g *gaps) advance(p partition, from int64) (closed bool) {
 	return false
 }
 
-// forget removes the gaps of partitions, which the task no longer reads.
-func (g *gaps) forget(partitions map[string][]int32) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for topic, ids := range partitions {
-		for _, id := range ids {
-			delete(g.open, partition{topic: topic, id: id})
-		}
-	}
-}
-
 // commitContext returns ctx with a hook that makes each offset commit under it name the
 // gaps.
 func (g *gaps) commitContext(ctx context.Context) context.Context {
@@ -189,22 +186,19 @@ func (g *gaps) annotate(req *kmsg.OffsetCommitRequest) error {
 	return nil
 }
 
-// restore replaces the gap of each partition of res with the one that its last commit
-// names.
+// restore adds the gap that the last commit of each partition of res names.
 func (g *gaps) restore(res *kmsg.OffsetFetchResponse) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, group := range res.Groups {
 		for _, topic := range group.Topics {
 			for _, p := range topic.Partitions {
-				key := partition{topic: topic.Topic, id: p.Partition}
-				delete(g.open, key)
 				if p.Metadata == nil {
 					continue
 				}
 				// annotate ends a gap at the offset of its commit.
 				if o := parseGap(*p.Metadata); o.from < o.end {
-					g.open[key] = o
+					g.widen(partition{topic: topic.Topic, id: p.Partition}, o)
 					g.signal()
 				}
 			}

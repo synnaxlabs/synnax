@@ -869,12 +869,20 @@ var _ = Describe("Read task", func() {
 			expectValues(ctx, r, seconds(10, 20)...)
 		})
 
-		It("Should store the records of a partition that moved and came back", func(
-			ctx SpecContext,
-		) {
-			r := open(ctx, 2)
-			start(ctx, r.Task, r.task)
-			send(ctx, r, 10)
+		// failGroup answers each request of key for the group of r with err, until the
+		// returned function runs or the spec ends.
+		failGroup := func(r reading, key kmsg.Key, err *kerr.Error) (stop func()) {
+			fault := cluster.Fault(kfake.Fault{
+				Keys: []kmsg.Key{key}, Group: r.group, Err: err, Count: -1,
+			})
+			DeferCleanup(fault.Remove)
+			return fault.Remove
+		}
+
+		// openMoved streams the records 11 and 12 of two partitions on the full disk,
+		// and moves the partition id to another member, which runs until leave.
+		openMoved := func(ctx context.Context, r reading) (id int32, leave func()) {
+			GinkgoHelper()
 			setFull(true)
 			produce(ctx, record(r.topic, 0, "", 11))
 			expectStreamed(r.streamed, r.data.Key(), 11)
@@ -895,18 +903,73 @@ var _ = Describe("Read task", func() {
 				),
 			))
 			DeferCleanup(other.Close)
-			var id int32
 			Eventually(moved).WithTimeout(15 * time.Second).Should(Receive(&id))
+			return id, other.Close
+		}
+
+		It("Should store the records of a partition that moved and came back", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 2)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			id, leave := openMoved(ctx, r)
 			at := []int64{2, 1}[id]
 			Expect(commit(ctx, r.group, r.topic, id)(Default)).
 				To(haveCommit(at, fmt.Sprintf("synnax1:%d-%d", at-1, at)))
 			setFull(false)
 			produce(ctx, record(r.topic, 1-id, "", 13))
-			expectValues(ctx, r, 10, []float64{12, 11}[id], 13)
-			other.Close()
+			expectValues(ctx, r, 10, 11, 12, 13)
+			leave()
 			produce(ctx, record(r.topic, id, "", 14))
 			expectValues(ctx, r, 10, 11, 12, 13, 14)
+			Eventually(commit(ctx, r.group, r.topic, id)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(at + 1))
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should store the records of a partition that moved with no commit", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 2)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			allowCommits := failGroup(r, kmsg.OffsetCommit, kerr.NetworkException)
+			id, leave := openMoved(ctx, r)
+			Expect(commit(ctx, r.group, r.topic, id)(Default)).
+				To(HaveField("Metadata", Not(HavePrefix("synnax"))))
+			allowCommits()
+			leave()
+			produce(ctx, record(r.topic, id, "", 13))
+			expectStreamed(r.streamed, r.data.Key(), 13)
+			setFull(false)
+			produce(ctx, record(r.topic, id, "", 14))
+			expectValues(ctx, r, 10, 11, 12, 13, 14)
+		})
+
+		It("Should store the records of a group session lost before a commit", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(1))
+			allowCommits := failGroup(r, kmsg.OffsetCommit, kerr.NetworkException)
+			setFull(true)
+			send(ctx, r, 11, 12)
+			allowHeartbeats := failGroup(r, kmsg.Heartbeat, kerr.NetworkException)
+			Eventually(func() string { return taskStatus(ctx, r.task).Message }).
+				WithTimeout(15 * time.Second).
+				Should(Equal("Lost connection to cluster"))
+			allowHeartbeats()
+			allowCommits()
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			setFull(false)
+			send(ctx, r, 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
 		})
 
 		It("Should warn while it cannot save the records", func(ctx SpecContext) {

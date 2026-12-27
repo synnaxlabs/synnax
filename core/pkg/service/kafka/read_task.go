@@ -39,7 +39,6 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
-	"go.uber.org/zap"
 )
 
 // readGroup holds the samples of one group of an ICD message in the records of one key.
@@ -406,23 +405,6 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 			func(_ context.Context, _ *kgo.Client, res *kmsg.OffsetFetchResponse) error {
 				t.gaps.restore(res)
 				return nil
-			},
-		),
-		// The client commits nothing at a revoke by itself once this is set.
-		kgo.OnPartitionsRevoked(
-			func(ctx context.Context, cl *kgo.Client, revoked map[string][]int32) {
-				if err := cl.CommitMarkedOffsets(ctx); err != nil {
-					t.factoryCfg.L.Warn(
-						"failed to commit the offsets of revoked partitions",
-						zap.Error(err),
-					)
-				}
-				t.gaps.forget(revoked)
-			},
-		),
-		kgo.OnPartitionsLost(
-			func(_ context.Context, _ *kgo.Client, lost map[string][]int32) {
-				t.gaps.forget(lost)
 			},
 		),
 	}
