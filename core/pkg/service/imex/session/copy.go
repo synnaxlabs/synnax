@@ -201,8 +201,8 @@ type ProjectFiles struct {
 // ReadProject reads files, the files of a tree with one project, by their paths from
 // its root. The global records of the tree are only named colors, enumerations, custom
 // symbols, ICDs, tasks, and Arcs. ReadProject returns a validation error that names
-// every file that it
-// cannot read. It does not look at the links or the fields of a record.
+// every file that it cannot read. It does not look at the links or the fields of a
+// record.
 func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
 		return ProjectFiles{}, errors.Wrapf(
@@ -269,11 +269,21 @@ type Copy struct {
 	Project project.Project
 	// Records are the new records in the project.
 	Records []resource.ID
-	// Kept are the paths of the files with a global record that this Core has with
-	// other contents. The copy uses the one of this Core.
-	Kept []string
+	// Kept are the global records of the files that this Core has with other contents.
+	// The copy uses those of this Core.
+	Kept []Kept
 	// Unmatched are the links that the copy left empty.
 	Unmatched []Unmatched
+}
+
+// Kept is a global record that a file and this Core have with different contents.
+type Kept struct {
+	// File is the path of the file.
+	File string
+	// Type is the type of the record.
+	Type resource.Type
+	// Name is the path that names the record in the files.
+	Name string
 }
 
 // Unmatched is a link of a file that names no record of this Core.
@@ -289,11 +299,14 @@ type Unmatched struct {
 }
 
 // CreateProject makes a new project from files in tx. A global record of files that
-// this Core has at the same path is not made again. Any other becomes a record of the
-// new project. CreateProject returns a validation error that lists every channel path
-// that matches no channel. A link to a record that no copy brings, such as a device or
-// a secret, stays empty when this Core has no such record, and the Copy lists it. A tab
-// of a panel with such a link is left out.
+// this Core has at the same path is not made again, and a built-in one never is, also
+// when it has another name here. Any other becomes a record of the new project. A
+// record or a folder gets a free name when a global one holds its name, but an Arc and
+// its directory do not, since the text of an Arc names them. CreateProject returns a
+// validation error that lists every channel path that matches no channel. A link to a
+// record that no copy brings, such as a device or a secret, stays empty when this Core
+// has no such record, and the Copy lists it. A tab of a panel with such a link is left
+// out.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -353,8 +366,9 @@ func (w *copyWriter) readable(id resource.ID) bool {
 	return w.made.Contains(id) || w.opts.Retrievable == nil || w.opts.Retrievable(id)
 }
 
-// missing returns the records of carried that this Core does not have. It notes each
-// one that this Core has with other contents.
+// missing returns the records of carried that this Core does not have. A link of a file
+// to any other one names the record of this Core. missing notes each one that this Core
+// has with other contents.
 func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 	stored := NewTree(
 		w.ctx,
@@ -375,25 +389,34 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 			out = append(out, rec)
 			continue
 		}
+		w.recs.match(rec.path(), id, resource.ID{})
 		same, err := stored.holds(id, rec)
 		if err != nil {
 			return nil, rec.at(err)
 		}
-		if !same && !slices.Contains(w.out.Kept, rec.file) {
-			w.out.Kept = append(w.out.Kept, rec.file)
+		if !same {
+			w.out.Kept = append(w.out.Kept, Kept{
+				File: rec.file, Type: rec.typ, Name: rec.path(),
+			})
 		}
 	}
 	return out, nil
 }
 
-// find returns the stored record in the place of rec. ok is false when there is none.
+// find returns the stored record in the place of rec. ok is false when there is none
+// that a path may name.
 func (t *Tree) find(rec fileRecord) (id resource.ID, ok bool, err error) {
 	format, err := t.export.imex.Format(rec.env)
 	if err != nil {
 		return resource.ID{}, false, err
 	}
 	if _, ok := rec.env.Field(imex.BuiltinField); ok {
-		return recordOf(rec.env, format, imex.ImportOptions{}, t.recs)
+		id, _, err := recordOf(rec.env, format, imex.ImportOptions{}, t.recs)
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		r, ok, err := t.recs.get(id)
+		return id, ok && r.readable, err
 	}
 	all, err := t.recs.of(rec.typ)
 	if err != nil {
@@ -488,9 +511,9 @@ func (w *copyWriter) create(t resource.Type, recs []fileRecord) error {
 			continue
 		}
 		w.made.Add(id)
+		w.recs.match(rec.path(), id, w.out.Project.ResourceID())
 		w.out.Records = append(w.out.Records, id)
 	}
-	w.recs.forget(t)
 	return errors.Join(wrong...)
 }
 
@@ -527,11 +550,12 @@ func (w *copyWriter) createOne(rec fileRecord) (resource.ID, error) {
 		}
 	}
 	opts := imex.ImportOptions{
-		Parent:      w.out.Project.ResourceID(),
-		Tree:        true,
-		Rack:        w.opts.Rack,
-		Retrievable: w.readable,
-		Allows:      w.opts.Allows,
+		Parent:        w.out.Project.ResourceID(),
+		Tree:          true,
+		Rack:          w.opts.Rack,
+		RenameIfTaken: true,
+		Retrievable:   w.readable,
+		Allows:        w.opts.Allows,
 	}
 	if err = w.place(rec, &opts); err != nil {
 		return resource.ID{}, err
@@ -605,7 +629,7 @@ func (w *copyWriter) group(
 			return resource.ID{}, err
 		}
 		g := group.Group{Name: name, Scope: scope, Parent: &parent}
-		err = w.cfg.Group.NewWriter(w.tx).Create(w.ctx, &g)
+		err = w.cfg.Group.NewWriter(w.tx).WithRenameIfTaken(true).Create(w.ctx, &g)
 		return g.ResourceID(), err
 	})
 }

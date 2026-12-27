@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
@@ -46,7 +47,7 @@ func (s *Service) importTree(
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
-	in, err := s.arcRack(ctx, tx, b.readable)
+	in, err := s.arcRack(ctx, tx, b)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -74,12 +75,13 @@ func (s *Service) importTree(
 	return made.Project, nil
 }
 
-// arcRack returns the one rack that runs Arc programs and that readable allows, or the
-// zero ID when there is none or more than one.
+// arcRack returns the one rack that runs Arc programs and that the importer of b can
+// retrieve. It returns the zero ID when there is none or more than one, or when the
+// importer cannot put a task on it.
 func (s *Service) arcRack(
 	ctx context.Context,
 	tx gorp.Tx,
-	readable func(resource.ID) bool,
+	b Bundle,
 ) (resource.ID, error) {
 	var racks []rack.Rack
 	if err := s.cfg.Rack.NewRetrieve().
@@ -90,13 +92,17 @@ func (s *Service) arcRack(
 	}
 	var only resource.ID
 	for _, r := range racks {
-		if !readable(r.ResourceID()) {
+		if b.readable != nil && !b.readable(r.ResourceID()) {
 			continue
 		}
 		if !only.IsZero() {
 			return resource.ID{}, nil
 		}
 		only = r.ResourceID()
+	}
+	// A task on a rack needs update on the rack, and a refusal ends the whole import.
+	if only.IsZero() || b.allows == nil || !b.allows(access.ActionUpdate, only) {
+		return resource.ID{}, nil
 	}
 	return only, nil
 }
@@ -122,23 +128,35 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 		})
 	}
 	if len(made.Kept) > 0 {
+		lines := make([]string, 0, len(made.Kept)+1)
+		lines = append(
+			lines,
+			"This Core has the global items below with other contents than the files. "+
+				"The project uses those of this Core.",
+		)
+		for _, k := range made.Kept {
+			lines = append(lines, keptLine(k))
+		}
 		out = append(out, status.Status[any]{
-			Name:    made.Project.Name,
-			Variant: status.VariantWarning,
-			Message: "Imported with the global items of this Core",
-			Description: "This Core has other contents for the files below. The " +
-				"project uses the global items of this Core.\n- `" +
-				strings.Join(made.Kept, "`\n- `") + "`",
+			Name:        made.Project.Name,
+			Variant:     status.VariantWarning,
+			Message:     "Imported with the global items of this Core",
+			Description: strings.Join(lines, "\n"),
 		})
 	}
 	return out
+}
+
+func keptLine(k session.Kept) string {
+	return fmt.Sprintf("- %s `%s`, in `%s`", k.Type, k.Name, k.File)
 }
 
 func unmatchedLine(u session.Unmatched) string {
 	if u.Type == resource.TypeRack {
 		return fmt.Sprintf(
 			"- the rack of the Arc in `%s`: this Core has no rack that runs Arc "+
-				"programs, or several. Deploy the Arc to one.",
+				"programs, or several, or one that the importer cannot change. "+
+				"Deploy the Arc to one.",
 			u.File,
 		)
 	}

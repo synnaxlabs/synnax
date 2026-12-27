@@ -59,6 +59,11 @@ func (r fileRecord) at(err error) error {
 	return errors.Wrap(validate.PathedError(err, r.entry...), r.file)
 }
 
+// path returns the path that names the record in the files.
+func (r fileRecord) path() string {
+	return strings.Join(append(slices.Clip(r.folders), r.env.Name), pathSeparator)
+}
+
 // place returns text that is equal for two records that take one place in the Core.
 func (r fileRecord) place() string {
 	parts := append([]string{string(r.typ)}, r.folders...)

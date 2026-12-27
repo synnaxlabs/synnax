@@ -99,12 +99,12 @@ var _ = Describe("Tree", func() {
 		files, _ = MustSucceed2(l.Bundle.Export(ctx, core, stand, xjson.Codec, readAll))
 	})
 	everything := func(access.Action, resource.ID) bool { return true }
-	// load imports files for a person who can retrieve and create each record.
-	load := func(ctx SpecContext) project.Project {
+	loadAs := func(
+		ctx SpecContext,
+		allows func(access.Action, resource.ID) bool,
+	) project.Project {
 		GinkgoHelper()
-		b := MustSucceed(l.Bundle.Decode(
-			ctx, files, "Stand.zip", readAll, everything,
-		))
+		b := MustSucceed(l.Bundle.Decode(ctx, files, "Stand.zip", readAll, allows))
 		b.RenameIfTaken = true
 		var p project.Project
 		Expect(core.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -112,6 +112,11 @@ var _ = Describe("Tree", func() {
 			return err
 		})).To(Succeed())
 		return p
+	}
+	// load imports files for a person who can do every action to each record.
+	load := func(ctx SpecContext) project.Project {
+		GinkgoHelper()
+		return loadAs(ctx, everything)
 	}
 	statusesOf := func(ctx SpecContext, name string) []status.Status[any] {
 		GinkgoHelper()
@@ -201,6 +206,20 @@ var _ = Describe("Tree", func() {
 		)))
 	})
 
+	It("Should give an Arc no task for an importer who cannot change the rack", func(
+		ctx SpecContext,
+	) {
+		p := loadAs(ctx, func(action access.Action, id resource.ID) bool {
+			return action != access.ActionUpdate || id != coreRack.ResourceID()
+		})
+		Expect(statusesOf(ctx, p.Name)).To(ConsistOf(HaveField(
+			"Description",
+			ContainSubstring(
+				"- the rack of the Arc in `projects/stand 3/arc/interlock.json`",
+			),
+		)))
+	})
+
 	It("Should tell the global items that this Core has with other contents", func(
 		ctx SpecContext,
 	) {
@@ -210,7 +229,9 @@ var _ = Describe("Tree", func() {
 		Expect(statusesOf(ctx, load(ctx).Name)).To(ConsistOf(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Imported with the global items of this Core"),
-			HaveField("Description", ContainSubstring("- `"+colors+"`")),
+			HaveField("Description", ContainSubstring(
+				"- color `Alarm red`, in `"+colors+"`",
+			)),
 		)))
 	})
 
