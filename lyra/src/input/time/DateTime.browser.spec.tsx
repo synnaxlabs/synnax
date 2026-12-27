@@ -600,4 +600,53 @@ describe("Input.DateTime", () => {
     );
     expect(screen.queryByText("Set a time")).toBeNull();
   });
+
+  describe("whole days", () => {
+    const DAY = local(2026, 7, 23, 0, 0);
+
+    it("should show and open on the day alone", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      expect(container.textContent).not.toContain("00:00");
+      expect(open(container).value).toBe("2026-08-23");
+    });
+
+    it("should commit the start of the local day of a typed instant", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "2026-12-01 15:30");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(local(2026, 11, 1, 0, 0));
+    });
+
+    it("should commit the start of today", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 9, 4, 14, 5));
+        const onChange = vi.fn();
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+        );
+        open(container);
+        fireEvent.click(screen.getByText("Today"));
+        expect(onChange).toHaveBeenCalledWith(local(2026, 9, 4, 0, 0));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should list each day once", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "tomorrow 3");
+      const days = screen.getAllByRole("option").map((o) => o.textContent);
+      expect(new Set(days).size).toBe(days.length);
+    });
+  });
 });

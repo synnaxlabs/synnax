@@ -9,7 +9,7 @@
 
 import { scale } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, Suspense } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -65,7 +65,7 @@ describe("Scale.Editor", () => {
         { wrapper: Wrapper },
       );
     });
-    await screen.findByLabelText("Unit of the reading");
+    await screen.findByText("Scale by");
   };
 
   it("should save the units", async () => {
@@ -178,14 +178,45 @@ describe("Scale.Editor", () => {
     );
   });
 
-  it("should clear the due date", async () => {
-    const key = await createScale({ due: new TimeStamp(new Date(2027, 2, 3)) });
+  it("should show a table out of order as an error and keep the stored one", async () => {
+    const curve: scale.New["curve"] = {
+      type: "table",
+      breakpoints: [
+        { preScaled: 0, scaled: 0 },
+        { preScaled: 1, scaled: 20 },
+      ],
+    };
+    const key = await createScale({ curve });
     await renderEditor(key);
-    const due = input("Due");
-    expect(due.textContent).toContain("2027");
-    fireEvent.click(due);
-    fireEvent.click(await screen.findByRole("button", { name: /No date/ }));
-    await waitFor(async () => expect((await stored(key)).due).toBeUndefined());
+    commit("Reading 1", "5");
+    expect(
+      await screen.findByText("Each reading must be higher than the one before it"),
+    ).toBeTruthy();
+    expect((await stored(key)).curve).toEqual(curve);
+  });
+
+  it("should replace an empty table with a curve of another kind", async () => {
+    const key = await createScale({
+      curve: {
+        type: "table",
+        breakpoints: [
+          { preScaled: 0, scaled: 0 },
+          { preScaled: 1, scaled: 20 },
+        ],
+      },
+    });
+    await renderEditor(key);
+    for (let i = 0; i < 2; i++)
+      fireEvent.click(screen.getByRole("button", { name: "Remove point 1" }));
+    expect(await screen.findByText("A table needs at least two points")).toBeTruthy();
+    pickKind("Linear");
+    await waitFor(async () =>
+      expect((await stored(key)).curve).toEqual({
+        type: "linear",
+        slope: 1,
+        offset: 0,
+      }),
+    );
   });
 
   it("should show the fields without letting a viewer change them", async () => {
@@ -194,6 +225,8 @@ describe("Scale.Editor", () => {
       client: await new RoleClients(client).get("Viewer"),
     });
     await renderEditor(key, viewer);
-    expect(screen.queryByLabelText("Reading at point 1")?.tagName).not.toBe("INPUT");
+    expect(screen.getByText("88213")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Linear" })).toBeNull();
   });
 });

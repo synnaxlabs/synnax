@@ -43,7 +43,7 @@ const sorted = (points: Point[]): Point[] =>
 const TwoPoints = (): ReactElement => {
   const { set } = Form.useContext();
   const path = deep.variant(formPath.curve, "type", "map");
-  const { value, status } = Form.useField(path);
+  const { value, status, preview } = Form.useField(path);
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
   const outputUnit = Form.useFieldValue(formPath.outputUnit);
   const stored = pointsOf(value);
@@ -78,6 +78,7 @@ const TwoPoints = (): ReactElement => {
               onChange={(next) => change(i, { reading: next })}
               endContent={inputUnit}
               showDragHandle={false}
+              preview={preview}
               className={CSS.BE(CLASS, "number")}
             />
             <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
@@ -89,6 +90,7 @@ const TwoPoints = (): ReactElement => {
               onChange={(next) => change(i, { value: next })}
               endContent={outputUnit}
               showDragHandle={false}
+              preview={preview}
               className={CSS.BE(CLASS, "number")}
             />
           </Flex.Box>
@@ -139,15 +141,21 @@ const heading = (name: string, unit: string): string =>
 
 const Table = (): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "table");
-  const { value, onChange, status } = Form.useField(path.breakpoints);
+  const { value, onChange, preview } = Form.useField(path.breakpoints);
+  const statuses = Form.useStatuses(path.breakpoints);
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
   const outputUnit = Form.useFieldValue(formPath.outputUnit);
+  const failed = statuses.some(({ variant }) => variant === "error");
+  const reason =
+    value.length < 2
+      ? "A table needs at least two points"
+      : "Each reading must be higher than the one before it";
   return (
     <Input.Item
       label="Points"
       padHelpText={false}
-      helpText={status.variant === "error" ? status.message : undefined}
-      status={status.variant}
+      helpText={failed ? reason : undefined}
+      status={failed ? "error" : undefined}
       className={CSS.BE(CLASS, "table")}
     >
       <Input.Table
@@ -157,7 +165,13 @@ const Table = (): ReactElement => {
         }
         createRow={nextPoint}
         rowLabel={(i) => (i + 1).toString()}
+        cellStatus={({ x, y }) =>
+          x === 0
+            ? statuses.find(({ key }) => key === `${path.breakpoints}.${y}.preScaled`)
+            : undefined
+        }
         resourceName="point"
+        preview={preview}
       >
         <Input.TableColumn name={heading("Reading", inputUnit)} />
         <Input.TableColumn name={heading("Value", outputUnit)} />
@@ -168,12 +182,16 @@ const Table = (): ReactElement => {
 
 const Polynomial = (): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "polynomial");
-  const { value, onChange, status } = Form.useField(path.coeffs);
+  const { value, onChange, status, preview } = Form.useField(path.coeffs);
   return (
     <Input.Item
       label="Coefficients"
       padHelpText={false}
-      helpText={status.variant === "error" ? status.message : undefined}
+      helpText={
+        status.variant === "error"
+          ? "A polynomial needs at least one coefficient"
+          : undefined
+      }
       status={status.variant}
       className={CSS.BE(CLASS, "table")}
     >
@@ -182,6 +200,7 @@ const Polynomial = (): ReactElement => {
         onChange={(rows) => onChange(rows.map(([c]) => Number(c)))}
         rowLabel={(i) => `c${i}`}
         resourceName="coefficient"
+        preview={preview}
       >
         <Input.TableColumn />
       </Input.Table>
@@ -197,12 +216,13 @@ const CURVES: Record<curve.Type, () => ReactElement> = {
 };
 
 const SelectKind = (): ReactElement => {
-  const { value, onChange } = Form.useField(formPath.curve);
+  const { value, onChange, preview } = Form.useField(formPath.curve);
   return (
     <Input.Item label="Scale by" padHelpText={false}>
       <Select.Buttons<curve.Type>
         value={value.type}
         onChange={(kind: curve.Type) => onChange(convert(value, kind))}
+        preview={preview}
       >
         <Select.Item<curve.Type> itemKey="map">
           <Icon.Linear />
@@ -227,32 +247,26 @@ const SelectKind = (): ReactElement => {
 
 const NO_DATE = "0";
 
-// A calibration sheet names a day, so the time of day goes.
-const startOfDay = (time: string): TimeStamp => {
-  const date = new TimeStamp(time).date();
-  date.setHours(0, 0, 0, 0);
-  return new TimeStamp(date);
-};
-
 interface DateFieldProps {
   path: typeof formPath.calibrated;
   label: string;
 }
 
 const DateField = ({ path, label }: DateFieldProps): ReactElement => {
-  const { set, remove } = Form.useContext();
+  const { set, remove, mode } = Form.useContext();
   const value = Form.useFieldValue(path, { optional: true });
   return (
     <Input.Item label={label} padHelpText={false}>
       <Input.DateTime
         value={value == null ? NO_DATE : value.valueOf().toString()}
         onChange={(next) =>
-          next === NO_DATE ? remove(path) : set(path, startOfDay(next))
+          next === NO_DATE ? remove(path) : set(path, new TimeStamp(next))
         }
         emptyValue={NO_DATE}
         clearLabel="No date"
         placeholder="None"
         resolution={TimeSpan.DAY}
+        preview={mode === "preview"}
         aria-label={label}
         className={CSS.BE(CLASS, "date")}
       />

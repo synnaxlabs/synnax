@@ -29,7 +29,7 @@ import {
   unitAt,
   zoneName,
 } from "@/input/time/grammar";
-import { type Bound, suggestTimeStamps } from "@/input/time/suggest";
+import { type Bound, type Suggestion, suggestTimeStamps } from "@/input/time/suggest";
 import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
@@ -62,7 +62,7 @@ export interface DateTimeProps
   effect?: Component.RenderProp<{ candidate: StringTimeStamp }>;
   /**
    * The finest unit the label shows; the tooltip and editor keep every digit. A day or
-   * more makes the input pick whole days.
+   * more makes the input pick whole days, each as the start of the local day.
    */
   resolution?: XTimeSpan;
   /**
@@ -101,6 +101,23 @@ const describeOffset = (value: TimeStamp, from: TimeStamp): string => {
 const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
   const sign = value.before(parent) ? "-" : "+";
   return `T${sign}${value.span(parent).toString()}`;
+};
+
+const startOfDay = (value: TimeStamp): TimeStamp => {
+  const date = value.date();
+  date.setHours(0, 0, 0, 0);
+  return new TimeStamp(date);
+};
+
+/** Reads each suggestion as its local day, and keeps the first one of each day. */
+const toDays = (suggestions: Suggestion<TimeStamp>[]): Suggestion<TimeStamp>[] => {
+  const seen = new Set<bigint>();
+  return suggestions.flatMap((s) => {
+    const day = startOfDay(s.value);
+    if (seen.has(day.valueOf())) return [];
+    seen.add(day.valueOf());
+    return [{ ...s, value: day }];
+  });
 };
 
 const FIXED_LAYOUT_RE =
@@ -142,13 +159,15 @@ export const DateTime = ({
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
   // `now` inside a reading is the moment of the edit.
-  const suggest = (text: string) =>
-    suggestTimeStamps(text, {
+  const suggest = (text: string): Suggestion<TimeStamp>[] => {
+    const suggestions = suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
       language,
       current: stamp ?? undefined,
       bound,
     });
+    return wholeDays ? toDays(suggestions) : suggestions;
+  };
 
   // Digits in the fixed layout nudge; a phrase walks its readings.
   const nudgeText = (text: string, caret: number, steps: number): string | null => {
@@ -167,7 +186,7 @@ export const DateTime = ({
       key: "now",
       icon: <Icon.Time />,
       label: wholeDays ? "Today" : "Now",
-      value: () => TimeStamp.now(),
+      value: () => (wholeDays ? startOfDay(TimeStamp.now()) : TimeStamp.now()),
     },
   ];
   if (emptyValue != null && !isEmpty)
@@ -246,7 +265,8 @@ export const DateTime = ({
         const now = TimeStamp.now();
         // A reading relative to now already says what the offset would.
         const details = wholeDays ? [] : [reading];
-        if (!/\b(now|ago)$/.test(reading)) details.push(describeOffset(candidate, now));
+        if (!/\b(now|ago)$/.test(reading))
+          details.push(describeOffset(candidate, wholeDays ? startOfDay(now) : now));
         if (parentStart != null)
           details.push(describeParent(candidate, new TimeStamp(parentStart)));
         return (

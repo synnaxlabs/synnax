@@ -11,37 +11,35 @@ import type { curve } from "@synnaxlabs/x";
 
 type Point = [reading: number, value: number];
 
-/** @returns the value that a reading becomes. A table clips outside its points. */
-const apply = (c: curve.Curve, reading: number): number => {
-  switch (c.type) {
-    case "linear":
-      return c.slope * reading + c.offset;
-    case "map": {
-      const { preScaled: from, scaled: to } = c;
-      const share = (reading - from.lower) / (from.upper - from.lower);
-      return to.lower + share * (to.upper - to.lower);
-    }
-    case "table": {
-      const points = c.breakpoints;
-      const above = points.findIndex(({ preScaled }) => preScaled >= reading);
-      if (above === 0) return points[0].scaled;
-      if (above === -1) return points[points.length - 1].scaled;
-      const [a, b] = [points[above - 1], points[above]];
-      const share = (reading - a.preScaled) / (b.preScaled - a.preScaled);
-      return a.scaled + share * (b.scaled - a.scaled);
-    }
-    case "polynomial":
-      return c.coeffs.reduceRight((sum, coeff) => sum * reading + coeff, 0);
-  }
-};
+const IDENTITY: Point[] = [
+  [0, 0],
+  [10, 10],
+];
 
-/** @returns the points that stand for a curve when it changes its kind. */
+/**
+ * @returns two or more points that a curve goes through. An unfinished table gives the
+ * points of a curve that changes nothing.
+ */
 const pointsOf = (c: curve.Curve): Point[] => {
-  if (c.type === "table")
-    return c.breakpoints.map(({ preScaled, scaled }) => [preScaled, scaled]);
-  const [lower, upper] =
-    c.type === "map" ? [c.preScaled.lower, c.preScaled.upper] : [0, 10];
-  return [lower, upper].map((r) => [r, apply(c, r)]);
+  switch (c.type) {
+    case "map":
+      return [
+        [c.preScaled.lower, c.scaled.lower],
+        [c.preScaled.upper, c.scaled.upper],
+      ];
+    case "table":
+      if (c.breakpoints.length < 2) return IDENTITY;
+      return c.breakpoints
+        .map(({ preScaled, scaled }): Point => [preScaled, scaled])
+        .sort(([a], [b]) => a - b);
+    case "linear":
+      return IDENTITY.map(([r]) => [r, c.slope * r + c.offset]);
+    case "polynomial":
+      return IDENTITY.map(([r]) => [
+        r,
+        c.coeffs.reduceRight((sum, coeff) => sum * r + coeff, 0),
+      ]);
+  }
 };
 
 // Twelve digits drop the noise that a division leaves, such as 125.00000000000001.
