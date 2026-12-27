@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -293,6 +294,101 @@ var _ = Describe("Relay", func() {
 				}
 				stop()
 			}
+		})
+	})
+
+	Describe("Changes between frames", func() {
+		var (
+			first  = channel.NewKey(node.KeyFree, 1)
+			second = channel.NewKey(node.KeyFree, 2)
+			third  = channel.NewKey(node.KeyFree, 3)
+		)
+		open := func(r *relay.Relay, buffer int, key channel.Key) (
+			confluence.Inlet[relay.Request],
+			confluence.Outlet[relay.Response],
+			signal.Context,
+		) {
+			GinkgoHelper()
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{key},
+				SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			req, res := confluencetestutil.Attach(s, buffer)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				req.Close()
+				cancel()
+				confluence.Drain(res)
+			})
+			Eventually(res.Outlet()).Should(Receive())
+			return req, res, sCtx
+		}
+		write := func(writes *confluence.Stream[relay.Response], key channel.Key) {
+			writes.Inlet() <- relay.Response{
+				Frame: frame.NewUnary(key, telem.NewSeriesV[int64](1)),
+			}
+		}
+		expect := func(res confluence.Outlet[relay.Response], key channel.Key) {
+			GinkgoHelper()
+			var got relay.Response
+			Eventually(res.Outlet()).Should(Receive(&got))
+			Expect(got.Frame.KeysSlice()).To(Equal([]channel.Key{key}))
+		}
+
+		It("Should send the channels of a streamer that opens or changes its keys "+
+			"after other frames", func() {
+			writes := confluence.NewStream[relay.Response](1)
+			r := MustSucceed(relay.Open(relay.Config{Writes: writes}))
+			StartRun(r.Run)
+			req, early, _ := open(r, 10, first)
+			write(writes, first)
+			expect(early, first)
+			_, late, _ := open(r, 10, second)
+			write(writes, second)
+			expect(late, second)
+			req.Inlet() <- relay.Request{Keys: channel.Keys{third}, AckRequested: true}
+			Eventually(early.Outlet()).Should(Receive(HaveField("Ack", BeTrue())))
+			write(writes, third)
+			expect(early, third)
+		})
+
+		It("Should buffer no frames for a streamer that ended", func() {
+			ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
+			writes := confluence.NewStream[relay.Response](1)
+			r := MustSucceed(relay.Open(relay.Config{
+				Instrumentation:    ins,
+				Writes:             writes,
+				StreamerBufferSize: 1,
+			}))
+			StartRun(r.Run)
+			req, ended, sCtx := open(r, 10, first)
+			_, live, _ := open(r, 10, first)
+			req.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+			Eventually(ended.Outlet()).Should(BeClosed())
+			for range 3 {
+				write(writes, first)
+				expect(live, first)
+			}
+			Expect(logs.FilterMessageSnippet("dropping frames").Len()).To(BeZero())
+		})
+
+		It("Should drop the streamers at a panic, and then go on", func() {
+			writes := &panicStream{Stream: confluence.NewStream[relay.Response](1)}
+			r := MustSucceed(relay.Open(relay.Config{
+				Writes:          writes,
+				RestartInterval: telem.Millisecond,
+			}))
+			StartRun(r.Run)
+			_, _, sCtx := open(r, 10, first)
+			writes.panics.Store(true)
+			write(writes.Stream, second)
+			Expect(sCtx.Wait()).
+				To(MatchError(ContainSubstring("relay dropped the streamer")))
+			_, res, _ := open(r, 10, first)
+			write(writes.Stream, first)
+			expect(res, first)
 		})
 	})
 
@@ -702,7 +798,8 @@ var _ = Describe("Relay", func() {
 					return res
 				}
 				stalled := open(channel.Keys{ranged, unranged}, 0)
-				live := open(channel.Keys{ranged}, 10)
+				// live keeps other in the frames of the relay, so stalled drops it too.
+				live := open(channel.Keys{ranged, other}, 10)
 				series := func(start int64, hasRange bool) telem.Series {
 					s := telem.NewSeriesV(start)
 					if hasRange {
@@ -1717,4 +1814,17 @@ func freeScenario(ctx context.Context) scenario {
 		dist:     dist,
 		close:    dist,
 	}
+}
+
+// panicStream is a stream whose outlet panics once after panics is set.
+type panicStream struct {
+	*confluence.Stream[relay.Response]
+	panics atomic.Bool
+}
+
+func (s *panicStream) Outlet() <-chan relay.Response {
+	if s.panics.CompareAndSwap(true, false) {
+		panic("outlet")
+	}
+	return s.Stream.Outlet()
 }
