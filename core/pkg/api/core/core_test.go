@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	apicore "github.com/synnaxlabs/synnax/pkg/api/core"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -31,9 +32,10 @@ import (
 var _ = Describe("ServiceConfig", func() {
 	full := func() apicore.ServiceConfig {
 		return apicore.ServiceConfig{
-			DB:   &gorp.DB{},
-			Core: &core.Service{},
-			RBAC: &rbac.Service{},
+			Instrumentation: alamos.New("core"),
+			DB:              &gorp.DB{},
+			Core:            &core.Service{},
+			RBAC:            &rbac.Service{},
 		}
 	}
 
@@ -122,6 +124,20 @@ var _ = Describe("Backup", func() {
 		var archive bytes.Buffer
 		Expect(res.Write(ctx, &archive)).To(Succeed())
 		Expect(MustSucceed(tar.NewReader(&archive).Next()).Name).To(Equal("kv/"))
+	})
+
+	It("Should log who took a backup, and no refusal", func(ctx SpecContext) {
+		logs.TakeAll()
+		subject := SubjectCtx(ctx, u.ResourceID())
+		Expect(backup(subject, struct{}{})).Error().To(MatchError(access.ErrDenied))
+		Expect(logs.All()).To(BeEmpty())
+		grant(ctx, u.Key, access.ActionCreate, backupID)
+		MustSucceed(backup(subject, struct{}{}))
+		entries := logs.TakeAll()
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0].Message).To(Equal("accepted a request to back up the Core"))
+		Expect(entries[0].ContextMap()).
+			To(HaveKeyWithValue("subject", u.ResourceID().String()))
 	})
 
 	It("Should deny a caller that may only retrieve backups", func(ctx SpecContext) {

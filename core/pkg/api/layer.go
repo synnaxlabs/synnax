@@ -1799,9 +1799,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Core, err = core.NewService(core.ServiceConfig{
-		DB:   cfg.Distribution.DB,
-		Core: cfg.Service.Core,
-		RBAC: cfg.Service.RBAC,
+		Instrumentation: cfg.Child("core"),
+		DB:              cfg.Distribution.DB,
+		Core:            cfg.Service.Core,
+		RBAC:            cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

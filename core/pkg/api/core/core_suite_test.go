@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
@@ -29,6 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestCore(t *testing.T) {
@@ -46,6 +50,7 @@ var (
 	// rename handles the route as the API layer binds it.
 	rename freighter.UnaryHandler[apicore.RenameRequest, struct{}]
 	backup freighter.UnaryHandler[struct{}, apicore.BackupResponse]
+	logs   *observer.ObservedLogs
 )
 
 // narrowedCtx returns the context of a session of u whose scope allows every action on
@@ -77,7 +82,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Storage: DeferClose(storagetestutil.OpenLayer(ctx)).Layer,
 		Key:     uuid.New(),
 	}))
+	var logCore zapcore.Core
+	logCore, logs = observer.New(zapcore.InfoLevel)
 	svc := MustSucceed(apicore.NewService(apicore.ServiceConfig{
+		Instrumentation: alamos.New("core", alamos.WithLogger(MustSucceed(
+			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(logCore)}),
+		))),
 		DB:   db,
 		Core: coreSvc,
 		RBAC: services.RBAC,

@@ -14,6 +14,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,10 +25,15 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for the API service of the Core.
 type ServiceConfig struct {
+	// Instrumentation logs who takes a backup.
+	//
+	// [OPTIONAL] - Defaults to noop instrumentation.
+	alamos.Instrumentation
 	// DB holds the policies that the access check of a backup reads.
 	//
 	// [REQUIRED]
@@ -46,6 +52,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Core = override.Nil(c.Core, other.Core)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
@@ -63,6 +70,7 @@ func (c ServiceConfig) Validate() error {
 
 // Service serves the endpoints that name the Core and back it up.
 type Service struct {
+	alamos.Instrumentation
 	db       *gorp.DB
 	internal *core.Service
 	access   *rbac.Service
@@ -74,7 +82,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: cfg.DB, internal: cfg.Core, access: cfg.RBAC}, nil
+	return &Service{
+		Instrumentation: cfg.Instrumentation,
+		db:              cfg.DB,
+		internal:        cfg.Core,
+		access:          cfg.RBAC,
+	}, nil
 }
 
 var (
@@ -140,5 +153,6 @@ func (s *Service) Backup(ctx context.Context, _ struct{}) (BackupResponse, error
 	}); err != nil {
 		return BackupResponse{}, err
 	}
+	s.L.Info("accepted a request to back up the Core", zap.Stringer("subject", subject))
 	return BackupResponse{internal: s.internal}, nil
 }
