@@ -178,9 +178,8 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 
 // RenameBuiltin renames the virtual channel named from at the top level to next, so a
 // built-in channel that changes its name keeps its key. Before it renames, it takes
-// next
-// from each other holder, as Vacate does. It does nothing when no virtual channel named
-// from exists at the top level. Call it before Declare declares next.
+// next from each other holder, as Vacate does. It does nothing when no virtual channel
+// named from exists at the top level. Call it before Declare declares next.
 func (w Writer) RenameBuiltin(ctx context.Context, from, next string) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
