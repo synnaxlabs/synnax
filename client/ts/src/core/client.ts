@@ -7,18 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
 import type { connection } from "@/connection";
 
 const RENAME_ENDPOINT = "/core/rename";
+const BACKUP_ENDPOINT = "/core/backup";
 
 const renameReqZ = z.object({ name: z.string() });
 const emptyResZ = z.object({});
 
 export interface ClientParams {
   unary: UnaryClient;
+  file: FileTransport;
   connection: connection.Handle;
 }
 
@@ -39,5 +41,20 @@ export class Client {
   async rename(name: string): Promise<void> {
     await this.params.unary.send(RENAME_ENDPOINT, { name }, renameReqZ, emptyResZ);
     this.params.connection.retryNow();
+  }
+
+  /**
+   * Makes a backup of the metadata of the Core: every record, but no telemetry. The
+   * Core stays in use. The backup holds the password hashes and the encrypted secrets
+   * of the Core, so keep it as safe as the Core itself. To use it again, a Core also
+   * needs the `secrets.key` file, which the backup does not hold.
+   * @returns the backup as a stream of the bytes of a tar archive. The stream fails when
+   * the archive is not complete.
+   * @throws {AccessDeniedError} if the caller lacks permission to create a backup.
+   */
+  async retrieveBackup(): Promise<ReadableStream<Uint8Array>> {
+    return await this.params.file.download(BACKUP_ENDPOINT, undefined, z.void(), {
+      encoding: "TAR",
+    });
   }
 }

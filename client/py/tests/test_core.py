@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import tarfile
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,7 +18,7 @@ from tests.user import create_user, log_in
 
 
 class TestCoreClient:
-    """Tests for the client of the name of the Core."""
+    """Tests for the client of the name and the backup of the Core."""
 
     def test_rename(self, client: sy.Synnax, fresh_client: sy.Synnax) -> None:
         """Should show the name in the connection state of each client."""
@@ -36,3 +38,22 @@ class TestCoreClient:
         create_user(client, username, "test", empty_role.key)
         with pytest.raises(sy.AccessDenied):
             log_in(username, "test").core.rename("Core B")
+
+    def test_download_backup(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should write a tar archive of the key-value store."""
+        dest = tmp_path / "backup.tar"
+        client.core.download_backup(dest)
+        with tarfile.open(dest) as archive:
+            names = archive.getnames()
+        assert any(name.startswith("kv/MANIFEST-") for name in names)
+
+    def test_denied_backup(
+        self, client: sy.Synnax, empty_role: sy.Role, tmp_path: Path
+    ) -> None:
+        """Should refuse a caller with no right to create a backup."""
+        username = str(uuid4())
+        create_user(client, username, "test", empty_role.key)
+        dest = tmp_path / "backup.tar"
+        with pytest.raises(sy.AccessDenied):
+            log_in(username, "test").core.download_backup(dest)
+        assert not dest.exists()

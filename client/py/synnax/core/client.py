@@ -9,7 +9,8 @@
 
 from pydantic import BaseModel
 
-from freighter import Empty, UnaryClient
+from freighter import Empty, FileTransport, UnaryClient
+from x.fs import FilePath
 
 
 class _RenameRequest(BaseModel):
@@ -17,12 +18,14 @@ class _RenameRequest(BaseModel):
 
 
 class Client:
-    """Client for the name of a Synnax Core."""
+    """Client for the name and the backup of a Synnax Core."""
 
     _client: UnaryClient
+    _file_transport: FileTransport
 
-    def __init__(self, transport: UnaryClient) -> None:
-        self._client = transport
+    def __init__(self, client: UnaryClient, file_transport: FileTransport) -> None:
+        self._client = client
+        self._file_transport = file_transport
 
     def rename(self, name: str) -> None:
         """Gives the Core a name, in place of any that it holds. Each client reads it
@@ -34,3 +37,17 @@ class Client:
         :raises AccessDenied: If the caller lacks permission to name the Core.
         """
         self._client.send("/core/rename", _RenameRequest(name=name), Empty)
+
+    def download_backup(self, dest: FilePath) -> None:
+        """Makes a backup of the metadata of the Core, and writes it to dest as a tar
+        archive. The backup holds every record, but no telemetry, and the Core stays in
+        use. It holds the password hashes and the encrypted secrets of the Core, so keep
+        it as safe as the Core itself. To use it again, a Core also needs the
+        ``secrets.key`` file, which the backup does not hold.
+
+        :param dest: The path of the new ``.tar`` file. A download that fails leaves a
+            file that is already there as it is.
+        :raises ValueError: If dest has an unknown extension.
+        :raises AccessDenied: If the caller lacks permission to create a backup.
+        """
+        self._file_transport.download("/core/backup", Empty(), dest=dest)

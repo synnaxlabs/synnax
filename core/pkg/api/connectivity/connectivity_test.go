@@ -38,8 +38,9 @@ var _ = Describe("Check", func() {
 		db = DeferClose(memkv.New())
 		gorpDB = DeferClose(gorp.Wrap(memkv.New()))
 		coreSvc = MustOpen(core.OpenService(ctx, core.ServiceConfig{
-			DB:  gorpDB,
-			Key: node.Identity.Key,
+			DB:      gorpDB,
+			Storage: node.Storage,
+			Key:     node.Identity.Key,
 		}))
 		signer = svctestutil.NewSigner()
 	})

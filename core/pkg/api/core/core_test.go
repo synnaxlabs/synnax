@@ -10,15 +10,17 @@
 package core_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apicore "github.com/synnaxlabs/synnax/pkg/api/core"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -28,7 +30,11 @@ import (
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apicore.ServiceConfig {
-		return apicore.ServiceConfig{Core: &core.Service{}, RBAC: &rbac.Service{}}
+		return apicore.ServiceConfig{
+			DB:   &gorp.DB{},
+			Core: &core.Service{},
+			RBAC: &rbac.Service{},
+		}
 	}
 
 	It("Should accept a config with every service", func() {
@@ -41,6 +47,8 @@ var _ = Describe("ServiceConfig", func() {
 			clear(&cfg)
 			Expect(cfg.Validate()).To(MatchError(msg))
 		},
+		Entry("database", func(c *apicore.ServiceConfig) { c.DB = nil },
+			"db: must be non-nil"),
 		Entry("core service", func(c *apicore.ServiceConfig) { c.Core = nil },
 			"core: must be non-nil"),
 		Entry("RBAC service", func(c *apicore.ServiceConfig) { c.RBAC = nil },
@@ -97,17 +105,37 @@ var _ = Describe("Rename", func() {
 	It("Should deny a session whose scope leaves out the Core", func(ctx SpecContext) {
 		grant(ctx, u.Key, access.ActionUpdate, coreID)
 		Expect(rename(
-			SessionCtx(ctx, auth.Session{
-				Subject: u.ResourceID(),
-				Scope: &auth.Scope{
-					Name: "narrowed",
-					Permissions: []auth.Permission{{
-						Types:   []resource.Type{resource.TypeChannel},
-						Actions: access.AllActions,
-					}},
-				},
-			}),
+			narrowedCtx(ctx, u, resource.TypeChannel),
 			apicore.RenameRequest{Name: "denied"},
 		)).Error().To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("Backup", func() {
+	backupID := resource.ID{Type: resource.TypeBuiltin, Key: "backup"}
+	var u user.User
+	BeforeEach(func(ctx SpecContext) { u = createUser(ctx, uuid.New().String(), "p") })
+
+	It("Should return a backup to a caller that may create one", func(ctx SpecContext) {
+		grant(ctx, u.Key, access.ActionCreate, backupID)
+		res := MustSucceed(backup(SubjectCtx(ctx, u.ResourceID()), struct{}{}))
+		var archive bytes.Buffer
+		Expect(res.Write(ctx, &archive)).To(Succeed())
+		Expect(MustSucceed(tar.NewReader(&archive).Next()).Name).To(Equal("kv/"))
+	})
+
+	It("Should deny a caller that may only retrieve backups", func(ctx SpecContext) {
+		grant(ctx, u.Key, access.ActionRetrieve, backupID)
+		Expect(backup(SubjectCtx(ctx, u.ResourceID()), struct{}{})).
+			Error().To(MatchError(access.ErrDenied))
+	})
+
+	It("Should deny a narrowed session that may create one", func(ctx SpecContext) {
+		grant(ctx, u.Key, access.ActionCreate, backupID)
+		Expect(backup(narrowedCtx(ctx, u, resource.TypeBuiltin), struct{}{})).
+			Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("cannot back up the Core")),
+		))
 	})
 })

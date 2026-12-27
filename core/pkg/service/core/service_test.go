@@ -10,7 +10,10 @@
 package core_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"io"
 	"strings"
 	"uuid"
 
@@ -18,6 +21,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -27,12 +32,13 @@ var _ = Describe("ServiceConfig", func() {
 	var valid core.ServiceConfig
 	BeforeEach(func() {
 		valid = core.ServiceConfig{
-			DB:  DeferClose(gorp.Wrap(memkv.New())),
-			Key: uuid.New(),
+			DB:      DeferClose(gorp.Wrap(memkv.New())),
+			Storage: &storage.Layer{},
+			Key:     uuid.New(),
 		}
 	})
 
-	It("Should accept a config with a store and a key", func() {
+	It("Should accept a config with a database, a storage layer, and a key", func() {
 		Expect(valid.Validate()).To(Succeed())
 	})
 
@@ -44,14 +50,18 @@ var _ = Describe("ServiceConfig", func() {
 				MatchError(ContainSubstring(field)),
 			))
 		},
-		Entry("store", func(c *core.ServiceConfig) { c.DB = nil }, "db"),
+		Entry("database", func(c *core.ServiceConfig) { c.DB = nil }, "db"),
+		Entry("storage", func(c *core.ServiceConfig) { c.Storage = nil }, "storage"),
 		Entry("key", func(c *core.ServiceConfig) { c.Key = uuid.Nil() }, "key"),
 	)
 
 	It("Should take the fields that the other config sets", func() {
 		other := core.ServiceConfig{Key: uuid.New()}
-		Expect(valid.Override(other)).
-			To(Equal(core.ServiceConfig{DB: valid.DB, Key: other.Key}))
+		Expect(valid.Override(other)).To(Equal(core.ServiceConfig{
+			DB:      valid.DB,
+			Storage: valid.Storage,
+			Key:     other.Key,
+		}))
 		Expect(valid.Override(core.ServiceConfig{})).To(Equal(valid))
 	})
 })
@@ -63,8 +73,9 @@ var _ = Describe("Service", func() {
 		svc *core.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New()))
-		cfg = core.ServiceConfig{DB: db, Key: uuid.New()}
+		store := DeferClose(storagetestutil.OpenLayer(ctx))
+		db = store.Gorp
+		cfg = core.ServiceConfig{DB: db, Storage: store.Layer, Key: uuid.New()}
 		svc = MustOpen(core.OpenService(ctx, cfg))
 	})
 	rename := func(ctx context.Context, name string) error {
@@ -112,4 +123,19 @@ var _ = Describe("Service", func() {
 		Entry("empty", ""),
 		Entry("too long", strings.Repeat("a", 257)),
 	)
+
+	It("Should write a backup that holds the key-value store", func(ctx SpecContext) {
+		var archive bytes.Buffer
+		Expect(svc.WriteBackup(ctx, &archive)).To(Succeed())
+		var names []string
+		for r := tar.NewReader(&archive); ; {
+			header, err := r.Next()
+			if err == io.EOF {
+				break
+			}
+			Expect(err).ToNot(HaveOccurred())
+			names = append(names, header.Name)
+		}
+		Expect(names).To(ContainElement(HavePrefix("kv/MANIFEST-")))
+	})
 })
