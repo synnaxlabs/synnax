@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
-	httplegacy "github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
+	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
@@ -365,7 +365,7 @@ var _ = Describe("NewMigration", func() {
 					SetEntryKey: (*arctask.Config).SetKey,
 					PatchEntry:  (*arctask.Config).Patch,
 					HashEntry:   (*arctask.Config).HashContent,
-					Legacy:      &httplegacy.Read,
+					Legacy:      &legacy.Read,
 					References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 						gorp.NewKeyReference(gorp.KeyReferenceConfig[
 							uuid.UUID, *arctask.Config, arc.Key,
