@@ -35,10 +35,10 @@ type RawHandler func(w nethttp.ResponseWriter, r *nethttp.Request) error
 // or stream server. The middleware sees each request as a stream, because it can last
 // as long as one.
 //
-// The StreamWriteDeadline of the router bounds each write and each flush of a response,
-// so a client that stops reading ends the call, and a long response has no limit as a
-// whole. RequestSizeLimit does not hold: the handler bounds what it reads. No limit
-// holds for a connection that the handler hijacks.
+// The ResponseWriteDeadline of the router, one minute by default, bounds each write and
+// each flush of a response, so a client that stops reading ends the call, and a long
+// response has no limit as a whole. RequestSizeLimit does not hold: the handler bounds
+// what it reads. No limit holds for a connection that the handler hijacks.
 type RawServer struct {
 	freighter.MiddlewareCollector
 	ins     alamos.Instrumentation
@@ -78,7 +78,7 @@ var errAborted = errors.New("the handler cut its response off")
 func (s *RawServer) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	call := &rawCall{server: s, r: r, w: &boundedWriter{
 		ResponseWriter: w,
-		deadline:       s.router.cfg.StreamWriteDeadline,
+		deadline:       s.router.cfg.ResponseWriteDeadline,
 	}}
 	err := s.router.serveStream(r.Context().Done(), call.run)
 	if err == nil {

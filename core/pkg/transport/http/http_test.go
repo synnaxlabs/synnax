@@ -49,6 +49,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -709,7 +710,6 @@ var _ = Describe("HTTP", func() {
 				srv := httptest.NewServer(app)
 				DeferCleanup(srv.Close)
 				headers := http.Header{}
-				headers.Set("Content-Type", "application/json")
 				if tk := token(); tk != "" {
 					headers.Set("Authorization", "Bearer "+tk)
 				}
@@ -730,9 +730,16 @@ var _ = Describe("HTTP", func() {
 						Expect(json.Unmarshal(data, &msg)).To(Succeed())
 						return msg.Err.Type
 					}
-					req := httptest.NewRequest(method, path, strings.NewReader("!"))
-					req.Header = headers.Clone()
-					res := httptestutil.Serve(app, req)
+					send := func(contentType string) httptestutil.Response {
+						req := httptest.NewRequest(method, path, strings.NewReader("!"))
+						req.Header = headers.Clone()
+						req.Header.Set("Content-Type", contentType)
+						return httptestutil.Serve(app, req)
+					}
+					res := send("application/json")
+					if res.StatusCode == http.StatusUnsupportedMediaType {
+						res = send(zip.Codec.ContentType())
+					}
 					Expect(res.StatusCode).To(Equal(http.StatusBadRequest), path)
 					var pld errors.Payload
 					Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)

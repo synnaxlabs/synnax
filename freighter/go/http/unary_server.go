@@ -69,7 +69,7 @@ func WithResponseEncoders(encoders ...Encoder) UnaryServerOption {
 // error response. Once it writes, the status is committed, so the encoder owns the
 // in-band failure contract. Only use it for responses too large to buffer.
 //
-// The StreamWriteDeadline of the router bounds each write, so a client that stops
+// The ResponseWriteDeadline of the router bounds each write, so a client that stops
 // reading fails the encoder. The response as a whole has no limit.
 //
 // Bodies from the given encoders are gzipped when the request accepts that encoding;

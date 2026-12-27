@@ -154,6 +154,14 @@ var _ = Describe("Router", func() {
 				),
 			)
 
+			It("should fill and keep ResponseWriteDeadline", func() {
+				set := fhttp.RouterConfig{ResponseWriteDeadline: 50 * time.Millisecond}
+				Expect(fhttp.RouterConfig{}.Override(set).ResponseWriteDeadline).
+					To(Equal(50 * time.Millisecond))
+				Expect(set.Override(fhttp.RouterConfig{}).ResponseWriteDeadline).
+					To(Equal(50 * time.Millisecond))
+			})
+
 			It("should let a non-zero override win over a non-zero receiver", func() {
 				base := fhttp.RouterConfig{StreamWriteDeadline: 5 * time.Millisecond}
 				override := fhttp.RouterConfig{

@@ -43,8 +43,8 @@ var _ = Describe("RawServer", func() {
 		DeferCleanup(transport.CloseIdleConnections)
 		client = &http.Client{Transport: transport}
 		router = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
-			Errors:              errorCodec(),
-			StreamWriteDeadline: deadline,
+			Errors:                errorCodec(),
+			ResponseWriteDeadline: deadline,
 		}))
 	})
 	request := func(

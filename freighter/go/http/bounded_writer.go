@@ -22,9 +22,9 @@ import (
 // large write over a slow line does not fail while the client still reads.
 const maxBoundedWrite = 32 << 10
 
-// boundedWriter gives each write of a response its own deadline, so a client that stops
-// reading fails the write, and the response as a whole has no limit. The caller calls
-// finish once it has written the response.
+// boundedWriter gives each write of a response its own deadline, one minute by default,
+// so a client that stops reading fails the write, and the response as a whole has no
+// limit. The caller calls finish once it has written the response.
 type boundedWriter struct {
 	nethttp.ResponseWriter
 	deadline time.Duration

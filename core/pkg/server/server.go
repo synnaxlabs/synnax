@@ -109,8 +109,7 @@ type Config struct {
 	// way than through a Listener. The Server trusts one no more than a connection that
 	// it accepted itself. When the Server uses TLS, it closes one that TLSConn of
 	// freighter/http finds no TLS under. The Server closes Connections, whose Close
-	// must
-	// end each connection that it gave and make Accept return net.ErrClosed.
+	// must end each connection that it gave and make Accept return net.ErrClosed.
 	//
 	// [OPTIONAL]
 	Connections net.Listener

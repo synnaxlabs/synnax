@@ -84,8 +84,7 @@ import (
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
 // layer's handlers and middleware to them. Every route of router reads the session
 // cookie, also one that router held before the call. The frame codec resolves channel
-// keys
-// through the API layer's channel service.
+// keys through the API layer's channel service.
 func Bind(layer *api.Layer, router *http.Router) {
 	framerServerOption := framer.WithCodec(
 		layer.Channel,
