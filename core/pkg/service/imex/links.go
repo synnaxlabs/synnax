@@ -65,9 +65,6 @@ type Format struct {
 	Version Version
 	// Links are the fields of the file that name other records.
 	Links []Link
-	// Updates reports whether an import can update a record of the type
-	// (ImportOptions.Record).
-	Updates bool
 	// Text describes the text that a tree keeps in a file beside the file of a record.
 	// It is zero for a type with no such text.
 	Text TextFile

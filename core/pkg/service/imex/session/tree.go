@@ -68,7 +68,7 @@ func readTree(
 	if !ok {
 		return env, nil, nil
 	}
-	stored, err := exportFor(ctx, registry, snap, id, env, format)
+	stored, err := exportFor(ctx, registry, snap, id, env)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
@@ -118,23 +118,14 @@ func recordOf(
 }
 
 // exportFor returns the export of the record id, which env updates. It returns an error
-// when env cannot update the record.
+// when env is a file of another type.
 func exportFor(
 	ctx context.Context,
 	registry *imex.Service,
 	snap gorp.Snapshot,
 	id resource.ID,
 	env imex.Envelope,
-	format imex.Format,
 ) (imex.Envelope, error) {
-	if !format.Updates {
-		return imex.Envelope{}, validate.PathedError(errors.Wrapf(
-			validate.ErrValidation,
-			"%q exists, and no file can update a record of type %s",
-			env.Name,
-			format.Type,
-		), "name")
-	}
 	stored, err := registry.Export(ctx, snap, id)
 	if err != nil {
 		return imex.Envelope{}, err

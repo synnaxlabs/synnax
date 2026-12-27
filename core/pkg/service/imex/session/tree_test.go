@@ -16,11 +16,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -667,23 +665,5 @@ var _ = Describe("Tree files", func() {
 		Expect(plan(ctx, f)).Error().To(MatchError(ContainSubstring(
 			`"Alerts" is a pagerduty_alert, and the file holds a opc_scan`,
 		)))
-	})
-
-	It("Should refuse to update an Arc", func(ctx SpecContext) {
-		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-			Name: UniqueChannelName(),
-			Source: arc.Source{Variant: arc.TextSource{
-				Text: text.Text{Raw: "x := 1"},
-			}},
-		}}}
-		write(ctx, func(tx gorp.Tx) error {
-			return l.Arc.NewWriter(tx).Create(ctx, &a)
-		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
-		f.Options.Parent = resource.ID{}
-		Expect(plan(ctx, f)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("no file can update a record of type arc")),
-		))
 	})
 })

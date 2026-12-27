@@ -82,7 +82,6 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.Format("")).To(SatisfyAll(
 			HaveField("Type", resource.TypePolicy),
 			HaveField("Version", versions.Latest),
-			HaveField("Updates", true),
 		))
 	})
 

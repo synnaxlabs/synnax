@@ -129,7 +129,6 @@ var _ = Describe("ImEx", func() {
 		format := svc.Format("panel")
 		Expect(format.Type).To(Equal(resource.TypePanel))
 		Expect(format.Version).To(Equal(versions.Latest))
-		Expect(format.Updates).To(BeTrue())
 		Expect(format.Links).To(ContainElement(imex.Link{
 			Path:     "root.**.tabs.*.resource",
 			ID:       true,

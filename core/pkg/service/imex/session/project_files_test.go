@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
@@ -546,8 +547,9 @@ var _ = Describe("Project files", func() {
 		})
 
 		It("Should have no file for a draft", func(ctx SpecContext) {
-			var u user.User
-			Expect(c.User.NewRetrieve().Entry(&u).Exec(ctx, c.db)).To(Succeed())
+			u := MustSucceed(rbactestutil.CreateUser(
+				ctx, c.db, c.RBAC, c.User, user.User{Name: "operator"},
+			))
 			create(ctx, panel.Panel{Name: "Operations", Owner: &u.Key})
 			shared := create(ctx, panel.Panel{Name: "Operations"})
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)

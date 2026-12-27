@@ -97,7 +97,7 @@ func (s *Service) Format(typ string) imex.Format {
 	if store, ok := s.cfg.Configs.Store(typ); ok {
 		return store.Format()
 	}
-	return imex.Format{Type: resource.TypeTask, Updates: true}
+	return imex.Format{Type: resource.TypeTask}
 }
 
 // Decode decodes env as a task file — the flat body is the task's config with the type,

@@ -37,7 +37,6 @@ func (*Service) Format(string) imex.Format {
 		Type:    resource.TypeVideo,
 		Version: versions.Latest,
 		Links:   versions.Links,
-		Updates: true,
 	}
 }
 

@@ -215,7 +215,6 @@ var _ = Describe("ImEx", func() {
 			Type:    resource.TypeVideo,
 			Version: versions.Latest,
 			Links:   versions.Links,
-			Updates: true,
 		}))
 	})
 

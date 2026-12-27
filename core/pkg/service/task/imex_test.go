@@ -382,7 +382,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 		It("Should report no version for a task type with no config store", func() {
 			Expect(svc.Format("unknown")).
-				To(Equal(imex.Format{Type: resource.TypeTask, Updates: true}))
+				To(Equal(imex.Format{Type: resource.TypeTask}))
 		})
 
 		It(

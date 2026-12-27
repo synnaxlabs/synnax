@@ -40,7 +40,6 @@ func (*Service) Format(string) imex.Format {
 		Type:    resource.TypeCertificate,
 		Version: versions.Latest,
 		Links:   versions.Links,
-		Updates: true,
 	}
 }
 

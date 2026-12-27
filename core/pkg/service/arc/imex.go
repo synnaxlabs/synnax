@@ -51,7 +51,6 @@ func (*Service) Format(string) imex.Format {
 		Type:    resource.TypeArc,
 		Version: versions.Latest,
 		Links:   versions.Links,
-		Updates: true,
 		Text:    textFile,
 	}
 }
