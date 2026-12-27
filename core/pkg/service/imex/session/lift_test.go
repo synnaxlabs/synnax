@@ -13,7 +13,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -105,35 +107,36 @@ var _ = Describe("Files of an older version", func() {
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
-		// A person makes the channels and the values of the secrets.
+		// A person makes the project and the values of the secrets.
 		c.createSecret(ctx, "PLC password", "hunter2")
 		stand := c.createProject(ctx, "Stand 3")
-		createChannel(ctx, "pressure", &stand.Key)
-		createChannel(ctx, "valve", &stand.Key)
-		createChannel(ctx, "site_power", nil)
-		global := session.Unit{Files: map[string]string{}, Commit: firstCommit}
-		inStand := session.Unit{
-			Path: standFolder, Project: &stand.Key,
-			Files: map[string]string{}, Commit: firstCommit,
+		units := []session.Unit{
+			{Files: map[string]string{}, Commit: firstCommit},
+			{
+				Path: standFolder, Project: &stand.Key,
+				Files: map[string]string{}, Commit: firstCommit,
+			},
 		}
+		racks := make([][]impact.UnitPick, len(units))
 		for at, content := range LoadBundle(dir) {
-			if strings.HasPrefix(at, standFolder+"/") {
-				inStand.Files[at] = string(content)
-			} else {
-				global.Files[at] = string(content)
+			i, rest := 0, at
+			if in, ok := strings.CutPrefix(at, standFolder+"/"); ok {
+				i, rest = 1, in
+			}
+			units[i].Files[at] = string(content)
+			top, _, _ := strings.Cut(rest, "/")
+			if path.Ext(at) == ".json" && slices.Contains(
+				[]string{"arc", "certificates", "secrets", "tasks"}, top,
+			) {
+				racks[i] = append(racks[i], impact.UnitPick{
+					Path: rest, Rack: new(embeddedRack),
+				})
 			}
 		}
-		var racks []impact.UnitPick
-		for _, at := range []string{
-			"certificates/plant.json", "secrets/client key.json", "tasks/read flow.json",
-			"tasks/daq read.json", "arc/interlock.json",
-		} {
-			racks = append(racks, impact.UnitPick{Path: at, Rack: new(embeddedRack)})
+		for i, unit := range units {
+			Expect(apply(ctx, unit, racks[i]...).Lines).ToNot(BeEmpty())
 		}
-		for _, unit := range []session.Unit{global, inStand} {
-			Expect(apply(ctx, unit, racks...).Lines).ToNot(BeEmpty())
-		}
-		for _, unit := range []session.Unit{global, inStand} {
+		for _, unit := range units {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
