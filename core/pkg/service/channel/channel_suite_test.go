@@ -155,6 +155,12 @@ func (x fixture) create(
 	})
 }
 
+func (x fixture) createMany(ctx context.Context, channels ...channel.Channel) error {
+	return x.write(ctx, func(w channel.Writer) error {
+		return w.CreateMany(ctx, &channels)
+	})
+}
+
 // createIn creates a virtual channel named name in the folder g, or at the top level
 // when g is nil.
 func (x fixture) createIn(
@@ -206,20 +212,34 @@ func (x fixture) writeGroups(ctx context.Context, f func(group.Writer) error) er
 	return x.db.WithTx(ctx, func(tx gorp.Tx) error { return f(x.groups.NewWriter(tx)) })
 }
 
-// folder creates a channel folder named name under parent, or at the top level when
-// parent is nil, and returns its key.
+// tryFolder creates a channel folder named name under parent, or at the top level when
+// parent is nil, and returns the stored folder.
+func (x fixture) tryFolder(
+	ctx context.Context,
+	name string,
+	parent *group.Key,
+) (group.Group, error) {
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	if parent != nil {
+		g.Parent = new(group.ResourceID(*parent))
+	}
+	if err := x.writeGroups(ctx, func(w group.Writer) error {
+		return w.Create(ctx, &g)
+	}); err != nil {
+		return group.Group{}, err
+	}
+	return g, nil
+}
+
+// folder creates a folder as tryFolder does, and returns its key.
 func (x fixture) folder(
 	ctx context.Context,
 	name string,
 	parent *group.Key,
 ) *group.Key {
 	GinkgoHelper()
-	var key group.Key
-	Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
-		key = createFolder(ctx, tx, x.groups, name, parent)
-		return nil
-	})).To(Succeed())
-	return &key
+	g := MustSucceed(x.tryFolder(ctx, name, parent))
+	return &g.Key
 }
 
 // stored returns the stored channel with key k.
@@ -241,6 +261,16 @@ func virtualIn(name string, g *group.Key) channel.Channel {
 		Virtual:  true,
 		Group:    g,
 	}
+}
+
+// takenText returns the text of the error for a name that holder, "channel" or "group",
+// has in the folder g.
+func takenText(holder, name string, g *group.Key) string {
+	text := "a " + holder + " named " + name + " already exists"
+	if g != nil {
+		text += " in the same group"
+	}
+	return text
 }
 
 // refusedAt matches a validation error on the name at position i of a request.

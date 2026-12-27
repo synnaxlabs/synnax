@@ -29,36 +29,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// where returns the end of the error for a name that is taken in the folder g.
-func where(g *group.Key) string {
-	if g == nil {
-		return ""
-	}
-	return " in the same group"
-}
-
 var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 	var x fixture
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		x = openFixture(ctx)
 	})
-	// tryFolder creates a folder named name in parent and returns the stored folder.
-	tryFolder := func(
-		ctx SpecContext,
-		name string,
-		parent *group.Key,
-	) (group.Group, error) {
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		if err := x.writeGroups(ctx, func(w group.Writer) error {
-			return w.Create(ctx, &g)
-		}); err != nil {
-			return group.Group{}, err
-		}
-		return g, nil
+	newFolder := func(ctx SpecContext) *group.Key {
+		GinkgoHelper()
+		return x.folder(ctx, UniqueChannelName(), nil)
 	}
 	// place returns a new folder, or nil for the top level.
 	place := func(ctx SpecContext, inFolder bool) *group.Key {
@@ -66,7 +45,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		if !inFolder {
 			return nil
 		}
-		return x.folder(ctx, UniqueChannelName(), nil)
+		return newFolder(ctx)
 	}
 	renameTo := func(name string) channel.Action {
 		return channel.NewRenameAction(channel.RenamePayload{Name: name})
@@ -86,9 +65,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			name, parent := UniqueChannelName(), place(ctx, inFolder)
 			x.createIn(ctx, name, parent)
 			refused := MatchError(HaveSuffix(
-				"a channel named " + name + " already exists" + where(parent),
+				takenText("channel", name, parent),
 			))
-			Expect(tryFolder(ctx, name, parent)).Error().To(refused)
+			Expect(x.tryFolder(ctx, name, parent)).Error().To(refused)
 			renamed := x.folder(ctx, UniqueChannelName(), parent)
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
 				return w.Rename(ctx, *renamed, name)
@@ -110,24 +89,27 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			ctx SpecContext,
 		) {
 			name := UniqueChannelName()
-			parent, other := place(ctx, true), place(ctx, true)
+			parent, other := newFolder(ctx), newFolder(ctx)
 			x.folder(ctx, name, parent)
-			Expect(tryFolder(ctx, name, parent)).Error().To(MatchError(HaveSuffix(
-				"a group named " + name + " already exists in the same group",
+			Expect(x.tryFolder(ctx, name, parent)).Error().To(MatchError(HaveSuffix(
+				takenText("group", name, parent),
 			)))
 			x.folder(ctx, name, other)
 		})
 
 		It("Should check a folder name against the name rule", func(ctx SpecContext) {
-			Expect(tryFolder(ctx, "stand.a", nil)).Error().
+			Expect(x.tryFolder(ctx, "stand.a", nil)).Error().
 				To(MatchError(ContainSubstring("no '.' or invisible character")))
 			name := UniqueChannelName()
-			g := MustSucceed(tryFolder(ctx, name+"A\u030A", nil))
+			g := MustSucceed(x.tryFolder(ctx, name+"A\u030A", nil))
 			Expect(g.Name).To(Equal(name + "\u00C5"))
 		})
 
 		It("Should leave the names of other scopes alone", func(ctx SpecContext) {
-			g := group.Group{Name: "plots.v2", Scope: resource.TypeSchematicSymbol}
+			g := group.Group{
+				Name:  UniqueChannelName() + ".v2",
+				Scope: resource.TypeSchematicSymbol,
+			}
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
 				return w.Create(ctx, &g)
 			})).To(Succeed())
@@ -140,35 +122,35 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		) {
 			taken := UniqueChannelName()
 			x.folder(ctx, taken, nil)
-			channels := []channel.Channel{
+			Expect(x.createMany(
+				ctx,
 				virtualIn(UniqueChannelName(), nil),
 				virtualIn(UniqueChannelName(), nil),
 				virtualIn(taken, nil),
-			}
-			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.CreateMany(ctx, &channels)
-			})).To(refusedAt(2))
+			)).To(refusedAt(2))
 		})
 
-		It("Should name the position of a rename onto the name of a folder", func(
-			ctx SpecContext,
-		) {
-			parent, taken := place(ctx, true), UniqueChannelName()
-			x.folder(ctx, taken, parent)
-			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, UniqueChannelName(), parent)
-			Expect(x.renameMany(
-				ctx,
-				[]channel.Key{a.Key(), b.Key()},
-				UniqueChannelName(), taken,
-			)).To(refusedAt(1))
-		})
+		DescribeTable("Should name the position of a rename onto the name of a folder",
+			func(ctx SpecContext, inFolder bool) {
+				parent, taken := place(ctx, inFolder), UniqueChannelName()
+				x.folder(ctx, taken, parent)
+				a := x.createIn(ctx, UniqueChannelName(), nil)
+				b := x.createIn(ctx, UniqueChannelName(), parent)
+				Expect(x.renameMany(
+					ctx,
+					[]channel.Key{a.Key(), b.Key()},
+					UniqueChannelName(), taken,
+				)).To(refusedAt(1))
+			},
+			Entry("at the top level", false),
+			Entry("in a folder", true),
+		)
 
 		It("Should compare the name of a folder in NFC", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			x.folder(ctx, name+"\u00C5", nil)
 			taken := MatchError(ContainSubstring(
-				"a group named " + name + "\u00C5 already exists",
+				takenText("group", name+"\u00C5", nil),
 			))
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.rename(ctx, ch.Key(), name+"A\u030A")).To(taken)
@@ -181,7 +163,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			actions func(name string, to *group.Key) []channel.Action,
 		) {
 			// A folder holds the name at the place that the channel leaves.
-			name, to := UniqueChannelName(), place(ctx, true)
+			name, to := UniqueChannelName(), newFolder(ctx)
 			x.folder(ctx, name, nil)
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.apply(ctx, ch.Key(), actions(name, to)...)).To(Succeed())
@@ -211,7 +193,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should keep the name when a rename and a move are refused", func(
 			ctx SpecContext,
 		) {
-			to, taken := place(ctx, true), UniqueChannelName()
+			to, taken := newFolder(ctx), UniqueChannelName()
 			x.folder(ctx, taken, to)
 			ch := virtualIn(UniqueChannelName(), nil)
 			ch.Virtual = false
@@ -224,7 +206,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should free the name in a folder that the channel leaves", func(
 			ctx SpecContext,
 		) {
-			parent := place(ctx, true)
+			parent := newFolder(ctx)
 			ch := x.createIn(ctx, UniqueChannelName(), parent)
 			Expect(x.apply(ctx, ch.Key(), moveTo(nil))).To(Succeed())
 			x.folder(ctx, ch.Name, parent)
@@ -252,7 +234,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		})
 
 		It("Should swap the names of a folder and a channel", func(ctx SpecContext) {
-			parent := place(ctx, true)
+			parent := newFolder(ctx)
 			a, b := UniqueChannelName(), UniqueChannelName()
 			f, ch := x.folder(ctx, a, parent), x.createIn(ctx, b, parent)
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -283,14 +265,14 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		) {
 			name := UniqueChannelName()
 			x.folder(ctx, name, nil)
-			ch := x.createIn(ctx, UniqueChannelName(), place(ctx, true))
+			ch := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
 			Expect(x.write(ctx, func(w channel.Writer) error {
 				if err := w.Rename(ctx, ch.Key(), name, false); err != nil {
 					return err
 				}
 				return w.SetGroup(ctx, nil, ch.Key())
 			})).To(MatchError(ContainSubstring(
-				"a group named " + name + " already exists",
+				takenText("group", name, nil),
 			)))
 		})
 	})
@@ -308,9 +290,8 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		) {
 			to, name := place(ctx, inFolder), UniqueChannelName()
 			hold(ctx, name, to)
-			live := x.createIn(ctx, name, place(ctx, true))
-			taken := " named " + name + " already exists" + where(to)
-			refused := MatchError("0.name: a " + holder + taken)
+			live := x.createIn(ctx, name, newFolder(ctx))
+			refused := MatchError("0.name: " + takenText(holder, name, to))
 			Expect(check(ctx, to, live.Key())).To(refused)
 			Expect(x.move(ctx, to, live.Key())).To(refused)
 		},
@@ -332,11 +313,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		)
 
 		It("Should refuse two channels of one name", func(ctx SpecContext) {
-			to, name := place(ctx, true), UniqueChannelName()
-			a, b := x.createIn(ctx, name, nil), x.createIn(ctx, name, place(ctx, true))
-			refused := MatchError(
-				"0.name: a channel named " + name + " already exists in the same group",
-			)
+			to, name := newFolder(ctx), UniqueChannelName()
+			a, b := x.createIn(ctx, name, nil), x.createIn(ctx, name, newFolder(ctx))
+			refused := MatchError("0.name: " + takenText("channel", name, to))
 			Expect(check(ctx, to, a.Key(), b.Key())).To(refused)
 			Expect(x.move(ctx, to, a.Key(), b.Key())).To(refused)
 		})
@@ -344,7 +323,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should accept a free name, and a channel that is in the folder", func(
 			ctx SpecContext,
 		) {
-			to := place(ctx, true)
+			to := newFolder(ctx)
 			there := x.createIn(ctx, UniqueChannelName(), to)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(check(ctx, to, there.Key(), live.Key())).To(Succeed())
@@ -354,7 +333,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should ask allowed for the holder, and pass over a hidden one", func(
 			ctx SpecContext,
 		) {
-			to, name := place(ctx, true), UniqueChannelName()
+			to, name := newFolder(ctx), UniqueChannelName()
 			holder, live := x.createIn(ctx, name, to), x.createIn(ctx, name, nil)
 			var asked []resource.ID
 			Expect(x.svc.CheckMove(ctx, x.db, []channel.Key{live.Key()}, to, func(
@@ -367,7 +346,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		})
 
 		It("Should return the error of allowed", func(ctx SpecContext) {
-			to, name := place(ctx, true), UniqueChannelName()
+			to, name := newFolder(ctx), UniqueChannelName()
 			x.createIn(ctx, name, to)
 			live := x.createIn(ctx, name, nil)
 			failed := errors.New("access check failed")
@@ -379,7 +358,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
-			Expect(check(ctx, place(ctx, true), distchannel.NewKey(1, 987654))).
+			Expect(check(ctx, newFolder(ctx), distchannel.NewKey(1, 987654))).
 				To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -388,9 +367,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should list each channel at the folder that it moves to", func(
 			ctx SpecContext,
 		) {
-			to := place(ctx, true)
+			to := newFolder(ctx)
 			in := x.createIn(ctx, UniqueChannelName(), nil)
-			out := x.createIn(ctx, UniqueChannelName(), place(ctx, true))
+			out := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
 			arrival := func(ch channel.Channel, parent group.Key) group.Arrival {
 				return group.Arrival{
 					Record: gorp.NewTarget("channel", ch.Key()),

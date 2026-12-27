@@ -10,7 +10,7 @@
 package channel_test
 
 import (
-	"fmt"
+	"strconv"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -48,11 +48,6 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		}
 		return nil
 	}
-	createMany := func(ctx SpecContext, channels ...channel.Channel) error {
-		return x.write(ctx, func(w channel.Writer) error {
-			return w.CreateMany(ctx, &channels)
-		})
-	}
 	createAgain := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := virtualIn(name, g)
@@ -66,14 +61,14 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 	}
 	taken := func(name string) OmegaMatcher {
 		return MatchError(ContainSubstring(
-			"a channel named " + name + " already exists",
+			takenText("channel", name, nil),
 		))
 	}
 
 	Describe("Create", func() {
 		It("Should give channels in two folders one name", func(ctx SpecContext) {
 			name := UniqueChannelName()
-			Expect(createMany(ctx, virtualIn(name, folder), virtualIn(name, nil))).
+			Expect(x.createMany(ctx, virtualIn(name, folder), virtualIn(name, nil))).
 				To(Succeed())
 			var stored []channel.Channel
 			Expect(x.svc.NewRetrieve().
@@ -94,23 +89,20 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		})
 
 		DescribeTable("Should retrieve the channel of its name in its folder again",
-			func(ctx SpecContext, inFolder, topLast bool) {
+			func(ctx SpecContext, inFolder, first bool) {
 				name := UniqueChannelName()
-				first, last := x.createIn(ctx, name, place(topLast)),
-					x.createIn(ctx, name, place(!topLast))
-				top, grouped := first, last
-				if topLast {
-					top, grouped = last, first
+				if !first {
+					x.createIn(ctx, name, place(!inFolder))
 				}
-				expected := top
-				if inFolder {
-					expected = grouped
+				expected := x.createIn(ctx, name, place(inFolder))
+				if first {
+					x.createIn(ctx, name, place(!inFolder))
 				}
 				Expect(createAgain(ctx, name, place(inFolder)).Key()).
 					To(Equal(expected.Key()))
 			},
-			Entry("at the top level, made first", false, false),
-			Entry("at the top level, made last", false, true),
+			Entry("at the top level, made first", false, true),
+			Entry("at the top level, made last", false, false),
 			Entry("in a folder, made last", true, false),
 			Entry("in a folder, made first", true, true),
 		)
@@ -126,15 +118,16 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should refuse one name twice in one folder in one create",
 			func(ctx SpecContext, inFolder bool, suffix string) {
 				name := UniqueChannelName()
-				err := createMany(
+				Expect(x.createMany(
 					ctx,
 					virtualIn(name+"\u00E9", place(inFolder)),
 					virtualIn(name+suffix, place(inFolder)),
-				)
-				Expect(err).To(MatchError(ContainSubstring(
-					"duplicate channel name '" + name + "\u00E9' in request",
-				)))
-				Expect(err).To(refusedAt(1))
+				)).To(SatisfyAll(
+					MatchError(ContainSubstring(
+						"duplicate channel name '"+name+"\u00E9' in request",
+					)),
+					refusedAt(1),
+				))
 			},
 			Entry("at the top level", false, "\u00E9"),
 			Entry("in a folder", true, "\u00E9"),
@@ -143,7 +136,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 
 		It("Should name the position of a taken name", func(ctx SpecContext) {
 			held := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(createMany(
+			Expect(x.createMany(
 				ctx,
 				virtualIn(UniqueChannelName(), nil),
 				virtualIn(held.Name, nil),
@@ -204,14 +197,12 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("CheckRename", func() {
-		It("Should return the error of the rename for a taken name", func(
+		It("Should refuse a taken name as the rename and Apply do", func(
 			ctx SpecContext,
 		) {
 			other := x.createIn(ctx, UniqueChannelName(), nil)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
-			refused := MatchError(
-				"0.name: a channel named " + other.Name + " already exists",
-			)
+			refused := MatchError("0.name: " + takenText("channel", other.Name, nil))
 			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Name, nil)).
 				To(refused)
 			Expect(x.rename(ctx, live.Key(), other.Name)).To(refused)
@@ -286,22 +277,22 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Entry("a quote", "'s"),
 		)
 
-		DescribeTable("Should return the error of the rename for a refused name", func(
+		DescribeTable("Should refuse a name that breaks the rule on each write", func(
 			ctx SpecContext,
 			next string,
 		) {
 			live, created := x.createIn(ctx, UniqueChannelName(), nil),
 				virtualIn(next, nil)
-			breaksRule := MatchError(ContainSubstring(nameRule))
-			Expect(x.create(ctx, &created)).To(breaksRule)
-			Expect(applyRename(ctx, live.Key(), next)).To(breaksRule)
 			refused := MatchError(
 				ContainSubstring("0.name: '" + next + "' " + nameRule),
 			)
+			Expect(x.create(ctx, &created)).To(refused)
+			Expect(applyRename(ctx, live.Key(), next)).To(refused)
 			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), next, nil)).To(refused)
 			Expect(x.rename(ctx, live.Key(), next)).To(refused)
 		},
 			Entry("a dot", "tank.pressure"),
+			Entry("a dot beside a letter outside ASCII", "tank\u00E9.pressure"),
 			Entry("only a space", " "),
 			Entry("an invisible character", "tank\u200Bpressure"),
 		)
@@ -330,6 +321,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext, holderKeyFirst, holderFirst bool) {
 				holder := x.createIn(ctx, UniqueChannelName(), nil)
 				other := x.createIn(ctx, UniqueChannelName(), nil)
+				Expect(holder.Key()).To(BeNumerically("<", other.Key()))
 				if !holderKeyFirst {
 					holder, other = other, holder
 				}
@@ -408,21 +400,31 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			))
 		})
 
-		It("Should leave the names that it takes as they are", func(ctx SpecContext) {
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
-			sent := UniqueChannelName() + "e\u0301"
-			names := []string{sent}
-			Expect(x.renameMany(ctx, []channel.Key{ch.Key()}, names...)).To(Succeed())
-			Expect(names).To(Equal([]string{sent}))
-		})
+		It(
+			"Should not change the slice of names that the caller passes",
+			func(ctx SpecContext) {
+				ch := x.createIn(ctx, UniqueChannelName(), nil)
+				name := UniqueChannelName()
+				sent := name + "e\u0301"
+				names := []string{sent}
+				Expect(
+					x.renameMany(ctx, []channel.Key{ch.Key()}, names...),
+				).To(Succeed())
+				Expect(names).To(Equal([]string{sent}))
+				Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name + "\u00E9"))
+			},
+		)
 
-		It("Should refuse invalid UTF-8", func(ctx SpecContext) {
-			bad := virtualIn(UniqueChannelName()+"\xff", nil)
-			Expect(x.create(ctx, &bad)).To(MatchError(validate.ErrValidation))
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.rename(ctx, ch.Key(), bad.Name)).
-				To(MatchError(validate.ErrValidation))
-		})
+		It(
+			"Should refuse invalid UTF-8 on a create and a rename",
+			func(ctx SpecContext) {
+				bad := virtualIn(UniqueChannelName()+"\xff", nil)
+				Expect(x.create(ctx, &bad)).To(MatchError(validate.ErrValidation))
+				ch := x.createIn(ctx, UniqueChannelName(), nil)
+				Expect(x.rename(ctx, ch.Key(), bad.Name)).
+					To(MatchError(validate.ErrValidation))
+			},
+		)
 	})
 
 	Describe("NFC", func() {
@@ -450,7 +452,8 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			rec := &Recorder[channel.Key, channel.Action]{}
 			DeferCleanup(x.svc.Actions().OnChange(rec.Record))
 			Expect(rename(ctx, ch.Key(), name+"n\u0303")).To(Succeed())
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name + "\u00F1"))
+			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Name)).
+				To(Equal(strconv.QuoteToASCII(name + "\u00F1")))
 			Expect(rec.Snapshot()).To(HaveExactElements(
 				HaveField("Actions", HaveExactElements(HaveField(
 					"Rename",
@@ -499,10 +502,13 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			x.createIn(ctx, name+"\u00E9", nil)
 			second := virtualIn(name+"e\u0301", nil)
 			Expect(x.create(ctx, &second)).To(taken(name + "\u00E9"))
+			other := x.createIn(ctx, UniqueChannelName(), nil)
+			Expect(x.svc.CheckRename(ctx, x.db, other.Key(), name+"e\u0301", nil)).
+				To(taken(name + "\u00E9"))
 		})
 	})
 
-	Describe("Stored names that a new channel can not take", func() {
+	Describe("Stored names that a new channel cannot take", func() {
 		// hold creates a channel and stores name for it past the writer.
 		hold := func(ctx SpecContext, name string) channel.Channel {
 			GinkgoHelper()
@@ -515,6 +521,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			name := UniqueChannelName()
 			hold(ctx, name)
 			b := hold(ctx, name)
+			Expect(x.svc.CheckRename(ctx, x.db, b.Key(), name, nil)).To(Succeed())
 			Expect(x.move(ctx, folder, b.Key())).To(Succeed())
 			Expect(x.rename(ctx, b.Key(), UniqueChannelName())).To(Succeed())
 			Expect(x.rename(ctx, b.Key(), name)).To(Succeed())
@@ -526,6 +533,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			ch := hold(ctx, name)
 			Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
 			Expect(applyRename(ctx, ch.Key(), name)).To(Succeed())
+			Expect(x.rename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name))
 			Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
 		})
@@ -537,7 +545,8 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			name := UniqueChannelName()
 			ch := hold(ctx, name+"o\u0308")
 			Expect(x.rename(ctx, ch.Key(), name+next)).To(Succeed())
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name + "\u00F6"))
+			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Name)).
+				To(Equal(strconv.QuoteToASCII(name + "\u00F6")))
 		},
 			Entry("sent as stored", "o\u0308"),
 			Entry("sent in NFC", "\u00F6"),
@@ -552,7 +561,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		}
 
 		It("Should refuse a new channel at the top level", func(ctx SpecContext) {
-			Expect(createMany(
+			Expect(x.createMany(
 				ctx,
 				virtualIn(UniqueChannelName(), nil),
 				virtualIn("time", nil),
@@ -622,7 +631,7 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 			ch := virtualIn(UniqueChannelName(), parent)
 			x.folder(ctx, ch.Name, parent)
 			Expect(x.create(ctx, &ch)).To(MatchError(
-				"0.name: a group named " + ch.Name + " already exists" + where(parent),
+				"0.name: " + takenText("group", ch.Name, parent),
 			))
 			expectNoKeyUsed(ctx)
 		},
@@ -633,12 +642,12 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 	It("Should use no key for a name that a channel holds", func(ctx SpecContext) {
 		ch := virtualIn(first.Name, nil)
 		Expect(x.create(ctx, &ch)).To(MatchError(
-			"0.name: a channel named " + first.Name + " already exists",
+			"0.name: " + takenText("channel", first.Name, nil),
 		))
 		Expect(x.move(ctx, folder, first.Key())).To(Succeed())
 		ch = virtualIn(first.Name, folder)
 		Expect(x.create(ctx, &ch)).To(MatchError(
-			"0.name: a channel named " + first.Name + " already exists in the same group",
+			"0.name: " + takenText("channel", first.Name, folder),
 		))
 		expectNoKeyUsed(ctx)
 	})
@@ -649,13 +658,9 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 			channels[i] = virtualIn(UniqueChannelName(), nil)
 		}
 		channels[50].Name = first.Name
-		Expect(x.write(ctx, func(w channel.Writer) error {
-			return w.CreateMany(ctx, &channels)
-		})).To(SatisfyAll(
+		Expect(x.createMany(ctx, channels...)).To(SatisfyAll(
 			refusedAt(50),
-			MatchError(ContainSubstring(fmt.Sprintf(
-				"a channel named %s already exists", first.Name,
-			))),
+			MatchError(ContainSubstring(takenText("channel", first.Name, nil))),
 		))
 		expectNoKeyUsed(ctx)
 	})
@@ -677,6 +682,11 @@ var _ = Describe("Name normalization", func() {
 			"a starts-with match",
 			byName(filter.String{StartsWith: new(decomposed)}),
 			byName(filter.String{StartsWith: new(composed)}),
+		),
+		Entry(
+			"an in match",
+			byName(filter.String{In: []string{decomposed}}),
+			byName(filter.String{In: []string{composed}}),
 		),
 		Entry(
 			"a regular expression, which stays as it is",
