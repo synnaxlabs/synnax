@@ -14,7 +14,6 @@ import (
 	"crypto/x509"
 	"regexp"
 	"slices"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -265,12 +264,13 @@ func readStored(c StoredCertificate) (StoredCertificate, *x509.Certificate, erro
 // the given name. A create numbers the name when another secret holds it.
 func keyName(certificate string) string { return certificate + " private key" }
 
-// numberSuffix matches what follows keyName in the name of a secret that a create made.
-var numberSuffix = regexp.MustCompile(`^( \(\d+\))?$`)
+// numberSuffix matches the number at the end of a name that another record held.
+var numberSuffix = regexp.MustCompile(` \(\d+\)$`)
 
 // ownsKey reports whether the secret of the private key of c, which has or had name,
-// goes with c: it has the name that Create gave it, and no other record uses it. A
-// person can name one secret in the files of two certificates.
+// goes with c: it has the name that Create gave it, and no other record uses it. Create
+// numbers the names of the certificate and of the secret apart. A person can name one
+// secret in the files of two certificates.
 func (w Writer) ownsKey(
 	ctx context.Context,
 	c StoredCertificate,
@@ -286,8 +286,9 @@ func (w Writer) ownsKey(
 		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
 		return false, err
 	}
-	number, ok := strings.CutPrefix(key.Base().Name, keyName(name))
-	if !ok || !numberSuffix.MatchString(number) {
+	created := numberSuffix.ReplaceAllString(key.Base().Name, "")
+	if created != keyName(name) &&
+		created != keyName(numberSuffix.ReplaceAllString(name, "")) {
 		return false, nil
 	}
 	uses, err := w.secrets.Uses(ctx, w.tx, *c.PrivateKey)
