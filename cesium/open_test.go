@@ -215,10 +215,9 @@ var _ = Describe("Open", func() {
 					},
 				)
 
-				// change breaks the metadata of a root of two channels, and returns the
-				// keys that load and those that Open skips. The spec checks no key that
-				// is
-				// in neither.
+				// change breaks the metadata of a root of two channels, and returns
+				// the keys that load and those that Open skips. The spec checks no key
+				// that is in neither.
 				DescribeTable(
 					"Should skip and report each channel whose metadata does not fit, load "+
 						"the rest, and delete nothing",
