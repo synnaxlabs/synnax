@@ -514,24 +514,46 @@ var _ = Describe("Projects", Ordered, func() {
 			Expect(stored(ctx, input.Key()).Project).To(BeNil())
 		})
 
-		// Each link names, before the move, a channel at the top of stand_3 or of
-		// Global that the move takes away from its reader.
+		// showIn makes the reader a schematic of the project p.
+		showIn := func(p **project.Key) func(SpecContext, channel.Channel, string) {
+			return func(ctx SpecContext, ch channel.Channel, _ string) {
+				GinkgoHelper()
+				show(ctx, *p, ch.Key())
+			}
+		}
+		// calculate makes the reader a global calculation.
+		calculate := func(ctx SpecContext, _ channel.Channel, path string) {
+			GinkgoHelper()
+			calculationIn(ctx, folderAt(ctx, nil, UniqueChannelName()), path)
+		}
+
+		// Each reader links, before the move, to a channel of from that the move takes
+		// away from it.
 		DescribeTable("Should refuse a move that breaks a link, and move nothing",
-			func(ctx SpecContext, inFolder bool, from, reader, to **project.Key) {
+			func(
+				ctx SpecContext,
+				inFolder bool,
+				from **project.Key,
+				read func(SpecContext, channel.Channel, string),
+				to **project.Key,
+			) {
 				var (
 					ch     channel.Channel
+					path   string
 					keys   []channel.Key
 					groups []group.Key
 				)
 				if inFolder {
 					g := folderAt(ctx, *from, UniqueChannelName())
 					ch = channelIn(ctx, g, UniqueChannelName())
+					path = g.Name + "." + ch.Name
 					groups = []group.Key{g.Key}
 				} else {
 					ch = channelAt(ctx, *from, UniqueChannelName())
+					path = ch.Name
 					keys = []channel.Key{ch.Key()}
 				}
-				show(ctx, *reader, ch.Key())
+				read(ctx, ch, path)
 				before := stored(ctx, ch.Key())
 				_, err := apply(ctx, svc.MoveToTier(keys, groups, *to))
 				crossed := MustBeOK(errors.AsType[gorp.OwnerError](err))
@@ -540,14 +562,16 @@ var _ = Describe("Projects", Ordered, func() {
 					To(Equal(gorp.NewTarget("channel", ch.Key())))
 				Expect(stored(ctx, ch.Key())).To(Equal(before))
 			},
-			Entry("of a channel to another project", false, &stand3, &stand3, &stand4),
-			Entry("of a folder to another project", true, &stand3, &stand3, &stand4),
-			Entry("of a channel that a global record shows", false,
-				new(*project.Key), new(*project.Key), &stand3),
-			Entry("of a folder that a global record shows", true,
-				new(*project.Key), new(*project.Key), &stand3),
-			Entry("of a channel that another project shows", false,
-				new(*project.Key), &stand4, &stand3),
+			Entry("of a channel to another project",
+				false, &stand3, showIn(&stand3), &stand4),
+			Entry("of a folder to another project",
+				true, &stand3, showIn(&stand3), &stand4),
+			Entry("of a channel that a global calculation reads",
+				false, new(*project.Key), calculate, &stand3),
+			Entry("of a folder that a global calculation reads",
+				true, new(*project.Key), calculate, &stand3),
+			Entry("of a channel that another project shows",
+				false, new(*project.Key), showIn(&stand4), &stand3),
 		)
 
 		It("Should refuse a calculation that leaves the channel that it reads", func(

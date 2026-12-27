@@ -296,7 +296,7 @@ class TestImpact:
         )
         project = client.projects.create(name=f"stand {uuid4()}")
         change = sy.impact.move_to_tier(channels=[source.key], project=project.key)
-        with pytest.raises(sy.CrossedLinkError, match=source.name):
+        with pytest.raises(sy.GlobalLinkError, match=source.name):
             client.impact.apply(change)
         assert client.channels.retrieve(source.key).project is None
 

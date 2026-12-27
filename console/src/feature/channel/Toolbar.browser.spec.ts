@@ -330,6 +330,24 @@ describe("channel/Toolbar moves between parts", () => {
     expect(await projectOf(calculated)).toBe(open.key);
   });
 
+  it("should refuse a move into the project of a channel that another project uses", async () => {
+    const open = await createProject();
+    const other = await createProject();
+    const beside = await createVirtualChannel(client, open.key);
+    const source = await createVirtualChannel(client);
+    await client.calculations.create({
+      name: uniqueName("calc"),
+      expression: `return ${source.name} * 2`,
+      project: other.key,
+    });
+    await renderChannelToolbar({ open, ...GLOBAL_OPEN });
+    const from = await findTreeRow(source.name, await findGlobal());
+    dragOnto(from, await findTreeRow(beside.name));
+    fireEvent.click(await findLastEnabledButton("Move"));
+    await screen.findByText("A project cannot use another project's records.");
+    expect(await projectOf(source)).toBeUndefined();
+  });
+
   it("should not take a channel out of its folder", async () => {
     const open = await createProject();
     const folder = await createFolder(open);

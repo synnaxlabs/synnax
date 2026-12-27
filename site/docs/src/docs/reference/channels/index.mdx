@@ -335,8 +335,12 @@ from the top level only. A group moves with everything in it.
   project, or right-click them and select **Move to**, followed by the project name.
 
 When the move changes other records, a dialog lists them. Click **Move** to apply the
-change. A global record can use only global records, so you cannot move a calculated
-channel to Global while its inputs are in a project. Move the inputs with it.
+change. The move does not happen when it breaks one of these rules:
+
+- A global record can use only global records. You cannot move a calculated channel to
+  Global while its inputs are in a project. Move the inputs with it.
+- A project cannot use another project's records. You cannot move a global channel to a
+  project while another project uses it.
 
 <Divider.Divider x />
 

@@ -110,6 +110,9 @@ export class AccountLinkedError
 export class CrossedLinkError
   extends /* @__PURE__ */ ValidationError.sub("crossed_link") {}
 
+/** Raised by a write that leaves a link from a global record to one of a project. */
+export class GlobalLinkError extends /* @__PURE__ */ CrossedLinkError.sub("global") {}
+
 /**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
  * parses the plan as it is now.
@@ -444,6 +447,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
+    if (payload.type === GlobalLinkError.TYPE) return new GlobalLinkError(payload.data);
     if (payload.type === CrossedLinkError.TYPE)
       return new CrossedLinkError(payload.data);
     return new ValidationError(payload.data);

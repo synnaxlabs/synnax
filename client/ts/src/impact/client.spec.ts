@@ -17,7 +17,7 @@ import { group } from "@/group";
 import { impact } from "@/impact";
 import {
   AccessDeniedError,
-  CrossedLinkError,
+  GlobalLinkError,
   NotFoundError,
   PlanChangedError,
   TooLargeError,
@@ -361,7 +361,7 @@ describe("impact", () => {
       const err = await client.impact
         .apply(impact.moveToTier({ channels: [source.key], project: proj }))
         .catch((e: unknown) => e);
-      expect(CrossedLinkError.matches(err)).toBe(true);
+      expect(GlobalLinkError.matches(err)).toBe(true);
       expect((err as Error).message).toContain(source.name);
       const read = await createTestClient().channels.retrieve(source.key);
       expect(read.project).toBeUndefined();

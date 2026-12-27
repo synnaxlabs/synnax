@@ -124,32 +124,43 @@ var _ = Describe("NewErrorCodec", func() {
 		}),
 		Entry("crossed link", errors.Payload{
 			Type: "sy.validation.crossed_link",
+			Data: "arc Purge is in project A, so it cannot use channel pt_01",
+		}),
+		Entry("crossed link of a global record", errors.Payload{
+			Type: "sy.validation.crossed_link.global",
 			Data: "arc Purge is in Global, so it cannot use channel pt_01",
 		}),
 		Entry("crossed link at a path", errors.Payload{
 			Type: "sy.validation.path",
-			Data: `{"path":["0"],"error":{"type":"sy.validation.crossed_link",` +
-				`"data":"it cannot use channel pt_01"}}`,
+			Data: `{"error":{"type":"sy.validation.crossed_link",` +
+				`"data":"it cannot use channel pt_01"},"path":["0"]}`,
 		}),
 		Entry("overlap", errors.Payload{
 			Type: "sy.validation.overlap",
 			Data: "write overlaps with existing data in database",
 		}),
 	)
-	It("Should encode a link between two owners as a crossed link", func() {
-		pld := codec.Encode(gorp.OwnerError{Links: []gorp.CrossedLink{{
-			Holder:      gorp.Target{Table: "arc", Key: "1"},
-			Target:      gorp.Target{Table: "channel", Key: "2"},
-			TargetOwner: gorp.Target{Table: "project", Key: "3"},
-			Reference:   "source",
-		}}}, false)
-		Expect(pld).To(Equal(errors.Payload{
-			Type: "sy.validation.crossed_link",
-			Data: "arc 1 has no owner and cannot reference channel 2 of project 3 " +
-				"through source",
-		}))
-		MustBeOK(errors.AsType[gorp.OwnerError](codec.Decode(pld)))
-	})
+	DescribeTable("Should encode a link between two owners as a crossed link",
+		func(holderOwner gorp.Target, typ, data string) {
+			pld := codec.Encode(gorp.OwnerError{Links: []gorp.CrossedLink{{
+				Holder:      gorp.Target{Table: "arc", Key: "1"},
+				HolderOwner: holderOwner,
+				Target:      gorp.Target{Table: "channel", Key: "2"},
+				TargetOwner: gorp.Target{Table: "project", Key: "3"},
+				Reference:   "source",
+			}}}, false)
+			Expect(pld).To(Equal(errors.Payload{Type: typ, Data: data}))
+			MustBeOK(errors.AsType[gorp.OwnerError](codec.Decode(pld)))
+		},
+		Entry("of a global record", gorp.Target{},
+			"sy.validation.crossed_link.global",
+			"arc 1 has no owner and cannot reference channel 2 of project 3 "+
+				"through source"),
+		Entry("of a record of another project", gorp.Target{Table: "project", Key: "4"},
+			"sy.validation.crossed_link",
+			"arc 1 belongs to project 4 and cannot reference channel 2 of project 3 "+
+				"through source"),
+	)
 	It(
 		"Should encode a refused writer subject of one channel as subject taken",
 		func() {

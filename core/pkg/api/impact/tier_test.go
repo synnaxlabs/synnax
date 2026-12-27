@@ -145,8 +145,15 @@ var _ = Describe("Moves between tiers", Ordered, func() {
 	It("Should not name a project that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
+		admin := r.createUserWith(
+			ctx, all, ch.ResourceID(), g.ResourceID(), stand3.ResourceID(),
+		)
+		MustSucceed(apply(
+			AuthedCtx(ctx, admin), apiimpact.ApplyRequest{Change: toProject},
+		))
 		u := r.createUserWith(ctx, all, ch.ResourceID(), g.ResourceID())
-		Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: toProject})).
+		Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{Change: toGlobal})).
 			Error().To(refused(stand3.Key.String(), stand3.Name))
+		Expect(projectOf(ctx)).To(Equal(&stand3.Key))
 	})
 })

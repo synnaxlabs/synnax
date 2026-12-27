@@ -13,6 +13,7 @@ import {
   AccessDeniedError,
   channel,
   CrossedLinkError,
+  GlobalLinkError,
   group,
   impact,
   isConnectionError,
@@ -986,16 +987,21 @@ const ENTRY_ORDER = compare.chain<ResolvedEntry>(
   compare.by((r) => r.key),
 );
 
-/** Returns whether the Core refused a write that leaves a link between projects. */
-const crossesLink = (err: unknown): boolean =>
-  CrossedLinkError.matches(PathError.matchExact(err) ? err.error : err);
+/** Returns the rule that a write breaks when it leaves a link between projects. */
+const brokenRule = (err: unknown): string | null => {
+  const cause = PathError.matchExact(err) ? err.error : err;
+  if (GlobalLinkError.matches(cause))
+    return "A global record can use only global records.";
+  if (CrossedLinkError.matches(cause))
+    return "A project cannot use another project's records.";
+  return null;
+};
 
 /** Says that an apply of the records with names failed. */
 const failureOf = (err: unknown, names: string[], spec: ChangeSpec): string => {
   if (AccessDeniedError.matches(err)) return spec.denied(names);
   if (unanswered(err)) return "No answer from the Core";
-  if (crossesLink(err)) return "A global record can use only global records.";
-  return spec.failure(names);
+  return brokenRule(err) ?? spec.failure(names);
 };
 
 interface FooterStatus {

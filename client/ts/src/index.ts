@@ -46,6 +46,7 @@ export {
   DiskFullError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  GlobalLinkError,
   InProgressError,
   InternalError,
   InvalidCredentialsError,

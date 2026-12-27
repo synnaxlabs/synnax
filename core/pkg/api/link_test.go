@@ -242,7 +242,10 @@ var _ = Describe("Restrict", func() {
 		It("Should name both records of a refused move to another tier", func(
 			ctx SpecContext,
 		) {
-			g := group.Group{Name: uuid.New().String(), Scope: resource.TypeChannel}
+			g := group.Group{
+				Name:  channeltestutil.UniqueChannelName(),
+				Scope: resource.TypeChannel,
+			}
 			ch := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,

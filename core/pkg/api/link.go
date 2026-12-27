@@ -26,10 +26,14 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const crossedLinkType = "sy.validation.crossed_link"
+const (
+	crossedLinkType = "sy.validation.crossed_link"
+	globalLinkType  = crossedLinkType + ".global"
+)
 
 // linkErrorProvider encodes and decodes a gorp.OwnerError as type
-// sy.validation.crossed_link. It must come before the validation provider, which would
+// sy.validation.crossed_link, or sy.validation.crossed_link.global when a global record
+// holds one of its links. It must come before the validation provider, which would
 // encode it as a plain validation error.
 func linkErrorProvider() errors.Provider {
 	return errors.Provider{
@@ -38,28 +42,42 @@ func linkErrorProvider() errors.Provider {
 			if _, ok := errors.AsType[validate.PathError](err); ok {
 				return errors.Payload{}, false
 			}
-			if _, ok := errors.AsType[gorp.OwnerError](err); !ok {
+			owner, ok := errors.AsType[gorp.OwnerError](err)
+			if !ok {
 				return errors.Payload{}, false
 			}
+			typ := crossedLinkType
+			decoded, _ := errors.AsType[describedOwnerError](err)
+			if decoded.global || lo.SomeBy(owner.Links, heldByGlobal) {
+				typ = globalLinkType
+			}
 			return errors.Payload{
-				Type: crossedLinkType,
+				Type: typ,
 				Data: errors.MessageWithout(err, validate.ErrValidation),
 			}, true
 		},
 		Decode: func(_ *errors.Codec, p errors.Payload) (error, bool) {
-			if p.Type != crossedLinkType {
+			if p.Type != crossedLinkType && p.Type != globalLinkType {
 				return nil, false
 			}
-			return describedOwnerError{msg: p.Data}, true
+			return describedOwnerError{
+				msg:    p.Data,
+				global: p.Type == globalLinkType,
+			}, true
 		},
 	}
 }
+
+// heldByGlobal returns whether a record in no project holds l.
+func heldByGlobal(l gorp.CrossedLink) bool { return l.HolderOwner == (gorp.Target{}) }
 
 // describedOwnerError is a gorp.OwnerError with a message that names the records of its
 // links. A decoded one holds no links.
 type describedOwnerError struct {
 	owner gorp.OwnerError
 	msg   string
+	// global is true on a decoded error with a link that a global record holds.
+	global bool
 }
 
 // Error implements error.
@@ -156,7 +174,7 @@ func (d linkDescriber) describeOwner(
 	for _, l := range owner.Links {
 		holder := d.holders.RecordOf(l.Holder)
 		ids = append(ids, holder, recordID(l.Target), recordID(l.TargetOwner))
-		if l.HolderOwner != (gorp.Target{}) {
+		if !heldByGlobal(l) {
 			ids = append(ids, recordID(l.HolderOwner))
 		}
 	}
@@ -175,7 +193,7 @@ func (d linkDescriber) describeOwner(
 			name = names.of(holder)
 		}
 		place := "is in Global"
-		if l.HolderOwner != (gorp.Target{}) {
+		if !heldByGlobal(l) {
 			place = "is in " + names.of(recordID(l.HolderOwner))
 		}
 		links[i] = name + " " + place + ", so it cannot use " +
