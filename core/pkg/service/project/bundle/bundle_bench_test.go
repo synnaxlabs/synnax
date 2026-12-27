@@ -239,14 +239,14 @@ func (w benchWorkspace) createPanel(
 		}
 		var tabs []panel.Tab
 		for n := range 20 {
-			t := benchTask(r.Key, dev.Key, n, take)
+			t := benchTask(w.project, r.Key, dev.Key, n, take)
 			if err := w.layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
 				return err
 			}
 			tabs = append(tabs, benchTab(t.ResourceID()))
 		}
 		for n := range 10 {
-			a := benchArc(n, take)
+			a := benchArc(w.project, n, take)
 			if err := w.layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
 				return err
 			}
@@ -338,6 +338,7 @@ func benchTable(proj project.Key, n int, take func() channel.Key) table.Table {
 }
 
 func benchTask(
+	proj project.Key,
 	r rack.Key,
 	dev ljdevice.Key,
 	n int,
@@ -353,9 +354,10 @@ func benchTask(
 		}
 	}
 	return task.Task{
-		Rack: new(r),
-		Name: fmt.Sprintf("read_%d", n),
-		Type: "labjack_read",
+		Rack:    new(r),
+		Name:    fmt.Sprintf("read_%d", n),
+		Project: &proj,
+		Type:    "labjack_read",
 		Config: msgpack.EncodedJSON{
 			"device":      dev.String(),
 			"sample_rate": 100,
@@ -365,7 +367,7 @@ func benchTask(
 	}
 }
 
-func benchArc(n int, take func() channel.Key) arc.Arc {
+func benchArc(proj project.Key, n int, take func() channel.Key) arc.Arc {
 	g := graph.Graph{Inputs: make(map[string]msgpack.EncodedJSON, 20)}
 	for i := range 20 {
 		key := fmt.Sprintf("on_%d", i)
@@ -373,8 +375,9 @@ func benchArc(n int, take func() channel.Key) arc.Arc {
 		g.Inputs[key] = msgpack.EncodedJSON{"type": "on", "channel": take()}
 	}
 	return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-		Name:   fmt.Sprintf("arc_%d", n),
-		Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+		Name:    fmt.Sprintf("arc_%d", n),
+		Project: &proj,
+		Source:  arc.Source{Variant: arc.GraphSource{Graph: g}},
 	}}}
 }
 
