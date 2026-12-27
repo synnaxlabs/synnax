@@ -1251,8 +1251,7 @@ var _ = Describe("Writer Behavior", func() {
 						Entry(
 							"text and JSON",
 							telem.NewSeriesV("alpha", "beta", "gamma"),
-							// NewJSONSeriesV returns an error, which no Entry can
-							// check.
+							// An Entry cannot check the error of NewJSONSeriesV.
 							telem.Series{
 								DataType: telem.JSONT,
 								Data: telem.NewSeriesV(
