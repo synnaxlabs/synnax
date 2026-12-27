@@ -677,7 +677,8 @@ var _ = Describe("Parts", func() {
 		)
 		Expect(xfs.WriteFile(fs, checkpoint.Name(2), reseal(head))).To(Succeed())
 		h, s := MustSucceed2(checkpoint.Read(fs, 2))
-		cache, x := readParts(fs, h, s)
+		faulty := fstestutil.WrapFaultyFS(fs)
+		cache, x := readParts(faulty, h, s)
 		refused := And(
 			MatchError(checkpoint.ErrPartReadFailed),
 			MatchError(place.ErrCorrupt),
@@ -692,6 +693,7 @@ var _ = Describe("Parts", func() {
 			telem.TimeStampMax,
 			false,
 		)).Error().To(refused)
+		Expect(faulty.OpenFiles()).To(BeZero())
 	}
 
 	// expectRefused is expectRefusedIn for a part of 500 keys with 10 segments each.

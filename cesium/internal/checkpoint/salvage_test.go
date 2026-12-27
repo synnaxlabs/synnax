@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,13 +65,15 @@ func writeAt(fs xfs.FS, name string, p []byte, off int64) {
 
 var _ = Describe("Salvage", func() {
 	var (
+		files *fstestutil.FaultyFS
 		fs    *opFS
 		c     *checkpoint.Owner
 		mu    sync.Mutex
 		heads map[uint64][]state.Part
 	)
 	BeforeEach(func() {
-		fs, heads = newOpFS(xfs.NewMem()), map[uint64][]state.Part{}
+		files = fstestutil.WrapFaultyFS(xfs.NewMem())
+		fs, heads = newOpFS(files), map[uint64][]state.Part{}
 		c = MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
 			DB:         db,
@@ -143,6 +146,7 @@ var _ = Describe("Salvage", func() {
 			func(key uint32, seg state.Segment) { out = append(out, record{key, seg.ID}) },
 		),
 		)
+		Eventually(files.OpenFiles).Should(BeZero())
 		return out, lost
 	}
 	salvage := func(hp state.Part, keys map[uint64]uint32) []record {
