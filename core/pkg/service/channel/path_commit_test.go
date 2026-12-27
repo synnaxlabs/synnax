@@ -55,7 +55,7 @@ var _ = Describe("Paths across a commit", func() {
 		}})
 		cfg, groups := serviceConfig(ctx, n, db)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		return paused{fixture: fixture{db: db, groups: groups, svc: svc}, kv: kv}
+		return paused{db: db, groups: groups, svc: svc, kv: kv}
 	}
 	// during runs commit in its own transaction, and calls read while the commit is in
 	// flight.

@@ -462,7 +462,7 @@ func openNamesakes(ctx SpecContext) namesakes {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	cfg, groups := serviceConfig(ctx, node, node.DB)
-	x := namesakes{fixture: fixture{db: node.DB, groups: groups}}
+	x := namesakes{db: node.DB, groups: groups}
 	x.atTop, x.inFolder = namesake(7, nil), namesake(8, x.folder(ctx, "stand", nil))
 	createStored(ctx, x.db, x.atTop, x.inFolder)
 	x.svc = MustOpen(channel.OpenService(ctx, cfg))
