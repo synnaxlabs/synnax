@@ -55,30 +55,16 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	}
 	db.engine.keys.RLock()
 	defer db.engine.keys.RUnlock()
-	var keys []StoredKey
-	users, err := db.engine.clockUsers()
+	keys, err := db.storedKeys()
 	if err != nil {
 		return nil, err
-	}
-	for key := range db.engine.state.Keys() {
-		if db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.skipped.Contains(key) ||
-			db.engine.keys.torn.Contains(key) ||
-			!db.engine.known(key) {
-			continue
-		}
-		keys = append(keys, StoredKey{
-			Key:   key,
-			Size:  storedSize(db.engine.state.Channel(key)),
-			Users: slices.Sorted(maps.Keys(users[key])),
-		})
 	}
 	for key := range db.engine.keys.deleting {
 		keys = append(keys, StoredKey{Key: key, Deleted: true})
 	}
 	listed := func(key ChannelKey) bool {
 		return db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.torn.Contains(key) || db.engine.known(key)
+			db.engine.keys.torn.Contains(key) || db.engine.state.HasSegments(key)
 	}
 	// After its Drop, a key leaves deleting while a read can still hold its directory.
 	// The key is torn once a removal left that directory.
@@ -111,6 +97,30 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		keys = append(keys, StoredKey{Key: key, Size: size})
 	}
 	slices.SortFunc(keys, func(a, b StoredKey) int { return cmp.Compare(a.Key, b.Key) })
+	return keys, nil
+}
+
+// storedKeys returns each key that the state holds and whose directory is whole, in no
+// order. The caller holds the lock of the keys.
+func (db *DB) storedKeys() ([]StoredKey, error) {
+	users, err := db.engine.clockUsers()
+	if err != nil {
+		return nil, err
+	}
+	var keys []StoredKey
+	for key := range db.engine.state.Keys() {
+		if db.engine.keys.deleting.Contains(key) ||
+			db.engine.keys.skipped.Contains(key) ||
+			db.engine.keys.torn.Contains(key) ||
+			!db.engine.state.HasSegments(key) {
+			continue
+		}
+		keys = append(keys, StoredKey{
+			Key:   key,
+			Size:  storedSize(db.engine.state.Channel(key)),
+			Users: slices.Sorted(maps.Keys(users[key])),
+		})
+	}
 	return keys, nil
 }
 

@@ -152,6 +152,7 @@ channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -242,6 +243,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -377,13 +379,16 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -511,6 +516,7 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
 megasecond
@@ -682,6 +688,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -773,6 +780,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
@@ -855,6 +863,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -986,6 +995,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf

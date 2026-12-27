@@ -69,23 +69,22 @@ export interface SelectionOptions {
   placed?: boolean;
 }
 
-export interface SchematicProps extends Omit<
+export interface SchematicProps extends Pick<
   Diagram.DiagramProps,
-  | "nodeTypes"
-  | "edgeTypes"
-  | "dragHandle"
-  | "isJunction"
-  | "pointedNode"
-  | "nodes"
-  | "edges"
-  | "onMove"
-  | "onConnect"
-  | "onDelete"
-  | "onChange"
-  | "onSelectionChange"
-  | "onNodeDragStop"
-  | "onSelectionDragStart"
-  | "onSelectionDragStop"
+  | "className"
+  | "children"
+  | "visible"
+  | "selected"
+  | "editable"
+  | "onEditableChange"
+  | "viewportMode"
+  | "onViewportModeChange"
+  | "gestures"
+  | "snap"
+  | "onSnapChange"
+  | "onDoubleClick"
+  | "onNodeClick"
+  | "onNodeDoubleClick"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   /**
@@ -176,10 +175,6 @@ const Canvas = ({
       port.free(lines, c.target, source, portsOf(c.source))
     );
   };
-  const isJunction = (key: string): boolean => {
-    const config = readConfig(key);
-    return config != null && Node.isConfig(config) && Node.isJunction(config);
-  };
 
   // A copy lands outside the group that a person is inside.
   const onSelect = (keys: string[]): void => void selection.select(keys, null);
@@ -241,6 +236,7 @@ const Canvas = ({
           edgeTypes={EDGE_TYPES}
           className={CSS.cls(
             CSS.B("schematic"),
+            CSS.BE("symbol", "container"),
             multi && CSS.BM("schematic", "multi"),
             className,
           )}
@@ -255,7 +251,7 @@ const Canvas = ({
           onNodeDoubleClick={handleNodeDoubleClick}
           onContextMenu={onContextMenu}
           pointedNode={(client, hit) => (editable ? hits.pointedAt(client, hit) : null)}
-          isJunction={isJunction}
+          isJunction={(key) => Node.isJunction(readConfig(key))}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}

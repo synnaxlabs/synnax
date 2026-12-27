@@ -207,7 +207,7 @@ export interface RenderSchematicOptions {
 
 const BINDINGS = Command.createBindings([
   ...Schematic.COMMANDS,
-  ...Vis.DIAGRAM_COMMANDS,
+  ...Schematic.CANVAS_COMMANDS,
 ]);
 
 /**

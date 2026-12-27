@@ -232,27 +232,8 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		return false, nil
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case errors.Is(err, errStopped):
-		return false, err
-	case errors.Is(err, state.ErrStale):
-		c.l.Debug(staleCheck, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, ErrPartReadFailed):
-		// The orphan pass of a later open reads the part again.
-		c.l.Warn(unreadPart, append(fields, zap.Error(err))...)
-		return false, nil
-	case errors.Is(err, place.ErrCorrupt):
-		c.l.Error(failedRead, append(fields, zap.Error(err))...)
-		c.e.errorHandler(errors.Wrapf(
-			err,
-			"segment %d of channel %d failed its block reads and stays unchecked",
-			t.seg,
-			t.key,
-		))
-		return false, nil
 	case err != nil:
-		c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
-		return false, c.fatal(err)
+		return false, c.readFailed(t, err, fields)
 	}
 	if c.sg.rise != nil && len(c.sg.rise.bad()) > 0 {
 		err = c.cut(ctx, t.key, c.sg.rise.bad())
@@ -272,6 +253,34 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	}
 	c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)
 	return false, c.fatal(err)
+}
+
+// readFailed logs err, a failure to read t, with fields. It returns err when err must
+// end the pass, and nil when the pass goes on without t.
+func (c *checker) readFailed(t target, err error, fields []zap.Field) error {
+	if errors.Is(err, errStopped) {
+		return err
+	}
+	fields = append(fields, zap.Error(err))
+	switch {
+	case errors.Is(err, state.ErrStale):
+		c.l.Debug(staleCheck, fields...)
+	case errors.Is(err, ErrPartReadFailed):
+		// The orphan pass of a later open reads the part again.
+		c.l.Warn(unreadPart, fields...)
+	case errors.Is(err, place.ErrCorrupt):
+		c.l.Error(failedRead, fields...)
+		c.e.errorHandler(errors.Wrapf(
+			err,
+			"segment %d of channel %d failed its block reads and stays unchecked",
+			t.seg,
+			t.key,
+		))
+	default:
+		c.l.Warn("check of a segment failed", fields...)
+		return c.fatal(err)
+	}
+	return nil
 }
 
 // fatal returns err when the state failed, and nil otherwise.
@@ -792,7 +801,7 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 // state.ErrStale when a Drop took key.
 func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 	c.files.limit.reserve(newFileCost)
-	if err := c.createChecks(key, name, b); err != nil {
+	if err := c.e.createChecks(key, name, b); err != nil {
 		return err
 	}
 	err := c.e.fs.SyncDir(names.Dir(key))
@@ -801,31 +810,6 @@ func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 			"%s: %v", key, name, err)
 	}
 	return err
-}
-
-// createChecks writes b to the check file name of key, and syncs and closes it, under
-// the lock that a Drop takes to mark key. A Drop then never removes the directory of
-// key while the file is open or not yet made. It writes nothing once a Drop took key.
-func (c *checker) createChecks(key ChannelKey, name string, b []byte) error {
-	c.e.cover.marking.Lock()
-	defer c.e.cover.marking.Unlock()
-	if c.e.dropping(key) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of %s",
-			key, name)
-	}
-	f, err := c.e.fs.Open(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.Wrapf(state.ErrStale, "a Drop took key %d before the write of "+
-			"%s: %v", key, name, err)
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	return errors.Join(err, f.Close())
 }
 
 // badSpan is the span of n samples of pointer p of a clock from sample i whose stamps

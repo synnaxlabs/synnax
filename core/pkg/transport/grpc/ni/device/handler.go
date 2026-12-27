@@ -75,7 +75,7 @@ func (createRequestTranslator) Backward(
 	if err != nil {
 		return device.CreateRequest{}, err
 	}
-	return device.CreateRequest{Devices: devices}, nil
+	return device.CreateRequest{Devices: devices, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(
