@@ -24,7 +24,7 @@ type reader struct {
 	f    *format
 	file io.ReaderAt
 	// whole holds the bytes of the file when they were read before, and nil otherwise.
-	// The reader checks them, and reads only a range that fails into them again.
+	// The reader checks them first, and reads only a range that fails again, into them.
 	whole []byte
 	h     Header
 	// sums holds the checksum of each chunk of the body.
@@ -50,7 +50,8 @@ func (r *reader) at(lo, hi uint64) []byte {
 	return make([]byte, hi-lo)
 }
 
-// load fills b, which at returned, from off of the file until check accepts it.
+// load fills b, which at returned, from off of the file, and returns the error of check
+// for it. With whole set, it runs check first, and reads only when check fails.
 func (r *reader) load(b []byte, off uint64, check func() error) error {
 	read := func() error {
 		if len(b) > 0 {

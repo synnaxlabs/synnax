@@ -728,6 +728,16 @@ var _ = Describe("Parts", func() {
 		Entry("starts after the last segment record", uint64(499), uint32(5001)),
 	)
 
+	DescribeTable("Should refuse a part that passes its checksums, but names",
+		func(off uint64) {
+			expectRefused(func(b []byte) {
+				put64(b, off, binary.LittleEndian.Uint64(b[off:])+1)
+			}, 1, "part 1 is not the part that its head names")
+		},
+		Entry("another database", uint64(16)),
+		Entry("another switch", uint64(32)),
+	)
+
 	It("Should refuse a part whose clocks do not rise", func() {
 		s := wide(500, 10)
 		for i, ch := range s.Channels {

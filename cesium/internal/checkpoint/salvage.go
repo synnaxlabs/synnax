@@ -77,7 +77,13 @@ func (c *Cache) Salvage(
 	records, missed, ok := s.records(keyOf)
 	lost.Unnamed = !ok
 	lost.count(missed, hp.Dead, p.Generation, kills)
-	yieldLive(records, hp.Dead, p.Generation, kills, yield)
+	slices.SortFunc(records, func(a, b salvaged) int {
+		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
+	})
+	keep := liveOnly(hp.Dead, p.Generation, kills, yield)
+	for _, r := range records {
+		keep(r.index, r.key, r.seg)
+	}
 	return lost, nil
 }
 
@@ -112,24 +118,6 @@ func (l *Lost) count(
 			continue
 		}
 		l.Keys[m.key]++
-	}
-}
-
-// yieldLive calls yield with each live record of records, a part that the switch of
-// generation wrote, in rising order of key and of identity.
-func yieldLive(
-	records []salvaged,
-	dead []byte,
-	generation uint64,
-	kills func(key uint32) ([]state.Kill, bool),
-	yield func(key uint32, record state.Segment),
-) {
-	slices.SortFunc(records, func(a, b salvaged) int {
-		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
-	})
-	keep := liveOnly(dead, generation, kills, yield)
-	for _, r := range records {
-		keep(r.index, r.key, r.seg)
 	}
 }
 

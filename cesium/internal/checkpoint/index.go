@@ -247,10 +247,11 @@ func live(
 	return !marked(dead, i) && !killed(kills, generation, key, segment)
 }
 
-// liveOnly returns a function that calls yield with each record that it gets and that
-// is live, of the part of dead that the switch of generation wrote. It gets the records
-// of a key one after the other, each with its index in the part. kills returns the
-// kills of a key, and false for a key whose records it leaves out.
+// liveOnly returns a function that takes the records of a part and calls yield with
+// each live one. The switch of generation wrote the part, and dead holds its dead
+// marks. The records of a key must come one after the other, each with its index in the
+// part. kills returns the kills of a key, and false for a key whose records liveOnly
+// leaves out.
 func liveOnly(
 	dead []byte,
 	generation uint64,

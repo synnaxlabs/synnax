@@ -365,6 +365,7 @@ func (f *format) parseChannels(
 	if cs.count > 0 {
 		channels = make([]channel, cs.count)
 	}
+	// Each slice cut from segs has no spare capacity, so an append copies.
 	segs := make([]state.Segment, ss.count)
 	for i, key := range t.keys {
 		r := b[cs.off+uint64(i)*uint64(f.sizes[sectionChans]):]
@@ -414,9 +415,9 @@ func (t *keyTable) startsKey(i uint64) bool {
 	return ok
 }
 
-// decodeKeys decodes the channel records at the start of b, count of them, of the head
-// of generation file or of the part of identity file, which holds segments segment
-// records. A key of a head can have none, when a part holds its records.
+// decodeKeys returns the key table of the count channel records at the start of b. file
+// is the generation of their head or the identity of their part, and segments the
+// number of its segment records.
 func (f *format) decodeKeys(
 	b []byte,
 	file, count, segments uint64,
@@ -434,17 +435,20 @@ func (f *format) decodeKeys(
 		firsts: make([]uint32, count),
 		count:  int(segments),
 	}
+	// A key of a head can have no segment record, when a part holds its records.
+	var least uint64
+	if f.kind == kindPart {
+		least = 1
+	}
 	size := int(f.sizes[sectionChans])
 	for i := range t.keys {
 		key := binary.LittleEndian.Uint32(b[i*size:])
-		first := binary.LittleEndian.Uint32(b[i*size+4:])
+		first := uint64(binary.LittleEndian.Uint32(b[i*size+4:]))
 		ordered := first == 0
 		if i > 0 {
-			ordered = key > t.keys[i-1] && first >= t.firsts[i-1] &&
-				(f.kind == kindHead || first > t.firsts[i-1])
+			ordered = key > t.keys[i-1] && first >= uint64(t.firsts[i-1])+least
 		}
-		if !ordered || uint64(first) > segments ||
-			(f.kind == kindPart && uint64(first) == segments) {
+		if !ordered || first+least > segments {
 			return keyTable{}, f.corrupt(
 				"channel record %d of %s %d is out of order",
 				i,
@@ -452,16 +456,16 @@ func (f *format) decodeKeys(
 				file,
 			)
 		}
-		t.keys[i], t.firsts[i] = key, first
+		t.keys[i], t.firsts[i] = key, uint32(first)
 	}
 	return t, nil
 }
 
-// decodeSegments decodes segment records of file, from record lo of t, into segs,
-// without their pointers. b starts at record lo, and also holds the record after the
-// last of segs when t has one. The file holds pointers pointer records. It returns the
-// index of the first pointer record of each of segs, and then the index after the
-// pointer records of the last one.
+// decodeSegments decodes the segment records of t from record lo into segs, without
+// their pointers. b starts at record lo, and also holds the record after the last of
+// segs when t has one. file is as in decodeKeys, and pointers is the number of its
+// pointer records. It returns the index of the first pointer record of each of segs,
+// and then the index after the pointer records of the last one.
 func (f *format) decodeSegments(
 	b []byte,
 	file uint64,
