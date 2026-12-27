@@ -49,27 +49,27 @@ type headless struct {
 // returns err when a head passes, so err came from its parts, or when no log header
 // passes, and an ErrIdentity when the logs name a database other than the held one.
 func (r *Recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
-	bad, lost, lerr := r.lostHeads()
-	if lerr != nil || !lost {
-		return nil, nil, cmp.Or(lerr, err)
+	bad, lost, lostErr := r.lostHeads()
+	if lostErr != nil || !lost {
+		return nil, nil, cmp.Or(lostErr, err)
 	}
-	db, _, lerr := r.Identity()
-	if lerr != nil || db == 0 {
-		return nil, nil, cmp.Or(lerr, err)
+	db, _, lostErr := r.Identity()
+	if lostErr != nil || db == 0 {
+		return nil, nil, cmp.Or(lostErr, err)
 	}
 	if db != r.Held {
 		return nil, nil, identityError(db, r.Held)
 	}
-	gen, first, logs, lerr := r.oldestLog(db)
-	if lerr != nil || gen == 0 {
-		return nil, nil, cmp.Or(lerr, err)
+	gen, first, logs, lostErr := r.oldestLog(db)
+	if lostErr != nil || gen == 0 {
+		return nil, nil, cmp.Or(lostErr, err)
 	}
 	if len(r.Heads) == 0 {
 		bad = []BadFile{{File: checkpoint.Name(gen), Reason: "the head is missing"}}
 	}
-	segs, limits, parts, lerr := r.loadParts(db)
-	if lerr != nil {
-		return nil, nil, lerr
+	segs, limits, parts, lostErr := r.loadParts(db)
+	if lostErr != nil {
+		return nil, nil, lostErr
 	}
 	r.DB, r.Head = db, checkpoint.Header{DB: db, Generation: gen}
 	newest := make(map[channel.Key]uint64)

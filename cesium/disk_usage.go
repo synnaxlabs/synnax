@@ -221,7 +221,7 @@ func (db *DB) DiskSize(ctx context.Context) (telem.Size, error) {
 	if db.engine.Keys.Closed.Load() {
 		return 0, ErrDBClosed
 	}
-	infos, err := db.FS.List("")
+	infos, err := db.opts.FS.List("")
 	if err != nil {
 		return 0, err
 	}

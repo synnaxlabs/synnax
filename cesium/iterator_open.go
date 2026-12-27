@@ -55,7 +55,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
-	it.view = read.NewLogView(db.reads, db.Instrumentation, len(cfg.Channels))
+	it.view = read.NewLogView(db.reads, db.opts.Instrumentation, len(cfg.Channels))
 	chs, _ := it.view.Fill(cfg.Channels)
 	for n, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
@@ -97,9 +97,9 @@ func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
 	it := &Iterator{
 		cache:      cache,
 		limited:    limited,
-		chunkSize:  db.chunkSize,
-		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
-		ins:        db.Instrumentation,
+		chunkSize:  db.opts.chunkSize,
+		chunkBytes: telem.Int64T.Density().Size(db.opts.chunkSize),
+		ins:        db.opts.Instrumentation,
 		guard:      db.guard,
 		db:         db,
 		deletes:    db.engine.Keys.Deletes.Load(),

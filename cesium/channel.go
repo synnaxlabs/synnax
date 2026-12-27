@@ -131,7 +131,7 @@ func (db *DB) storedKeys() ([]StoredKey, error) {
 // dirSize returns the size of the files in the directory dir whose names counts
 // reports. It is zero when there is no directory.
 func (db *DB) dirSize(dir string, counts func(name string) bool) (telem.Size, error) {
-	files, err := db.FS.List(dir)
+	files, err := db.opts.FS.List(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -110,6 +111,8 @@ func (p *Pacer) Wait(ctx context.Context, at time.Time) error {
 	}
 	return err
 }
+
+var _ config.Config[GCConfig] = GCConfig{}
 
 // GCConfig configures the background work that frees space.
 type GCConfig struct {

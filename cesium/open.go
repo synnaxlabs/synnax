@@ -67,7 +67,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	fileLimit := rewrite.NewLimiter(o.Clock, o.gcCfg.Rate)
 	guard := &write.SkipGuard{}
 	db := &DB{
-		options:        o,
+		opts:           o,
 		historyChanges: changes,
 		guard:          guard,
 		engine:         e,

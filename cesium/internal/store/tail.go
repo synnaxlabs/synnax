@@ -60,8 +60,9 @@ func (t *Tails) NotResumed(seg state.Segment) {
 	}
 }
 
-// A failed checksum alone cannot prove a tear. Return the boundary, whether the
-// missing data permits a cut, and the diagnosis for the handler.
+// InspectTail checks the file of s for a torn tail. A failed checksum alone cannot
+// prove a tear. Return the boundary, whether the missing data permits a cut, and the
+// diagnosis for the handler.
 func (e *Engine) InspectTail(
 	rd *segment.Reader,
 	h *segment.Handle,

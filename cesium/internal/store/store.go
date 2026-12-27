@@ -1159,7 +1159,8 @@ func (e *Engine) PartAfter(key channel.Key, from telem.TimeStamp) bool {
 	return found
 }
 
-// The caller keeps a registered count until it finishes reading the parts of ch.
+// LoadChannel returns the channel ch of key in the state, or nil. The caller keeps a
+// registered count until it finishes reading the parts of ch.
 func (e *Engine) LoadChannel(key channel.Key) *state.Channel {
 	var chs [1]*state.Channel
 	e.State.Load([]channel.Key{key}, chs[:])

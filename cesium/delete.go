@@ -13,12 +13,8 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/cesium/internal/remove"
-	"github.com/synnaxlabs/cesium/internal/rewrite"
-	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/telem"
 )
-
-var _ config.Config[rewrite.GCConfig] = rewrite.GCConfig{}
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
 // never refuses. It returns once the delete is durable, so a crash before the files go

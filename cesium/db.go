@@ -119,7 +119,7 @@ var (
 type HeldError = claim.HeldError
 
 type DB struct {
-	*options
+	opts           *options
 	historyChanges observe.Observer[HistoryChange]
 	// writers holds what the opens of the writers share.
 	writers *write.Writers
@@ -159,7 +159,7 @@ func (db *DB) Read(
 	if db.engine.Keys.Closed.Load() {
 		return frame, ErrDBClosed
 	}
-	_, span := db.T.Bench(ctx, "read")
+	_, span := db.opts.T.Bench(ctx, "read")
 	defer func() { err = span.EndWith(err) }()
 	iter, err := db.OpenIterator(IteratorConfig{Channels: keys, Bounds: tr})
 	if err != nil {
@@ -268,7 +268,7 @@ func (db *DB) startWork(ctx context.Context) (stop func()) {
 	work.Go(func() {
 		// A failed state also fails each owner, so this only reports the error.
 		if err := db.check.Run(ctx); err != nil && ctx.Err() == nil {
-			db.ErrorHandler(
+			db.opts.ErrorHandler(
 				errors.Wrap(err, "the check of the converted segments stopped"),
 			)
 		}

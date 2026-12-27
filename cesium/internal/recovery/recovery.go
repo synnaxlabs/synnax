@@ -1181,8 +1181,9 @@ func (r *Recovery) FrameStart() int64 {
 	return (r.Pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
 }
 
-// A plain mark after a clean stop keeps the sequence and the live log. Otherwise the
-// first frame holds all cuts and Restart, even after a retry in a new log.
+// Restart writes and syncs the first frame after an open. A plain mark after a clean
+// stop keeps the sequence and the live log. Otherwise the first frame holds all cuts
+// and Restart, even after a retry in a new log.
 func (r *Recovery) Restart(records []log.Record) error {
 	frame := log.Frame{Sequence: r.Pos.Sequence, PrevCRC: r.Pos.PrevCRC}
 	start := r.FrameStart()

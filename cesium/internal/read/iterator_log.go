@@ -274,7 +274,7 @@ func (v *LogView) Join(key, clock channel.Key) (*logSource, *index.Domain) {
 		panic("cesium: a key joins a pointer log view that holds a load")
 	}
 	if v.kept {
-		v.unkeep()
+		v.dropParked()
 	}
 	i := len(v.keys) - len(v.clocks)
 	v.keys = slices.Insert(v.keys, i, key)
@@ -352,7 +352,7 @@ func (v *LogView) bound(bounds telem.TimeRange) {
 		return
 	}
 	if v.kept {
-		v.unkeep()
+		v.dropParked()
 	}
 	v.bounds = bounds
 	for _, x := range v.clocks {
@@ -455,7 +455,7 @@ func (v *LogView) takeKept(count uint64, takes bool) bool {
 		return false
 	}
 	if takes || count != v.at {
-		v.unkeep()
+		v.dropParked()
 		return false
 	}
 	v.kept, v.loaded, v.cur = false, true, count
@@ -464,9 +464,9 @@ func (v *LogView) takeKept(count uint64, takes bool) bool {
 	return true
 }
 
-// unkeep drops the Channels that the last park kept. Each key keeps its Window, which
-// the next load keeps while it serves the Channel of the key.
-func (v *LogView) unkeep() {
+// dropParked drops the Channels that the last park kept. Each key keeps its Window,
+// which the next load keeps while it serves the Channel of the key.
+func (v *LogView) dropParked() {
 	v.kept, v.live = false, len(v.keys)
 	for i, k := range v.Chs {
 		if k.frozen || k.fault != nil || k.ch == nil {
@@ -875,7 +875,7 @@ func (v *LogView) Park() {
 	}
 	v.fresh, v.loaded, v.moved = false, false, false
 	if v.kept = keep; !keep {
-		v.unkeep()
+		v.dropParked()
 	}
 }
 
