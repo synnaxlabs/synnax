@@ -518,6 +518,23 @@ Lower **Rate**, or increase **Max concurrent requests** on the
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"The timestamps of ... have not increased for ... or more"}>
+<Problem.Cause>
+
+For 5 seconds or more, the timestamp **Field** of a message gave a time that is not
+after the last time that the task recorded. With **Payload value** as the **Source**,
+the task drops the samples of each such message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device updates its clock and sends the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item symptom={"The task stopped while the server was down."}>
 <Problem.Cause>
 
