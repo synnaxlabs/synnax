@@ -382,8 +382,8 @@ func namedClock(e *store.Engine, cfg WriterConfig) (channel.Channel, error) {
 			"writer clock must be of type timestamp",
 		))
 	}
-	data, err := timedByOther(e, cfg.Clock)
-	data, err = partFault(e, data, err)
+	known, own, err := read.StoresOwnStamps(e, cfg.Clock)
+	data, err := partFault(e, known && !own, err)
 	if err != nil {
 		return channel.Channel{}, err
 	}
@@ -595,13 +595,6 @@ func checkWriterKeys(e *store.Engine, cfg WriterConfig, noClock bool) error {
 		}
 	}
 	return nil
-}
-
-// timedByOther reports whether key holds segments and none of them hold the stamps of
-// key itself, so that key is a channel that another clock times.
-func timedByOther(e *store.Engine, key channel.Key) (bool, error) {
-	known, own, err := read.StoresOwnStamps(e, key)
-	return known && !own, err
 }
 
 // clocksOfOthers returns the keys of groups that a live record of another key names as
