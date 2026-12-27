@@ -37,9 +37,9 @@ public:
 
     explicit Transport(
         std::vector<Scale> scales,
-        x::errors::Error err = x::errors::NIL
+        const x::errors::Error &err = x::errors::NIL
     ):
-        scales(std::move(scales)), err(std::move(err)) {}
+        scales(std::move(scales)), err(err) {}
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 

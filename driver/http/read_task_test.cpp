@@ -2127,8 +2127,8 @@ TEST(HTTPReadTask, BuildEndpointsBindsScales) {
     );
     ep.endpoint.messages[0].bindings[0].scale = scale.key;
     client.scales = synnax::scale::testutil::client({});
-    ASSERT_OCCURRED_AS(
-        build_endpoints(client, {ep.endpoint}).second,
+    ASSERT_OCCURRED_AS_P(
+        build_endpoints(client, {ep.endpoint}),
         driver::errors::CONFIGURATION_ERROR
     );
     client.scales = synnax::scale::testutil::client({scale});

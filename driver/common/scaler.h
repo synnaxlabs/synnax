@@ -30,8 +30,13 @@ namespace driver::common {
 /// channels store. A source fills a scaled input as float64, so the value keeps its
 /// precision until the last step.
 class Scaler {
+    /// @brief the curve of an input and the channel that takes its values.
+    struct Scaled {
+        x::curve::Curve curve;
+        synnax::channel::Channel ch;
+    };
     /// @brief holds each input that has a curve, by the key of its channel.
-    std::unordered_map<synnax::channel::Key, Input> inputs;
+    std::unordered_map<synnax::channel::Key, Scaled> inputs;
     /// @brief names the scaled channels of an integer type.
     std::set<std::string> truncated;
     /// @brief names the channels that did not hold a value since the last reset.
@@ -53,7 +58,7 @@ public:
     explicit Scaler(const std::vector<Input> &inputs) {
         for (const auto &in: inputs) {
             if (!in.curve.has_value()) continue;
-            this->inputs.emplace(in.ch.key, in);
+            this->inputs.emplace(in.ch.key, Scaled{*in.curve, in.ch});
             if (x::telem::truncates(in.read_type(), in.ch.data_type))
                 this->truncated.insert(label(in.ch));
         }
@@ -69,7 +74,7 @@ public:
         if (this->inputs.empty()) return;
         for (const auto &[key, series]: fr)
             if (const auto in = this->inputs.find(key); in != this->inputs.end())
-                x::curve::evaluate(*in->second.curve, series.samples_inplace<double>());
+                x::curve::evaluate(in->second.curve, series.samples_inplace<double>());
     }
 
     /// @brief converts each scaled input in fr to the data type of its channel. A value

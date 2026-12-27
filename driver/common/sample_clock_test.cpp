@@ -505,6 +505,7 @@ namespace {
 /// @returns inputs of float64 channels with the given keys.
 std::vector<Input> read_inputs(const std::vector<synnax::channel::Key> &keys) {
     std::vector<Input> inputs;
+    inputs.reserve(keys.size());
     for (const auto key: keys)
         inputs.push_back({.ch = {.key = key, .data_type = x::telem::FLOAT64_T}});
     return inputs;

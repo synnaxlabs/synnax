@@ -13,6 +13,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
@@ -59,8 +60,9 @@ channels_of(const std::vector<Input> &inputs) {
 template<std::ranges::forward_range Inputs>
 [[nodiscard]] x::errors::Error
 bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {
+    auto all = std::views::all(std::forward<Inputs>(inputs));
     std::vector<synnax::scale::Key> keys;
-    for (const Input &in: inputs) {
+    for (const Input &in: all) {
         if (!in.scale.has_value()) continue;
         if (!in.ch.data_type.is_number())
             return x::errors::Error(
@@ -74,7 +76,7 @@ bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {
     if (keys.empty()) return x::errors::NIL;
     auto [found, err] = scales.retrieve(keys);
     if (err) return err;
-    for (Input &in: inputs) {
+    for (Input &in: all) {
         if (!in.scale.has_value()) continue;
         const auto s = std::ranges::find(found, *in.scale, &synnax::scale::Scale::key);
         if (s == found.end())
