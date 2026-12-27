@@ -747,6 +747,7 @@ securitycert
 sedosaur
 seldon
 selectables
+sels
 selsrc
 servercapabilities
 serverpb
@@ -851,6 +852,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom
