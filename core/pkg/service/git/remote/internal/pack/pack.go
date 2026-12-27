@@ -205,12 +205,6 @@ func references(o plumbing.EncodedObject) ([]plumbing.Hash, error) {
 			}
 		}
 		return targets, nil
-	case plumbing.TagObject:
-		var t object.Tag
-		if err := t.Decode(o); err != nil {
-			return nil, err
-		}
-		return []plumbing.Hash{t.Target}, nil
 	default:
 		return nil, nil
 	}

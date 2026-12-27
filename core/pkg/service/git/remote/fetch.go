@@ -82,7 +82,7 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // fetch brings the branch of the remote up to date and writes the status of the remote.
-// It returns an error only when it cannot write the status.
+// It returns an error only when it cannot read the remote or write the status.
 func (f *fetcher) fetch(ctx context.Context) error {
 	var (
 		t      target

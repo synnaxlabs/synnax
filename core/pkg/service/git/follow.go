@@ -11,6 +11,7 @@ package git
 
 import (
 	"context"
+	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/synnaxlabs/gorp"
@@ -120,17 +121,16 @@ func (w Writer) Forget(ctx context.Context) error {
 	if err := w.refs.NewRetrieve().Entries(&refs).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	remote := make(map[string]Hash)
+	var names []string
+	followed := make(map[string]Hash)
 	for _, ref := range refs {
-		if name := plumbing.ReferenceName(ref.Name); name.IsRemote() {
-			branch := name.String()[len(remoteRef("")):]
-			remote[plumbing.NewBranchReferenceName(branch).String()] = ref.Hash
+		if branch, ok := strings.CutPrefix(ref.Name, remoteRef("")); ok {
+			names = append(names, ref.Name)
+			followed[plumbing.NewBranchReferenceName(branch).String()] = ref.Hash
 		}
 	}
-	var names []string
 	for _, ref := range refs {
-		hash, followed := remote[ref.Name]
-		if plumbing.ReferenceName(ref.Name).IsRemote() || followed && hash == ref.Hash {
+		if followed[ref.Name] == ref.Hash {
 			names = append(names, ref.Name)
 		}
 	}

@@ -98,9 +98,6 @@ var (
 	}
 )
 
-// maxFile is the largest object that a git.Writer stores.
-const maxFile = 10 * telem.Megabyte
-
 func newTicker(interval time.Duration) (<-chan time.Time, func()) {
 	t := time.NewTicker(interval)
 	return t.C, t.Stop
@@ -142,7 +139,7 @@ func (c ServiceConfig) Validate() error {
 }
 
 func (c ServiceConfig) limits() pack.Limits {
-	return pack.Limits{Pack: c.MaxDownload, Object: maxFile}
+	return pack.Limits{Pack: c.MaxDownload, Object: git.MaxObjectSize}
 }
 
 // Service stores the remote of the Core and fetches it.
