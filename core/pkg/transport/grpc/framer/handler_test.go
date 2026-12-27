@@ -521,10 +521,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 		})
 
 		Describe("Late requests", func() {
-			var (
-				write  func(sent time.Duration) *grpcframer.WriterRequest
-				stream grpcframer.FrameWriterService_ExecClient
-			)
+			var write func(sent time.Duration) *grpcframer.WriterRequest
 			BeforeEach(func(ctx SpecContext) {
 				keys := createVirtualChannel(ctx, telem.Int32T)
 				fr := frame.NewUnary(keys[0], telem.NewSeriesV[int32](1))
@@ -536,7 +533,6 @@ var _ = Describe("gRPC Framer Transport", func() {
 						Sent:    int64(sent),
 					}
 				}
-				stream = MustSucceed(client.Exec(ctx))
 			})
 			eventTime := func(requests <-chan framer.WriterRequest) telem.TimeSpan {
 				GinkgoHelper()
@@ -545,29 +541,34 @@ var _ = Describe("gRPC Framer Transport", func() {
 				return SeriesAt(req.Frame, 0).EventTime
 			}
 
-			It("Should ask once for an echo and count the delay", func() {
-				requests, _ := serve(transport.FrameWriter, 4)
-				Expect(stream.Send(write(100 * time.Second))).To(Succeed())
-				first := eventTime(requests)
-				for range 3 {
-					Expect(stream.Send(write(90 * time.Second))).To(Succeed())
-				}
-				Expect(MustSucceed(stream.Recv()).EchoRequested).To(BeTrue())
-				Expect(stream.Send(&grpcframer.WriterRequest{
-					Echo: true,
-					Sent: int64(100 * time.Second),
-				})).To(Succeed())
-				for range 3 {
-					// The delay is 10 s, less the time that the echo took.
-					Expect(eventTime(requests)).
-						To(BeNumerically("~", first-10*telem.Second, 5*telem.Second))
-				}
-				Expect(stream.Recv()).Error().To(MatchError(io.EOF))
-			})
+			It(
+				"Should ask once for an echo and count the delay",
+				func(ctx SpecContext) {
+					requests, _ := serve(transport.FrameWriter, 4)
+					stream := MustSucceed(client.Exec(ctx))
+					Expect(stream.Send(write(100 * time.Second))).To(Succeed())
+					first := eventTime(requests)
+					for range 3 {
+						Expect(stream.Send(write(90 * time.Second))).To(Succeed())
+					}
+					Expect(MustSucceed(stream.Recv()).EchoRequested).To(BeTrue())
+					Expect(stream.Send(&grpcframer.WriterRequest{
+						Echo: true,
+						Sent: int64(100 * time.Second),
+					})).To(Succeed())
+					for range 3 {
+						// The delay is 10 s, less the time that the echo took.
+						Expect(eventTime(requests)).
+							To(BeNumerically("~", first-10*telem.Second, 5*telem.Second))
+					}
+					Expect(stream.Recv()).Error().To(MatchError(io.EOF))
+				},
+			)
 
 			It("Should send nothing to a client that does not tell when it sent",
-				func() {
+				func(ctx SpecContext) {
 					requests, _ := serve(transport.FrameWriter, 3)
+					stream := MustSucceed(client.Exec(ctx))
 					for range 3 {
 						Expect(stream.Send(write(0))).To(Succeed())
 						Expect(eventTime(requests)).To(BeZero())

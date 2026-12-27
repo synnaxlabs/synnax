@@ -292,21 +292,23 @@ TEST(WriterStream, SendsTheTimeOfATimeOfWriterUnderItsClock) {
 /// @brief it should answer each echo request with its uptime, both while it waits for a
 /// reply and in wait(), and take none as the reply to a command.
 TEST(WriterStream, AnswersEchoRequests) {
-    grpc::framer::WriterResponse ask;
+    grpc::framer::WriterResponse ask, committed;
     ask.set_echo_requested(true);
+    committed.set_command(static_cast<std::int32_t>(WriterCommand::Commit));
     const auto script = std::make_shared<Script>(
-        Script{.responses = {ask, grpc::framer::WriterResponse(), ask}}
+        Script{.responses = {grpc::framer::WriterResponse(), ask, committed, ask}}
     );
     const auto client = time_of_client(script);
     const auto before = x::telem::uptime();
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1}}));
-    ASSERT_EQ(script->requests.size(), 2);
-    writer.wait();
+    ASSERT_NIL_P(writer.commit());
     ASSERT_EQ(script->requests.size(), 3);
+    writer.wait();
+    ASSERT_EQ(script->requests.size(), 4);
     const auto after = x::telem::uptime();
     // A later uptime can be slightly lower.
     const auto slack = x::telem::SECOND;
-    for (size_t i = 1; i < 3; i++) {
+    for (size_t i = 2; i < 4; i++) {
         const auto &echo = script->requests[i];
         EXPECT_TRUE(echo.echo());
         EXPECT_FALSE(echo.has_config());
