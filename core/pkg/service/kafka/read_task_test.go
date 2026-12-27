@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -822,6 +823,60 @@ var _ = Describe("Read task", func() {
 			produce(ctx, record(r.topic, 1-id, "", 13), record(r.topic, id, "", 14))
 			expectValues(ctx, r, 10, 11, 12, 13, 14)
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should warn while it cannot save the records", func(ctx SpecContext) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			stopTask(ctx, r.Task, r.task)
+			var refuse atomic.Bool
+			refuse.Store(true)
+			control(
+				kmsg.ListOffsets,
+				func(req kmsg.Request) (kmsg.Response, error, bool) {
+					cluster.KeepControl()
+					list, ok := req.(*kmsg.ListOffsetsRequest)
+					if !ok {
+						return nil, errors.Newf("list request is a %T", req), true
+					}
+					if !refuse.Load() || !slices.ContainsFunc(
+						list.Topics,
+						func(rt kmsg.ListOffsetsRequestTopic) bool {
+							return rt.Topic == r.topic
+						},
+					) {
+						return nil, nil, false
+					}
+					part := kmsg.NewListOffsetsResponseTopicPartition()
+					part.ErrorCode = kerr.UnknownServerError.Code
+					topic := kmsg.NewListOffsetsResponseTopic()
+					topic.Topic, topic.Partitions = r.topic, append(
+						topic.Partitions, part,
+					)
+					res := kmsg.NewPtrListOffsetsResponse()
+					res.Version, res.Topics = list.Version, append(res.Topics, topic)
+					return res, nil, true
+				},
+			)
+			setFull(false)
+			start(ctx, r.Task, r.task)
+			current := func() task.Status { return taskStatus(ctx, r.task) }
+			Eventually(current).WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField(
+					"Message", "Failed to save records from the time of the full disk",
+				),
+				HaveField("Description", And(
+					ContainSubstring("listing the oldest record of "+r.topic+"/0"),
+					HaveSuffix(". The task tries again."),
+				)),
+				HaveField("Details.Running", true),
+			))
+			send(ctx, r, 13)
+			refuse.Store(false)
+			expectValues(ctx, r, 10, 11, 12, 13)
+			Eventually(current).WithTimeout(15 * time.Second).
+				Should(HaveField("Message", "Started task"))
 		})
 
 		DescribeTable("Should report the records that Kafka deleted first",

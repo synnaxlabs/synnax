@@ -363,22 +363,29 @@ func (t *readTask) open(
 	t.skips = driver.NewSkips("record", t.factoryCfg.SkipHold.Duration())
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
-	return func(ctx context.Context) (err error) {
-		defer func() {
-			err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
-			cancelWriter()
-		}()
-		if t.cfg.DataSavingDisabled {
-			return t.consume(ctx)
-		}
+	return func(ctx context.Context) error {
+		defer cancelWriter()
+		return t.consumeAndFill(ctx)
+	}, nil
+}
+
+// consumeAndFill reads new records, and fills the gaps beside that, until ctx ends or a
+// read fails. It then closes the client and the writer.
+func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
+	defer func() {
+		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
+	}()
+	if !t.cfg.DataSavingDisabled {
 		sCtx, stop := signal.WithCancel(
 			ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 		)
+		defer func() {
+			stop()
+			err = errors.Combine(err, sCtx.Wait())
+		}()
 		sCtx.Go(newFiller(t).run, signal.RecoverWithErrOnPanic())
-		err = t.consume(ctx)
-		stop()
-		return errors.Combine(err, sCtx.Wait())
-	}, nil
+	}
+	return t.consume(ctx)
 }
 
 // consumerOpts returns the client options of the consumer.

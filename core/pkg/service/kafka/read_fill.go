@@ -35,7 +35,7 @@ const (
 	fillRetryMin = 100 * time.Millisecond
 	fillRetryMax = time.Minute
 	// fillWarnAfter is the wait from which a task warns that its passes fail.
-	fillWarnAfter = 10 * time.Second
+	fillWarnAfter = time.Second
 	// fillPollTimeout ends a pass that gets no record. The next one asks for the oldest
 	// records again.
 	fillPollTimeout = 30 * time.Second
