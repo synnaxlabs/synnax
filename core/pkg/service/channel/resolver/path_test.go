@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package channel_test
+package resolver_test
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -33,7 +34,6 @@ var _ = Describe("Arc paths", Ordered, func() {
 		db       *gorp.DB
 		svc      *channel.Service
 		stand    group.Key
-		standID  resource.ID
 		standDir string
 	)
 	create := func(ctx SpecContext, name string) channel.Channel {
@@ -49,25 +49,52 @@ var _ = Describe("Arc paths", Ordered, func() {
 		})).To(Succeed())
 		return ch
 	}
-	deleteChannel := func(ctx SpecContext, key channel.Key) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, key, false)
-		})).To(Succeed())
+	analyze := func(
+		ctx SpecContext,
+		symbols func(reader *project.Key) arc.SymbolResolver,
+		expression string,
+	) (compiler.AnalysisResult, error) {
+		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
+			ctx,
+			channel.Channel{Name: UniqueChannelName(), Virtual: true},
+			expression,
+			false,
+		)
+	}
+	// analyzeError returns only the error, since a refused analysis has a result too.
+	analyzeError := func(
+		ctx SpecContext,
+		r arc.SymbolResolver,
+		expression string,
+	) error {
+		_, err := analyze(ctx, resolver.ForEvery(r), expression)
+		return err
+	}
+	// newHidden returns the resolver of a subject that cannot see the folder.
+	newHidden := func() arc.SymbolResolver {
+		return resolver.NewSubject(
+			svc,
+			db,
+			nil,
+			func(context.Context) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool {
+					return id != group.ResourceID(stand)
+				}, nil
+			},
+		)
 	}
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		cfg, groups := serviceConfig(ctx, node, node.DB)
-		svc = MustOpen(channel.OpenService(ctx, cfg))
-		standDir = UniqueChannelName()
-		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
+		var groups *group.Service
+		svc, groups = openService(ctx, node)
+		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
-		stand, standID = g.Key, g.ResourceID()
+		stand, standDir = g.Key, g.Name
 	})
 
 	It("Should bind a channel made again under a path at the next lookup", func(
@@ -77,11 +104,12 @@ var _ = Describe("Arc paths", Ordered, func() {
 		path := standDir + ".pt_01"
 		Expect(resolver.New(svc, db, nil).Resolve(ctx, path)).
 			To(HaveField("ID", int(first.Key())))
-		deleteChannel(ctx, first.Key())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, first.Key(), false)
+		})).To(Succeed())
 		Expect(resolver.New(svc, db, nil).Resolve(ctx, path)).Error().
 			To(MatchError(ContainSubstring(`no channel at "` + path + `"`)))
 		second := create(ctx, "pt_01")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, second.Key()) })
 		Expect(second.Key()).ToNot(Equal(first.Key()))
 		Expect(resolver.New(svc, db, nil).Resolve(ctx, path)).
 			To(HaveField("ID", int(second.Key())))
@@ -89,7 +117,6 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	It("Should name the symbol of a path by the path", func(ctx SpecContext) {
 		ch := create(ctx, "pt_21")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
 		path := standDir + ".pt_21"
 		Expect(resolver.New(svc, db, nil).Resolve(ctx, path)).To(SatisfyAll(
 			HaveField("ID", int(ch.Key())),
@@ -99,17 +126,8 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	It("Should find nothing at a path through a folder that the subject cannot see",
 		func(ctx SpecContext) {
-			ch := create(ctx, "pt_31")
-			DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
-			hidden := resolver.NewSubject(
-				svc,
-				db,
-				nil,
-				func(context.Context) (func(resource.ID) bool, error) {
-					return func(id resource.ID) bool { return id != standID }, nil
-				},
-			)
-			Expect(hidden.Resolve(ctx, standDir+".pt_31")).Error().
+			create(ctx, "pt_31")
+			Expect(newHidden().Resolve(ctx, standDir+".pt_31")).Error().
 				To(MatchError(query.ErrNotFound))
 		})
 
@@ -117,40 +135,18 @@ var _ = Describe("Arc paths", Ordered, func() {
 		ctx SpecContext,
 	) {
 		read := create(ctx, "tc_01")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, read.Key()) })
-		result := MustSucceed(
-			compiler.NewAnalyzer(resolver.ByReader(svc, db), db).AnalyzeExpression(
-				ctx,
-				channel.Channel{Name: UniqueChannelName(), Virtual: true},
-				"return "+standDir+".tc_01 * 2",
-				false,
-			),
-		)
+		result := MustSucceed(analyze(
+			ctx, resolver.ByReader(svc, db), "return "+standDir+".tc_01 * 2",
+		))
 		Expect(result.Deps).To(ConsistOf(read.Key()))
 	})
-
-	analyze := func(
-		ctx SpecContext,
-		r arc.SymbolResolver,
-		expression string,
-	) error {
-		GinkgoHelper()
-		_, err := compiler.NewAnalyzer(resolver.ForEvery(r), db).AnalyzeExpression(
-			ctx,
-			channel.Channel{Name: UniqueChannelName(), Virtual: true},
-			expression,
-			false,
-		)
-		return err
-	}
 
 	It("Should name no channel in a folder that is similar to a missing name", func(
 		ctx SpecContext,
 	) {
-		near := create(ctx, "flow_01")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, near.Key()) })
+		create(ctx, "flow_01")
 		Eventually(func(g Gomega) {
-			g.Expect(analyze(ctx, resolver.New(svc, db, nil), "return flow_02 * 2")).
+			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_02 * 2")).
 				To(MatchError(SatisfyAll(
 					ContainSubstring(`no channel has the name "flow_02". open it in `+
 						`the editor to see similar names`),
@@ -162,10 +158,9 @@ var _ = Describe("Arc paths", Ordered, func() {
 	It("Should name no path of a channel in a folder for its name", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx, "flow_21")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
+		create(ctx, "flow_21")
 		Eventually(func(g Gomega) {
-			g.Expect(analyze(ctx, resolver.New(svc, db, nil), "return flow_21 * 2")).
+			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_21 * 2")).
 				To(MatchError(SatisfyAll(
 					ContainSubstring("undefined symbol: flow_21"),
 					ContainSubstring(`channels in folders have the name "flow_21". `+
@@ -179,20 +174,12 @@ var _ = Describe("Arc paths", Ordered, func() {
 		ctx SpecContext,
 	) {
 		near := create(ctx, "flow_11")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, near.Key()) })
 		Eventually(func(g Gomega) {
 			g.Expect(resolver.New(svc, db, nil).Search(ctx, "flow_11")).
 				To(ContainElement(HaveField("ID", int(near.Key()))))
 		}).Should(Succeed())
-		hidden := resolver.NewSubject(
-			svc,
-			db,
-			nil,
-			func(context.Context) (func(resource.ID) bool, error) {
-				return func(id resource.ID) bool { return id != standID }, nil
-			},
-		)
-		Expect(analyze(ctx, hidden, "return flow_12 * 2")).To(SatisfyAll(
+		Expect(newHidden().Search(ctx, "flow_11")).To(BeEmpty())
+		Expect(analyzeError(ctx, newHidden(), "return flow_12 * 2")).To(SatisfyAll(
 			MatchError(ContainSubstring("undefined symbol: flow_12")),
 			Not(MatchError(ContainSubstring("flow_11"))),
 		))
@@ -247,13 +234,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	It("Should name a bare path that matches nothing", func(ctx SpecContext) {
 		missing := standDir + ".missing"
-		analyzer := compiler.NewAnalyzer(resolver.ByReader(svc, db), db)
-		res, err := analyzer.AnalyzeExpression(
-			ctx,
-			channel.Channel{Name: UniqueChannelName(), Virtual: true},
-			"return "+missing+" * 2",
-			false,
-		)
+		res, err := analyze(ctx, resolver.ByReader(svc, db), "return "+missing+" * 2")
 		Expect(err).
 			To(MatchError(ContainSubstring(missing + " does not exist")))
 		Expect(res.Unresolved).To(ConsistOf(missing))
