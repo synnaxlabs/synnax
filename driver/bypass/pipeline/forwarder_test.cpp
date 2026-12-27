@@ -309,6 +309,9 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             this->last_unsaved = std::exchange(this->unstored, false);
             this->factory.commits++;
             if (!this->bounded) {
+                if (this->factory.live_commits < this->factory.slow_commits)
+                    this->factory.commit_clock += this->factory.commit_time;
+                this->factory.commit_sizes.push_back(this->factory.uncommitted);
                 this->factory.live_commits++;
                 this->factory.uncommitted = 0;
             }
@@ -419,6 +422,14 @@ public:
     /// since their last commit, and the most of them before a commit.
     size_t uncommitted = 0;
     std::atomic<size_t> most_uncommitted = 0;
+    /// @brief the nanoseconds that each commit of a writer that is not
+    /// synnax::framer::PersistOnly takes on commit_clock, which nothing else moves.
+    std::atomic<std::int64_t> commit_time = 0;
+    std::atomic<std::int64_t> commit_clock = 0;
+    /// @brief the live commits that take commit_time, before later ones take none.
+    std::atomic<size_t> slow_commits = std::numeric_limits<size_t>::max();
+    /// @brief the frames of each live commit. Read it only after the forwarder closes.
+    std::vector<size_t> commit_sizes;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
     /// @brief makes each check open wait until its canceler ends it.
@@ -1183,43 +1194,94 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
     }
 }
 
+/// @returns a config whose clock only the live commits of server move.
+ForwarderConfig on_commit_clock(const std::shared_ptr<GatedFactory> &server) {
+    return {
+        .commit_interval = x::telem::HOUR,
+        .clock = [server] {
+            return std::chrono::steady_clock::time_point(
+                std::chrono::nanoseconds(server->commit_clock.load())
+            );
+        },
+    };
+}
+
+/// @brief writes frames of 4 KB to a forwarder, each with a value of its own.
+class LargeFrames {
+    float next = 0;
+
+public:
+    /// @returns the frame that the write gives back, which holds none when empty.
+    x::telem::Frame write(Forwarder &forwarder) {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(1000, this->next++))
+        );
+        EXPECT_NIL(forwarder.write(fr));
+        return fr;
+    }
+
+    void write(Forwarder &forwarder, const size_t n) {
+        for (size_t i = 0; i < n; i++)
+            this->write(forwarder);
+    }
+};
+
+/// @brief the frames of LargeFrames that reach 512 KB and 2 MB, and one more, as the
+/// budget also counts what a frame holds beside its samples.
+constexpr size_t FAST_COMMIT_FRAMES = size_t{512} * 1024 / 4000 + 1;
+constexpr size_t SLOW_COMMIT_FRAMES = size_t{2048} * 1024 / 4000 + 1;
+constexpr std::int64_t SLOW_COMMIT_TIME = 5 * x::telem::MILLISECOND.nanoseconds();
+
 /// @brief it should commit within the bounds of the frames that wait for a commit
 /// while it sends a large batch, as after a write that the Core held up.
 TEST(ForwarderTest, CommitsWithinTheBoundsDuringALargeBatch) {
     const auto server = std::make_shared<GatedFactory>();
     const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    // The clock moves, as the writes stop waiting for the held Core by it.
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = budget, .commit_interval = x::telem::HOUR}
     );
     x::defer::defer release([&server] { server->allow(1000); });
-    const auto large = [](const size_t i) {
-        return x::telem::Frame(
-            1,
-            x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
-        );
-    };
-    auto first = large(0);
-    ASSERT_NIL(forwarder.write(first));
+    LargeFrames large;
+    large.write(forwarder, 1);
     ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr size_t frames = 700;
-    for (size_t i = 1; i <= frames; i++) {
-        auto fr = large(i);
-        ASSERT_NIL(forwarder.write(fr));
-    }
+    large.write(forwarder, frames);
     server->allow(1000);
     ASSERT_AWAITED_SAME(server->written.load(), frames + 1);
-    // 2 MB of frames of 4 KB, and the frame that reaches it.
-    ASSERT_LE(server->most_uncommitted.load(), size_t{2048} * 1024 / 4000 + 1);
-    ASSERT_GT(server->most_uncommitted.load(), size_t{1024} * 1024 / 4000);
+    ASSERT_LE(server->most_uncommitted.load(), SLOW_COMMIT_FRAMES);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(budget->used(), 0);
     ASSERT_EQ(budget->held_sent(), 0);
 }
 
-/// @brief it should commit after 512 KB once the frames that all forwarders of a budget
-/// hold for a commit reach a share of it, so many fast tasks keep a bound.
+/// @brief it should send up to 2 MB between two commits while commits are slow, as a
+/// commit stops its sends, and 512 KB again once they are fast.
+TEST(ForwarderTest, CommitsLessOftenWhileCommitsAreSlow) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    server->slow_commits = 2;
+    Forwarder forwarder(server, {.channels = {1}}, on_commit_clock(server));
+    LargeFrames().write(forwarder, 3 * SLOW_COMMIT_FRAMES);
+    ASSERT_NIL(forwarder.close());
+    // The forwarder learns from each commit how much to send before the next one.
+    const auto &sizes = server->commit_sizes;
+    ASSERT_GE(sizes.size(), 5);
+    ASSERT_LE(sizes[0], FAST_COMMIT_FRAMES);
+    for (const size_t i: {1, 2}) {
+        ASSERT_GT(sizes[i], SLOW_COMMIT_FRAMES / 2);
+        ASSERT_LE(sizes[i], SLOW_COMMIT_FRAMES);
+    }
+    ASSERT_LE(sizes[3], FAST_COMMIT_FRAMES);
+}
+
+/// @brief it should commit after 512 KB, also while commits are slow, once the frames
+/// that all forwarders of a budget hold for a commit reach a share of it, so many fast
+/// tasks keep a bound.
 TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
     // A share of 2 MB, of which a holds 1.6 MB.
     const auto budget = std::make_shared<Budget>(size_t{32} * 1024 * 1024);
@@ -1227,28 +1289,26 @@ TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
     const auto second = std::make_shared<GatedFactory>();
     constexpr size_t held = 400;
     constexpr size_t frames = 500;
-    first->allow(held);
+    first->commit_time = SLOW_COMMIT_TIME;
+    second->commit_time = SLOW_COMMIT_TIME;
+    first->allow(FAST_COMMIT_FRAMES + held);
     second->allow(1000);
-    const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
-    Forwarder a(first, {.channels = {1}}, cfg);
-    Forwarder b(second, {.channels = {1}}, cfg);
+    auto first_cfg = on_commit_clock(first);
+    auto second_cfg = on_commit_clock(second);
+    first_cfg.budget = budget;
+    second_cfg.budget = budget;
+    Forwarder a(first, {.channels = {1}}, first_cfg);
+    Forwarder b(second, {.channels = {1}}, second_cfg);
     x::defer::defer release([&first] { first->allow(1000); });
-    const auto write = [](Forwarder &forwarder, const size_t n) {
-        for (size_t i = 0; i < n; i++) {
-            auto fr = x::telem::Frame(
-                1,
-                x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
-            );
-            ASSERT_NIL(forwarder.write(fr));
-        }
-    };
-    // The write that waits for a credit shows that a decided not to commit.
-    write(a, held + 1);
-    ASSERT_AWAITED_SAME(first->started.load(), held + 1);
-    ASSERT_EQ(first->live_commits.load(), 0);
-    write(b, frames);
+    // a learns at its first commit that commits are slow. The write that waits for a
+    // credit then shows that a decided not to commit.
+    LargeFrames a_frames;
+    a_frames.write(a, FAST_COMMIT_FRAMES + held + 1);
+    ASSERT_AWAITED_SAME(first->started.load(), FAST_COMMIT_FRAMES + held + 1);
+    ASSERT_EQ(first->live_commits.load(), 1);
+    LargeFrames().write(b, frames);
     ASSERT_AWAITED_SAME(second->written.load(), frames);
-    ASSERT_LE(second->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    ASSERT_LE(second->most_uncommitted.load(), FAST_COMMIT_FRAMES);
     ASSERT_NIL(b.close());
     first->allow(1);
     ASSERT_NIL(a.close());
@@ -1259,23 +1319,21 @@ TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
 /// allocates no frame while it sends the next one.
 TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
     const auto server = std::make_shared<GatedFactory>();
-    server->allow(5000);
-    Forwarder forwarder(server, {.channels = {1}}, {.commit_interval = x::telem::HOUR});
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    Forwarder forwarder(server, {.channels = {1}}, on_commit_clock(server));
+    LargeFrames large;
     size_t written = 0;
     const auto write = [&] {
-        auto fr = x::telem::Frame(
-            1,
-            x::telem::Series(std::vector<float>(1000, static_cast<float>(written++)))
-        );
-        EXPECT_NIL(forwarder.write(fr));
-        return fr.channels != nullptr;
+        written++;
+        return large.write(forwarder).channels != nullptr;
     };
-    while (server->live_commits.load() == 0) {
+    while (server->live_commits.load() < 2) {
         write();
         ASSERT_AWAITED_SAME(server->written.load(), written);
     }
-    const auto sent = server->committed.load();
-    ASSERT_GT(sent, size_t{1024} * 1024 / 4000);
+    const auto sent = server->most_uncommitted.load();
+    ASSERT_GT(sent, SLOW_COMMIT_FRAMES / 2);
     // The forwarder thread gives the frames back when it waits for the next one.
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     size_t reused = 1;
