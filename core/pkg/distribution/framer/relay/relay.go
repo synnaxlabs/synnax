@@ -124,6 +124,7 @@ func Open(configs ...Config) (*Relay, error) {
 		stopped: make(chan struct{}),
 	}
 	r.stop = sync.OnceFunc(func() {
+		// This order lets no streamer connect after the drop, where it would never end.
 		close(r.stopped)
 		r.dropStreamers()
 	})

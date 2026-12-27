@@ -247,8 +247,11 @@ var _ = Describe("Relay", func() {
 				Writes: confluence.NewStream[relay.Response](1),
 			})
 			StartRun(r.Run)()
-			sCtx, _ := relayFlow(ctx, r)
-			Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
+			// A streamer can see the start of Run or its end first, so one is not enough.
+			for range 20 {
+				sCtx, _ := relayFlow(ctx, r)
+				Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
+			}
 		})
 
 		It("Should stop a streamer whose context ends before Run starts", func(

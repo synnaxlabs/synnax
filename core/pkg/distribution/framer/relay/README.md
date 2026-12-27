@@ -35,7 +35,8 @@ One mutex guards the list of streamers, their channels, and their buffers.
 2. **Nothing blocks while it holds the mutex.** The relay never waits for a full buffer,
    and a streamer sends to its caller only after it releases the mutex. So a slow
    streamer delays neither the writers nor the other streamers, and the relay cannot
-   deadlock.
+   deadlock. The relay does log under the mutex: one warning for a slow streamer, at the
+   first frame that it drops, and no more until the buffer is empty again.
 
 ## 3 - Life cycle
 
