@@ -379,6 +379,10 @@ export class Reader {
           store.repin(new Set(), new Set([block]));
         });
         store.set(cacheBlock.rawKey(key, block.tile), block);
+        // The stream can leave the block before the catch-up lands, and then never
+        // opens it.
+        if (r.catchUp && end.after(startedAt.sub(store.commitMargin(key))))
+          store.setProvisional(block);
       });
       if (!rewrote)
         series.forEach((s, i) => {
