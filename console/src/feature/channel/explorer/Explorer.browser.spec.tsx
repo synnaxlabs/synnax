@@ -1047,8 +1047,12 @@ describe("channel explorer", () => {
       assertDefined(kind);
       expect(kind.classList.contains("lyra-icon--calculation")).toBe(false);
       const name = within(line).getByText(output.name);
-      expect(isBefore(kind, name)).toBe(true);
-      expect(isBefore(name, calculated)).toBe(true);
+      expect(
+        kind.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        name.compareDocumentPosition(calculated) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
   });
 
