@@ -201,7 +201,7 @@ var _ = Describe("Files of a tree", func() {
 				To(MatchError(ContainSubstring("is a text Arc")))
 			opts := inProject()
 			drawn := MustSucceed(write(ctx, strings.Replace(
-				graphFile(graph.Graph{}), "interlock", "drawn", 1,
+				graphFile(graph.Graph{}), "interlock", "interlock_graph", 1,
 			), opts))
 			Expect(write(
 				ctx, file("arc-automation", "a := 1\n", ""), update(drawn),
@@ -296,22 +296,23 @@ var _ = Describe("Files of a tree", func() {
 		It("Should give the graph of the file for each change of a graph", func(
 			ctx SpecContext,
 		) {
+			rng := rand.New(rand.NewPCG(1, 2))
 			random := func() graph.Graph {
 				keys := []string{"a", "b", "c", "d", "e"}
-				rand.Shuffle(len(keys), func(i, j int) {
+				rng.Shuffle(len(keys), func(i, j int) {
 					keys[i], keys[j] = keys[j], keys[i]
 				})
-				keys = keys[:rand.IntN(len(keys)+1)]
+				keys = keys[:rng.IntN(len(keys)+1)]
 				g := graph.Graph{Inputs: make(map[string]msgpack.EncodedJSON)}
 				for _, k := range keys {
-					g.Nodes = append(g.Nodes, node(k, float64(rand.IntN(2))))
-					if rand.IntN(3) > 0 {
-						g.Inputs[k] = constant(float64(rand.IntN(2)))
+					g.Nodes = append(g.Nodes, node(k, float64(rng.IntN(2))))
+					if rng.IntN(3) > 0 {
+						g.Inputs[k] = constant(float64(rng.IntN(2)))
 					}
 				}
 				for _, from := range keys {
 					for _, to := range keys {
-						if from != to && rand.IntN(4) == 0 {
+						if from != to && rng.IntN(4) == 0 {
 							g.Edges = append(g.Edges, edge(from+to, from, to))
 						}
 					}
@@ -333,6 +334,32 @@ var _ = Describe("Files of a tree", func() {
 					ctx, MustSucceed(resource.ParseUUIDKey(id)),
 				)).To(Succeed())
 			}
+		})
+
+		// An export writes no channel for these inputs, and a read moves the paren.
+		It("Should write nothing when the file holds what the export wrote", func(
+			ctx SpecContext,
+		) {
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    "interlock",
+				Project: &proj.Key,
+				Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+					Nodes: graph.Nodes{node("a", 1), node("b", 2)},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"a": {"type": "on", "channel": nil},
+						"b": {"type": "on", "channel": "pressure"},
+					},
+					Functions: ir.Functions{{
+						Key: "size", Body: ir.Body{Raw: "{ x := abs (2) }"},
+					}},
+				}}},
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
+			id := a.ResourceID()
+			stored := retrieve(ctx, id)
+			Expect(graphOf(stored).Functions[0].Body.Raw).To(Equal("{ x := abs (2) }"))
+			Expect(write(ctx, exported(ctx, id), update(id))).To(Equal(id))
+			Expect(retrieve(ctx, id)).To(Equal(stored))
 		})
 
 		It("Should refuse other functions", func(ctx SpecContext) {

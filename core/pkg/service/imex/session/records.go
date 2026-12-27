@@ -238,9 +238,9 @@ func (r *records) inTree(t resource.Type) bool {
 	return !outside.Contains(t) && r.resources.Provides(t)
 }
 
-// nameAnywhere returns the name of the record id: its path when that names it alone in
-// a file of the project, else its project and path. It returns the zero Name when
-// neither names the record alone.
+// nameAnywhere returns the name of the record id: its path in a file of a project, and
+// its project and path in a global file. It returns the zero Name when that does not
+// name the record alone. A file of a project names no record of another project.
 func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if !r.inTree(id.Type) {
 		return imex.Name{}, nil
@@ -249,11 +249,9 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if err != nil || !ok {
 		return imex.Name{}, err
 	}
-	if rec.project.IsZero() || rec.project == r.project {
+	if !r.project.IsZero() || rec.project.IsZero() {
 		path, err := r.pathOf(id)
-		if err != nil || path != "" || rec.project.IsZero() {
-			return imex.Name{Text: path}, err
-		}
+		return imex.Name{Text: path}, err
 	}
 	in, ok, err := r.get(rec.project)
 	if err != nil || !ok || !in.readable {
@@ -278,7 +276,13 @@ func (r *records) findAnywhere(
 			validate.ErrValidation, "no file can name a record of type %q", t,
 		)
 	}
-	if name.Project == "" && !r.project.IsZero() {
+	if !r.project.IsZero() {
+		if name.Project != "" {
+			return resource.ID{}, errors.Wrap(
+				validate.ErrValidation,
+				"a file of a project cannot name the project of a record",
+			)
+		}
 		return r.find(t, name.Text)
 	}
 	where := "outside every project"
