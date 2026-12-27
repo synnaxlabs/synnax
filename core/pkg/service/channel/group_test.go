@@ -81,7 +81,9 @@ var _ = Describe("Group", Ordered, func() {
 		Expect(x.write(ctx, func(w channel.Writer) error {
 			return w.DeleteManyByNames(ctx, []string{calc.Name}, false)
 		})).To(Succeed())
-		Expect(x.keysAt(ctx, x.db, channel.MatchKeys(calc.Key()))).To(BeEmpty())
+		Expect(x.svc.NewRetrieve().
+			Where(channel.MatchKeys(calc.Key())).
+			Exists(ctx, x.db)).To(BeFalse())
 	})
 
 	It("Should reject a group that does not exist", func(ctx SpecContext) {
