@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"encoding/json/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -122,7 +124,8 @@ var _ = Describe("Legacy project bundles", func() {
 				Where(panel.MatchKeys(keys...)).
 				Entry(&pnl).
 				Exec(ctx, db)).To(Succeed())
-			Expect(panel.ResourceRefs(pnl.Root)).ToNot(BeEmpty())
+			Expect(string(MustSucceed(json.Marshal(pnl.Root)))).
+				To(ContainSubstring(`"variant":"resource"`))
 		})
 	})
 

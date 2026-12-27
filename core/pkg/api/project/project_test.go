@@ -70,9 +70,9 @@ var _ = Describe("Retrieve", func() {
 
 var _ = Describe("Export", func() {
 	It(
-		"Should export the bundle when retrieve is granted on the project and members",
+		"Should export the project when retrieve is granted on it and on its records",
 		func(ctx SpecContext) {
-			proj := createProject(ctx, "granted")
+			proj := createProject(ctx, "exported")
 			l := createLog(ctx, proj.Key, "Metrics")
 			grantRetrieveOn(
 				ctx,
@@ -83,7 +83,11 @@ var _ = Describe("Export", func() {
 			Expect(MustSucceed(export(
 				AuthedCtx(ctx, author),
 				apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
-			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("metrics.json")))
+			))).To(SatisfyAll(
+				HaveKey("synnax.json"),
+				HaveKey("projects/exported/project.json"),
+				HaveKey("projects/exported/logs/metrics.json"),
+			))
 		},
 	)
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {
@@ -103,7 +107,7 @@ var _ = Describe("Export", func() {
 			apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
 		)).Error().To(MatchError(access.ErrDenied))
 	})
-	It("Should reject the request when retrieve is not granted on a member", func(
+	It("Should reject the request when retrieve is not granted on a record", func(
 		ctx SpecContext,
 	) {
 		proj := createProject(ctx, "ungranted-member")
@@ -218,7 +222,7 @@ var _ = Describe("Import", func() {
 		u := createUser(ctx)
 		files := zip.Files{"Metrics.json": []byte("{}")}
 		Expect(importBundle(importCtx(ctx, u), files)).Error().
-			To(MatchError(ContainSubstring("bundle holds no manifest.json")))
+			To(MatchError(ContainSubstring("bundle holds no synnax.json")))
 	})
 	It("Should decode the bundle before it waits for the write lock", func(
 		ctx SpecContext,

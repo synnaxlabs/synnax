@@ -52,12 +52,14 @@ var copyTypes = []resource.Type{
 }
 
 // carriedTypes are the types of the global records that a copy of a project holds when
-// a file of the project names them. A file of a type names no record of a type after
-// it.
+// a file of the copy names them. A file of a type names no record of a type after it.
 var carriedTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeSchematicSymbol,
+	resource.TypeICD,
+	resource.TypeTask,
+	resource.TypeArc,
 }
 
 // CopierConfig is the configuration for creating a Copier.
@@ -128,10 +130,11 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 
 // Export returns the files of a copy of the project with key as snap holds it, sorted
 // by path, and the records and folders that they show. The files are those of a tree
-// with that project and each global color, enumeration, and custom symbol that they
-// need. No link of a file names a record that readable refuses, but Export also writes
-// the records of the project that readable refuses, so the caller checks each record
-// that Export returns. It returns query.ErrNotFound when the project does not exist.
+// with that project and each global color, enumeration, custom symbol, ICD, task, and
+// Arc that they name. No link of a file names a record that readable refuses, but
+// Export also writes the records of the project that readable refuses, so the caller
+// checks each record that Export returns. It returns query.ErrNotFound when the project
+// does not exist.
 func (c *Copier) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -196,8 +199,9 @@ type ProjectFiles struct {
 }
 
 // ReadProject reads files, the files of a tree with one project, by their paths from
-// its root. The global records of the tree are only named colors, enumerations, and
-// custom symbols. ReadProject returns a validation error that names every file that it
+// its root. The global records of the tree are only named colors, enumerations, custom
+// symbols, ICDs, tasks, and Arcs. ReadProject returns a validation error that names
+// every file that it
 // cannot read. It does not look at the links or the fields of a record.
 func (c *Copier) ReadProject(files map[string]string) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
@@ -414,7 +418,21 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	encoded, err := json.Marshal(env)
+	files, err := t.withTexts([]TreeFile{
+		{Path: rec.file, Envelope: env, Records: []resource.ID{id}},
+	})
+	if err != nil {
+		return false, err
+	}
+	var beside *string
+	if len(files) > 1 {
+		beside = files[1].Text
+	}
+	if (beside == nil) != (rec.beside == nil) ||
+		beside != nil && *beside != *rec.beside {
+		return false, nil
+	}
+	encoded, err := json.Marshal(files[0].Envelope)
 	if err != nil {
 		return false, err
 	}
