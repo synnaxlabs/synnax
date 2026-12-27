@@ -752,6 +752,50 @@ var _ = Describe("Request", func() {
 			w.writeUntil(base, ints(1), out, reader, ints(7))
 		})
 
+		// The change names a reader of edited, but no reader of that one.
+		DescribeTable("Should run a reader of a reader of edited after the delete of "+
+			"the channel that edited reads",
+			func(ctx SpecContext, fix func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			),
+			) {
+				base := virtual(ctx, telem.Int64T)
+				deleted := calculate(ctx, "return %s * 2", base)
+				edited := calculate(ctx, "return %s * 5", deleted)
+				middle := calculate(ctx, "return %s", edited)
+				reader := calculate(ctx, "return %s + 1", middle)
+				w := openSource(ctx, []channel.Channel{base})
+				out := openStream(reader)
+				openRequest(ctx, live, reader)
+				w.writeUntil(base, ints(1), out, reader, ints(11))
+				settle(ctx)
+				fix(ctx, base, deleted, edited)
+				w.writeUntil(base, ints(1), out, reader, ints(8))
+			},
+			Entry("when the same commit edits it", func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			) {
+				commit(ctx, func(tx gorp.Tx) error {
+					if err := define(
+						ctx, tx, edited, "return %s * 7", base,
+					); err != nil {
+						return err
+					}
+					return svcs.Channel.NewWriter(tx).Delete(ctx, deleted.Key(), false)
+				})
+			}),
+			Entry("when a later commit edits it", func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			) {
+				deleteChannel(ctx, deleted)
+				settle(ctx)
+				save(ctx, edited, "return %s * 7", base)
+			}),
+		)
+
 		It("Should report an edit that the group cannot start with, and start the "+
 			"requests of other groups", func(ctx SpecContext) {
 			base, other := virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)

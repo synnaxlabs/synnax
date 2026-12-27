@@ -1069,31 +1069,31 @@ var _ = Describe("Graph", func() {
 		It("Should return each reader of a calculated channel, dependencies first",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name: "readbase", DataType: telem.Int64T, Virtual: true,
+					Name: "read_base", DataType: telem.Int64T, Virtual: true,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &base)
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "readroot",
+						Name:       "read_root",
 						DataType:   telem.Int64T,
-						Expression: "return readbase",
+						Expression: "return read_base",
 					},
 					{
-						Name:       "readdirect",
+						Name:       "read_direct",
 						DataType:   telem.Int64T,
-						Expression: "return readroot * 2",
+						Expression: "return read_root * 2",
 					},
 					{
-						Name:       "readthrough",
+						Name:       "read_through",
 						DataType:   telem.Int64T,
-						Expression: "return readdirect * 2",
+						Expression: "return read_direct * 2",
 					},
 					{
-						Name:       "readother",
+						Name:       "read_other",
 						DataType:   telem.Int64T,
-						Expression: "return readbase * 2",
+						Expression: "return read_base * 2",
 					},
 				}))
 				Expect(g.Dependents(calcs[0].Key())).To(BeEmpty())

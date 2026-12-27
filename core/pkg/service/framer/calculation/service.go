@@ -345,9 +345,9 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 
 // applyChanges makes the graph follow the stored calculations of changed. It drops the
 // calculations of the deleted channels, and those that read them, since a group that
-// holds one cannot start again. It holds the requests of each dropped channel until a
-// change of its calculation. It runs on the goroutine of Run, so a request that runs
-// before it cannot keep a deleted calculation.
+// holds one cannot start again. It tries each dropped reader once more, and holds the
+// requests that fail until a change of a channel that they read. It runs on the
+// goroutine of Run, so a request that runs before it cannot keep a deleted calculation.
 func (s *Service) applyChanges(
 	ctx context.Context,
 	changed []channel.Channel,
@@ -380,7 +380,7 @@ func (s *Service) applyChanges(
 		s.keep(key, r)
 	}
 	edited := set.New(channel.KeysFromChannels(changed)...)
-	took, err := s.settle(ctx, running, edited, edited)
+	took, err := s.settle(ctx, running, set.New(keys...), edited)
 	if !took && !dropped {
 		return err
 	}
