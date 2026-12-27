@@ -25,8 +25,7 @@ import (
 var _ = Describe("Overlap table check", func() {
 	// The Core stamps the values of the schematic. The Arc task stamps its own on a
 	// Driver host whose clock is behind the clock of the Core. When it is behind by
-	// less
-	// than the schematic has written, its stamps lie among those of the schematic.
+	// less than the schematic has written, its stamps lie among those of the schematic.
 	DescribeTable(
 		"Should keep each value of a schematic that hands a command channel "+
 			"to an Arc task whose clock is behind, or gets it from one",
