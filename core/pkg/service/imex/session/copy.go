@@ -135,11 +135,10 @@ func NewCopier(cfgs ...CopierConfig) (*Copier, error) {
 // Export returns the files of a copy of the project with key as snap holds it, sorted
 // by path, and the records and folders that they show. The files are those of a tree
 // with that project and each global record that they name. An Arc also names each
-// module
-// that its text imports. No link of a file names a record that readable refuses, but
-// Export also writes the records of the project that readable refuses, so the caller
-// checks each record that Export returns. It returns query.ErrNotFound when the project
-// does not exist.
+// module that its text imports. No link of a file names a record that readable refuses,
+// but Export also writes the records of the project that readable refuses, so the
+// caller checks each record that Export returns. It returns query.ErrNotFound when the
+// project does not exist.
 func (c *Copier) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,

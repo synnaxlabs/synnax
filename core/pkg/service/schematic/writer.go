@@ -89,8 +89,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err 
 }
 
 // write fills in and checks s, then writes it through store. prev is the stored
-// schematic
-// that s replaces, or nil for a new one.
+// schematic that s replaces, or nil for a new one.
 func (w Writer) write(
 	ctx context.Context,
 	prev, s *Schematic,
