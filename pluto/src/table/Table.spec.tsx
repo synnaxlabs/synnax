@@ -1535,6 +1535,35 @@ describe("Table", () => {
       c.expectSelected("b2");
     });
 
+    it("should follow the place of a removed row as others change the table", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a2"));
+      const remove = async (row: number): Promise<void> => {
+        await act(async () => {
+          await client.tables.dispatch(c.tableKey, table.removeRow({ key: `r${row}` }));
+        });
+        await waitFor(() => expect(c.queryByText(`cell a${row}`)).toBeNull());
+      };
+      await remove(2);
+      await remove(1);
+      c.press("ArrowDown");
+      c.expectSelected("a3");
+      await remove(3);
+      c.press("ArrowDown");
+      c.expectSelected("a4");
+    });
+
+    it("should clear the cells and their place on Escape after Delete", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("Delete", { code: "Delete" });
+      await waitFor(() => expect(c.queryByText("cell a2")).toBeNull());
+      c.press("Escape", { code: "Escape" });
+      c.expectSelected();
+      c.press("ArrowDown");
+      c.expectSelected();
+    });
+
     it("should select nothing on an arrow key once Escape clears the cells", async () => {
       const c = await renderSelectable();
       fireEvent.click(c.getByText("cell b2"));

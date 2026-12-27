@@ -34,13 +34,34 @@ interface Ends {
   head: string;
 }
 
-// cornerOf returns the position of the top left cell of a block, or null when one of
-// its ends is not in the table.
-const cornerOf = (rows: RowLayout[], { anchor, head }: Ends): xy.XY | null => {
+// The cell that the keys go on from once the selected cells are gone.
+interface Place {
+  // The top left cell of the selection, or the one that took its place.
+  cell: string;
+  rows: RowLayout[];
+  isTaken: boolean;
+}
+
+// placeOf returns the top left cell of a block that is in the rows.
+const placeOf = (rows: RowLayout[], { anchor, head }: Ends): Place | null => {
   const a = findCellPosition(rows, anchor);
   const b = findCellPosition(rows, head);
   if (a == null || b == null) return null;
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) };
+  const cell = rows[Math.min(a.y, b.y)].cells[Math.min(a.x, b.x)];
+  return { cell, rows, isTaken: false };
+};
+
+// follow returns the place after a change to the rows. A cell that is gone gives way to
+// the one now at its position, or to the nearest one at the end of the table. Returns
+// null when the selection was cleared, not removed.
+const follow = (place: Place, rows: RowLayout[]): Place | null => {
+  if (findCellPosition(rows, place.cell) != null)
+    return place.isTaken ? { ...place, rows } : null;
+  const at = findCellPosition(place.rows, place.cell);
+  if (at == null) return null;
+  const row = rows.at(Math.min(at.y, rows.length - 1));
+  const cell = row?.cells.at(Math.min(at.x, row.cells.length - 1));
+  return cell == null ? null : { cell, rows, isTaken: true };
 };
 
 // indexAt returns which of the rows or columns holds pos. Past an end, it is the last
@@ -122,8 +143,7 @@ export const useSelect = ({
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Ends | null>(null);
-  // The last block that was selected, with the rows that held it.
-  const lastRef = useRef<{ block: Ends; rows: RowLayout[] } | null>(null);
+  const placeRef = useRef<Place | null>(null);
   const pressedRef = useRef("");
 
   // The caller owns the selection and can change it, so a block with an end that is no
@@ -142,6 +162,7 @@ export const useSelect = ({
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
+    if (block == null) placeRef.current = null;
     onChange?.(cells);
   };
 
@@ -234,24 +255,11 @@ export const useSelect = ({
       ?.querySelector(`td[id="${cell}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-  // The cell now at the place of a block that an edit, an undo, or another person
-  // removed, or the nearest one at the end of the table.
-  const removedAt = (): string | undefined => {
-    const rows = rowsRef.current;
-    const last = lastRef.current;
-    if (last == null || cornerOf(rows, last.block) != null) return undefined;
-    const at = cornerOf(last.rows, last.block);
-    if (at == null) return undefined;
-    const row = rows.at(Math.min(at.y, rows.length - 1));
-    return row?.cells.at(Math.min(at.x, row.cells.length - 1));
-  };
-
-  // The block moves with each edit above it, so its place follows the rows.
   useLayoutEffect(() => {
     const block = currentBlock();
-    if (block != null) lastRef.current = { block, rows };
-    // A block that is still in the table was cleared, not removed.
-    else if (removedAt() == null) lastRef.current = null;
+    if (block != null) placeRef.current = placeOf(rows, block);
+    else if (placeRef.current != null)
+      placeRef.current = follow(placeRef.current, rows);
   }, [rows, selected]);
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
@@ -273,11 +281,11 @@ export const useSelect = ({
     }
     const at = from == null ? null : findCellPosition(rows, from);
     if (at == null) {
-      const removed = removedAt();
-      if (removed == null) return;
+      const place = placeRef.current;
+      if (place?.isTaken !== true) return;
       e.preventDefault();
-      select([removed]);
-      reveal(removed);
+      select([place.cell]);
+      reveal(place.cell);
       return;
     }
     e.preventDefault();
