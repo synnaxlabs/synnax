@@ -224,7 +224,7 @@ var _ = Describe("@ref same", func() {
 	})
 
 	Context("The entry does not have the field", func() {
-		const doc = "// ownRack stands in for the rack field, which Broker does not have."
+		const doc = "// ownRack stands in for the rack field, which Broker does not"
 
 		It("Should take the value as one input of the indexes", func() {
 			generate(broker("", "", password+`
