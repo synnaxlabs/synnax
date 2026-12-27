@@ -216,7 +216,7 @@ var _ = Describe("Projects", Ordered, func() {
 		})).To(Succeed())
 	}
 
-	It("Should edit the path of a tombstone below a renamed folder of only one project",
+	It("Should edit the path of a tombstone below a renamed folder in only its project",
 		func(ctx SpecContext) {
 			top, below, name := UniqueChannelName(), UniqueChannelName(),
 				UniqueChannelName()

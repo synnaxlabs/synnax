@@ -108,11 +108,10 @@ func (l Lookup) Contains(key Key) bool {
 func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
 // Channel is the minimal, distribution-layer representation of a channel. It carries
-// only the storage and routing metadata the distribution layer needs to allocate keys
-// and route frames.
+// only the storage and routing metadata the distribution layer needs to route frames.
 type Channel struct {
-	// RawKey is the key of the channel. In a call of Service.Allocate, 0 asks for a key
-	// and FreeKey asks for the key of a free channel.
+	// RawKey is the key of the channel. In a create, 0 asks for a key and FreeKey asks
+	// for the key of a free channel.
 	RawKey Key
 	// Name is the human-readable channel name.
 	Name string

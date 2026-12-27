@@ -344,7 +344,7 @@ var _ = Describe("Writer", func() {
 		})
 		Context("Multiple channels", func() {
 			It(
-				"Should give each channel of a batch with free channels its own kind of key",
+				"Should give free keys to only the free channels of a batch",
 				func(ctx SpecContext) {
 					channels := make([]channel.Channel, 4)
 					for i := range channels {

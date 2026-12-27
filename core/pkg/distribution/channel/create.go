@@ -11,9 +11,9 @@ package channel
 
 import "context"
 
-// Allocate returns the keys of n new channels, in rising order: keys of free channels
-// when free is true. Every other key comes from the counter that also gives the clock
-// keys, so no key is both a channel and a clock. It creates no storage channels.
+// Allocate returns the keys of n new channels, in rising order. When free is true, they
+// are keys of free channels. Otherwise they come from the counter that also gives the
+// clock keys, so no key is both a channel and a clock. It creates no storage channels.
 func (s *Service) Allocate(ctx context.Context, n int, free bool) (Keys, error) {
 	if n == 0 {
 		return nil, nil

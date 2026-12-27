@@ -47,11 +47,14 @@ var _ = Describe("Allocate", Ordered, func() {
 		Entry("of stored channels", stored),
 		Entry("of free channels", free),
 	)
-	It("Should use no key for a batch of none", func(ctx SpecContext) {
-		last := allocate(ctx, n.Channel, stored)
-		Expect(MustSucceed(n.Channel.Allocate(ctx, 0, stored))).To(BeEmpty())
-		Expect(allocate(ctx, n.Channel, stored)).To(Equal(last + 1))
-	})
+	It(
+		"Should take no key from the counter when asked for none",
+		func(ctx SpecContext) {
+			last := allocate(ctx, n.Channel, stored)
+			Expect(MustSucceed(n.Channel.Allocate(ctx, 0, stored))).To(BeEmpty())
+			Expect(allocate(ctx, n.Channel, stored)).To(Equal(last + 1))
+		},
+	)
 })
 
 var _ = Describe("Free key counter", func() {

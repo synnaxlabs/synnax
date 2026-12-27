@@ -743,24 +743,23 @@ func (w Writer) allocateAndWrite(
 	if err := w.checkLimit(channels, newIndices, opts); err != nil {
 		return err
 	}
+	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	if err != nil {
+		return err
+	}
+	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	if err != nil {
+		return err
+	}
 	toCreate := make([]Channel, len(newIndices))
 	for j, i := range newIndices {
+		if channels[i].Free() {
+			channels[i].RawKey, freeKeys = freeKeys[0], freeKeys[1:]
+		} else {
+			channels[i].RawKey, keys = keys[0], keys[1:]
+		}
 		toCreate[j] = channels[i]
-	}
-	for _, free := range []bool{false, true} {
-		of := lo.Filter(lo.ToSlicePtr(toCreate), func(ch *Channel, _ int) bool {
-			return ch.Free() == free
-		})
-		keys, err := w.svc.cfg.Channel.Allocate(ctx, len(of), free)
-		if err != nil {
-			return err
-		}
-		for j, ch := range of {
-			ch.RawKey = keys[j]
-		}
-	}
-	for j, i := range newIndices {
-		channels[i].RawKey = toCreate[j].RawKey
 	}
 	externalCreatedKeys := make(Keys, 0, len(toCreate))
 	for _, ch := range toCreate {

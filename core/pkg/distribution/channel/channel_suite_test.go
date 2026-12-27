@@ -33,7 +33,7 @@ func TestChannel(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// stored and free ask allocate for a key of a Core and for a free key.
+// stored and free are the values of the free argument of Allocate.
 const stored, free = false, true
 
 var errDiskFull = errors.New("disk full")
