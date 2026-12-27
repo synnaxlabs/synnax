@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,10 +46,30 @@ type writerClient = freighter.ClientStream[
 	apiframer.WriterResponse,
 ]
 
+// serve calls handle as a transport does, so the client sees when the Core ends the
+// stream. The channel gets what handle returned.
+func serve[RQ, RS freighter.Payload](
+	ctx SpecContext,
+	handle func(context.Context, freighter.ServerStream[RQ, RS]) error,
+) (freighter.ClientStream[RQ, RS], <-chan error) {
+	GinkgoHelper()
+	done := make(chan error, 1)
+	server, client := freightertestutil.NewStreamPair[RQ, RS](64, 64)
+	server.BindHandler(func(
+		_ context.Context,
+		stream freighter.ServerStream[RQ, RS],
+	) error {
+		err := handle(rootCtx(ctx), stream)
+		done <- err
+		return err
+	})
+	return MustSucceed(client.Stream(ctx, "")), done
+}
+
 // apiWriter is a writer that a client of the API holds open.
 type apiWriter struct {
 	client writerClient
-	done   chan error
+	done   <-chan error
 	clocks channel.Keys
 	keys   channel.Keys
 }
@@ -60,12 +81,8 @@ func openAPIWriter(
 	cfg apiframer.WriterConfig,
 ) (*apiWriter, error) {
 	GinkgoHelper()
-	client, server := freightertestutil.NewStreams[
-		apiframer.WriterRequest,
-		apiframer.WriterResponse,
-	](ctx, 64, 64)
-	w := &apiWriter{client: client, done: make(chan error, 1), keys: cfg.Keys}
-	go func() { w.done <- api.Write(rootCtx(ctx), server) }()
+	client, done := serve(ctx, api.Write)
+	w := &apiWriter{client: client, done: done, keys: cfg.Keys}
 	Expect(client.Send(apiframer.WriterRequest{
 		Command: apiframer.WriterCommandOpen, Config: cfg,
 	})).To(Succeed())
@@ -159,12 +176,7 @@ func storedSeconds(
 	factor uint32,
 ) []float64 {
 	GinkgoHelper()
-	client, server := freightertestutil.NewStreams[
-		apiframer.IteratorRequest,
-		apiframer.IteratorResponse,
-	](ctx, 64, 64)
-	done := make(chan error, 1)
-	go func() { done <- api.Iterate(rootCtx(ctx), server) }()
+	client, done := serve(ctx, api.Iterate)
 	req := apiframer.IteratorRequest{Keys: channel.Keys{ch}, Bounds: bounds}
 	if factor > 1 {
 		req.Reduction = telem.Reduction{Variant: telem.StrideReduction{Factor: factor}}
@@ -227,12 +239,7 @@ func follow(
 	factor uint32,
 ) *liveReader {
 	GinkgoHelper()
-	client, server := freightertestutil.NewStreams[
-		apiframer.StreamerRequest,
-		apiframer.StreamerResponse,
-	](ctx, 64, 64)
-	done := make(chan error, 1)
-	go func() { done <- api.Stream(rootCtx(ctx), server) }()
+	client, done := serve(ctx, api.Stream)
 	Expect(client.Send(apiframer.StreamerRequest{
 		Keys: channel.Keys{ch}, DownsampleFactor: factor,
 	})).To(Succeed())

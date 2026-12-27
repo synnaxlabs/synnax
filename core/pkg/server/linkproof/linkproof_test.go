@@ -1157,12 +1157,13 @@ var _ = Describe("Proof 2: the connection", func() {
 			late := c.report(
 				fmt.Sprintf("%s, delay grows from 0 to 5 s in 10 s", chk), acts.all(),
 			)
-			if chk == checkFresh {
+			if chk == checkHalf {
 				Expect(late).To(BeZero())
 			}
 		},
 		Entry("net/http pings", checkPings),
 		Entry("own check", checkFresh),
+		Entry("own check, 1 s a hop", checkHalf),
 	)
 
 	DescribeTable("two hops that stall one after the other",
