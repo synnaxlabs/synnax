@@ -2878,9 +2878,12 @@ var _ = Describe("Calculator", Ordered, func() {
 			MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}, graph))
 			// The first time key of a graph is the largest key below those of a node.
 			mod.Clock, mod.Primary = 1<<20-1, 0
-			c, err := calculator.Open(ctx, calculator.Config{Module: mod}, graph)
-			Expect(err).To(MatchError(ContainSubstring("time key 1048575 is in use")))
-			Expect(c).To(BeNil())
+			// The second open fails only if the first did not free the key.
+			for range 2 {
+				Expect(calculator.Open(ctx, calculator.Config{Module: mod}, graph)).
+					Error().
+					To(MatchError(ContainSubstring("time key 1048575 is in use")))
+			}
 		})
 
 		It(
