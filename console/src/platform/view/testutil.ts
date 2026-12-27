@@ -57,14 +57,16 @@ export const createTabWrapper = async ({
   skipPermissionLoad,
 }: TabWrapperParams): Promise<TabWrapper> => {
   const tabKey = uuid.create();
-  const { key: panelKey } = await createServerPanel(client, {
-    variant: "leaf",
-    tabs: [{ ...tab, key: tabKey }, ...beside],
-  });
+  const project = await createPanelProject(client);
+  const { key: panelKey } = await createServerPanel(
+    client,
+    { variant: "leaf", tabs: [{ ...tab, key: tabKey }, ...beside] },
+    project,
+  );
   const { wrapper, store: resolved } = await createPanelWrapper({
     client: as,
     store,
-    project: await createPanelProject(client),
+    project,
     panelKey,
     tabKey,
     skipPermissionLoad,

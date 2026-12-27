@@ -886,29 +886,38 @@ var _ = Describe("Projects", func() {
 			}),
 		)
 
-		It("Should return a task that moved alone to the project of its Arc", func(
-			ctx SpecContext,
-		) {
-			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
-			key := deployed(ctx, a)
-			settled(ctx, key)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
-					task.SetPayload{Path: []string{"project"}, Value: *stand4},
+		DescribeTable("Should refuse to move a task away from the project of its Arc",
+			func(ctx SpecContext, move func() task.Action) {
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					stand3,
+					"pressure_interlock",
+					"",
+				)
+				key := deployed(ctx, a)
+				settled(ctx, key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := taskSvc.NewWriter(tx).Apply(ctx, key, move())
+					return err
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot reference arc "+a.Base().Key.String()+
+							" of project "+stand3.String(),
+					)),
 				))
-				Expect(retrieveTask(ctx, tx, key).Project).To(Equal(stand4))
-				return err
-			})).To(Succeed())
-			// Any edit of the Arc resyncs its task. This one changes no content.
-			Expect(dispatch(ctx, a.Base().Key, "edit", []arc.Action{
-				arc.NewSetAction(arc.SetPayload{
-					Path: []string{"name"}, Value: "pressure_interlock",
-				}),
-			})).To(Succeed())
-			afterResync(func() *project.Key {
-				return retrieveTask(ctx, db, key).Project
-			}).Should(Equal(stand3))
-		})
+				Expect(retrieveTask(ctx, db, key).Project).To(Equal(stand3))
+			},
+			Entry("to another project", func() task.Action {
+				return task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: *stand4},
+				)
+			}),
+			Entry("to Global", func() task.Action {
+				return task.NewRemoveAction(task.RemovePayload{Key: "project"})
+			}),
+		)
 
 		It("Should drift importers in every project when a Core-wide module changes",
 			func(ctx SpecContext) {

@@ -14,14 +14,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { opcua } from "@/opcua";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -383,14 +382,12 @@ describe("OPC UA server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `opcua${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["opcua_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await rename(s, `${token} renamed`);
-      const key = resource.idToString(opcua.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        opcua.server.resourceID(s.key),
+        token,
+        async (to) => await rename(s, to),
+      );
     });
   });
 

@@ -323,19 +323,19 @@ func (s *Service) acceptDefinition(ctx context.Context, key channel.Key) {
 }
 
 func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
-	// Don't stop calculating if the channel is deleted. The calculation will be
-	// automatically shut down when it is no longer needed.
-	var changed []channel.Channel
+	var (
+		changed []channel.Channel
+		deleted channel.Keys
+	)
 	for cg := range reader {
-		if cg.Kind != gorp.ChangeDelete {
+		if cg.Kind == gorp.ChangeDelete {
+			deleted = append(deleted, cg.Key)
+		} else {
 			changed = append(changed, *cg.Value)
 		}
 	}
-	if len(changed) == 0 {
-		return
-	}
 	err := s.do(ctx.Done(), func(ctx context.Context) error {
-		return s.applyChanges(ctx, changed)
+		return s.applyChanges(ctx, changed, deleted)
 	})
 	// A change after Run stops changes no running calculation.
 	if err != nil && !errors.Is(err, errStopped) {
@@ -343,47 +343,54 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	}
 }
 
-// applyChanges makes the graph follow the stored calculations of changed. It holds the
-// requests of a channel whose calculation was deleted until a new one writes it. It
-// runs on the goroutine of Run, so a request that runs before it cannot keep a deleted
-// calculation.
-func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
-	keys := channel.VirtualKeys(changed)
+// applyChanges makes the graph follow the stored calculations of changed. It drops the
+// calculations of the deleted channels, and those that read them, since a group that
+// holds one cannot start again. It tries each dropped reader once more, and holds the
+// requests that fail until a change of a channel that they read. It runs on the
+// goroutine of Run, so a request that runs before it cannot keep a deleted calculation.
+func (s *Service) applyChanges(
+	ctx context.Context,
+	changed []channel.Channel,
+	deleted channel.Keys,
+) error {
+	gone := set.New(deleted...)
+	for _, key := range deleted {
+		gone.Add(s.state.graph.Dependents(key)...)
+	}
+	keys := append(channel.VirtualKeys(changed), gone.Slice()...)
 	calcs, err := s.cfg.Calculation.Outputs(ctx, s.cfg.DB, keys...)
 	if err != nil {
 		return err
 	}
 	running := s.state.graph.CalculatedKeys()
-	deleted := false
+	dropped := false
 	for _, key := range keys {
 		r := s.state.refused[key]
-		if _, ok := calcs[key]; ok {
+		if _, ok := calcs[key]; ok && !gone.Contains(key) {
 			r.stale = s.state.graph.Contains(key)
 		} else if s.state.graph.Contains(key) {
-			// The calculation was deleted, so its requests wait for a new one.
+			// The requests wait for a calculation that compiles.
 			n := s.state.graph.Requests(key)
 			for range n {
 				s.state.graph.Remove(key)
 			}
 			r = refusal{requests: r.requests + n}
-			deleted = true
+			dropped = true
 		}
 		s.keep(key, r)
 	}
 	edited := set.New(channel.KeysFromChannels(changed)...)
-	took, err := s.settle(ctx, running, edited, edited)
-	if !took && !deleted {
+	took, err := s.settle(ctx, running, set.New(keys...), edited)
+	if !took && !dropped {
 		return err
 	}
-	startErr := s.start(ctx, running)
-	if startErr != nil && ctx.Err() == nil {
-		for _, ch := range changed {
-			if s.state.graph.Contains(ch.Key()) {
-				s.rejectDefinition(ctx, ch, "Failed to start calculation", startErr)
-			}
+	failed := s.start(ctx, running)
+	for _, ch := range changed {
+		if startErr := failed[ch.Key()]; startErr != nil && ctx.Err() == nil {
+			s.rejectDefinition(ctx, ch, "Failed to start calculation", startErr)
 		}
 	}
-	return errors.Join(err, startErr)
+	return err
 }
 
 // keep stores r as the refused work for the channel with key, or drops the channel when
@@ -519,8 +526,11 @@ func (s *Service) retryLater(key channel.Key) {
 }
 
 // start clears the status of each calculation not in running and starts the groups of
-// the graph.
-func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error {
+// the graph. It returns what rebuildGroups does.
+func (s *Service) start(
+	ctx context.Context,
+	running set.Set[channel.Key],
+) map[channel.Key]error {
 	// A calculation that already runs owns its status, so only a new one clears it.
 	// Dependencies start with the channel that reads them.
 	for k := range s.state.graph.CalculatedKeys() {
@@ -537,7 +547,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
 	took, err := s.settle(ctx, running, set.New(key), nil)
 	if took {
-		err = errors.Join(err, s.start(ctx, running))
+		s.start(ctx, running)
 	}
 	if err != nil && ctx.Err() == nil {
 		s.cfg.L.Error("failed to retry calculation",
@@ -762,7 +772,10 @@ func takeCalculators(
 	return calculators, leaving
 }
 
-func (s *Service) rebuildGroups(ctx context.Context) error {
+// rebuildGroups makes the running groups follow the groups of the graph. A group that
+// fails to update does not stop the update of the others. rebuildGroups logs its error,
+// and returns it for each calculation of that group.
+func (s *Service) rebuildGroups(ctx context.Context) map[channel.Key]error {
 	groups := s.state.graph.CalculateGrouped()
 	s.cfg.L.Debug("rebuilding groups",
 		zap.Int("new_group_count", len(groups)),
@@ -800,12 +813,24 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 			)
 		}
 	}
+	failed := make(map[channel.Key]error)
 	for k, mods := range groups {
-		if err := s.updateGroup(ctx, k, mods, merged[k]); err != nil {
-			return err
+		err := s.updateGroup(ctx, k, mods, merged[k])
+		if err == nil {
+			continue
+		}
+		if ctx.Err() == nil {
+			s.cfg.L.Error(
+				"failed to update group",
+				zap.Int("group_id", k),
+				zap.Error(err),
+			)
+		}
+		for _, m := range mods {
+			failed[m.Channel.Key()] = err
 		}
 	}
-	return nil
+	return failed
 }
 
 // mergedInto returns the group that now holds a calculation of g, from groupOf, the
@@ -964,12 +989,23 @@ func (s *Service) applyRequests(
 		if r := s.state.refused[key]; r.requests > 0 {
 			r.requests--
 			s.keep(key, r)
+			// The error of a request goes with the last one.
+			if r.requests == 0 && !r.stale {
+				s.acceptDefinition(ctx, key)
+			}
 			continue
 		}
 		s.state.graph.Remove(key)
 	}
 	_, removeErr := s.settle(ctx, held, nil, nil)
-	if err := errors.Join(addErr, removeErr, s.start(ctx, running)); err != nil {
+	failed := s.start(ctx, running)
+	var startErr error
+	for _, key := range requested {
+		if startErr = failed[key]; startErr != nil {
+			break
+		}
+	}
+	if err := errors.Join(addErr, removeErr, startErr); err != nil {
 		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {

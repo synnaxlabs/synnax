@@ -28,13 +28,12 @@ import (
 // Service.NewWriter. A rack change moves only the chassis. The scanner moves each
 // module when it finds the module on the new rack.
 type Writer struct {
-	tx         gorp.Tx
-	status     status.Writer
-	statuses   *status.Service
-	table      *gorp.Table[Key, *Chassis]
-	named      group.NamedTable[Key, *Chassis]
-	dispatcher actions.Dispatcher[Key, Action]
-	// onProjectSet is Service.onProjectSet.
+	tx           gorp.Tx
+	status       status.Writer
+	statuses     *status.Service
+	table        *gorp.Table[Key, *Chassis]
+	named        group.NamedTable[Key, *Chassis]
+	dispatcher   actions.Dispatcher[Key, Action]
 	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
 }
 

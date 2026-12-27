@@ -14,7 +14,7 @@ import { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
 import { clearCopy, ENDS, type Growth, insert } from "@/table/insert";
-import { type Block, blockOf, layoutOf } from "@/table/layout";
+import { blockOf, layoutOf } from "@/table/layout";
 import { type Copy, place } from "@/table/place";
 import type { Preview } from "@/table/preview";
 
@@ -173,7 +173,7 @@ const linesOf = (
  */
 export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const { direction: dir, count, selected, sources } = options;
-  const block: Block | null = blockOf(layoutOf(t), selected);
+  const block = blockOf(layoutOf(t), selected);
   if (block == null || count === 0) return null;
   const { start, end } = block;
   const across = dir === "y" ? "x" : "y";

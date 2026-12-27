@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 )
@@ -602,23 +603,6 @@ var _ = Describe("Request", func() {
 			Expect(r.svc.compiles.Load()).To(BeEquivalentTo(3))
 		})
 
-		It("Should report an edit when the group of the calculation cannot start", func(
-			ctx SpecContext,
-		) {
-			r := open(ctx)
-			r.svc.fail(nil)
-			sibling := calculate(ctx, "return %s * 2", r.base)
-			openRequest(ctx, r.svc.Service, r.calc, sibling)
-			expect(r, 1, 2)
-			deleteChannel(ctx, sibling)
-			save(ctx, r.calc, "return %s * 3", r.base)
-			expectStatus(
-				ctx,
-				r.calc,
-				HaveField("Message", "Failed to start calculation"),
-			)
-		})
-
 		DescribeTable("Should take an edit that a reader refused once the reader",
 			func(ctx SpecContext, release func(
 				ctx context.Context,
@@ -746,6 +730,117 @@ var _ = Describe("Request", func() {
 			openRequest(reqCtx, svc, joined)
 			w.writeOnce(base, ints(1, 2))
 			out.expect(held, ints(2, 4))
+		})
+
+		It("Should run an edit after the delete of another calculation of the group, "+
+			"and a reader of that one once an edit fixes it", func(ctx SpecContext) {
+			base := virtual(ctx, telem.Int64T)
+			edited := calculate(ctx, "return %s * 2", base)
+			deleted := calculate(ctx, "return %s * 2", base)
+			reader := calculate(ctx, "return %s * 5", deleted)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(edited, reader)
+			openRequest(ctx, live, edited, deleted, reader)
+			w.writeUntil(base, ints(1), out, reader, ints(10))
+			// A change of deleted that comes after its delete would drop it too.
+			settle(ctx)
+			deleteChannel(ctx, deleted)
+			save(ctx, edited, "return %s * 3", base)
+			w.writeUntil(base, ints(1), out, edited, ints(3))
+			Expect(storedStatus(ctx, edited)).Error().To(MatchError(query.ErrNotFound))
+			save(ctx, reader, "return %s * 7", base)
+			w.writeUntil(base, ints(1), out, reader, ints(7))
+		})
+
+		// The change names a reader of edited, but no reader of that one.
+		DescribeTable("Should run a reader of a reader of edited after the delete of "+
+			"the channel that edited reads",
+			func(ctx SpecContext, fix func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			),
+			) {
+				base := virtual(ctx, telem.Int64T)
+				deleted := calculate(ctx, "return %s * 2", base)
+				edited := calculate(ctx, "return %s * 5", deleted)
+				middle := calculate(ctx, "return %s", edited)
+				reader := calculate(ctx, "return %s + 1", middle)
+				w := openSource(ctx, []channel.Channel{base})
+				out := openStream(reader)
+				openRequest(ctx, live, reader)
+				w.writeUntil(base, ints(1), out, reader, ints(11))
+				settle(ctx)
+				fix(ctx, base, deleted, edited)
+				w.writeUntil(base, ints(1), out, reader, ints(8))
+			},
+			Entry("when the same commit edits it", func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			) {
+				commit(ctx, func(tx gorp.Tx) error {
+					if err := define(
+						ctx, tx, edited, "return %s * 7", base,
+					); err != nil {
+						return err
+					}
+					return svcs.Channel.NewWriter(tx).Delete(ctx, deleted.Key(), false)
+				})
+			}),
+			Entry("when a later commit edits it", func(
+				ctx context.Context,
+				base, deleted, edited channel.Channel,
+			) {
+				deleteChannel(ctx, deleted)
+				settle(ctx)
+				save(ctx, edited, "return %s * 7", base)
+			}),
+		)
+
+		It("Should report an edit that the group cannot start with, and start the "+
+			"requests of other groups", func(ctx SpecContext) {
+			base, other := virtual(ctx, telem.Int64T), virtual(ctx, telem.Int64T)
+			// A request for both starts unrelated first, since it has the lower key.
+			unrelated := calculate(ctx, "return %s * 5", other)
+			edited := calculate(ctx, "return %s * 2", base)
+			var broken atomic.Bool
+			svc := openService(ctx, calculation.ServiceConfig{Compile: compileWith(func(
+				output channel.Key,
+				compile func() (compiler.Module, error),
+			) (compiler.Module, error) {
+				mod, err := compile()
+				if output == edited.Key() && broken.Load() {
+					mod.WASM = []byte{1, 2, 3}
+				}
+				return mod, err
+			})})
+			w := openSource(ctx, []channel.Channel{base, other})
+			out := openStream(edited, unrelated)
+			openRequest(ctx, svc, edited)
+			w.writeUntil(base, ints(1), out, edited, ints(2))
+			broken.Store(true)
+			save(ctx, edited, "return %s * 3", base)
+			expectStatus(
+				ctx,
+				edited,
+				HaveField("Message", "Failed to start calculation"),
+			)
+			openRequest(ctx, svc, other, unrelated)
+			w.writeUntil(other, ints(1), out, unrelated, ints(5))
+			w.writeUntil(base, ints(1), out, edited, ints(2))
+
+			By("Requesting a calculation of each group")
+			rm := openRequest(ctx, svc)
+			Expect(rm.Set(ctx, channel.Keys{unrelated.Key(), edited.Key()})).
+				To(MatchError(ContainSubstring("failed to open calculator")))
+
+			By("Editing the calculation of the other group")
+			save(ctx, unrelated, "return %s * 6", other)
+			w.writeUntil(other, ints(1), out, unrelated, ints(6))
+			settle(ctx)
+			Expect(
+				storedStatus(ctx, unrelated),
+			).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should keep the group when a calculator that joins it fails to open", func(

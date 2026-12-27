@@ -253,7 +253,7 @@ type keyRange struct {
 // before it opens the first, and closes each writer that it opened when a later one
 // fails. Before it picks a clock, it checks that every group can open, so an open that
 // it refuses there takes no clock key.
-func (db *DB) openLogWriters(
+func (ws *writers) openLogWriters(
 	ctx context.Context,
 	cfg WriterConfig,
 ) ([]*logWriter, error) {
@@ -263,10 +263,10 @@ func (db *DB) openLogWriters(
 	}
 	start, idle := cfg.Start, cfg.Start.IsZero()
 	if idle {
-		start = telem.NewTimeStamp(db.clock.Now())
+		start = telem.NewTimeStamp(ws.e.clock.Now())
 	}
 	if !cfg.Unstored {
-		if err := db.restartError(); err != nil {
+		if err := ws.e.writeError(); err != nil {
 			return nil, err
 		}
 	}
@@ -275,16 +275,16 @@ func (db *DB) openLogWriters(
 	writers := make([]*logWriter, len(groups))
 	lock, due := new(writerLock), make(chan struct{}, 1)
 	clocks := sync.OnceValues(func() (set.Set[ChannelKey], error) {
-		return db.engine.clocksOfOthers(groups)
+		return clocksOfOthers(ws.e, groups)
 	})
 	named := cfg.Clock
 	for i, g := range groups {
 		cfg = groupConfig(cfg, named, g)
 		var err error
-		if cfg.Clock, err = db.groupClock(cfg, g.TimeOf, start, i); err != nil {
+		if cfg.Clock, err = groupClock(ws.e, cfg, g.TimeOf, start, i); err != nil {
 			return nil, err
 		}
-		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {
+		if opens[i], err = ws.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {
 			return nil, err
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
@@ -297,18 +297,18 @@ func (db *DB) openLogWriters(
 	}
 	if picks {
 		if !cfg.Unstored {
-			if err := db.checkGroups(ctx, opens); err != nil {
+			if err := checkGroups(ctx, ws.e, opens); err != nil {
 				return nil, err
 			}
 		}
-		if err := db.pickClocks(ctx, opens); err != nil {
+		if err := ws.pickClocks(ctx, opens); err != nil {
 			return nil, err
 		}
 	}
 	if cfg.Unstored {
 		return writers, nil
 	}
-	if err := db.openGroups(ctx, opens, writers); err != nil {
+	if err := ws.openGroups(ctx, opens, writers); err != nil {
 		return nil, err
 	}
 	return writers, nil
@@ -333,32 +333,33 @@ func groupConfig(cfg WriterConfig, named ChannelKey, g Group) WriterConfig {
 // groupClock checks the start of cfg, the config of the group at index i of an open,
 // and returns its clock: that of its source, the channel timeOf, from start, when it
 // has one. A writer whose open picks its clock writes the stamps of that clock.
-func (db *DB) groupClock(
+func groupClock(
+	e *engine,
 	cfg WriterConfig,
 	timeOf ChannelKey,
 	start telem.TimeStamp,
 	i int,
 ) (ChannelKey, error) {
 	if cfg.Clock != 0 {
-		if err := db.checkStart(cfg); err != nil {
+		if err := checkStart(cfg); err != nil {
 			return 0, err
 		}
 	}
 	if timeOf != 0 {
-		return db.timeOfClock(timeOf, start, i)
+		return timeOfClock(e, timeOf, start, i)
 	}
 	return cfg.Clock, nil
 }
 
 // openGroups opens the writers of opens in order, and closes each writer that it
 // opened when a later one fails.
-func (db *DB) openGroups(
+func (ws *writers) openGroups(
 	ctx context.Context,
 	opens []logGroup,
 	writers []*logWriter,
 ) error {
 	for i := range opens {
-		err := db.openGroup(ctx, opens, i)
+		err := ws.openGroup(ctx, opens, i)
 		if err == nil {
 			continue
 		}
@@ -372,7 +373,7 @@ func (db *DB) openGroups(
 
 // namedClock returns the clock channel that cfg names, and an error when it is not of
 // type timestamp or holds samples that another clock times.
-func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
+func namedClock(e *engine, cfg WriterConfig) (channel.Channel, error) {
 	clock := channel.Channel{
 		Key:      cfg.Clock,
 		DataType: cfg.Types[cfg.Clock],
@@ -385,7 +386,8 @@ func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
 			"writer clock must be of type timestamp",
 		))
 	}
-	data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
+	data, err := timedByOther(e, cfg.Clock)
+	data, err = partFault(e, data, err)
 	if err != nil {
 		return channel.Channel{}, err
 	}
@@ -403,16 +405,16 @@ func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
 // not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
 // no start. It holds the lock of the keys only while it reads the channels of cfg,
 // since the open of the state writer can wait.
-func (db *DB) newLogGroup(
+func (ws *writers) newLogGroup(
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
 	clocks func() (set.Set[ChannelKey], error),
 ) (logGroup, error) {
 	w := &logWriter{
-		e:          db.engine,
+		e:          ws.e,
 		clock:      cfg.Clock,
-		history:    db.historyChanges.Notify,
+		history:    ws.history,
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		streamed:   cfg.Streamed,
@@ -423,18 +425,19 @@ func (db *DB) newLogGroup(
 		started:    !cfg.Start.IsZero(),
 	}
 	w.skipHeldKeys = w.heldOrSkipped
-	stateCfg, err := db.readLogChannels(w, cfg, i, source, clocks)
+	stateCfg, err := readLogChannels(ws.e, w, cfg, i, source, clocks)
 	if err != nil {
 		return logGroup{}, err
 	}
 	return logGroup{w: w, cfg: stateCfg}, nil
 }
 
-// readLogChannels checks each key of cfg, the group at index i of an open, against
-// the types of cfg and the segments of the key, puts the keys into w, and returns the
+// readLogChannels checks each key of cfg, the group at index i of an open, against the
+// types of cfg and the segments of the key, puts the keys into w, and returns the
 // config of its state writer with no start. The clock of a group with a source has no
-// type to read. It returns ErrDBClosed when db is closed.
-func (db *DB) readLogChannels(
+// type to read. It returns ErrDBClosed when the DB is closed.
+func readLogChannels(
+	e *engine,
 	w *logWriter,
 	cfg WriterConfig,
 	i int,
@@ -442,13 +445,13 @@ func (db *DB) readLogChannels(
 	clocks func() (set.Set[ChannelKey], error),
 ) (state.WriterConfig, error) {
 	picked, timed := cfg.Clock == 0, source != 0
-	if err := db.checkWriterKeys(cfg, picked || timed); err != nil {
+	if err := checkWriterKeys(e, cfg, picked || timed); err != nil {
 		return state.WriterConfig{}, err
 	}
 	var clock channel.Channel
 	if !picked && !timed {
 		var err error
-		if clock, err = db.namedClock(cfg); err != nil {
+		if clock, err = namedClock(e, cfg); err != nil {
 			return state.WriterConfig{}, err
 		}
 	}
@@ -459,13 +462,13 @@ func (db *DB) readLogChannels(
 		// does not write.
 		if key == cfg.Clock && !timed {
 			ch.IsIndex = true
-		} else if err := db.checkDataKey(key, cfg.Clock, i, timed, clocks); err != nil {
+		} else if err := checkDataKey(e, key, cfg.Clock, i, timed, clocks); err != nil {
 			return state.WriterConfig{}, err
 		}
 		lk := &logKey{
 			ch:     ch,
 			code:   telem.CodeOf(ch.DataType),
-			newDir: !db.engine.state.HasSegments(key),
+			newDir: !e.state.HasSegments(key),
 		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
@@ -482,7 +485,7 @@ func (db *DB) readLogChannels(
 		Clock:      w.clock,
 		Bounded:    cfg.Bounded,
 		Inheriting: cfg.Inheriting,
-		Drops:      db.engine.state.Drops(),
+		Drops:      e.state.Drops(),
 		Holder:     cfg.Holder,
 	}, nil
 }
@@ -490,23 +493,24 @@ func (db *DB) readLogChannels(
 // checkDataKey checks that the group at index i of an open can write key as data on
 // clock, which is zero when the open picks it. timed is true when the group has a
 // source. clocks gives clocksOfOthers of the open.
-func (db *DB) checkDataKey(
+func checkDataKey(
+	e *engine,
 	key, clock ChannelKey,
 	i int,
 	timed bool,
 	clocks func() (set.Set[ChannelKey], error),
 ) error {
 	picked := clock == 0
-	known, own, err := db.engine.stamps(key)
+	known, own, err := newestStamps(e, key)
 	moved := known && !own && err == nil
-	own, err = db.engine.partFault(own, err)
+	own, err = partFault(e, own, err)
 	if err != nil {
 		return err
 	}
 	// A recorded channel counts as a clock until its newest samples are data on another
 	// one. In a group on a clock that the open did not pick, it always does, since that
 	// clock can be the channel itself.
-	own = own || ((!moved || !picked) && db.anyRecorded(key))
+	own = own || ((!moved || !picked) && e.keys.anyRecorded(key))
 	if !own {
 		return nil
 	}
@@ -566,11 +570,11 @@ func (w *logWriter) placeOnClock(
 
 // checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
 // its keys, and for its clock unless noClock, and that no key is in a delete or in a
-// directory that Open skipped. It returns ErrDBClosed when db is closed.
-func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	if db.closed.Load() {
+// directory that Open skipped. It returns ErrDBClosed when the DB is closed.
+func checkWriterKeys(e *engine, cfg WriterConfig, noClock bool) error {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
+	if e.keys.closed.Load() {
 		return ErrDBClosed
 	}
 	check := func(key ChannelKey) error {
@@ -580,7 +584,7 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if err := db.engine.usable(key); err != nil {
+		if err := e.usable(key); err != nil {
 			return err
 		}
 		return nil
@@ -600,15 +604,15 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 
 // timedByOther reports whether key holds segments and none of them hold the stamps of
 // key itself, so that key is a channel that another clock times.
-func (e *engine) timedByOther(key ChannelKey) (bool, error) {
-	known, own, err := e.stamps(key)
+func timedByOther(e *engine, key ChannelKey) (bool, error) {
+	known, own, err := newestStamps(e, key)
 	return known && !own, err
 }
 
 // clocksOfOthers returns the keys of groups that a live record of another key names as
 // its clock, among the keys of groups and their sources. A part that it cannot read
 // gives none, and goes to the error handler.
-func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
+func clocksOfOthers(e *engine, groups []Group) (set.Set[ChannelKey], error) {
 	written := set.New[ChannelKey]()
 	keys := make([]ChannelKey, 0, len(groups))
 	for _, g := range groups {
@@ -633,11 +637,11 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = e.partClocks(ch)
+			parted, err = partClocks(e, ch)
 			if err == nil && slices.ContainsFunc(parted, named) {
-				parted, err = e.partClocks(ch, telem.TimeRangeMax)
+				parted, err = partClocks(e, ch, telem.TimeRangeMax)
 			}
-			if _, err = e.partFault(false, err); err != nil {
+			if _, err = partFault(e, false, err); err != nil {
 				return nil, err
 			}
 		}
@@ -653,7 +657,7 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 // partFault returns found, or false with the error handler given err when err is the
 // error of a part that the check of an open could not read, since a storage fault does
 // not stop writes.
-func (e *engine) partFault(found bool, err error) (bool, error) {
+func partFault(e *engine, found bool, err error) (bool, error) {
 	if _, ok := errors.AsType[checkpoint.PartError](err); ok {
 		e.errorHandler(err)
 		return false, nil
@@ -706,7 +710,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 			continue
 		}
 		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID}
-		if !w.e.sealBounds(lk.ch.DataType).Reached(seg, start) {
+		if !sealBounds(w.e, lk.ch.DataType).Reached(seg, start) {
 			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
 				// The segment can hold dead bytes from before w held it.
@@ -1372,15 +1376,16 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 // createSegment creates the next segment of lk, and its directory when lk is new, and
 // makes it the open one.
 func (w *logWriter) createSegment(lk *logKey) error {
-	id, err := w.st.NewSegment(lk.ch.Key)
-	if err != nil {
-		return err
-	}
+	// A segment in the state tells each later writer that the directory is durable.
 	if lk.newDir {
-		if err = w.e.makeKeyDir(lk.ch.Key); err != nil {
+		if err := makeKeyDir(w.e, lk.ch.Key); err != nil {
 			return err
 		}
 		lk.newDir = false
+	}
+	id, err := w.st.NewSegment(lk.ch.Key)
+	if err != nil {
+		return err
 	}
 	h, err := w.e.files.create(lk.ch.Key, id)
 	if err != nil {
@@ -1752,7 +1757,7 @@ func (w *logWriter) record(r *keyRange, at, shared int) int {
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
 	for lk := range w.segments() {
-		if !w.endsNow(lk) && !w.reached(lk, w.e.sealBounds(lk.ch.DataType)) {
+		if !w.endsNow(lk) && !w.reached(lk, sealBounds(w.e, lk.ch.DataType)) {
 			continue
 		}
 		if err := w.carry(ctx, lk); err != nil {
@@ -1850,7 +1855,7 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 // next segment of a type with keyframes starts at the first one past the bounds of the
 // state, so that a read of a segment needs no sample of the segment before it. When no
 // keyframe comes, the segment seals at twice those bounds.
-func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
+func sealBounds(e *engine, dt telem.DataType) state.Bounds {
 	b := e.state.Bounds()
 	if dt.HasKeyframes() {
 		b.Length, b.Pointers, b.Span = 2*b.Length, 2*b.Pointers, 2*b.Span

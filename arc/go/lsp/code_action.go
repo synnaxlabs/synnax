@@ -42,7 +42,6 @@ type codeActionSnapshot struct {
 	IsBlock     bool
 	// Analyzed is true when Symbols comes from the analysis of Content.
 	Analyzed bool
-	Config   parser.Config
 }
 
 // CodeAction returns quick-fix actions for the diagnostics that intersect the requested
@@ -106,14 +105,12 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 	}
 	isBlock := doc.isBlock()
 	s.mu.RUnlock()
-	cfg := parser.Config{}
 	return codeActionSnapshot{
 		URI:         doc.URI,
 		Content:     content,
 		Symbols:     symbols,
 		Diagnostics: diags,
-		Tokens:      tokenizeContent(content, cfg),
-		Config:      cfg,
+		Tokens:      tokenizeContent(content, parser.Config{}),
 		IsBlock:     isBlock,
 		Analyzed:    analyzed,
 	}
@@ -190,7 +187,7 @@ func hoistDeclarationsQuickFix(
 			return err == nil && body.IsTemplate()
 		}
 	}
-	moves := formatter.DeclarationHoists(snap.Content, imported, snap.Config)
+	moves := formatter.DeclarationHoists(snap.Content, imported)
 	if len(moves) == 0 {
 		return nil
 	}
@@ -269,7 +266,7 @@ func missingImportQuickFixes(
 			snap.Content,
 			snap.Symbols,
 			path,
-			snap.Config,
+			parser.Config{},
 		)
 		if len(edits) == 0 {
 			continue

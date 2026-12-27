@@ -32,10 +32,16 @@ type reads struct {
 	// finds a segment of the key to its delete. A key that segments name again after a
 	// delete gets new Reads, so a read that opened before the delete can tell.
 	keys map[ChannelKey]clockedReads
+	// scan holds a value while a call of eachRecord scans whole parts.
+	scan chan struct{}
 }
 
 func newReads(e *engine) *reads {
-	return &reads{e: e, keys: make(map[ChannelKey]clockedReads)}
+	return &reads{
+		e:    e,
+		keys: make(map[ChannelKey]clockedReads),
+		scan: make(chan struct{}, 1),
+	}
 }
 
 // clockedReads is the Reads of a key and its home clock.
@@ -66,11 +72,12 @@ func stateSegment(ch *state.Channel) (seg state.Segment, ok, parted bool) {
 	return seg, true, false
 }
 
-// partSegment returns the record of the pointer that ends last in the parts of key,
+// segmentInParts returns the record of the pointer that ends last in the parts of key,
 // when only parts hold key and one of them holds a stamp in bounds. It returns false
-// otherwise, and the error of a part that it cannot read. It reads parts, so the
-// caller must not hold the lock of the keys.
-func (e *engine) partSegment(
+// otherwise, and the error of a part that it cannot read. It reads parts, so the caller
+// must not hold the lock of the keys.
+func segmentInParts(
+	e *engine,
 	key ChannelKey,
 	bounds telem.TimeRange,
 ) (state.Segment, bool, error) {
@@ -96,8 +103,8 @@ func (e *engine) partSegment(
 // load, so keys that got their first samples from one commit join together. at returns
 // nil Reads when a delete of key runs or ch holds no sample, with parted true when only
 // parts hold key and r holds no Reads of it yet. The caller then finds the newest
-// record with partSegment and gives it to ofSegment. at reads no part. The caller holds
-// the lock of the keys since before the load.
+// record with segmentInParts and gives it to ofSegment. at reads no part. The caller
+// holds the lock of the keys since before the load.
 func (r *reads) at(
 	key ChannelKey,
 	ch *state.Channel,
