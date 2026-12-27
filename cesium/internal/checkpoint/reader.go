@@ -38,8 +38,10 @@ func (f *format) check(file io.ReaderAt, b []byte, id uint64) (Header, error) {
 	if err := r.header(uint64(len(b)), id); err != nil {
 		return Header{}, err
 	}
-	_, err := r.read(bodyStart, r.h.chunks)
-	return r.h, err
+	if _, err := r.read(bodyStart, r.h.chunks); err != nil {
+		return Header{}, err
+	}
+	return r.h, nil
 }
 
 // at returns the space for the bytes lo to hi of the file.
