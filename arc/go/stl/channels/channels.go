@@ -455,7 +455,14 @@ func (s *source) Next(ctx node.Context) {
 		} else if out, timeSeries, ok = s.alignToClock(data, number, ser, ab); !ok {
 			continue
 		}
-		out, err := s.convert(out, timeSeries)
+		var err error
+		if s.times {
+			// A source of samples skips such a series, and a function that reads both
+			// must get each sample with its own stamp.
+			out, err = timeSeries, s.state.conversionError(s.currKey, out)
+		} else {
+			out, err = telem.Convert(out, s.dataType)
+		}
 		if err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
 			s.take(number, ser, ab)
@@ -464,23 +471,16 @@ func (s *source) Next(ctx node.Context) {
 		given.add(out, timeSeries)
 		s.take(number, ser, ab)
 	}
-	if given.series == 0 {
-		return
+	if given.series > 0 {
+		s.emit(ctx, &given)
 	}
-	*s.Output(0) = given.data
-	*s.OutputTime(0) = given.time
-	s.Emit(ctx, 0)
 }
 
-// convert returns the output of s for the samples data, which times stamps: the stamps
-// when s reads the time of its channel, and the samples in its data type otherwise.
-func (s *source) convert(data, times telem.Series) (telem.Series, error) {
-	if s.times {
-		// A source of samples skips a series that does not convert, and a function that
-		// reads both must get each sample with its own stamp.
-		return times, s.state.conversionError(s.currKey, data)
-	}
-	return telem.Convert(data, s.dataType)
+// emit outputs the samples of g with their time.
+func (s *source) emit(ctx node.Context, g *gathered) {
+	*s.Output(0) = g.data
+	*s.OutputTime(0) = g.time
+	s.Emit(ctx, 0)
 }
 
 // alignToClock returns ser, a series of data whose ingest number is number and whose
