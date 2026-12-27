@@ -26,7 +26,7 @@ import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { UnexpectedError, UnsupportedError } from "@/index";
+import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
   newCalculatedChannel,
@@ -951,6 +951,70 @@ describe("Feed", () => {
       expect(handler).not.toHaveBeenCalled();
       core.restart();
       await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
+    });
+
+    it("should report changes once a failed lookup of their channel lands", async () => {
+      const core = createCore();
+      let reachable = false;
+      await using direct = core.openFeed({
+        ...OPTIONS,
+        retrieveChannels: async (lookups) => {
+          if (!reachable) throw new Unreachable();
+          return await core.retrieveChannels(lookups);
+        },
+      });
+      const handler = vi.fn();
+      const { key } = core.data[0];
+      const change = new TimeRange(START, START.add(TimeSpan.SECOND));
+      direct.onHistoryChange(key, handler);
+      core.rewrite(key, change, 1);
+      reachable = true;
+      // The stream opens late, so it reports the change that it missed.
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      core.rewrite(key, change, 1);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(2);
+    });
+
+    it("should wait for the next handler after the Core refuses access", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const lookup = vi.fn(async () => {
+        throw new AccessDeniedError("no access");
+      });
+      const sleepFn = vi.fn(async () => await new Promise<void>(() => {}));
+      await using direct = core.openFeed({
+        ...OPTIONS,
+        breaker: { sleepFn },
+        retrieveChannels: lookup,
+      });
+      // The refusal settles within a task, and the handler after it looks up again.
+      await expect
+        .poll(() => {
+          direct.onHistoryChange(key, vi.fn());
+          return lookup.mock.calls.length;
+        }, POLL)
+        .toBeGreaterThan(1);
+      expect(sleepFn).not.toHaveBeenCalled();
+    });
+
+    it("should not look their channel up again once the feed closes", async () => {
+      const core = createCore();
+      const lookup = vi.fn(async () => {
+        throw new Unreachable();
+      });
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const sleepFn = vi.fn(async () => await promise);
+      const direct = core.openFeed({
+        ...OPTIONS,
+        breaker: { sleepFn },
+        retrieveChannels: lookup,
+      });
+      direct.onHistoryChange(core.data[0].key, vi.fn());
+      await expect.poll(() => sleepFn.mock.calls.length, POLL).toBe(1);
+      await direct.close();
+      resolve();
+      await sleep.sleep(TimeSpan.milliseconds(5));
+      expect(lookup).toHaveBeenCalledOnce();
     });
 
     it("should refuse a handler once the feed closes", async () => {

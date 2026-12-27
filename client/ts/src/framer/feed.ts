@@ -12,6 +12,7 @@ import {
   type destructor,
   disposable,
   type Size,
+  sync,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -27,6 +28,7 @@ import { tile } from "@/framer/cache/tile";
 import { video } from "@/framer/cache/video";
 import type { Frame } from "@/framer/frame";
 import { HardenedStreamer } from "@/framer/hardened";
+import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { StreamOpener } from "@/framer/streamer";
 import type { SubscribeRequest, Subscription } from "@/framer/subscription";
 import { historyChangeZ } from "@/framer/types.gen";
@@ -131,6 +133,8 @@ export class Feed {
   // carries them once their channel is found.
   private listening = false;
   private signals: cacheStreamer.Demand | null = null;
+  // Ends the wait before a retry once the feed closes.
+  private readonly closing = new sync.Notifier();
   private closed = false;
 
   constructor(props: FeedProps) {
@@ -286,32 +290,45 @@ export class Feed {
     });
   }
 
-  // Streams the history changes, which drop the cached samples they name. A failure to
-  // find the channel leaves fetched blocks to expire, and the next subscription tries
-  // again.
+  // Streams the history changes, which drop the cached samples they name. A failed
+  // lookup of their channel tries again until the feed closes. After one that the Core
+  // refuses, fetched blocks expire, and the next subscription tries again.
   private async listen(): Promise<void> {
-    const { retrieveChannels, instrumentation } = this.props;
+    const { retrieveChannels, instrumentation, breaker } = this.props;
     this.listening = true;
-    try {
-      const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (this.closed) return;
-      this.store.setSignalKey(payload.key);
-      this.signals = this.streamer.demand([payload.key], (frame) => {
-        frame.get(payload.key)?.forEach((s) =>
-          s
-            .toStrings()
-            .flatMap((str) =>
-              binary.JSON_CODEC.decodeString(str, historyChangeZ.array()),
-            )
-            .forEach(({ key, timeRange }) =>
-              this.joiner.wake(this.joins.invalidate(key, timeRange)),
-            ),
-        );
-      });
-    } catch (e) {
-      instrumentation?.L.warn("failed to stream history changes", { error: e });
-      this.listening = false;
-    }
+    const brk = createBreaker(this.closing, breaker);
+    let late = false;
+    while (!this.closed)
+      try {
+        const [{ key: signal }] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
+        if (this.closed) return;
+        this.store.setSignalKey(signal);
+        this.signals ??= this.streamer.demand([signal], (frame) => {
+          frame.get(signal)?.forEach((s) =>
+            s
+              .toStrings()
+              .flatMap((str) =>
+                binary.JSON_CODEC.decodeString(str, historyChangeZ.array()),
+              )
+              .forEach(({ key, timeRange }) =>
+                this.joiner.wake(this.joins.invalidate(key, timeRange)),
+              ),
+          );
+        });
+        if (!late) return;
+        // The changes before the stream opened are lost, as in a reconnect.
+        await this.streamer.waitAcked([signal]);
+        this.joiner.wake(this.joins.invalidate());
+        return;
+      } catch (e) {
+        if (this.closed) return;
+        instrumentation?.L.warn("failed to stream history changes", { error: e });
+        late = true;
+        if (isDefinitive(e) || !(await brk.wait())) {
+          this.listening = false;
+          return;
+        }
+      }
   }
 
   /**
@@ -321,6 +338,7 @@ export class Feed {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.closing.notify();
     this.handles.forEach((h) => h.close());
     this.samples.close();
     this.joiner.close();
