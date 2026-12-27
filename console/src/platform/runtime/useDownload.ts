@@ -128,7 +128,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
       try {
         await writeFile(savePath, stream);
       } catch (error) {
-        // Tauri rejects with a string, and a status shows only a cause that is an Error.
+        // Tauri rejects with a string, and a status shows only an Error as a cause.
         failure = errors.fromUnknown(error);
       }
       if (failure != null) {
