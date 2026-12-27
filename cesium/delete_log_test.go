@@ -713,7 +713,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(read.Get(data).Series).To(HaveLen(1), "the pointer stays whole")
 			Expect(changes).To(BeEmpty())
 		},
-		Entry("of a key never made", telem.TimeRangeMax, cesium.ChannelKey(1)),
+		Entry("of a key never made", telem.TimeRangeMax, GenerateChannelKey()),
 		Entry("past the data", span(20, 30)),
 		Entry("of no length, inside the data", span(11, 11)),
 		Entry("between two samples", (11*telem.SecondTS+200*telem.MillisecondTS).
