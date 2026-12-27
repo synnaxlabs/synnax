@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type location, xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { type location, uuid, xy } from "@synnaxlabs/x";
+import { assert, describe, expect, it } from "vitest";
 
 import { Tank } from "@/schematic/node/vessels/tank";
 
@@ -36,9 +36,29 @@ const tank = (
 
 describe("Tank nozzles", () => {
   describe("add", () => {
+    /** add returns the nozzles that a tank stores once it gets one more. */
+    const add = (stored: Nozzles, held: string[], added: schematic.Nozzle): Nozzles => {
+      const config = tank(stored);
+      const node = { key: "t", position: xy.ZERO, config };
+      const actions = Tank.add({
+        tank: "t",
+        config,
+        held: new Set(held),
+        key: "n",
+        nozzle: added,
+      });
+      const s = schematic.schematicZ.parse({
+        key: uuid.create(),
+        name: "S",
+        nodes: [node],
+      });
+      const { config: next } = schematic.reduceAll(s, actions).next.nodes[0];
+      assert(next.variant === "tank");
+      return next.nozzles ?? {};
+    };
+
     it("should keep each default point that holds a pipe with the first nozzle", () => {
-      const added = Tank.add({}, new Set(["4", "7"]), "n", nozzle("right", 0.3));
-      expect(added).toEqual({
+      expect(add({}, ["4", "7"], nozzle("right", 0.3))).toEqual({
         "4": nozzle("bottom", 0.5),
         "7": nozzle("left", 0.5),
         n: nozzle("right", 0.3),
@@ -46,14 +66,14 @@ describe("Tank nozzles", () => {
     });
 
     it("should keep no default point that holds no pipe", () => {
-      expect(Tank.add({}, new Set(), "n", nozzle("top", 0.4))).toEqual({
+      expect(add({}, [], nozzle("top", 0.4))).toEqual({
         n: nozzle("top", 0.4),
       });
     });
 
     it("should keep the stored nozzles of a tank that has some", () => {
       const stored = { a: nozzle("left", 0.3, true) };
-      expect(Tank.add(stored, new Set(["4"]), "n", nozzle("top", 0.4))).toEqual({
+      expect(add(stored, ["4"], nozzle("top", 0.4))).toEqual({
         a: nozzle("left", 0.3, true),
         n: nozzle("top", 0.4),
       });

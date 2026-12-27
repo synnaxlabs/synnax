@@ -120,15 +120,9 @@ func readSecond(
 	return out
 }
 
-// mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
-// DB closes when the spec or container that opens it ends.
-func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
-	GinkgoHelper()
-	return openTestDB(ctx, fsys, opts...)
-}
-
-// mustOpenLogDBOnFS opens a test DB as mustOpenDBOnFS does.
-func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+// mustOpenDBOnFS opens a Cesium DB on fsys, and a writer service over it. The DB closes
+// when the spec or container that opens it ends.
+func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
 	return openTestDB(ctx, fsys)
 }
@@ -723,10 +717,13 @@ func controlConfig(
 var domainDataFile = regexp.MustCompile(`^[0-9a-f]{16}\.seg$`)
 
 // dataSync matches the sync of a data file of key.
-func dataSync(key channel.Key) Match {
+func dataSync(key channel.Key) Match { return dataCalls(key, OpSync) }
+
+// dataCalls matches each of ops on a data file of key.
+func dataCalls(key channel.Key, ops ...Op) Match {
 	return func(c *Call) bool {
 		dir, file := path.Split(c.Path)
-		return c.Op == OpSync && domainDataFile.MatchString(file) &&
+		return slices.Contains(ops, c.Op) && domainDataFile.MatchString(file) &&
 			path.Base(dir) == strconv.FormatUint(uint64(key), 10)
 	}
 }

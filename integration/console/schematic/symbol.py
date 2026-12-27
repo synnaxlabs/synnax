@@ -68,6 +68,14 @@ def disable_editing(page: Page) -> None:
     edit_toggle(page, "Enable editing").wait_for(state="visible", timeout=3000)
 
 
+def open_properties_form_tab(page: Page, tab: str) -> None:
+    """Open the tab of the properties form with the given key, such as "style"."""
+    # The toolbar has its own Control tab, which renders before the form's.
+    locator = page.locator(f"[data-tab-key='{tab}']").last
+    locator.wait_for(state="visible", timeout=5000)
+    click_past(locator)
+
+
 def option_text(value: float) -> str:
     """Return the text of an option value, with no digits lost and no trailing ".0"."""
     return repr(value).removesuffix(".0")
@@ -156,7 +164,7 @@ class Symbol(ABC):
         self.notifications.close_all()
         disable_editing(self.page)
 
-    def _enable_edit_mode(self) -> None:
+    def enable_edit_mode(self) -> None:
         # Callers then click or drag the symbol through the hit test.
         self.notifications.close_all()
         enable_editing_link = self.page.get_by_text("enable editing", exact=False)
@@ -179,21 +187,10 @@ class Symbol(ABC):
 
     def set_label(self, label: str) -> None:
         """Name the symbol, which its label draws."""
-        self.click()
-        selected_node = self.page.locator(".react-flow__node.selected")
-        selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
-        # A symbol added from the Symbols tab keeps that tab open.
-        self.open_properties_tab()
-        self._open_label_tab()
+        self.open_form_tab("label")
         self.layout.form_item("Label", "Name").locator("input").fill(label)
         self.label = label
-
-    def _open_label_tab(self) -> None:
-        """Open the tab of the symbol's form that holds its label."""
-        label_tab = self.page.locator("[data-tab-key='label']").last
-        label_tab.wait_for(state="visible", timeout=5000)
-        click_past(label_tab)
 
     def channel_trigger(self, section: str) -> Locator:
         """The channel select in the form section with the given title."""
@@ -210,8 +207,7 @@ class Symbol(ABC):
         """
         self.click()
         self.open_properties_tab()
-        # The toolbar has its own Control tab, which renders before the form's.
-        click_past(self.page.locator(f"[data-tab-key='{tab}']").last)
+        open_properties_form_tab(self.page, tab)
 
     def bind_state(
         self, *, channel: str | None = None, command: str | None = None
@@ -364,7 +360,7 @@ class Symbol(ABC):
     def _enumeration_picker(self) -> Locator:
         """Open the tab of the symbol's form that holds its enumeration picker, and
         return the picker."""
-        self._enable_edit_mode()
+        self.enable_edit_mode()
         self.open_form_tab(self._enumeration_tab)
         return self.page.get_by_role("button", name=re.compile(r"^Enumeration\b"))
 

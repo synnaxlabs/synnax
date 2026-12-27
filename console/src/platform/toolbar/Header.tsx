@@ -48,13 +48,13 @@ export const Body = (props: BodyProps): ReactElement => (
 
 export interface HeaderProps extends PHeader.HeaderProps {}
 
-export const Header = (props: HeaderProps): ReactElement => (
+export const Header = ({ className, ...rest }: HeaderProps): ReactElement => (
   <PHeader.Header
-    className={CSS.BE("toolbar", "header")}
+    className={CSS.cls(CSS.BE("toolbar", "header"), className)}
     level="h5"
     shrink={false}
     background={1}
-    {...props}
+    {...rest}
   />
 );
 

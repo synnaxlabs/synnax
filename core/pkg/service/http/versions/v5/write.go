@@ -64,7 +64,9 @@ func ResolveWriteConfig(
 	}
 	names := make(set.Set[string])
 	for i, e := range staged {
-		at, err := stagedIndex(cfg.Endpoints, e)
+		at, err := stagedIndex(cfg.Endpoints, e.Key, func(ep WriteEndpoint) string {
+			return ep.Key
+		})
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
@@ -104,15 +106,14 @@ func stagedWrite(e InlineWriteEndpoint) stagedRequest {
 	}
 }
 
-// stagedIndex returns the index in endpoints of the endpoint that e stages.
-func stagedIndex(endpoints []WriteEndpoint, e InlineWriteEndpoint) (int, error) {
-	at := slices.IndexFunc(endpoints, func(ep WriteEndpoint) bool {
-		return ep.Key == e.Key
-	})
+// stagedIndex returns the index in endpoints of the endpoint whose key is key, the key
+// of a staged endpoint, or an error when there is none.
+func stagedIndex[E any](endpoints []E, key string, keyOf func(E) string) (int, error) {
+	at := slices.IndexFunc(endpoints, func(ep E) bool { return keyOf(ep) == key })
 	if at < 0 {
 		return 0, errors.Newf(
 			"staged endpoint %s is not an endpoint of the config",
-			e.Key,
+			key,
 		)
 	}
 	return at, nil

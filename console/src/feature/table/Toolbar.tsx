@@ -268,14 +268,10 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
     )
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
-  const timeouts = selection.values("stalenessTimeout");
-  const precisions = selection.values("precision").map((p) => p ?? 2);
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
-  if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
-  const reach = ({ length }: unknown[]): ReactElement => (
-    <MultiEdit.Reach count={length} total={cellsByKey.size} />
-  );
+  if (selection.has("stalenessTimeout") || selection.has("precision"))
+    tabs.push("telemetry");
   return (
     <Properties.Tabs tabs={tabs} {...tabProps}>
       <Tabs.Content itemKey="arrange">
@@ -310,7 +306,12 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           </MultiEdit.ColorsSection>
           <BordersSection cellKeys={cellKeys} />
           {levels.length > 0 && (
-            <Form.Section title="Text" actions={reach(levels)}>
+            <Form.Section
+              title="Text"
+              actions={
+                <MultiEdit.Reach count={levels.length} total={cellsByKey.size} />
+              }
+            >
               <Input.Item label="Size" padHelpText={false}>
                 <Select.Text.Level
                   value={MultiEdit.common(levels)}
@@ -339,27 +340,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <Form.Sections x>
-          {timeouts.length > 0 && (
-            <MultiEdit.StalenessSection
-              actions={reach(timeouts)}
-              mixed={MultiEdit.common(timeouts) == null}
-              timeout={selection.first("stalenessTimeout")}
-              onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-            />
-          )}
-          {precisions.length > 0 && (
-            <MultiEdit.NumberFormatSection
-              actions={reach(precisions)}
-              mixed={{
-                notation: MultiEdit.common(selection.values("notation")) == null,
-                precision: MultiEdit.common(precisions) == null,
-              }}
-              notation={selection.first("notation")}
-              precision={selection.first("precision")}
-              onNotationChange={(v) => selection.set("notation", v)}
-              onPrecisionChange={(v) => selection.set("precision", v)}
-            />
-          )}
+          <MultiEdit.TelemetrySections selection={selection} total={cellsByKey.size} />
         </Form.Sections>
       </Tabs.Content>
     </Properties.Tabs>

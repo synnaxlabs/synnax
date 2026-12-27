@@ -48,11 +48,11 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
-  const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
+  const { editing, canEdit } = Session.Schematic.useSelectEditable();
   const updateDenied = Access.useUpdateDenied(schematic.resourceID(key));
   const selected = useSelected();
   const [symbolSearch, setSymbolSearch] = useState("");
-  const searchShown = isCurrentlyEditable && activeTab === "symbols";
+  const searchShown = editing && activeTab === "symbols";
   // The search starts empty each time the Symbols tab shows.
   if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const selectedName = Schematic.useElementName({
@@ -89,7 +89,7 @@ const Internal = (): ReactElement => {
             {searchShown && (
               <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
             )}
-            {isCurrentlyEditable && <SymbolSummary />}
+            {editing && <SymbolSummary />}
           </Flex.Box>
           <Flex.Box x align="center" empty>
             {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
@@ -113,7 +113,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
         </Base.Header>
-        {isCurrentlyEditable ? (
+        {editing ? (
           <>
             <Tabs.Content itemKey="symbols">
               <Errors.SuspenseBoundary>
