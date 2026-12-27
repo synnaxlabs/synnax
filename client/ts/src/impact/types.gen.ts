@@ -188,6 +188,20 @@ export interface ImportPlanParamsZ extends ImportPlanParamsZSchema {}
  */
 export const importPlanParamsZ: ImportPlanParamsZ = importPlanParamsZSchema;
 export interface ImportPlanParams extends z.infer<typeof importPlanParamsZ> {}
+const treeExportRequestZSchema = z.object({
+  /** projects are the projects to export, each as one unit. */
+  projects: project.keyZ.array().default(() => []),
+  /** global exports the records that are in no project. */
+  global: z.boolean().default(false),
+});
+type TreeExportRequestZSchema = typeof treeExportRequestZSchema;
+export interface TreeExportRequestZ extends TreeExportRequestZSchema {}
+/**
+ * TreeExportRequest names the units of a tree to export. With none, it exports every
+ * unit.
+ */
+export const treeExportRequestZ: TreeExportRequestZ = treeExportRequestZSchema;
+export interface TreeExportRequest extends z.infer<typeof treeExportRequestZ> {}
 const unitFindRequestZSchema = z.object({
   /** path is the folder of the unit in the tree, or empty for the Global tier. */
   path: z.string(),
@@ -196,6 +210,11 @@ const unitFindRequestZSchema = z.object({
    * project.json.
    */
   projects: caseconv.preserveKeys(z.record(z.string(), z.string()).default(() => ({}))),
+  /**
+   * pick is the project that a person picked for the files. Absent lets the Core find
+   * it.
+   */
+  pick: project.keyZ.optional(),
 });
 type UnitFindRequestZSchema = typeof unitFindRequestZSchema;
 export interface UnitFindRequestZ extends UnitFindRequestZSchema {}

@@ -100,7 +100,7 @@ func (a *Applier) Export(
 	if err := add(resource.ID{}, global); err != nil {
 		return nil, nil, err
 	}
-	for _, key := range set.New(units.Projects...) {
+	for key := range set.New(units.Projects...) {
 		if err := add(project.ResourceID(key), copyTypes); err != nil {
 			return nil, nil, err
 		}

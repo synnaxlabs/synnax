@@ -207,6 +207,20 @@ class ImportPlanParams(BaseModel):
     picks: dict[str, Effect] = Field(default_factory=dict)
 
 
+class TreeExportRequest(BaseModel):
+    """Names the units of a tree to export. With none, it exports every unit.
+
+    Attributes:
+        projects: Are the projects to export, each as one unit.
+        global_: Exports the records that are in no project.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    projects: list[project_.Key] = Field(default_factory=list)
+    global_: bool = Field(default=False, alias="global")
+
+
 class UnitFindRequest(BaseModel):
     """Asks which project the files of a unit belong to.
 
@@ -214,10 +228,13 @@ class UnitFindRequest(BaseModel):
         path: Is the folder of the unit in the tree, or empty for the Global tier.
         projects: Maps the folder of each project in the tree to the name in its
             project.json.
+        pick: Is the project that a person picked for the files. Absent lets the Core
+            find it.
     """
 
     path: str
     projects: dict[str, str] = Field(default_factory=dict)
+    pick: project_.Key | None = None
 
 
 class UnitFindResponse(BaseModel):

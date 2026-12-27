@@ -109,7 +109,8 @@ var _ = Describe("ExportTree", func() {
 		Expect(files).To(HaveLen(5))
 		Expect(string(files["projects/stand/arc/interlock.arc"])).To(Equal(source))
 		Expect(string(files["projects/stand/logs/events.json"])).To(SatisfyAll(
-			HavePrefix("{\n  \"type\": \"log\",\n"),
+			HavePrefix("{\n  \"version\": "),
+			ContainSubstring("\n  \"type\": \"log\",\n"),
 			ContainSubstring(`"name": "Events"`),
 			Not(ContainSubstring(events.Key.String())),
 		))
