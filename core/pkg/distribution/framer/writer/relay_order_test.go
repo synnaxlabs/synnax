@@ -52,6 +52,8 @@ func samplesAt(
 }
 
 var _ = Describe("The relay of a write in flight while its channel is taken", func() {
+	// limit is how long a goroutine can take to reach the place where it waits.
+	const limit = 10 * time.Second
 	var (
 		disk   *Interceptor
 		r      *testRelay
@@ -188,7 +190,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			} else {
 				opened := openBeside(ctx, config("high", 200), release)
 				if t.takeWaits {
-					Consistently(opened, 200*time.Millisecond).ShouldNot(Receive())
+					Eventually(waitsToLock(".(*Service).Open("), limit).Should(BeTrue())
 					Expect(
 						lowWrote,
 					).ToNot(Receive(), "the hold did not catch the write")
@@ -198,7 +200,7 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			}
 			highWrote := write(high, samplesAt(high, 12, key))
 			if !t.takeWaits {
-				Consistently(highWrote, 200*time.Millisecond).ShouldNot(Receive())
+				Eventually(waitingWrites, limit).Should(Equal(1))
 				Expect(lowWrote).ToNot(Receive(), "the hold did not catch the write")
 				release()
 			}
@@ -275,13 +277,12 @@ var _ = Describe("The relay of a write in flight while its channel is taken", fu
 			)).Should(Receive(&second))
 			// second writes x, and waits for the relay of first before it writes y.
 			secondWrote := write(second, samplesAt(second, 11, x, y))
-			Consistently(secondWrote, 200*time.Millisecond).ShouldNot(Receive())
+			Eventually(waitingWrites, limit).Should(Equal(1))
 			Eventually(ctx, openBeside(
 				ctx, config("third", 250, 12*telem.SecondTS, x), release,
 			)).Should(Receive(&third))
 			thirdWrote := write(third, samplesAt(third, 12, x))
-			Consistently(thirdWrote, 200*time.Millisecond).ShouldNot(Receive())
-			Expect(secondWrote).ToNot(Receive())
+			Eventually(waitingWrites, limit).Should(Equal(2))
 			release()
 			// second had x when it stored its sample, so its write is authorized.
 			for _, wrote := range []<-chan bool{firstWrote, secondWrote, thirdWrote} {
