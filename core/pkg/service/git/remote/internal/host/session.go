@@ -35,6 +35,9 @@ var (
 	// ErrBranch is returned when the repository holds other branches than the one
 	// asked for.
 	ErrBranch = errors.Wrap(query.ErrNotFound, "the repository has no such branch")
+	// ErrUnsupported is returned when the host shows its branches but refuses the way
+	// that this package asks for a pack.
+	ErrUnsupported = errors.New("the host refused the fetch")
 	// ErrSilent is returned when the host sends nothing for too long.
 	ErrSilent = errors.New("the host does not answer")
 )

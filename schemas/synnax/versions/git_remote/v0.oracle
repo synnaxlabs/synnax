@@ -36,8 +36,8 @@ Auth union on type {
         }
 
         @doc value """
-            reads a repository on GitLab with an access token. The Core warns before
-            the token expires.
+            reads a repository on GitLab with an access token. The Core warns before the
+            token expires.
         """
     }
     token extends tls.TLS {
@@ -78,11 +78,11 @@ Remote struct {
         @key
     }
     url    string {
-        @doc value        """
-            is the address of the repository, such as
-            https://github.com/fridge/rig.git or ssh://git@gitlab.com/fridge/rig.git.
+        @doc value         """
+            is the address of the repository, such as https://github.com/fridge/rig.git
+            or ssh://git@gitlab.com/fridge/rig.git.
         """
-        @validate pattern "^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://([A-Za-z0-9._-]+@)?(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$" "must be https://host/owner/repository.git or ssh://git@host/owner/repository.git. Put a password or a token in a secret."
+        @validate pattern  "^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://([A-Za-z0-9._-]+@)?(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$" "must be https://host/owner/repository.git or ssh://git@host/owner/repository.git. Put a password or a token in a secret."
         @validate required
     }
     branch string = "main" {

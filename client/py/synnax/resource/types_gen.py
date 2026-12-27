@@ -113,6 +113,8 @@ TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
 
 TYPE_COMMIT: Literal["commit"] = "commit"
 
+TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
+
 
 Type = Literal[
     "arc",
@@ -165,4 +167,5 @@ Type = Literal[
     "video",
     "logix_controller",
     "commit",
+    "git_remote",
 ]

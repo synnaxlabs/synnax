@@ -223,6 +223,62 @@ var _ = Describe("Session", func() {
 			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
 			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
 		})
+
+		DescribeTable("Should tell why the host sends no pack",
+			func(ctx SpecContext, answer http.HandlerFunc, cause error) {
+				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+				s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(
+						w http.ResponseWriter,
+						r *http.Request,
+					) {
+						if r.Method == http.MethodGet {
+							next.ServeHTTP(w, r)
+							return
+						}
+						answer(w, r)
+					})
+				})
+				session := MustOpen(host.OpenHTTPS(
+					ctx,
+					newClient(s, 200*time.Millisecond),
+					s.Repository(),
+					password,
+				))
+				Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(cause))
+			},
+			Entry(
+				"when it stays silent",
+				func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+				host.ErrSilent,
+			),
+			Entry(
+				"when it sends the Core to another host",
+				func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(
+						w,
+						r,
+						"https://git.example.com/fridge.git",
+						http.StatusTemporaryRedirect,
+					)
+				},
+				host.ErrRedirect,
+			),
+			Entry(
+				"when it needs more of the protocol, as Azure DevOps does",
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusBadRequest)
+				},
+				host.ErrUnsupported,
+			),
+			Entry(
+				"when it refuses the credential only now",
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusForbidden)
+				},
+				host.ErrCredential,
+			),
+		)
 	})
 
 	Describe("OpenSSH", func() {

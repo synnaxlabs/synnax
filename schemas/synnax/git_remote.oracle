@@ -23,12 +23,12 @@ Key = uuid {
 Auth union on type {
     github_app extends tls.TLS {
         client_id   string     {
-            @doc value         "is the client ID of the GitHub App."
+            @doc value "is the client ID of the GitHub App."
         }
         private_key secret.Key {
-            @doc value         "is the secret that holds the private key of the App."
-            @ref kind          use
-            @ref on_delete     restrict
+            @doc value     "is the secret that holds the private key of the App."
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value """
@@ -37,36 +37,36 @@ Auth union on type {
     }
     gitlab_token extends tls.TLS {
         token secret.Key {
-            @doc value         "is the secret that holds the access token."
-            @ref kind          use
-            @ref on_delete     restrict
+            @doc value     "is the secret that holds the access token."
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value """
-            reads a repository on GitLab with an access token. The Core warns before
-            the token expires.
+            reads a repository on GitLab with an access token. The Core warns before the
+            token expires.
         """
     }
     token extends tls.TLS {
         username string     {
-            @doc value         "is the user name that goes with the token."
+            @doc value "is the user name that goes with the token."
         }
         token    secret.Key {
-            @doc value         "is the secret that holds the token."
-            @ref kind          use
-            @ref on_delete     restrict
+            @doc value     "is the secret that holds the token."
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value "reads a repository over HTTPS with a user name and a token."
     }
     ssh {
         private_key secret.Key {
-            @doc value         "is the secret that holds the private key."
-            @ref kind          use
-            @ref on_delete     restrict
+            @doc value     "is the secret that holds the private key."
+            @ref kind      use
+            @ref on_delete restrict
         }
         host_key    string     {
-            @doc value         """
+            @doc value """
                 is the public key of the host, as a line of an authorized_keys file. The
                 Core connects to no host with another key.
             """
@@ -85,9 +85,9 @@ Remote struct {
         @key
     }
     url    string {
-        @doc value        """
-            is the address of the repository, such as
-            https://github.com/fridge/rig.git or ssh://git@gitlab.com/fridge/rig.git.
+        @doc value """
+            is the address of the repository, such as https://github.com/fridge/rig.git
+            or ssh://git@gitlab.com/fridge/rig.git.
         """
         @patch
         @search
@@ -125,9 +125,7 @@ Remote struct {
     action Move = patch.Move
 
     @create
-    @doc value     """
-        is the Git repository that the Core reads its configuration from.
-    """
+    @doc value     "is the Git repository that the Core reads its configuration from."
     @go entry      "git_remote"
     @go marshal
     @go migrate

@@ -59,6 +59,7 @@ const (
 	PathEtherCATSlaveDispatch   = "/ethercat/slave/dispatch"
 	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
 	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
+	PathGitRemoteDispatch       = "/git/remote/dispatch"
 	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
@@ -118,6 +119,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

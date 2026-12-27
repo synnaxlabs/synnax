@@ -68,6 +68,7 @@ enum Type {
   TYPE_VIDEO = 48;
   TYPE_LOGIX_CONTROLLER = 49;
   TYPE_COMMIT = 50;
+  TYPE_GIT_REMOTE = 51;
 }
 
 // ID is a unique identifier for a Resource. An example:

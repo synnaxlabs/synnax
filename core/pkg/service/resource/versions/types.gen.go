@@ -108,6 +108,8 @@ const (
 	TypeLogixController Type = v0.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = v0.TypeCommit
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = v0.TypeGitRemote
 )
 
 // ID is a unique identifier for a Resource. An example:
