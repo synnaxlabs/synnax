@@ -107,7 +107,7 @@ var _ = Describe("Description", func() {
 	) {
 		ch := described(UniqueChannelName(), "kept")
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		Expect(apply(
+		Expect(x.apply(
 			ctx,
 			ch.Key(),
 			channel.NewRenameAction(channel.RenamePayload{Name: UniqueChannelName()}),

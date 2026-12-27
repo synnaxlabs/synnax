@@ -61,6 +61,15 @@ var _ = Describe("Arc paths", Ordered, func() {
 			false,
 		)
 	}
+	// analyzeError returns only the error, since a refused analysis has a result too.
+	analyzeError := func(
+		ctx SpecContext,
+		r arc.SymbolResolver,
+		expression string,
+	) error {
+		_, err := analyze(ctx, resolver.ForEvery(r), expression)
+		return err
+	}
 	// newHidden returns the resolver of a subject that cannot see the folder.
 	newHidden := func() arc.SymbolResolver {
 		return resolver.NewSubject(
@@ -117,7 +126,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	It("Should find nothing at a path through a folder that the subject cannot see",
 		func(ctx SpecContext) {
-			ch := create(ctx, "pt_31")
+			create(ctx, "pt_31")
 			Expect(newHidden().Resolve(ctx, standDir+".pt_31")).Error().
 				To(MatchError(query.ErrNotFound))
 		})
@@ -135,29 +144,29 @@ var _ = Describe("Arc paths", Ordered, func() {
 	It("Should name no channel in a folder that is similar to a missing name", func(
 		ctx SpecContext,
 	) {
-		near := create(ctx, "flow_01")
+		create(ctx, "flow_01")
 		Eventually(func(g Gomega) {
-			g.Expect(analyze(ctx, resolver.ByReader(svc, db), "return flow_02 * 2")).
-				Error().To(MatchError(SatisfyAll(
-				ContainSubstring(`no channel has the name "flow_02". open it in `+
-					`the editor to see similar names`),
-				Not(ContainSubstring("flow_01")),
-			)))
+			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_02 * 2")).
+				To(MatchError(SatisfyAll(
+					ContainSubstring(`no channel has the name "flow_02". open it in `+
+						`the editor to see similar names`),
+					Not(ContainSubstring("flow_01")),
+				)))
 		}).Should(Succeed())
 	})
 
 	It("Should name no path of a channel in a folder for its name", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx, "flow_21")
+		create(ctx, "flow_21")
 		Eventually(func(g Gomega) {
-			g.Expect(analyze(ctx, resolver.ByReader(svc, db), "return flow_21 * 2")).
-				Error().To(MatchError(SatisfyAll(
-				ContainSubstring("undefined symbol: flow_21"),
-				ContainSubstring(`channels in folders have the name "flow_21". `+
-					`read one by its path`),
-				Not(ContainSubstring(standDir)),
-			)))
+			g.Expect(analyzeError(ctx, resolver.New(svc, db, nil), "return flow_21 * 2")).
+				To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: flow_21"),
+					ContainSubstring(`channels in folders have the name "flow_21". `+
+						`read one by its path`),
+					Not(ContainSubstring(standDir)),
+				)))
 		}).Should(Succeed())
 	})
 
@@ -169,8 +178,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			g.Expect(resolver.New(svc, db, nil).Search(ctx, "flow_11")).
 				To(ContainElement(HaveField("ID", int(near.Key()))))
 		}).Should(Succeed())
-		Expect(analyze(ctx, resolver.ForEvery(newHidden()), "return flow_12 * 2")).
-			Error().To(SatisfyAll(
+		Expect(analyzeError(ctx, newHidden(), "return flow_12 * 2")).To(SatisfyAll(
 			MatchError(ContainSubstring("undefined symbol: flow_12")),
 			Not(MatchError(ContainSubstring("flow_11"))),
 		))
