@@ -844,6 +844,19 @@ var _ = Describe("Meta backup", func() {
 				uint64(1),
 			),
 			Entry(
+				"when an earlier undo of the same identity holds files of the root only",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					for file := range undoneIn(fs) {
+						if path.Dir(file) != "." {
+							Expect(fs.Remove(file)).To(Succeed())
+						}
+					}
+					writePointerLog(ctx, fs, rand.NewPCG(1, 2), 20)
+				},
+				rand.NewPCG(1, 2).Uint64()+1,
+			),
+			Entry(
 				"when an earlier undo of the same identity has every name but that of "+
 					"the head",
 				func(ctx SpecContext, fs xfs.FS) {
