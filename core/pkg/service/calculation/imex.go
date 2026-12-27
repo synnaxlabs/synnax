@@ -130,7 +130,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			err = withoutOutput(w.Create(ctx, &c))
 		}
 		if err != nil {
-			return resource.ID{}, err
+			return resource.ID{}, uncompiled(err)
 		}
 		output, err = s.output(ctx, tx, c)
 		if err != nil {
@@ -288,6 +288,19 @@ func (w Writer) update(
 	// Also with no action, Apply gives the output the data type of the expression.
 	_, err = w.Apply(ctx, c.Key, acts...)
 	return err
+}
+
+// uncompiled returns err as a validation error of the expression when err says that the
+// expression does not compile, since the file is wrong then. It returns every other
+// error unchanged.
+func uncompiled(err error) error {
+	d, ok := errors.AsType[*diagnostics.Diagnostics](err)
+	if !ok {
+		return err
+	}
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, d.Error()), "expression",
+	)
 }
 
 // withoutOutput returns err without the path of the output, which no file holds.
