@@ -61,6 +61,7 @@ apisymbol
 apitable
 apitask
 apitestutil
+apiunit
 apiuser
 apivideo
 apiview

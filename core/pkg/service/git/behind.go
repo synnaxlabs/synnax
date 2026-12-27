@@ -28,8 +28,9 @@ type Folder struct {
 	Commit Hash
 	// Path is the path of the folder from the root. Empty for the root.
 	Path string
-	// Except is the name of an entry of the folder that does not count, or empty.
-	Except string
+	// Ignore reports whether an entry of the folder does not count, by its name. Nil
+	// counts each one. It does not see the entries of the folders below.
+	Ignore func(name string, isFolder bool) bool
 }
 
 // Distance is how far a branch went from the files of a Folder.
@@ -69,10 +70,10 @@ func (r Reader) Behind(
 	)
 	for i, f := range folders {
 		s := &search{folder: f, distance: &distances[i]}
-		if s.now, err = atHead.version(f); err != nil {
+		if s.now, err = atHead.version(f, version{}); err != nil {
 			return nil, err
 		}
-		s.distance.Exists = !s.now.IsZero()
+		s.distance.Exists = !s.now.counted.IsZero()
 		c, err := r.commit(ctx, f.Commit)
 		if errors.Is(err, query.ErrNotFound) {
 			continue
@@ -80,14 +81,14 @@ func (r Reader) Behind(
 			return nil, err
 		}
 		s.commit = c.Hash
-		s.want, err = h.root(c).version(f)
+		held, err := h.root(c).version(f, s.now)
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
 			// A fetch stores a commit before its files, and it can stop in between.
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		if !s.want.IsZero() {
+		if s.want = held.counted; !s.want.IsZero() {
 			open = append(open, s)
 		}
 	}
@@ -107,11 +108,11 @@ func (r Reader) Behind(
 type search struct {
 	folder   Folder
 	distance *Distance
-	// commit holds the version want.
+	// commit holds the entries want.
 	commit plumbing.Hash
 	want   plumbing.Hash
 	// now is the version at the commit that the walk is at.
-	now plumbing.Hash
+	now version
 	// changed are the places in the walk of the commits that changed the folder.
 	changed []int
 }
@@ -145,7 +146,7 @@ func (h history) walk(
 ) (line []plumbing.Hash, _ []*search, err error) {
 	for c := tip; ; {
 		open = slices.DeleteFunc(open, func(s *search) bool {
-			if s.now != s.want {
+			if s.now.counted != s.want {
 				return false
 			}
 			s.distance.Held = true
@@ -161,14 +162,14 @@ func (h history) walk(
 		}
 		root := h.root(c)
 		for _, s := range open {
-			before, err := root.version(s.folder)
+			before, err := root.version(s.folder, s.now)
 			if err != nil {
 				return nil, nil, err
 			}
-			if before != s.now {
+			if before.counted != s.now.counted {
 				s.changed = append(s.changed, len(line)-1)
-				s.now = before
 			}
+			s.now = before
 		}
 	}
 }
@@ -241,26 +242,43 @@ func (r root) tree(hash plumbing.Hash) (*object.Tree, error) {
 	return tree, nil
 }
 
-// version returns a hash of the files of f, or the zero hash when the commit has no
-// such folder.
-func (r root) version(f Folder) (plumbing.Hash, error) {
+// version is what a commit holds of a Folder. It is zero when the commit has no such
+// folder.
+type version struct {
+	// folder is the hash of the whole folder.
+	folder plumbing.Hash
+	// counted is a hash of the entries that count.
+	counted plumbing.Hash
+}
+
+// version returns the version of f. It reads the entries of the folder only when last,
+// another version of f, has a different folder.
+func (r root) version(f Folder, last version) (version, error) {
 	hash, err := findFolder(r.tree, r.hash, f.Path)
-	if err != nil || hash.IsZero() || f.Except == "" {
-		return hash, err
+	if err != nil {
+		return version{}, err
+	}
+	if hash == last.folder {
+		return last, nil
+	}
+	if hash.IsZero() || f.Ignore == nil {
+		return version{folder: hash, counted: hash}, nil
 	}
 	tree, err := r.tree(hash)
 	if err != nil {
-		return plumbing.ZeroHash, err
+		return version{}, err
 	}
 	rest := object.Tree{Entries: slices.DeleteFunc(
 		slices.Clone(tree.Entries),
-		func(e object.TreeEntry) bool { return e.Name == f.Except },
+		func(e object.TreeEntry) bool {
+			return f.Ignore(e.Name, e.Mode == filemode.Dir)
+		},
 	)}
 	var o plumbing.MemoryObject
 	if err = rest.Encode(&o); err != nil {
-		return plumbing.ZeroHash, err
+		return version{}, err
 	}
-	return o.Hash(), nil
+	return version{folder: hash, counted: o.Hash()}, nil
 }
 
 // findFolder returns the hash of the folder at p below the folder with hash root, or

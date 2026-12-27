@@ -221,21 +221,24 @@ var _ = Describe("Behind", func() {
 		),
 	)
 
-	It("Should leave out one entry of the root", func(ctx SpecContext) {
-		a := storeMerge(
-			ctx,
-			content{"channels/a.json": "1", "projects/bf_03/a.json": "1"},
-		)
-		b := storeMerge(
-			ctx, content{"channels/a.json": "1", "projects/bf_03/a.json": "2"}, a,
-		)
-		c := storeMerge(
-			ctx, content{"channels/a.json": "2", "projects/bf_03/a.json": "2"}, b,
-		)
-		root := git.Folder{Commit: a, Except: "projects"}
-		Expect(behind(ctx, b, root)).To(Equal([]git.Distance{current}))
-		Expect(behind(ctx, c, root)).To(Equal([]git.Distance{by(1)}))
-		Expect(behind(ctx, c, git.Folder{Commit: a})).To(Equal([]git.Distance{by(2)}))
+	It("Should not count the entries that the caller ignores", func(ctx SpecContext) {
+		at := func(readme, record, stand string) content {
+			return content{
+				"README.md":             readme,
+				"channels/a.json":       record,
+				"projects/bf_03/a.json": stand,
+			}
+		}
+		a := storeMerge(ctx, at("1", "1", "1"))
+		b := storeMerge(ctx, at("2", "1", "1"), a)
+		c := storeMerge(ctx, at("2", "1", "2"), b)
+		d := storeMerge(ctx, at("2", "2", "2"), c)
+		root := git.Folder{Commit: a, Ignore: func(name string, isFolder bool) bool {
+			return name == "projects" || !isFolder
+		}}
+		Expect(behind(ctx, c, root)).To(Equal([]git.Distance{current}))
+		Expect(behind(ctx, d, root)).To(Equal([]git.Distance{by(1)}))
+		Expect(behind(ctx, d, git.Folder{Commit: a})).To(Equal([]git.Distance{by(3)}))
 	})
 
 	It("Should answer for each folder in the order given", func(ctx SpecContext) {

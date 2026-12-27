@@ -15,6 +15,7 @@ import (
 	"context"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/samber/lo"
@@ -214,9 +215,10 @@ func (s *Service) compare(ctx context.Context) ([]Unit, error) {
 		folders[i] = git.Folder{
 			Commit: c.Hash,
 			Path:   path.Join(followed.Folder, c.Path),
+			Ignore: isNoRecord,
 		}
 		if c.Project == nil {
-			folders[i].Except = projectsFolder
+			folders[i].Ignore = isNotGlobal
 		}
 	}
 	// The walk reads objects by hash, and those never change, so it holds no snapshot.
@@ -229,6 +231,17 @@ func (s *Service) compare(ctx context.Context) ([]Unit, error) {
 		units[i] = Unit{Project: c.Project, State: stateOf(distances[i])}
 	}
 	return units, nil
+}
+
+// isNoRecord reports whether an apply passes over an entry in the folder of a unit: a
+// hidden one, or a file that is not JSON, such as a README.
+func isNoRecord(name string, isFolder bool) bool {
+	return strings.HasPrefix(name, ".") || !isFolder && path.Ext(name) != ".json"
+}
+
+// isNotGlobal is isNoRecord for the Global tier, which holds no project.
+func isNotGlobal(name string, isFolder bool) bool {
+	return name == projectsFolder || isNoRecord(name, isFolder)
 }
 
 func stateOf(d git.Distance) State {

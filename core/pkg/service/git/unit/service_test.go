@@ -112,6 +112,34 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should count only the files that an apply reads", func(ctx SpecContext) {
+			e.follow(ctx, "")
+			p := e.project(ctx)
+			at := func(text, record string) files {
+				return files{
+					".github/workflows/ci.yaml": text,
+					".gitignore":                text,
+					"README.md":                 text,
+					stand + "/README.md":        text,
+					"synnax.json":               record,
+					a:                           record,
+				}
+			}
+			first := e.push(ctx, "main", "", at("1", "1"))
+			e.apply(ctx, nil, first, "")
+			e.apply(ctx, p, first, stand)
+			second := e.push(ctx, "main", first, at("2", "1"))
+			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+				unitOf(nil, unit.CurrentState{}),
+				unitOf(p, unit.CurrentState{}),
+			))
+			e.push(ctx, "main", second, at("2", "2"))
+			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+				unitOf(nil, unit.BehindState{Commits: 1}),
+				unitOf(p, unit.BehindState{Commits: 1}),
+			))
+		})
+
 		It("Should return none when the Core follows no branch", func(
 			ctx SpecContext,
 		) {
