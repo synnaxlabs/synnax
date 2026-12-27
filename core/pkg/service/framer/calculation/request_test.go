@@ -732,24 +732,25 @@ var _ = Describe("Request", func() {
 			out.expect(held, ints(2, 4))
 		})
 
-		It("Should run an edit after the delete of another calculation of the group",
-			func(ctx SpecContext) {
-				base := virtual(ctx, telem.Int64T)
-				edited := calculate(ctx, "return %s * 2", base)
-				deleted := calculate(ctx, "return %s * 2", base)
-				w := openSource(ctx, []channel.Channel{base})
-				out := openStream(edited)
-				openRequest(ctx, live, edited, deleted)
-				w.writeUntil(base, ints(1), out, edited, ints(2))
-				// A change of deleted that comes after its delete would drop it too.
-				settle(ctx)
-				deleteChannel(ctx, deleted)
-				save(ctx, edited, "return %s * 3", base)
-				w.writeUntil(base, ints(1), out, edited, ints(3))
-				Expect(storedStatus(ctx, edited)).Error().
-					To(MatchError(query.ErrNotFound))
-			},
-		)
+		It("Should run an edit after the delete of another calculation of the group, "+
+			"and a reader of that one once an edit fixes it", func(ctx SpecContext) {
+			base := virtual(ctx, telem.Int64T)
+			edited := calculate(ctx, "return %s * 2", base)
+			deleted := calculate(ctx, "return %s * 2", base)
+			reader := calculate(ctx, "return %s * 5", deleted)
+			w := openSource(ctx, []channel.Channel{base})
+			out := openStream(edited, reader)
+			openRequest(ctx, live, edited, deleted, reader)
+			w.writeUntil(base, ints(1), out, reader, ints(10))
+			// A change of deleted that comes after its delete would drop it too.
+			settle(ctx)
+			deleteChannel(ctx, deleted)
+			save(ctx, edited, "return %s * 3", base)
+			w.writeUntil(base, ints(1), out, edited, ints(3))
+			Expect(storedStatus(ctx, edited)).Error().To(MatchError(query.ErrNotFound))
+			save(ctx, reader, "return %s * 7", base)
+			w.writeUntil(base, ints(1), out, reader, ints(7))
+		})
 
 		It("Should report an edit that the group cannot start with, and start the "+
 			"requests of other groups", func(ctx SpecContext) {

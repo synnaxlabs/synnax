@@ -1065,6 +1065,48 @@ var _ = Describe("Graph", func() {
 		})
 	})
 
+	Describe("Dependents", func() {
+		It("Should return each reader of a calculated channel, dependencies first",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name: "readbase", DataType: telem.Int64T, Virtual: true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+					{
+						Name:       "readroot",
+						DataType:   telem.Int64T,
+						Expression: "return readbase",
+					},
+					{
+						Name:       "readdirect",
+						DataType:   telem.Int64T,
+						Expression: "return readroot * 2",
+					},
+					{
+						Name:       "readthrough",
+						DataType:   telem.Int64T,
+						Expression: "return readdirect * 2",
+					},
+					{
+						Name:       "readother",
+						DataType:   telem.Int64T,
+						Expression: "return readbase * 2",
+					},
+				}))
+				Expect(g.Dependents(calcs[0].Key())).To(BeEmpty())
+				for _, calc := range calcs[1:] {
+					Expect(add(ctx, g, calc)).To(Succeed())
+				}
+				Expect(g.Dependents(calcs[0].Key())).
+					To(Equal(channel.Keys{calcs[1].Key(), calcs[2].Key()}))
+				Expect(g.Dependents(calcs[2].Key())).To(BeEmpty())
+			},
+		)
+	})
+
 	Describe("Update", func() {
 		It(
 			"Should update channel expression without changing dependencies",

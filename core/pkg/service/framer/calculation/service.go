@@ -343,16 +343,21 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	}
 }
 
-// applyChanges makes the graph follow the stored calculations of changed, and drops the
-// calculations of the deleted channels. It holds the requests of a channel whose
-// calculation was deleted until a new one writes it. It runs on the goroutine of Run,
-// so a request that runs before it cannot keep a deleted calculation.
+// applyChanges makes the graph follow the stored calculations of changed. It drops the
+// calculations of the deleted channels, and those that read them, since a group that
+// holds one cannot start again. It holds the requests of each dropped channel until a
+// change of its calculation. It runs on the goroutine of Run, so a request that runs
+// before it cannot keep a deleted calculation.
 func (s *Service) applyChanges(
 	ctx context.Context,
 	changed []channel.Channel,
 	deleted channel.Keys,
 ) error {
-	keys := append(channel.VirtualKeys(changed), deleted...)
+	gone := set.New(deleted...)
+	for _, key := range deleted {
+		gone.Add(s.state.graph.Dependents(key)...)
+	}
+	keys := append(channel.VirtualKeys(changed), gone.Slice()...)
 	calcs, err := s.cfg.Calculation.Outputs(ctx, s.cfg.DB, keys...)
 	if err != nil {
 		return err
@@ -361,10 +366,10 @@ func (s *Service) applyChanges(
 	dropped := false
 	for _, key := range keys {
 		r := s.state.refused[key]
-		if _, ok := calcs[key]; ok {
+		if _, ok := calcs[key]; ok && !gone.Contains(key) {
 			r.stale = s.state.graph.Contains(key)
 		} else if s.state.graph.Contains(key) {
-			// The calculation was deleted, so its requests wait for a new one.
+			// The requests wait for a calculation that compiles.
 			n := s.state.graph.Requests(key)
 			for range n {
 				s.state.graph.Remove(key)
