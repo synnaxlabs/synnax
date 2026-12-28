@@ -319,23 +319,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}()
 
-	if *cfg.InMemory {
-		cfg.L.Info("starting with memory-backed storage. no data will be persisted")
-	} else {
-		cfg.L.Info("starting in directory", zap.String("dirname", cfg.Dirname))
-	}
-	cfg.L.Debug("config", cfg.Report().ZapFields()...)
+	cfg.logStart()
 
 	// Open our two file system implementations. We use VFS for acquiring the directory
 	// lock and for the key-value store. We use XFS for the time-series engine, as we
 	// need seekable file handles.
 	kvFS, tsFS := openFileSystems(cfg)
-
-	if *cfg.UpdateDisabled && !*cfg.InMemory {
-		if err = checkHoldsData(kvFS, cfg.Dirname); err != nil {
-			return nil, err
-		}
-	}
 
 	// Configure our storage directory with the correct permissions.
 	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
@@ -345,8 +334,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Try to lock the storage directory. If any other synnax node is using the
 	// same directory, we return an error to the client. We'll also add it to the
 	// list of closers to release the lock when the storage layer shuts down.
-	var lock io.Closer
-	if lock, err = acquireLock(cfg.Dirname, kvFS); !ok(err, lock) {
+	lock, err := acquireLock(cfg.Dirname, kvFS)
+	if !ok(err, lock) {
 		return nil, err
 	}
 
@@ -375,32 +364,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
-	// The open of the engine can store an identity, so this read comes first.
-	var held uint64
-	if held, err = readIdentity(l.KV); !ok(err, nil) {
-		return nil, err
-	}
-	ts, err = openTS(ctx, cfg, tsFS, l.KV, backups)
-	// A repair of a root whose heads are lost sets aside every segment file, so only
-	// a person starts it.
-	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
-	switch {
-	// With no identity held, no Core served the files of the pointer log, and the old
-	// files hold every sample, so a conversion again loses nothing.
-	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
-		errors.Is(err, cesium.ErrIdentity)):
-		ts, err = convertAgain(ctx, cfg, tsFS, l.KV, backups)
-	case corrupt && *cfg.UpdateDisabled:
-		err = errors.Wrap(err, damageRefusal)
-	case corrupt:
-		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, backups, held, err)
-	}
-	switch {
-	case errors.Is(err, cesium.ErrIdentity):
-		err = errors.Wrap(err, identityRefusal)
-	case errors.Is(err, cesium.ErrHeadsLost):
-		err = errors.Wrap(err, headsLostRefusal)
-	}
+	ts, err = openOrRepairTS(ctx, cfg, tsFS, l.KV, backups, update)
 	if !ok(err, nil) {
 		return nil, err
 	}
@@ -462,6 +426,16 @@ func (s *Layer) TSSize() (telem.Size, bool) {
 	return *size, true
 }
 
+// logStart logs where the storage keeps its data, and its configuration.
+func (cfg LayerConfig) logStart() {
+	if *cfg.InMemory {
+		cfg.L.Info("starting with memory-backed storage. no data will be persisted")
+	} else {
+		cfg.L.Info("starting in directory", zap.String("dirname", cfg.Dirname))
+	}
+	cfg.L.Debug("config", cfg.Report().ZapFields()...)
+}
+
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	kvFS, tsFS := cfg.KVFS, cfg.TSFS
 	if kvFS == nil {
@@ -479,7 +453,16 @@ func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	return kvFS, tsFS
 }
 
+// configureStorageDir makes the storage directory of cfg and checks its permissions. It
+// makes nothing, and returns an error, when cfg disables updates and the directory
+// holds
+// no data of a Core.
 func configureStorageDir(cfg LayerConfig, vfs vfs.FS, tsFS xfs.FS) error {
+	if *cfg.UpdateDisabled && !*cfg.InMemory {
+		if err := checkHoldsData(vfs, cfg.Dirname); err != nil {
+			return err
+		}
+	}
 	if err := vfs.MkdirAll(cfg.Dirname, cfg.Perm); err != nil {
 		return errors.Wrapf(err, "failed to create storage directory %s", cfg.Dirname)
 	}
@@ -697,6 +680,48 @@ func (cfg LayerConfig) report(err error) {
 	if cfg.ErrorHandler != nil {
 		cfg.ErrorHandler(err)
 	}
+}
+
+// openOrRepairTS opens the time-series data of cfg on fs. When Cesium refuses it, it
+// converts the old files again inside update, or repairs the damage once, as far as cfg
+// allows. db stores the database identity.
+func openOrRepairTS(
+	ctx context.Context,
+	cfg LayerConfig,
+	fs xfs.FS,
+	db kv.DB,
+	backups *Backups,
+	update *Update,
+) (*cesium.DB, error) {
+	// The open of the engine can store an identity, so this read comes first.
+	held, err := readIdentity(db)
+	if err != nil {
+		return nil, err
+	}
+	ts, err := openTS(ctx, cfg, fs, db, backups)
+	// A repair of a root whose heads are lost sets aside every segment file, so only
+	// a person starts it.
+	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
+	switch {
+	// With no identity held, no Core served the files of the pointer log, and the old
+	// files hold every sample, so a conversion again loses nothing.
+	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
+		errors.Is(err, cesium.ErrIdentity)):
+		ts, err = convertAgain(ctx, cfg, fs, db, backups)
+	case corrupt && *cfg.UpdateDisabled:
+		err = errors.Wrap(err, damageRefusal)
+	case corrupt:
+		ts, err = repairAndOpen(ctx, cfg, fs, db, backups, held, err)
+	}
+	switch {
+	case errors.Is(err, cesium.ErrIdentity):
+		return nil, errors.Wrap(err, identityRefusal)
+	case errors.Is(err, cesium.ErrHeadsLost):
+		return nil, errors.Wrap(err, headsLostRefusal)
+	case err != nil:
+		return nil, err
+	}
+	return ts, nil
 }
 
 // openTS opens the time-series engine on fs with the database identity that db stores,
