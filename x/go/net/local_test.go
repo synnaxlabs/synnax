@@ -55,8 +55,9 @@ var _ = Describe("IsLocal", func() {
 var _ = Describe("InterfaceAddresses", func() {
 	It("Should give each address of the interface that has the address", func() {
 		for _, i := range MustSucceed(stdnet.Interfaces()) {
-			var own []netip.Addr
-			for _, a := range MustSucceed(i.Addrs()) {
+			addresses := MustSucceed(i.Addrs())
+			own := make([]netip.Addr, 0, len(addresses))
+			for _, a := range addresses {
 				network, ok := a.(*stdnet.IPNet)
 				Expect(ok).To(BeTrue())
 				own = append(own, MustBeOK(netip.AddrFromSlice(network.IP)).Unmap())

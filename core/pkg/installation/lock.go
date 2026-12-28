@@ -28,7 +28,17 @@ const lockFile = "change.lock"
 // wait, and returns an error when another change works. A user who may not change the
 // Core gets an error that matches os.ErrPermission.
 func Lock(dir string) (io.Closer, error) {
-	path := filepath.Join(filepath.Dir(dir), lockFile)
+	held, err := lock(filepath.Join(filepath.Dir(dir), lockFile))
+	if err != nil && !errors.Is(err, os.ErrPermission) &&
+		!errors.Is(err, os.ErrNotExist) {
+		err = errors.Wrap(err, "another change of the Core is in progress")
+	}
+	return held, err
+}
+
+// lock locks the file at path. On Windows, no other process can even open a file that
+// is locked.
+func lock(path string) (io.Closer, error) {
 	// Only the owner can open the file, because a user who can open it can lock it.
 	f, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -37,9 +47,5 @@ func Lock(dir string) (io.Closer, error) {
 	if err = errors.Combine(f.Close(), xfs.OwnByAdmins(path)); err != nil {
 		return nil, err
 	}
-	held, err := vfs.Default.Lock(path)
-	if err != nil {
-		return nil, errors.Wrap(err, "another change of the Core is in progress")
-	}
-	return held, nil
+	return vfs.Default.Lock(path)
 }
