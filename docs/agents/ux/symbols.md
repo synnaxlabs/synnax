@@ -1051,6 +1051,12 @@
 - A drag on a line slides the part under the pointer and selects the line on release. A
   click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
   copy.
+- A press on a part or a corner of a line picks it, and its handle fills. The arrow keys
+  then move it in the steps that move a symbol: a part sideways, a corner in each
+  direction. A dragged part stays picked. A part that lines up with the part beside it
+  joins it, and the opposite key takes them apart. A part stops a stub from a connection
+  point. With no part picked, or with more than one item selected, the keys do not move
+  a line.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
 - A click on a connection point selects its symbol. A drag on it draws a line, or moves
