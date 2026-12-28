@@ -1687,6 +1687,9 @@ importers:
       '@synnaxlabs/vite-plugin':
         specifier: 'catalog:'
         version: link:../../configs/vite
+      '@synnaxlabs/x':
+        specifier: 'catalog:'
+        version: link:../../x/ts
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
