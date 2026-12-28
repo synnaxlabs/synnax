@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore performnace
+
 package config_test
 
 import (
@@ -19,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -1485,6 +1488,42 @@ var _ = Describe("With a detach reference", func() {
 				older().Import(ctx, ldb, "Tank farm", imex.ImportOptions{}),
 			).To(dropped)
 			Expect(read).To(HaveExactElements(key, key, key))
+		})
+
+		It("Should return the error of a move after an older entry migrates", func(
+			ctx SpecContext,
+		) {
+			read := channel.Key(1)
+			migrated := false
+			svc := openService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					MigrateEntry: func(
+						context.Context,
+						gorp.Tx,
+						msgpack.EncodedJSON,
+						*arctask.Config,
+					) error {
+						migrated = true
+						return nil
+					},
+					InlineReads: func(*arctask.Config) []*channel.Key {
+						return []*channel.Key{&read}
+					},
+				},
+			)
+			older := MustSucceed(svc.Decode(
+				ctx, arcversions.ConfigLadder.First-1, msgpack.EncodedJSON{},
+			))
+			errMove := errors.New("no move")
+			Expect(older.Import(ctx, ldb, "Tank farm", imex.ImportOptions{
+				Move: func(
+					context.Context, gorp.Tx, uint8, []gorp.Target,
+				) (map[gorp.Target]gorp.Target, error) {
+					return nil, errMove
+				},
+			})).Error().To(MatchError(errMove))
+			Expect(migrated).To(BeTrue())
 		})
 	})
 

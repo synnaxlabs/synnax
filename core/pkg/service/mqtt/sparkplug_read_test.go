@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -311,6 +312,25 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should scale the live and the stored values of a tag", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Float64T)
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(ctx, dev, entry))
+			expectStored(ctx, data[0], 125)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, data[0], 125, 250, 375, 500)
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
 
 		It("Should fill an outage of several tags",
 			func(ctx SpecContext) {
@@ -953,6 +973,23 @@ var _ = Describe("Sparkplug B read entries", func() {
 				math.Inf(-1), telem.NewSeriesV(float32(math.Inf(-1))),
 			),
 		)
+
+		It("Should warn about scaled values that do not fit their channel", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Int8T)
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 2.0})
+			t := start(ctx, readConfig(ctx, dev, entry))
+			Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+				Should(MatchSeriesData(telem.NewSeriesV[int8](127)))
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal("Scaled values do not fit")),
+			))
+		})
 
 		It("Should warn about a value that does not fit its channel",
 			func(ctx SpecContext) {

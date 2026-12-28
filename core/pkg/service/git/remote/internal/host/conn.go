@@ -34,14 +34,18 @@ type Dialer struct {
 	// Silence is how long the host can send or take nothing before the connection
 	// fails.
 	Silence time.Duration
-	// Resolver looks up the address of the host. Nil is net.DefaultResolver.
-	Resolver *net.Resolver
+	// Dial connects to an address. Nil connects as net.Dialer does, for the time of
+	// Silence at most.
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // dial connects to address over TCP.
 func (d Dialer) dial(ctx context.Context, address string) (*conn, error) {
-	c, err := (&net.Dialer{Timeout: d.Silence, Resolver: d.Resolver}).
-		DialContext(ctx, "tcp", address)
+	dial := d.Dial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: d.Silence}).DialContext
+	}
+	c, err := dial(ctx, "tcp", address)
 	if err != nil {
 		return nil, stable(err)
 	}
@@ -80,12 +84,13 @@ func (c *conn) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// failure returns the error that ended the reads, or nil when the host ended them.
-func (c *conn) failure() error {
-	if err := c.failed.Load(); err != nil {
-		return *err
+// cause returns the error that ended the reads, or err when none did. The SSH library
+// gives an EOF for each connection that ends, a failed one too.
+func (c *conn) cause(err error) error {
+	if failed := c.failed.Load(); failed != nil {
+		return *failed
 	}
-	return nil
+	return err
 }
 
 // Write implements net.Conn.
