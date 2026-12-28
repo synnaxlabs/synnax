@@ -149,6 +149,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Channel:     l.Channel,
 			Calculation: l.Calculation,
 			Holders:     l.TaskHolders,
+			TaskPoints:  l.TaskPoints,
 			Impact:      l.Impact,
 			Tree:        l.Tree,
 		}))
@@ -609,7 +610,7 @@ func createV062Channel(
 	ch channelv1.Channel,
 ) channelv1.Channel {
 	GinkgoHelper()
-	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+	keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{{
 		Name:    ch.Name,
 		RawKey:  distchannel.FreeKey,
 		Virtual: true,
@@ -639,7 +640,7 @@ func createV062Store(
 ) {
 	GinkgoHelper()
 	// v0.62 stores channel v1 records, under keys that its counter issued.
-	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+	keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 		{Name: "plain", RawKey: distchannel.FreeKey, Virtual: true},
 		{Name: "doubled", RawKey: distchannel.FreeKey, Virtual: true},
 		{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
@@ -689,7 +690,7 @@ func storeCalculatedV1(
 	operations ...channelv1.Operation,
 ) channelv1.Channel {
 	GinkgoHelper()
-	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+	keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 		{Name: name, RawKey: distchannel.FreeKey, Virtual: true},
 	}))
 	ch := channelv1.Channel{

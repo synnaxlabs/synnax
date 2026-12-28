@@ -13,7 +13,7 @@ package calculation
 
 import (
 	"context"
-	"fmt"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -45,10 +45,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
-
-// legacyStatusChannels are channels used in previous versions to store calculation
-// status updates before the status service was introduced.
-var legacyStatusChannels = []string{"sy_calculation_status", "sy_calculation_state"}
 
 // Status is an alias for the calculation status type.
 type Status = calculation.Status
@@ -204,7 +200,7 @@ var errNotStarted = errors.New("calculation request held but not started")
 
 // OpenService opens the service with the provided configuration. The service must be
 // closed when it is no longer needed.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
+func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(
 		ServiceConfig{
 			RetryDelay:      100 * telem.Millisecond,
@@ -238,19 +234,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.state.refused = make(map[channel.Key]refusal)
 	s.disconnectFromChannelChanges = cfg.ChannelGraph.Observe().OnChange(s.handleChange)
 
-	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return cfg.Channel.NewWriter(tx).DeleteManyByNames(
-			ctx,
-			legacyStatusChannels,
-			true,
-		)
-	}); err != nil {
-		cfg.L.Debug("failed to delete legacy status channels", zap.Error(err))
-	}
-
 	s.cfg.L.Info("calculation service initialized")
-
 	return s, nil
+}
+
+// logStatusError logs err, the error of a write of the status of the channel with key,
+// unless it is nil.
+func (s *Service) logStatusError(key channel.Key, err error) {
+	if err != nil {
+		s.cfg.L.Error(
+			"failed to save status", zap.Error(err), zap.Stringer("channel", key),
+		)
+	}
 }
 
 // report saves a status that a calculator, which ran expression, reports for the
@@ -262,20 +257,9 @@ func (s *Service) report(
 	st Status,
 ) bool {
 	st.Time = telem.Now()
-	if err := s.cfg.ChannelGraph.SetRuntimeStatus(
-		ctx,
-		key,
-		expression,
-		&st,
-	); err != nil {
-		s.cfg.L.Error(
-			"failed to set status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-		return false
-	}
-	return true
+	err := s.cfg.ChannelGraph.SetRuntimeStatus(ctx, key, expression, &st)
+	s.logStatusError(key, err)
+	return err == nil
 }
 
 // rejectDefinition reports that the Service cannot compile or request ch.
@@ -293,49 +277,23 @@ func (s *Service) rejectDefinition(
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())
-	if err := s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st); err != nil {
-		s.cfg.L.Error(
-			"failed to set status",
-			zap.Error(err),
-			zap.Stringer("channel", ch.Key()),
-		)
-	}
-}
-
-func (s *Service) clearStatus(ctx context.Context, key channel.Key) {
-	if err := s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, key); err != nil {
-		s.cfg.L.Error(
-			"failed to clear status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-	}
-}
-
-func (s *Service) acceptDefinition(ctx context.Context, key channel.Key) {
-	if err := s.cfg.ChannelGraph.AcceptDefinition(ctx, key); err != nil {
-		s.cfg.L.Error(
-			"failed to clear status",
-			zap.Error(err),
-			zap.Stringer("channel", key),
-		)
-	}
+	s.logStatusError(ch.Key(), s.cfg.ChannelGraph.RejectDefinition(ctx, ch.Key(), st))
 }
 
 func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
-	// Don't stop calculating if the channel is deleted. The calculation will be
-	// automatically shut down when it is no longer needed.
-	var changed []channel.Channel
+	var (
+		changed []channel.Channel
+		deleted channel.Keys
+	)
 	for cg := range reader {
-		if cg.Kind != gorp.ChangeDelete {
+		if cg.Kind == gorp.ChangeDelete {
+			deleted = append(deleted, cg.Key)
+		} else {
 			changed = append(changed, *cg.Value)
 		}
 	}
-	if len(changed) == 0 {
-		return
-	}
 	err := s.do(ctx.Done(), func(ctx context.Context) error {
-		return s.applyChanges(ctx, changed)
+		return s.applyChanges(ctx, changed, deleted)
 	})
 	// A change after Run stops changes no running calculation.
 	if err != nil && !errors.Is(err, errStopped) {
@@ -343,47 +301,54 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	}
 }
 
-// applyChanges makes the graph follow the stored calculations of changed. It holds the
-// requests of a channel whose calculation was deleted until a new one writes it. It
-// runs on the goroutine of Run, so a request that runs before it cannot keep a deleted
-// calculation.
-func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
-	keys := channel.VirtualKeys(changed)
+// applyChanges makes the graph follow the stored calculations of changed. It drops the
+// calculations of the deleted channels, and those that read them, since a group that
+// holds one cannot start again. It tries each dropped reader once more, and holds the
+// requests that fail until a change of a channel that they read. It runs on the
+// goroutine of Run, so a request that runs before it cannot keep a deleted calculation.
+func (s *Service) applyChanges(
+	ctx context.Context,
+	changed []channel.Channel,
+	deleted channel.Keys,
+) error {
+	gone := set.New(deleted...)
+	for _, key := range deleted {
+		gone.Add(s.state.graph.Dependents(key)...)
+	}
+	keys := append(channel.VirtualKeys(changed), gone.Slice()...)
 	calcs, err := s.cfg.Calculation.Outputs(ctx, s.cfg.DB, keys...)
 	if err != nil {
 		return err
 	}
 	running := s.state.graph.CalculatedKeys()
-	deleted := false
+	dropped := false
 	for _, key := range keys {
 		r := s.state.refused[key]
-		if _, ok := calcs[key]; ok {
+		if _, ok := calcs[key]; ok && !gone.Contains(key) {
 			r.stale = s.state.graph.Contains(key)
 		} else if s.state.graph.Contains(key) {
-			// The calculation was deleted, so its requests wait for a new one.
+			// The requests wait for a calculation that compiles.
 			n := s.state.graph.Requests(key)
 			for range n {
 				s.state.graph.Remove(key)
 			}
 			r = refusal{requests: r.requests + n}
-			deleted = true
+			dropped = true
 		}
 		s.keep(key, r)
 	}
 	edited := set.New(channel.KeysFromChannels(changed)...)
-	took, err := s.settle(ctx, running, edited, edited)
-	if !took && !deleted {
+	took, err := s.settle(ctx, running, set.New(keys...), edited)
+	if !took && !dropped {
 		return err
 	}
-	startErr := s.start(ctx, running)
-	if startErr != nil && ctx.Err() == nil {
-		for _, ch := range changed {
-			if s.state.graph.Contains(ch.Key()) {
-				s.rejectDefinition(ctx, ch, "Failed to start calculation", startErr)
-			}
+	failed := s.start(ctx, running)
+	for _, ch := range changed {
+		if startErr := failed[ch.Key()]; startErr != nil && ctx.Err() == nil {
+			s.rejectDefinition(ctx, ch, "Failed to start calculation", startErr)
 		}
 	}
-	return errors.Join(err, startErr)
+	return err
 }
 
 // keep stores r as the refused work for the channel with key, or drops the channel when
@@ -491,7 +456,7 @@ func (s *Service) apply(
 			refuse("Failed to compile calculation", err)
 		} else {
 			r.stale, took = false, true
-			s.acceptDefinition(ctx, key)
+			s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
 		}
 	}
 	for r.requests > 0 {
@@ -519,13 +484,16 @@ func (s *Service) retryLater(key channel.Key) {
 }
 
 // start clears the status of each calculation not in running and starts the groups of
-// the graph.
-func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error {
+// the graph. It returns what rebuildGroups does.
+func (s *Service) start(
+	ctx context.Context,
+	running set.Set[channel.Key],
+) map[channel.Key]error {
 	// A calculation that already runs owns its status, so only a new one clears it.
 	// Dependencies start with the channel that reads them.
 	for k := range s.state.graph.CalculatedKeys() {
 		if !running.Contains(k) {
-			s.clearStatus(ctx, k)
+			s.logStatusError(k, s.cfg.ChannelGraph.ClearRuntimeStatus(ctx, k))
 		}
 	}
 	return s.rebuildGroups(ctx)
@@ -537,7 +505,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
 	took, err := s.settle(ctx, running, set.New(key), nil)
 	if took {
-		err = errors.Join(err, s.start(ctx, running))
+		s.start(ctx, running)
 	}
 	if err != nil && ctx.Err() == nil {
 		s.cfg.L.Error("failed to retry calculation",
@@ -581,7 +549,7 @@ func (s *Service) load(
 func (s *Service) openCalculator(
 	ctx context.Context,
 	mod compiler.Module,
-) (*calculator.Calculator, error) {
+) (*calculator.Member, error) {
 	failed, err := s.cfg.ChannelGraph.Failed(ctx, mod.Channel.Key())
 	if err != nil {
 		return nil, err
@@ -591,7 +559,6 @@ func (s *Service) openCalculator(
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
-			Failed:   failed,
 			Load:     s.load,
 		},
 	)
@@ -600,14 +567,14 @@ func (s *Service) openCalculator(
 			err, "failed to open calculator for channel %s", mod.Channel,
 		)
 	}
-	return calc, nil
+	return &calculator.Member{Calculator: calc, Failed: failed}, nil
 }
 
 func groupEquals(mods []compiler.Module, g *group) bool {
 	return g != nil && slices.EqualFunc(
 		mods,
 		g.Calculators,
-		func(m compiler.Module, c *calculator.Calculator) bool {
+		func(m compiler.Module, c *calculator.Member) bool {
 			return sameModule(m, c.Module())
 		},
 	)
@@ -617,7 +584,15 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 // types and clocks. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
-		sameCalculation(a.Calculation, b.Calculation) &&
+		a.Calculation.Key == b.Calculation.Key &&
+		a.Calculation.Expression == b.Calculation.Expression &&
+		// A primary with no stamps of its own is not in the Primary of the module.
+		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
+		slices.EqualFunc(
+			a.Calculation.Operations,
+			b.Calculation.Operations,
+			func(x, y calculation.Operation) bool { return reflect.DeepEqual(x, y) },
+		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
 		digests(a).Equal(digests(b))
@@ -631,43 +606,6 @@ func digests(m compiler.Module) set.Set[channels.Digest] {
 		ds.Add(d)
 	}
 	return ds
-}
-
-// sameCalculation reports whether a and b compute the same samples into the same
-// output.
-func sameCalculation(a, b calculation.Calculation) bool {
-	return a.Key == b.Key &&
-		a.Output == b.Output &&
-		a.Expression == b.Expression &&
-		samePointee(a.Primary, b.Primary) &&
-		slices.EqualFunc(a.Operations, b.Operations, sameOperation)
-}
-
-func sameOperation(a, b calculation.Operation) bool {
-	switch av := a.Variant.(type) {
-	case calculation.MinOperation:
-		bv, ok := b.Variant.(calculation.MinOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.MaxOperation:
-		bv, ok := b.Variant.(calculation.MaxOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.AvgOperation:
-		bv, ok := b.Variant.(calculation.AvgOperation)
-		return ok && sameWindow(av.Window, bv.Window)
-	case calculation.DerivativeOperation:
-		_, ok := b.Variant.(calculation.DerivativeOperation)
-		return ok
-	default:
-		panic(fmt.Sprintf("operation of unknown type %T", a.Variant))
-	}
-}
-
-func sameWindow(a, b calculation.Window) bool {
-	return samePointee(a.Duration, b.Duration) && samePointee(a.Reset, b.Reset)
-}
-
-func samePointee[T comparable](a, b *T) bool {
-	return a == b || (a != nil && b != nil && *a == *b)
 }
 
 // updateGroup makes the group with key run mods, in the place of its running group and
@@ -692,25 +630,8 @@ func (s *Service) updateGroup(
 	if g != nil {
 		replaces = append(replaces, g)
 	}
-	var (
-		calculators     = make(calculator.Group, len(mods))
-		opened, leaving calculator.Group
-	)
-	index := make(map[channel.Key]int, len(mods))
-	for i, m := range mods {
-		index[m.Channel.Key()] = i
-	}
-	for _, old := range replaces {
-		for _, c := range old.Calculators {
-			i, ok := index[c.Channel().Key()]
-			if ok && calculators[i] == nil && !old.ended() &&
-				sameModule(mods[i], c.Module()) {
-				calculators[i] = c
-			} else {
-				leaving = append(leaving, c)
-			}
-		}
-	}
+	calculators, leaving := takeCalculators(replaces, mods)
+	var opened calculator.Group
 	for i, m := range mods {
 		if calculators[i] != nil {
 			continue
@@ -754,7 +675,36 @@ func (s *Service) updateGroup(
 	return nil
 }
 
-func (s *Service) rebuildGroups(ctx context.Context) error {
+// takeCalculators returns the calculators of replaces that run mods and can move, each
+// at the index of its module, with nil for the other modules. leaving holds the other
+// calculators of replaces.
+func takeCalculators(
+	replaces []*group,
+	mods []compiler.Module,
+) (calculators, leaving calculator.Group) {
+	calculators = make(calculator.Group, len(mods))
+	index := make(map[channel.Key]int, len(mods))
+	for i, m := range mods {
+		index[m.Channel.Key()] = i
+	}
+	for _, old := range replaces {
+		for _, c := range old.Calculators {
+			i, ok := index[c.Channel().Key()]
+			if ok && calculators[i] == nil && !old.ended() &&
+				sameModule(mods[i], c.Module()) {
+				calculators[i] = c
+			} else {
+				leaving = append(leaving, c)
+			}
+		}
+	}
+	return calculators, leaving
+}
+
+// rebuildGroups makes the running groups follow the groups of the graph. A group that
+// fails to update does not stop the update of the others. rebuildGroups logs its error,
+// and returns it for each calculation of that group.
+func (s *Service) rebuildGroups(ctx context.Context) map[channel.Key]error {
 	groups := s.state.graph.CalculateGrouped()
 	s.cfg.L.Debug("rebuilding groups",
 		zap.Int("new_group_count", len(groups)),
@@ -792,12 +742,24 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 			)
 		}
 	}
+	failed := make(map[channel.Key]error)
 	for k, mods := range groups {
-		if err := s.updateGroup(ctx, k, mods, merged[k]); err != nil {
-			return err
+		err := s.updateGroup(ctx, k, mods, merged[k])
+		if err == nil {
+			continue
+		}
+		if ctx.Err() == nil {
+			s.cfg.L.Error(
+				"failed to update group",
+				zap.Int("group_id", k),
+				zap.Error(err),
+			)
+		}
+		for _, m := range mods {
+			failed[m.Channel.Key()] = err
 		}
 	}
-	return nil
+	return failed
 }
 
 // mergedInto returns the group that now holds a calculation of g, from groupOf, the
@@ -956,12 +918,23 @@ func (s *Service) applyRequests(
 		if r := s.state.refused[key]; r.requests > 0 {
 			r.requests--
 			s.keep(key, r)
+			// The error of a request goes with the last one.
+			if r.requests == 0 && !r.stale {
+				s.logStatusError(key, s.cfg.ChannelGraph.AcceptDefinition(ctx, key))
+			}
 			continue
 		}
 		s.state.graph.Remove(key)
 	}
 	_, removeErr := s.settle(ctx, held, nil, nil)
-	if err := errors.Join(addErr, removeErr, s.start(ctx, running)); err != nil {
+	failed := s.start(ctx, running)
+	var startErr error
+	for _, key := range requested {
+		if startErr = failed[key]; startErr != nil {
+			break
+		}
+	}
+	if err := errors.Join(addErr, removeErr, startErr); err != nil {
 		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {

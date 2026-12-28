@@ -102,7 +102,7 @@ describe("Shared", () => {
         return keys.includes(2) ? await hang() : frameOf(keys);
       });
       const hung = expect(shared.read({ keys: [2] })).rejects.toThrow("closed");
-      await expect(shared.read({ keys: [1] })).resolves.toBeDefined();
+      expect((await shared.read({ keys: [1] })).keys).toEqual([1]);
       shared.close();
       await hung;
     });

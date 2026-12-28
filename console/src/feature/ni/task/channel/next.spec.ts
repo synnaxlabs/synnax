@@ -151,33 +151,17 @@ describe("Channel", () => {
       });
     });
 
-    it("should give a copy on another device that device's range", () => {
+    it("should give a copy on another device that device's range and keep its scale", () => {
+      const scale = "6f1f5a5e-3c0b-4d5e-9a55-6f4f4a2f7c11";
       const source = {
         ...aiChannel("1", 0),
         device: "a",
         range: { lower: -60, upper: 60 },
+        scale,
       };
       expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
         range: { lower: -10, upper: 10 },
-      });
-    });
-
-    it("should keep the range of a scaled voltage copy on another device", () => {
-      const customScale: NI.Task.Scale = {
-        type: "linear",
-        slope: 2,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "psi",
-      };
-      const source = {
-        ...aiChannel("1", 0),
-        device: "a",
-        range: { lower: 0, upper: 30 },
-        customScale,
-      };
-      expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
-        range: { lower: 0, upper: 30 },
+        scale,
       });
     });
 

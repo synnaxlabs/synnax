@@ -29,6 +29,7 @@ const documentZ = z.object({
   reads: readZ.array(),
   writes: writeZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Controller>, action: patch.Action): HandlerResult =>

@@ -13,9 +13,19 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 
+// A sensor that is not connected can write NaN, which z.number refuses.
+const valueZ = z.custom<number>((v) => typeof v === "number");
+
+const sampleZ = z.object({ time: TimeStamp.z, value: valueZ });
+
+/** The newest sample of a source. */
+export interface Sample extends z.infer<typeof sampleZ> {}
+
 export const stateZ = z.object({
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  time: TimeStamp.z.nullable().default(null),
+  /** The least sample time between two reports. */
+  interval: TimeSpan.z.default(TimeSpan.SECOND),
+  sample: sampleZ.nullable().default(null),
 });
 
 interface InternalState {
@@ -23,10 +33,7 @@ interface InternalState {
   stopListening: destructor.Destructor;
 }
 
-// One second is the display's granularity, so finer pushes only cost renders.
-const MIN_STEP = TimeSpan.SECOND.valueOf();
-
-/** Reports the time of the source's newest sample, at most once per second. */
+/** Reports the source's newest sample, at most once per interval. */
 export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
   static readonly TYPE = "LatestSample";
   static readonly z = stateZ;
@@ -42,11 +49,12 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   private report(): void {
-    const { end } = this.internal.source.value();
+    const { end, data } = this.internal.source.value();
     if (end == null) return;
-    const prev = this.state.time;
-    if (prev != null && end.valueOf() - prev.valueOf() < MIN_STEP) return;
-    this.setState((p) => ({ ...p, time: end }));
+    const { sample, interval } = this.state;
+    if (sample != null && end.valueOf() - sample.time.valueOf() < interval.valueOf())
+      return;
+    this.setState((p) => ({ ...p, sample: { time: end, value: data } }));
   }
 
   override afterDelete(): void {

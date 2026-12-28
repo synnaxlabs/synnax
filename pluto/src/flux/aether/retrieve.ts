@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, query, type Synnax as Client } from "@synnaxlabs/client";
+import { NotFoundError, query, type Synnax } from "@synnaxlabs/client";
 import { deep, type destructor } from "@synnaxlabs/x";
 
 export interface RetrieveParams<Query extends query.Params> {
-  client: Client;
+  client: Synnax;
   query: Query;
 }
 
@@ -62,7 +62,7 @@ export class Retrieve<Query extends query.Params, Data extends query.Data> {
   private readonly notify?: (result: query.Cached<Data> | undefined) => void;
   private readonly onError?: (error: Error) => void;
   private disconnect: destructor.Destructor | null = null;
-  private client: Client | null = null;
+  private client: Synnax | null = null;
   private query: Query | null = null;
   private generation = 0;
   private result: query.Cached<Data> | undefined;
@@ -87,7 +87,7 @@ export class Retrieve<Query extends query.Params, Data extends query.Data> {
    * Points the observer at a query. Tears down the previous subscription, seeds from
    * the cache, and fetches on a miss. A null client clears the answer.
    */
-  update(client: Client | null, q: Query): void {
+  update(client: Synnax | null, q: Query): void {
     if (client === this.client && this.query != null && deep.equal(q, this.query))
       return;
     this.teardown();

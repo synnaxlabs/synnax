@@ -13,10 +13,13 @@ package project
 
 import (
 	"context"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -72,10 +75,12 @@ func OpenService(
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Project]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		Migrations:      versions.Migrations,
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		Migrations: versions.Migrations,
+		// Project keys are random, so no later project takes the key of a deleted one.
+		Issued:          func(k Key) bool { return k != uuid.Nil() },
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -97,19 +102,37 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
 
-// Children returns the ID of every record that references the project with key, as seen
-// by snap: the groups directly under it and every visualization and shared item it
-// holds.
+// NumberDuplicateNames gives a free name to each stored project whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// Children returns the ID of every record that the project with key holds, as seen by
+// snap: the groups directly under it and every visualization and shared item in it. A
+// record that only uses the project, such as a range that recorded its commit, is no
+// child of it.
 func (s *Service) Children(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	deps, err := s.table.Dependents(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(deps, func(d gorp.Dependent, _ int) (resource.ID, bool) {
+		id := resource.ID{Type: resource.Type(d.Holder.Table), Key: d.Holder.Key}
+		return id, d.Kind == gorp.Place
+	}), nil
 }
 
 // PlanDelete returns what a delete of the projects with keys would do to the records

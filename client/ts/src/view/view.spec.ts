@@ -231,31 +231,31 @@ describe("View", () => {
     // Each spec deletes its view, so a long-lived Core keeps no channel views.
     const createChannelView = async (
       client: Synnax,
-      props: { name: string; where?: channel.Where; layout?: view.ChannelLayout },
+      props: { name: string; where?: channel.Where; grouping?: view.ChannelGrouping },
     ): Promise<view.View> => {
       const v = await client.views.create({ ...props, type: "channel" });
       onTestFinished(async () => await createTestClient().views.delete(v.key));
       return v;
     };
 
-    it("should store a channel view with its where and layout", async () => {
+    it("should store a channel view with its where and grouping", async () => {
       const client = createTestClient();
       const where = { name: { contains: "pt" }, virtual: false };
       const v = await createChannelView(client, {
         name: "Pressures",
         where,
-        layout: "list",
+        grouping: "device",
       });
       const stored = await createTestClient().views.retrieve({ key: v.key });
-      expect(stored).toMatchObject({ type: "channel", where, layout: "list" });
+      expect(stored).toMatchObject({ type: "channel", where, grouping: "device" });
     });
 
-    it("should start a channel view in the tree layout", async () => {
+    it("should start a channel view grouped by folder", async () => {
       const v = await createChannelView(createTestClient(), { name: "Channels" });
-      expect(v).toMatchObject({ type: "channel", layout: "tree" });
+      expect(v).toMatchObject({ type: "channel", grouping: "folder" });
     });
 
-    it("should set the where and layout of a channel view", async () => {
+    it("should set the where and grouping of a channel view", async () => {
       const client = createTestClient();
       const v = await createChannelView(client, { name: "Channels" });
       await client.views.dispatch(v.key, [
@@ -263,12 +263,12 @@ describe("View", () => {
           path: ["where"],
           value: { name: { starts_with: "ox_", case_insensitive: false } },
         }),
-        view.set({ path: ["layout"], value: "list" }),
+        view.set({ path: ["grouping"], value: "device" }),
       ]);
       const expected = {
         type: "channel",
         where: { name: { startsWith: "ox_" } },
-        layout: "list",
+        grouping: "device",
       };
       expect(await client.views.retrieve({ key: v.key })).toMatchObject(expected);
       const stored = await createTestClient().views.retrieve({ key: v.key });
@@ -287,14 +287,14 @@ describe("View", () => {
       );
     });
 
-    it("should refuse an invalid layout before it sends the edit", async () => {
+    it("should refuse an invalid grouping before it sends the edit", async () => {
       const client = createTestClient();
       const v = await createChannelView(client, { name: "Channels" });
       await expect(
-        client.views.dispatch(v.key, view.set({ path: ["layout"], value: "grid" })),
+        client.views.dispatch(v.key, view.set({ path: ["grouping"], value: "grid" })),
       ).rejects.toSatisfy((e) => zod.ParseError.matches(e));
       const stored = await createTestClient().views.retrieve({ key: v.key });
-      expect(stored).toMatchObject({ type: "channel", layout: "tree" });
+      expect(stored).toMatchObject({ type: "channel", grouping: "folder" });
     });
   });
 

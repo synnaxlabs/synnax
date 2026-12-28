@@ -15,6 +15,7 @@ import type { ComponentPropsWithRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Diagram } from "@/vis/diagram";
 
 export interface ButtonBaseProps extends Omit<
   ComponentPropsWithRef<"button">,
@@ -36,11 +37,13 @@ export const Button = ({
   children,
   ...rest
 }: ButtonProps): ReactElement => {
+  // The ports of a symbol are in its button and take presses while a person edits.
+  const { editable } = Diagram.useContext();
   const hold = useHold<HTMLButtonElement>({
-    onClick,
+    onClick: editable ? undefined : onClick,
     onMouseDown,
     onClickDelay,
-    disabled,
+    disabled: disabled || editable,
   });
   const delayed = !hold.delay.isZero;
 
@@ -54,7 +57,7 @@ export const Button = ({
         CSS.B("symbol-primitive"),
         CSS.B("symbol-primitive-toggle"),
         delayed && CSS.BM("symbol-primitive-toggle", "delayed"),
-        orientation != null && CSS.loc(orientation),
+        CSS.loc(orientation),
         hold.pressed && CSS.M("pressed"),
         className,
       )}

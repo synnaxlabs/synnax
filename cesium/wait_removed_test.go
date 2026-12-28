@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -146,6 +148,42 @@ var _ = Describe("WaitRemoved", func() {
 		Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 		Eventually(func() (bool, error) { return fs.Exists(dirOf(idx)) }).
 			Should(BeFalse())
+	})
+
+	It("Should end a wait for the index that began before the removal of its data "+
+		"channel failed", func(ctx SpecContext) {
+		var (
+			disk    = Intercept(xfs.NewMem())
+			reports = make(chan error)
+			db      = mustOpenDBOnFS(ctx, disk, cesium.WithErrorHandler(
+				func(err error) { reports <- err },
+			))
+			began, refuse = make(chan struct{}), make(chan struct{})
+		)
+		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2),
+				telem.NewSeriesV[int64](1, 2),
+			},
+		), chs...)).To(Succeed())
+		disk.Add(func(c *Call) bool {
+			return c.Op == OpRemove && strings.HasPrefix(c.Path, dirOf(data)+"/")
+		}, func(*Call, func() error) error {
+			close(began)
+			<-refuse
+			return errRemoveRefused
+		})
+		Expect(db.Delete([]cesium.ChannelKey{idx, data})).To(Succeed())
+		Eventually(began).Should(BeClosed())
+		waited := make(chan error, 1)
+		go func() { waited <- db.WaitRemoved(ctx, []cesium.ChannelKey{idx}) }()
+		Consistently(waited).ShouldNot(Receive())
+		close(refuse)
+		// The pass has not yet recorded that the index waits for the data channel.
+		Consistently(waited).ShouldNot(Receive())
+		Eventually(reports).Should(Receive(MatchError(errRemoveRefused)))
+		Eventually(waited).Should(Receive(beMarked(cesium.ErrRemoveFailed)))
 	})
 
 	Context("While a channel names a deleted index", func() {

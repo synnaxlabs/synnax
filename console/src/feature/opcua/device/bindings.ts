@@ -11,7 +11,7 @@ import type { channel, opcua, Synnax } from "@synnaxlabs/client";
 
 import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { readNodeTimeout } from "@/feature/opcua/server/command";
-import { use as useServer } from "@/feature/opcua/server/queries";
+import { use } from "@/feature/opcua/server/queries";
 
 /** A channel bound to a node, or to a member of the node's structure value. */
 export interface ReadBinding {
@@ -269,5 +269,4 @@ export const bindCommand = (
 };
 
 /** The server with the key. Suspends until it resolves. */
-export const useTarget = ({ key }: { key: string }): Target =>
-  fromServer(useServer({ key }));
+export const useTarget = ({ key }: { key: string }): Target => fromServer(use({ key }));

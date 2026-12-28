@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"uuid"
@@ -26,9 +27,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // muxedFixture is ../testdata/read/multiplexed.json, which the reader test of the
@@ -278,6 +282,93 @@ var _ = Describe("Source", func() {
 		),
 	)
 
+	Describe("Scales", func() {
+		const wholeCh channel.Key = 6
+		var volts scale.Key
+		BeforeEach(func(ctx SpecContext) {
+			// The scale has a slope of 125.
+			volts = MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+			channels[wholeCh] = icdv0.Channel{Name: "whole", DataType: telem.Int8T}
+			DeferCleanup(func() { delete(channels, wholeCh) })
+		})
+		// scaled returns b with the scale.
+		scaled := func(b icd.ReadBinding) icd.ReadBinding {
+			b.Scale = &volts
+			return b
+		}
+		// decode returns the sample of each channel in doc.
+		decode := func(s *read.Source, doc string) [][]byte {
+			GinkgoHelper()
+			samples, ok := MustSucceed2(s.Decode([]byte(doc)))
+			Expect(ok).To(BeTrue())
+			Expect(samples).To(HaveLen(1))
+			return samples[0].Data
+		}
+		i8 := func(v int8) []byte { return telem.NewSeriesV(v).Data }
+		warning := func(c read.Checker) string {
+			message, _ := c.Scaler().Warning()
+			return message
+		}
+
+		It("Should scale only the fields that have a scale", func(ctx SpecContext) {
+			s := newSource(ctx, readOf(
+				mixed, scaled(bind(tempField, tempCh)), bind(levelField, levelCh),
+			))
+			Expect(decode(s, `{"temp":0.5,"level":0.5}`)).
+				To(Equal([][]byte{f64(62.5), f64(0.5)}))
+			Expect(decode(s, `{"temp":2,"level":3}`)).
+				To(Equal([][]byte{f64(250), f64(3)}))
+		})
+
+		It("Should scale the fraction that an integer channel does not hold", func(
+			ctx SpecContext,
+		) {
+			rd := readAt(0, ic.Key, readOf(mixed, scaled(bind(tempField, wholeCh))))
+			c := MustSucceed(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+			))
+			Expect(c.Read(rd, nil)).To(Succeed())
+			s := MustSucceed(c.Bind(rd))
+			Expect(s.Groups()[0].DataTypes).To(Equal([]telem.DataType{telem.Int8T}))
+			Expect(decode(s, `{"temp":0.5}`)).To(Equal([][]byte{i8(62)}))
+			Expect(warning(c)).To(Equal("Scaled values lose their fraction"))
+			Expect(decode(s, `{"temp":-4}`)).To(Equal([][]byte{i8(-128)}))
+			Expect(warning(c)).To(Equal("Scaled values do not fit"))
+			Expect(decode(s, `{"temp":1}`)).To(Equal([][]byte{i8(125)}))
+		})
+
+		It("Should scale the default of a field each time", func(ctx SpecContext) {
+			missing := jsonField("missing", "/missing", icd.FloatJSONField{
+				Default: new(payload.Float(2)),
+			})
+			m := jsonMessage("Defaulted", missing)
+			s := bindRead(
+				ctx,
+				icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}},
+				readOf(m, scaled(bind(missing, tempCh))),
+			)
+			Expect(decode(s, `{}`)).To(Equal([][]byte{f64(250)}))
+			Expect(decode(s, `{}`)).To(Equal([][]byte{f64(250)}))
+		})
+
+		It("Should fail to bind a scale that does not exist", func(ctx SpecContext) {
+			gone := bind(tempField, tempCh)
+			gone.Scale = new(uuid.New())
+			rd := readAt(0, ic.Key, readOf(mixed, gone))
+			c := MustSucceed(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+			))
+			Expect(c.Bind(rd)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(fmt.Sprintf(
+					"reads.0.messages.0.bindings.0.scale: scale %s of channel temp "+
+						"does not exist",
+					gone.Scale,
+				)),
+			))
+		})
+	})
+
 	Describe("The time rule", func() {
 		var (
 			timedMsg = jsonMessage("Timed", atField, tempField, levelField, dutyField)
@@ -449,7 +540,7 @@ var _ = Describe("Source", func() {
 		var source *read.Source
 		BeforeEach(func(ctx SpecContext) {
 			created := []enumeration.Enumeration{{
-				Name: "Valve",
+				Name: "Vent",
 				Entries: []enumeration.Entry{
 					{Key: "closed", Value: 0, Name: "Closed"},
 					{Key: "open", Value: 1, Name: "Open"},

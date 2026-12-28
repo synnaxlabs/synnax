@@ -13,11 +13,26 @@
 .console-task-configure--opc_write {
     .console-channel-list {
         max-width: 100% !important;
-        flex-grow: 5;
 
         & .console-channel-name__container {
             max-width: calc(100% - 10rem);
         }
+    }
+}
+
+.console-task-configure--opc_write .console-channel-list {
+    flex-grow: 5;
+}
+
+/* An open scale is wide, so the list takes a share of the width and not what it holds,
+   which leaves the browser its place. */
+.console-task-configure--opc_read .console-channel-list {
+    flex-basis: 0;
+    flex-grow: 7;
+
+    /* The name and the node ID fade before the scale leaves the item. */
+    & .console-channel-name__container {
+        min-width: 0;
     }
 }
 
@@ -54,4 +69,10 @@
 .console-opc-time-field__value {
     height: var(--pluto-height-medium);
     min-width: 0;
+}
+
+/* A fixed width, so a long scale name fades and the item keeps its size. */
+.console-opc-channel__scale {
+    width: 22rem;
+    flex-shrink: 0;
 }

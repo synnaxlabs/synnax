@@ -102,7 +102,7 @@ Tombstone struct {
     project project.Key? {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
-            a channel deleted from a group or from the Core-wide top.
+            a channel deleted from a group or from the top of the Global tier.
         """
     }
 

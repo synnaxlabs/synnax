@@ -78,7 +78,7 @@ type Task struct {
 	Internal bool `json:"internal" msgpack:"internal"`
 	// Status is the current execution status of the task.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
-	// Project is the project that holds the task. Absent when the task is Core-wide.
+	// Project is the project that holds the task. Absent when the task is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
@@ -110,45 +110,3 @@ type ReadConfig = v4.ReadConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = v4.ScanConfig
-
-// Scale determines how the raw values of a hardware read channel are transformed to
-// engineering units.
-type Scale = v4.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = v4.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v4.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = v4.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v4.MapScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v4.PolynomialScaleType
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = v4.TableScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = v4.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and offset.
-type LinearScale = v4.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = v4.MapScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = v4.PolynomialScale
-
-// TableScale maps raw values to engineering units by linear interpolation between the
-// breakpoints, and clips raw values outside the table to its first or last scaled
-// value.
-type TableScale = v4.TableScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = v4.NoneScale

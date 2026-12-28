@@ -39,6 +39,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   answerCommand,
@@ -60,6 +61,7 @@ import {
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
+  getBySelector,
   getLabeledInput,
   interceptFilePicker,
   pickOption,
@@ -120,7 +122,10 @@ const ZERO_DRAFT: task.New<OPCUA.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveConfig = async (key: string) =>
   (await client.tasks.retrieve({ key, schemas: OPCUA.Task.READ_SCHEMAS })).config;
@@ -246,10 +251,14 @@ describe("Read", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     // A draft with no server leaves the device out, as the create hook does.
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
       client,
       taskKey: draft.key,
@@ -276,6 +285,51 @@ describe("Read", () => {
     const long = createReadChannel({ dataType: "timestamp" });
     long.nodeName = `${long.nodeName}${"LongNodeName".repeat(12)}`;
     expect(await widthOf(long)).toBe(clock);
+  });
+
+  it("should save the scale of a number node, and offer none for a string", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [
+        createReadChannel(),
+        createReadChannel({ dataType: "string" }),
+      ]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    // Only the input that reads a number offers a scale.
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    fireEvent.click(toggle);
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: OPCUA.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].scale).toBe(s.key);
+    });
+    expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
+    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+  });
+
+  it("should keep the width of the server browser when a scale opens", async () => {
+    // A table of points is the widest curve.
+    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const s = await createScale(client, { curve: { type: "table", breakpoints } });
+    const dev = await createOPCServer(client);
+    const channels = [createReadChannel({ scale: s.key })];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const browser = getBySelector(container, ".console-opc-browser");
+    const { width } = browser.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
+    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("button", { name: "Remove point 1" });
+    expect(browser.getBoundingClientRect().width).toBe(width);
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
@@ -328,6 +382,30 @@ describe("Read", () => {
     expect(
       OPCUA.Device.readChannel(bindings, { nodeId: chB.nodeId, field: "", channel: 0 }),
     ).toBe(config.channels[1].channel);
+  });
+
+  it("should create a channel that keeps the fraction of a scaled integer", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const channels = [
+      createReadChannel({ dataType: "int16", scale: s.key }),
+      createReadChannel({ dataType: "int16" }),
+    ];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(channels[1].nodeName));
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const types = await Promise.all(
+      config.channels.map(async ({ channel }) =>
+        (await client.channels.retrieve(channel)).dataType.toString(),
+      ),
+    );
+    expect(types).toEqual(["float64", "int16"]);
   });
 
   it("should map structure field channels by node and field on deploy", async () => {
@@ -805,7 +883,7 @@ describe("Read", () => {
     await screen.findByText(new RegExp(speed.nodeName));
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-    expect(downloads.anchors[0].download).toBe("OPC UA read task_channels.csv");
+    expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
     expect(new TextDecoder().decode(await downloads.blobs[0].arrayBuffer())).toBe(
       [
         "name,node_name,node_id,field,data_type,enabled,time",

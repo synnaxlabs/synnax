@@ -20,6 +20,7 @@
 
 #include "client/cpp/logix/controller/controller.h"
 #include "client/cpp/logix/controller/proto.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
@@ -216,6 +217,30 @@ TEST_F(LogixReadTest, Converts) {
     );
 }
 
+/// @brief it should read a BOOL and one bit of an integer into boolean channels.
+TEST_F(LogixReadTest, ReadsBooleans) {
+    this->controller.set<bool>("Run", true);
+    this->controller.set<std::int32_t>("Faults", 0b0100);
+    const auto on = create_virtual_channel(*this->client, x::telem::BOOLEAN_T, "on");
+    const auto low = create_virtual_channel(*this->client, x::telem::BOOLEAN_T, "low");
+    const auto high = create_virtual_channel(
+        *this->client,
+        x::telem::BOOLEAN_T,
+        "high"
+    );
+    this->bind("Run", on);
+    this->bind("Faults.1", low);
+    this->bind("Faults.2", high);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    const auto res = source->read(this->breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty());
+    EXPECT_EQ(fr.at<std::uint8_t>(on.key, 0), 1);
+    EXPECT_EQ(fr.at<std::uint8_t>(low.key, 0), 0);
+    EXPECT_EQ(fr.at<std::uint8_t>(high.key, 0), 1);
+}
+
 /// @brief it should skip every stored channel when one of them has a bad value, keep
 /// the virtual ones, and warn once for the bad channel, not once for each sample.
 TEST_F(LogixReadTest, BadValueSkips) {
@@ -258,6 +283,39 @@ TEST_F(LogixReadTest, FillsNaN) {
     EXPECT_EQ(fr.at<float>(stored.key, 0), 2.5F);
     EXPECT_TRUE(std::isnan(fr.at<float>(missing.key, 0)));
     EXPECT_FALSE(res.warning.empty());
+}
+
+/// @brief it should read a scaled tag as float64 and give its curve to the task, and
+/// write NaN for a bad value only when the channel itself holds floats.
+TEST_F(LogixReadTest, ReadsScaledTags) {
+    this->controller.set<std::int32_t>("Count", 300);
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    this->config["nan_fill_enabled"] = true;
+    const auto narrow = create_virtual_channel(*this->client, x::telem::UINT8_T);
+    const auto real = create_virtual_channel(*this->client);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT16_T);
+    this->bind("Count", narrow);
+    this->bind("Missing", real);
+    this->bind("Missing", whole);
+    for (auto &ch: this->config["channels"])
+        ch["scale"] = scale.key.to_string();
+    const auto source = this->start_source();
+    for (const auto &input: source->inputs())
+        EXPECT_TRUE(input.curve.has_value());
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(this->breaker, fr).error);
+    EXPECT_EQ(fr.at<double>(narrow.key, 0), 300);
+    EXPECT_TRUE(std::isnan(fr.at<double>(real.key, 0)));
+    EXPECT_FALSE(fr.contains(whole.key));
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(LogixReadTest, RefusesMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    this->bind("Rate", create_virtual_channel(*this->client));
+    this->config["channels"][0]["scale"] = x::uuid::create().to_string();
+    EXPECT_FALSE(this->config_error("channels").empty());
 }
 
 /// @brief it should warn while the controller answers slower than the sample rate, but

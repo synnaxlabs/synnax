@@ -9,7 +9,7 @@
 
 import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 /** The instants a typed expression may be anchored on. */
 export interface Anchors {
@@ -163,8 +163,8 @@ export const formatInstant = (
   resolution?: TimeSpan,
 ): string => {
   const ts = new TimeStamp(value);
-  const day = TelemText.describeDay(ts, new TimeStamp(now));
-  return `${day} ${TelemText.formatTime(ts, resolution)}`;
+  const day = Text.describeDay(ts, new TimeStamp(now));
+  return `${day} ${Text.formatTime(ts, resolution)}`;
 };
 
 /** A unit of the fixed layout, in caret order. */
@@ -208,14 +208,20 @@ const UNIT_SPANS: Partial<Record<Unit, TimeSpan>> = {
 };
 
 /**
- * Moves an instant by `steps` of `unit`. Months and years move on the local calendar;
- * every other unit is a fixed span.
+ * Moves an instant by `steps` of `unit`. Months and years move on the local calendar,
+ * and a day the target month lacks becomes its last day; every other unit is a fixed
+ * span.
  */
 export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
   const span = UNIT_SPANS[unit];
   if (span != null) return ts.add(span.mult(steps));
-  if (unit === "year") return ts.setLocalYear(ts.localYear + steps);
-  return ts.setLocalMonth(ts.localMonth + steps);
+  const moved =
+    unit === "year"
+      ? ts.setLocalYear(ts.localYear + steps)
+      : ts.setLocalMonth(ts.localMonth + steps);
+  // A day the target month lacks rolls into the next month. Day 0 goes back to the
+  // last day of the target month.
+  return moved.localDay === ts.localDay ? moved : moved.setLocalDay(0);
 };
 
 /** The local zone's short name for an instant, e.g. "PDT". */

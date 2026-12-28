@@ -570,7 +570,8 @@ TEST(ScannerTest, testSkipsIgnoredModels) {
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
     EXPECT_EQ(devices[0].model, "9485");
-    EXPECT_EQ(devices[0].name, "NI 9485");
+    // The Core numbers the name when another device has it.
+    EXPECT_TRUE(devices[0].name.starts_with("NI 9485"));
 }
 
 /// @brief the scanner should keep devices whose model does not match an ignored
@@ -860,7 +861,7 @@ struct HardwareScanner {
     void store(const std::optional<::synnax::ni::device::Hardware> &hardware) {
         std::vector<synnax::ni::device::Device> devices{{
             .rack = this->core.rack.key,
-            .name = "NI PCIe-6363",
+            .name = make_unique_name("NI PCIe-6363"),
             .serial = this->serial,
             .resource_name = x::uuid::create().to_string(),
             .alias = "Dev1",

@@ -39,12 +39,12 @@ TEST(Client, CreatesServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "opcua_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    Server srv{.rack = r.key, .name = "PLC"};
+    Server srv{.rack = r.key, .name = make_unique_name("PLC")};
     srv.connection.endpoint = "opc.tcp://plc:4840";
     ASSERT_NIL(client.opcua.servers.create(srv));
     ASSERT_FALSE(srv.key.is_nil());
     const auto stored = ASSERT_NIL_P(client.opcua.servers.retrieve(srv.key));
-    ASSERT_EQ(stored.name, "PLC");
+    ASSERT_EQ(stored.name, srv.name);
     ASSERT_EQ(stored.rack, r.key);
     ASSERT_EQ(stored.connection.endpoint, "opc.tcp://plc:4840");
 }
@@ -54,7 +54,7 @@ TEST(Client, RejectsInvalidServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "opcua_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    Server srv{.rack = r.key, .name = "PLC"};
+    Server srv{.rack = r.key, .name = make_unique_name("PLC")};
     srv.connection.endpoint = "opc.tcp://[plc]:4840";
     ASSERT_OCCURRED_AS(client.opcua.servers.create(srv), x::errors::VALIDATION);
 }
@@ -64,14 +64,15 @@ TEST(Client, DispatchesToCreatedServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "opcua_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    Server srv{.rack = r.key, .name = "PLC"};
+    Server srv{.rack = r.key, .name = make_unique_name("PLC")};
     srv.connection.endpoint = "opc.tcp://plc:4840";
     ASSERT_NIL(client.opcua.servers.create(srv));
+    const auto name = make_unique_name("Renamed");
     ASSERT_NIL_P(client.opcua.servers.dispatch(
         srv.key,
-        {set(SetPayload{.path = {"name"}, .value = "Renamed"})}
+        {set(SetPayload{.path = {"name"}, .value = name})}
     ));
-    ASSERT_EQ(ASSERT_NIL_P(client.opcua.servers.retrieve(srv.key)).name, "Renamed");
+    ASSERT_EQ(ASSERT_NIL_P(client.opcua.servers.retrieve(srv.key)).name, name);
 }
 
 /// @brief it should reject a retrieve of one server with a limit.
@@ -113,7 +114,7 @@ TEST(Client, DeletesServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "opcua_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    Server srv{.rack = r.key, .name = "PLC"};
+    Server srv{.rack = r.key, .name = make_unique_name("PLC")};
     srv.connection.endpoint = "opc.tcp://plc:4840";
     ASSERT_NIL(client.opcua.servers.create(srv));
     ASSERT_NIL(client.opcua.servers.del({srv.key}));

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <string>
 
 #include "x/cpp/json/json.h"
@@ -169,10 +170,15 @@ inline x::json::json Bounds::to_json() const {
 }
 
 inline Endpoints Endpoints::parse(x::json::Parser parser) {
-    return Endpoints{
+    Endpoints result{
         .lower = parser.field<double>("lower"),
         .upper = parser.field<double>("upper"),
     };
+    if (!parser.field_has_err("lower") && !std::isfinite(result.lower))
+        parser.field_err("lower", "must be finite");
+    if (!parser.field_has_err("upper") && !std::isfinite(result.upper))
+        parser.field_err("upper", "must be finite");
+    return result;
 }
 
 inline x::json::json Endpoints::to_json() const {
@@ -189,6 +195,10 @@ inline ClosedBounds ClosedBounds::parse(x::json::Parser parser) {
     };
     if (!(result.lower < result.upper))
         parser.field_err("lower", "must be less than upper");
+    if (!parser.field_has_err("lower") && !std::isfinite(result.lower))
+        parser.field_err("lower", "must be finite");
+    if (!parser.field_has_err("upper") && !std::isfinite(result.upper))
+        parser.field_err("upper", "must be finite");
     return result;
 }
 
