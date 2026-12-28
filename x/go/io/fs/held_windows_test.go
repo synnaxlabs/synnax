@@ -36,12 +36,18 @@ var _ = Describe("A file that another program has open", func() {
 		disk = Intercept(MustSucceed(xfs.Default.Sub(dir)))
 	})
 
-	It("Should be replaced by WriteFile once the program closes it", func() {
-		disk.After(On(OpRename), Hold(path))
-		Expect(xfs.WriteFile(disk, "file", []byte("new"))).To(Succeed())
-		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("new"))
-		Expect(path + ".tmp").ToNot(BeAnExistingFile())
-	})
+	DescribeTable("Should delay WriteFile only until the program closes it",
+		func(suffix string) {
+			held := path + suffix
+			Expect(os.WriteFile(held, []byte("old"), xfs.UserRW)).To(Succeed())
+			disk.After(On(OpRename), Hold(held))
+			Expect(xfs.WriteFile(disk, "file", []byte("new"))).To(Succeed())
+			Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("new"))
+			Expect(path + ".tmp").ToNot(BeAnExistingFile())
+		},
+		Entry("when it is the file to replace", ""),
+		Entry("when it is the new file", ".tmp"),
+	)
 
 	DescribeTable("Should stay as it is while the program keeps it open",
 		func(replace func() error) {
