@@ -120,7 +120,8 @@ TEST(SHA512Test, FailsWithoutFile) {
     const auto [hash, err] = sha512(
         std::filesystem::path(testing::TempDir()) / "missing"
     );
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS(err, x::errors::UNEXPECTED);
+    EXPECT_NE(err.data().find("cannot open the file"), std::string::npos);
     ASSERT_TRUE(hash.empty());
 }
 }

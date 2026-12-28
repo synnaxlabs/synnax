@@ -119,6 +119,7 @@ void configure_state(const Config &config, FactoryList &factories) {
 }
 
 void configure_mismatch(
+    const std::string &core_version,
     const Config &config,
     const std::string &integration_name,
     FactoryList &factories
@@ -127,8 +128,7 @@ void configure_mismatch(
     factories.push_back(
         std::make_unique<UnavailableFactory>(
             integration_name,
-            mismatch_message(*config.incompatible_core_version) + ". " +
-                config.update_advice,
+            mismatch_message(core_version) + ". " + config.update_advice,
             "",
             true
         )

@@ -60,7 +60,7 @@ x::errors::Error windows_error(const std::string &action, const DWORD code) {
     LocalFree(text);
     while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r'))
         msg.pop_back();
-    return x::errors::Error(action + ": " + msg);
+    return x::errors::Error(x::errors::UNEXPECTED, action + ": " + msg);
 }
 
 x::errors::Error windows_error(const std::string &action) {
@@ -268,8 +268,8 @@ x::errors::Error replace_binary(const fs::path &release, const fs::path &binary)
         // Without a binary, the service cannot start again.
         return x::errors::Error(
             update::UNKNOWN_OUTCOME,
-            err.message() + ", and " +
-                windows_error("failed to put the old one back").message() +
+            err.data() + ", and " +
+                windows_error("failed to put the old one back").data() +
                 ". Run `synnax-driver install` with a Driver from the Synnax releases."
         );
     return err;
@@ -553,6 +553,7 @@ x::errors::Error can_update() {
     if (is_service && fs::equivalent(executable_path(), binary, ec) && !ec)
         return x::errors::NIL;
     return x::errors::Error(
+        x::errors::UNEXPECTED,
         "The Driver does not run as a service, so nothing starts it again. Run "
         "`synnax-driver install` as an administrator."
     );
@@ -570,7 +571,11 @@ x::errors::Error clear_update() {
     std::error_code ec;
     fs::remove_all(update_dir(), ec);
     if (!ec) fs::remove(old_binary_path(binary), ec);
-    if (ec) return x::errors::Error("failed to delete an old update: " + ec.message());
+    if (ec)
+        return x::errors::Error(
+            x::errors::UNEXPECTED,
+            "failed to delete an old update: " + ec.message()
+        );
     return x::errors::NIL;
 }
 
@@ -582,6 +587,9 @@ install_update(const fs::path &release, x::breaker::Breaker & /*breaker*/) {
 }
 
 x::errors::Error serve_update() {
-    return x::errors::Error("the Driver replaces its own binary here");
+    return x::errors::Error(
+        x::errors::UNEXPECTED,
+        "the Driver replaces its own binary here"
+    );
 }
 }

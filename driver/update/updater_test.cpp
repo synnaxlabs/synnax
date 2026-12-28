@@ -104,7 +104,7 @@ protected:
 
     std::string failure_message() {
         const std::lock_guard lock{this->mu};
-        return this->failure.has_value() ? this->failure->message : "";
+        return this->failure.has_value() ? this->failure.value().message : "";
     }
 
     bool has_restarted() {
@@ -126,7 +126,7 @@ TEST_F(UpdaterTest, Updates) {
 
 /// @brief it should restart without a download when the request names its own version.
 TEST_F(UpdaterTest, Restarts) {
-    this->request->version = "0.63.0";
+    this->request.value().version = "0.63.0";
     Updater updater(this->config());
     ASSERT_EVENTUALLY_TRUE(this->has_restarted());
     updater.stop();
@@ -171,7 +171,10 @@ TEST_F(UpdaterTest, PrepareFails) {
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "Could not get version 0.64.0 ready");
     updater.stop();
-    EXPECT_EQ(this->failure->description, "it does not start. No task was stopped.");
+    EXPECT_EQ(
+        this->failure.value().description,
+        "it does not start. No task was stopped."
+    );
     const std::vector<std::string> want = {"prepare 0.64.0"};
     EXPECT_EQ(this->get_calls(), want);
 }
@@ -182,7 +185,10 @@ TEST_F(UpdaterTest, InstallFails) {
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "Could not install version 0.64.0");
     updater.stop();
-    EXPECT_EQ(this->failure->description, "The disk is full. No task was stopped.");
+    EXPECT_EQ(
+        this->failure.value().description,
+        "The disk is full. No task was stopped."
+    );
     EXPECT_FALSE(this->has_restarted());
 }
 
@@ -196,7 +202,7 @@ TEST_F(UpdaterTest, InstallDoesNotAnswer) {
         "No answer whether version 0.64.0 is installed"
     );
     updater.stop();
-    EXPECT_NE(this->failure->description.find("next start"), std::string::npos);
+    EXPECT_NE(this->failure.value().description.find("next start"), std::string::npos);
     EXPECT_FALSE(this->has_restarted());
 }
 
@@ -206,8 +212,11 @@ TEST_F(UpdaterTest, UnknownTask) {
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
     updater.stop();
-    EXPECT_NE(this->failure->description.find(LATE.name + "."), std::string::npos);
-    EXPECT_EQ(this->failure->description.find(AGREED.name), std::string::npos);
+    EXPECT_NE(
+        this->failure.value().description.find(LATE.name + "."),
+        std::string::npos
+    );
+    EXPECT_EQ(this->failure.value().description.find(AGREED.name), std::string::npos);
     EXPECT_FALSE(this->has_restarted());
 }
 
@@ -235,7 +244,7 @@ TEST_F(UpdaterTest, UnknownTaskDuringInstall) {
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
     updater.stop();
     EXPECT_NE(
-        this->failure->description.find("Version 0.64.0 is in place"),
+        this->failure.value().description.find("Version 0.64.0 is in place"),
         std::string::npos
     );
     EXPECT_FALSE(this->has_restarted());

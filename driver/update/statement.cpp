@@ -229,7 +229,10 @@ std::pair<std::string, x::errors::Error> sha512(const std::filesystem::path &pat
     const auto failed = [&path](const std::string &cause) {
         return std::pair<std::string, x::errors::Error>{
             {},
-            x::errors::Error("failed to hash " + path.string() + ": " + cause)
+            x::errors::Error(
+                x::errors::UNEXPECTED,
+                "failed to hash " + path.string() + ": " + cause
+            )
         };
     };
     std::ifstream file(path, std::ios::binary);
