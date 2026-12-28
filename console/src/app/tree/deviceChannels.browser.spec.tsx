@@ -651,6 +651,28 @@ describe("channels of a device", () => {
       expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(width - 1);
     });
 
+    it("should keep the location in place when the device opens", async () => {
+      const on = await createRack();
+      const serial = Math.floor(Math.random() * 0xfffffffe) + 1;
+      const device = await client.labjack.devices.create({
+        rack: on.key,
+        name: `LJ ${serial.toString(36)}`,
+        serial,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+      });
+      await renderRecords(toResource(device));
+      const line = await findTreeRow(device.name);
+      const rectOf = (): DOMRect =>
+        within(line).getByText("LJM_ctUSB").getBoundingClientRect();
+      const { right } = rectOf();
+      await open(device.name);
+      const count = await findCount(0, 39);
+      expect(rectOf().right).toBeCloseTo(right, 1);
+      expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(rectOf().left);
+    });
+
     it("should count the ports of an NI device", async () => {
       const on = await createRack();
       const device = await createTypedNIDevice(client, on.key);

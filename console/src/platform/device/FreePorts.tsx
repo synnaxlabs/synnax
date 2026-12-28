@@ -60,6 +60,7 @@ export const FreePorts = ({ device, portsOf }: FreePortsProps): ReactElement | n
           size="small"
           textColor={9}
           hideCaret
+          className={CSS.BE(B, "trigger")}
           aria-label={`${used} of ${total} ports used`}
           tooltip={`${used} of ${total} ports used`}
         >

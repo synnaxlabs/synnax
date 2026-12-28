@@ -40,9 +40,17 @@
         }
     }
 
-    /* The count of an open device takes its width from the location, never the name. */
-    &:has(.console-free-ports) .console-device-location {
-        min-width: 0;
-        padding-left: 1rem;
+    /*
+     * The count sits before the location, which stays in place when the device opens. It
+     * takes its width from the location, never the name.
+     */
+    .console-free-ports {
+        margin-left: auto;
+
+        + .console-device-location {
+            min-width: 0;
+            margin-left: 0;
+            padding-left: 1rem;
+        }
     }
 }

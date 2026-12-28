@@ -27,7 +27,7 @@ export interface TreeItemContentProps extends Omit<Tree.ContentProps, "icon"> {
   /** Where the device sits. Hidden when empty. */
   location: string;
   locationFormat?: Location.Format;
-  /** Shows before the status while the device is open, such as {@link FreePorts}. */
+  /** Shows before the location while the device is open, such as {@link FreePorts}. */
   ports?: ReactElement;
   /** Whether a rename can edit the name in the row. */
   renamable?: boolean;
@@ -62,6 +62,7 @@ export const TreeItemContent = ({
           highlight={highlight}
         />
         <Tree.MatchGroup id={resource.id} />
+        {nodes[rest.index].expanded && ports}
         {location !== "" && (
           <Location.Location
             value={location}
@@ -70,7 +71,6 @@ export const TreeItemContent = ({
           />
         )}
       </Flex.Box>
-      {nodes[rest.index].expanded && ports}
       <Status.Indicator status={deviceStatus} />
     </PTree.Item>
   );
