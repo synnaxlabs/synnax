@@ -23,7 +23,26 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Cluster that name other records.
-var Links = []imex.Link{}
+var Links = []imex.Link{
+	{
+		Path:     "transport.server_trust.certificate",
+		Type:     "certificate",
+		Union:    "transport.server_trust.type",
+		Variants: []string{"certificate_authority"},
+	},
+	{
+		Path:     "transport.client_certificate",
+		Type:     "certificate",
+		Union:    "transport.type",
+		Variants: []string{"tls"},
+	},
+	{
+		Path:     "auth.password",
+		Type:     "secret",
+		Union:    "auth.mechanism",
+		Variants: []string{"plain", "scram_sha_256", "scram_sha_512"},
+	},
+}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Cluster
 // shape and lifts it through the per-version migration chain to the current shape. A

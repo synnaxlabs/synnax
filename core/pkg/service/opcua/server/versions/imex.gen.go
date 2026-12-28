@@ -24,6 +24,24 @@ const Latest = v0.Version
 
 // Links are the fields of an exported Server that name other records.
 var Links = []imex.Link{
+	{
+		Path:     "connection.auth.password",
+		Type:     "secret",
+		Union:    "connection.auth.type",
+		Variants: []string{"username"},
+	},
+	{
+		Path:     "connection.auth.certificate",
+		Type:     "certificate",
+		Union:    "connection.auth.type",
+		Variants: []string{"certificate"},
+	},
+	{
+		Path:     "connection.security.client_certificate",
+		Type:     "certificate",
+		Union:    "connection.security.mode",
+		Variants: []string{"sign", "sign_and_encrypt"},
+	},
 	{Path: "reads.*.channel", Type: "channel"},
 	{Path: "writes.*.channel", Type: "channel"},
 	{Path: "unresolved.*.channel", Type: "channel"},

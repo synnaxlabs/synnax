@@ -24,6 +24,24 @@ const Latest = v0.Version
 
 // Links are the fields of an exported Camera that name other records.
 var Links = []imex.Link{
+	{
+		Path:     "transport.server_trust.certificate",
+		Type:     "certificate",
+		Union:    "transport.server_trust.type",
+		Variants: []string{"certificate_authority"},
+	},
+	{
+		Path:     "transport.client_certificate",
+		Type:     "certificate",
+		Union:    "transport.type",
+		Variants: []string{"tls"},
+	},
+	{
+		Path:     "auth.password",
+		Type:     "secret",
+		Union:    "auth.type",
+		Variants: []string{"username"},
+	},
 	{Path: "reads.*.channel", Type: "channel"},
 }
 
