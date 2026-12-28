@@ -41,7 +41,7 @@ const (
 	// data, and its return behind as much data of the other Core. Both waits and the
 	// delay of the line must stay well inside maxAge. On the slowest line that one Conn
 	// supports, 2 Mbit/s, they take 0.6 s. Two Conns that share a line need 3 Mbit/s.
-	maxTransit = 64 << 10
+	minTransit = 64 << 10
 	// maxFrame is the most data in one frame. A stream is copied in pieces of 32 KiB,
 	// and HTTP/2 puts a head of 9 bytes in front of each, so only one whole piece fits
 	// in maxTransit. Small frames also use the room that is left. Without them the line
@@ -99,6 +99,10 @@ type Conn struct {
 		sync.Mutex
 		room        *sync.Cond
 		sent, taken uint64
+		limit       uint64
+		best, worst time.Duration
+		judge       uint64
+		wasFull     bool
 	}
 
 	// proven is when the last returned beat left.
@@ -138,6 +142,7 @@ func newConn(carrier net.Conn, r *bufio.Reader, uptime func() time.Duration) *Co
 		done:   make(chan struct{}),
 	}
 	c.transit.room = sync.NewCond(&c.transit)
+	c.transit.limit = Limits.Start
 	c.unread.arrived = sync.NewCond(&c.unread)
 	c.expiry = time.AfterFunc(maxAge, func() { c.stop(ErrStale) })
 	c.routines.Go(c.beat)
@@ -266,10 +271,11 @@ func (c *Conn) Write(p []byte) (n int, err error) {
 func (c *Conn) waitForRoom(n int) error {
 	c.transit.Lock()
 	defer c.transit.Unlock()
-	for c.transit.sent-c.transit.taken+uint64(n) > maxTransit {
+	for c.transit.sent-c.transit.taken+uint64(n) > c.transit.limit {
 		if c.hasEnded() {
 			return c.cause
 		}
+		c.transit.wasFull = true
 		c.transit.room.Wait()
 	}
 	c.transit.sent += uint64(n)
@@ -407,5 +413,32 @@ func (c *Conn) prove(beat []byte) {
 	c.transit.Lock()
 	defer c.transit.Unlock()
 	c.transit.taken = binary.BigEndian.Uint64(beat[8:])
+	c.grow(c.uptime() - at)
 	c.transit.room.Broadcast()
+}
+
+// Limits is for the measurement only.
+var Limits = struct{ Start, Most, Step uint64 }{minTransit, minTransit, 0}
+
+const maxQueue = 100 * time.Millisecond
+
+// grow judges the limit once for each round trip of data.
+func (c *Conn) grow(trip time.Duration) {
+	t := &c.transit
+	if Limits.Step == 0 {
+		return
+	}
+	if t.best == 0 || trip < t.best {
+		t.best = trip
+	}
+	t.worst = max(t.worst, trip)
+	if t.taken < t.judge {
+		return
+	}
+	if t.worst-t.best > maxQueue {
+		t.limit = max(t.limit/2, minTransit)
+	} else if t.wasFull {
+		t.limit = min(t.limit+Limits.Step, Limits.Most)
+	}
+	t.judge, t.worst, t.wasFull = t.sent, 0, false
 }
