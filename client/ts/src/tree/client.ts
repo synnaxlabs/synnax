@@ -116,9 +116,9 @@ export class Client {
   }
 
   /**
-   * Returns the text of one JSON Schema for every JSON file of a tree, in the form that
-   * {@link export} writes with this version of the Core. An editor can use it to check a
-   * file as a person types.
+   * Returns the text of one JSON Schema for every JSON file of a tree, in the form
+   * that {@link export} writes with this version of the Core. An editor can use it to
+   * check a file as a person types.
    */
   async schema(): Promise<string> {
     const { text } = await this.cfg.unary.send(
