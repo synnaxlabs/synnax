@@ -161,8 +161,9 @@ var _ = Describe("Late data", func() {
 		Consistently(description).WithTimeout(200 * time.Millisecond).Should(want)
 	}
 
-	fill := func(key channel.Key, first, last int) sift.Fill {
-		return sift.Fill{Channel: key, TimeRange: at(first).Range(at(last) + 1)}
+	// lateFill is the fill of the late samples at 5, 6, and 7 ms.
+	lateFill := func() sift.Fill {
+		return sift.Fill{Channel: ch.Key(), TimeRange: at(5).Range(at(7) + 1)}
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -243,7 +244,7 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
+				Should(HaveExactElements(lateFill()))
 			Expect(progressOf(ctx)).To(HaveField("Message", "Sent to Sift"))
 		})
 
@@ -253,7 +254,7 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Expect(f.Close()).To(Succeed())
-			Expect(fillsOf(ctx)).To(HaveExactElements(fill(ch.Key(), 5, 7)))
+			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 			f = openFactory(factoryConfig())
 			start(ctx)
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
@@ -291,7 +292,7 @@ var _ = Describe("Late data", func() {
 				Expect(dt.Stop(ctx)).To(Succeed())
 				store(ctx, 5, 6, 7)
 				Eventually(f.Unsent).WithArguments(ctx).Should(HaveExactElements(
-					tail(), unsent(fill(ch.Key(), 5, 7).TimeRange),
+					tail(), unsent(lateFill().TimeRange),
 				))
 			})
 
@@ -376,7 +377,7 @@ var _ = Describe("Late data", func() {
 				Should(HaveField("Message", "Failed to send data to Sift"))
 			Expect(dt.Stop(ctx)).To(Succeed())
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
+				Should(HaveExactElements(lateFill()))
 			start(ctx)
 			Eventually(values).WithTimeout(5 * time.Second).
 				Should(ConsistOf(5.0, 6.0, 7.0, 10.0, 11.0))
