@@ -1,0 +1,20 @@
+package state
+
+import "fmt"
+
+// ZZClaims returns the claims of key.
+func (s *State) ZZClaims(key uint32) (out string) {
+	if err := s.ask(func() error {
+		if ch := s.core.channels[key]; ch != nil {
+			for _, c := range ch.claims {
+				out += fmt.Sprintf("[w %v from %d to %d bounded %v pinned %v idle %v] ", c.w != nil, c.start, c.end, c.bounded, c.pinned, c.idle)
+			}
+		} else {
+			out = "no channel"
+		}
+		return nil
+	}); err != nil {
+		out = err.Error()
+	}
+	return out
+}

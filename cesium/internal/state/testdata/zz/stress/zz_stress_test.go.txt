@@ -1,0 +1,85 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("ZZ stress", func() {
+	var (
+		a *appended
+		s *state.State
+	)
+	BeforeEach(func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		a.s, a.seq = s, sample().Sequence
+		run(s)
+	})
+	// open opens a writer of key on clock 5 from start on. It waits for a delete that
+	// holds that time until ctx ends.
+	open := func(
+		ctx context.Context,
+		key uint32,
+		start telem.TimeStamp,
+	) (*state.Writer, error) {
+		return s.OpenWriter(ctx, state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: key, DataType: 4}},
+			Clock: 5,
+			Start: start,
+		})
+	}
+	// begin begins a delete from 0 to 100 of keys, with ends.
+	begin := func(
+		keys []uint32,
+		ends map[uint32]telem.TimeStamp,
+		clocks ...uint32,
+	) (*state.Delete, error) {
+		all := telem.TimeRange{Start: 0, End: 100}
+		early := make(map[uint32][]telem.TimeRange, len(ends))
+		for key, end := range ends {
+			early[key] = []telem.TimeRange{{Start: all.Start, End: end}}
+		}
+		return s.BeginDelete(
+			keys,
+			early,
+			s.Drops(),
+			[]telem.TimeRange{all},
+			clocks...,
+		)
+	}
+
+	It("Should claim each key up to its own end", func(ctx SpecContext) {
+		for n := range 4000 {
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			a.s, a.seq = s, sample().Sequence
+			stop := run(s)
+			ended, end := context.WithCancel(ctx)
+			end()
+			w := MustSucceed(open(ctx, 6, 60))
+			d := MustSucceed(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 60}))
+			before := s.ZZClaims(7)
+			_, err6 := open(ended, 6, 59)
+			_, err7 := open(ended, 7, 99)
+			Expect([]error{err6, err7}).To(HaveEach(MatchError(context.Canceled)), "%d errors %v %v before %s after %s, 6 %s", n, err6, err7, before, s.ZZClaims(7), s.ZZClaims(6))
+			Expect(d.Release()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			stop()
+		}
+	})
+})
