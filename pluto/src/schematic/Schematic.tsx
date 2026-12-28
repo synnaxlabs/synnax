@@ -314,7 +314,9 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
         <HighlightProvider>
           <DragScope>
             <LinesProvider snap={snap}>
-              <Tooltip.Provider>{children}</Tooltip.Provider>
+              <Node.Indicator.Provider>
+                <Tooltip.Provider>{children}</Tooltip.Provider>
+              </Node.Indicator.Provider>
             </LinesProvider>
           </DragScope>
         </HighlightProvider>

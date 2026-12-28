@@ -11,11 +11,11 @@ package framer
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/deleter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -47,8 +47,14 @@ type Service struct {
 	relay    *relay.Relay
 	writer   *writer.Service
 	iterator *iterator.Service
-	deleter  *deleter.Service
-	cfg      ServiceConfig
+	// resolver looks up the records of the channels of a delete. Set once at startup
+	// via SetChannelResolver; a delete of a channel that is not free fails until it is
+	// set.
+	resolver atomic.Pointer[channel.Resolver]
+	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
+	// delete of samples that a clock times fails until it is set.
+	clocks atomic.Pointer[Clocks]
+	cfg    ServiceConfig
 }
 
 // ServiceConfig is the configuration for the Service.
@@ -118,11 +124,6 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
 		DiskFull:        cfg.DiskFull,
-	}); err != nil {
-		return nil, err
-	}
-	if s.deleter, err = deleter.NewService(deleter.ServiceConfig{
-		TS: cfg.TS,
 	}); err != nil {
 		return nil, err
 	}
@@ -220,18 +221,14 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the iterator, writer, and deleter
-// services use to look up the records of channels. It must be called before opening
-// iterators or writers, or deleting time ranges of channels that are not free.
+// SetChannelResolver injects the resolver that iterators, writers, and deletes use to
+// look up the records of channels. It must be called before opening iterators or
+// writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
-	s.deleter.SetChannelResolver(resolver)
+	s.resolver.Store(&resolver)
 }
-
-// SetClocks injects what tells which clocks a delete of a time range can cut. It must
-// be called before deleting time ranges of samples that a clock times.
-func (s *Service) SetClocks(clocks deleter.Clocks) { s.deleter.SetClocks(clocks) }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
 // returns the function that releases the claim, which the caller calls once. While the
@@ -251,31 +248,6 @@ func (s *Service) OnControlUpdate(
 	handler func(context.Context, writer.ControlUpdate),
 ) observe.Disconnect {
 	return s.writer.OnControlUpdate(handler)
-}
-
-// DeleteTimeRange deletes timeRanges in the specified channels, as
-// cesium.DB.DeleteTimeRange does. It keeps the newest saved sample of a channel that a
-// writer records, and the writer goes on. It fails with control.ErrUnauthorized, naming
-// the writer, when a persist only writer holds part of a time range, and with
-// validate.ErrValidation, naming the channel, when a time range holds both samples that
-// a writer records and stored samples that are newer than them.
-func (s *Service) DeleteTimeRange(
-	ctx context.Context,
-	keys channel.Keys,
-	timeRanges ...telem.TimeRange,
-) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, timeRanges...))
-}
-
-// PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
-// and frees, and how much of it lies in each of inside. It reads no sample, so the
-// sizes are estimates. It deletes nothing and never makes a write wait.
-func (s *Service) PreviewDelete(
-	ctx context.Context,
-	keys channel.Keys,
-	timeRanges, inside []telem.TimeRange,
-) (DeletePreview, error) {
-	return s.deleter.PreviewDelete(ctx, keys, timeRanges, inside)
 }
 
 // DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time

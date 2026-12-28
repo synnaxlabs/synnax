@@ -17,7 +17,7 @@ import { type StringTimeStamp, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import type { Edge } from "@/platform/framer/deletion/layout";
+import type { Edge } from "@/platform/framer/deletion/edges";
 
 const B = "delete-data";
 

@@ -9,46 +9,49 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-delete-timeline {
+.console-saved-data-timeline {
     height: 100%;
     min-height: 0;
 }
 
-.console-delete-timeline__frame {
+.console-saved-data-timeline__frame {
     flex: 1 1 0;
     min-height: 0;
     margin: 2rem 1.5rem 0.5rem;
 }
 
-.console-delete-timeline__foot {
-    container: delete-timeline-foot / inline-size;
+.console-saved-data-timeline__foot {
+    container: saved-data-timeline-foot / inline-size;
     flex-shrink: 0;
     height: 6rem;
     padding: 0 1.25rem 0 2.5rem;
     white-space: nowrap;
 }
 
-.console-delete-timeline__hint {
-    @container delete-timeline-foot (width < 130rem) {
+.console-saved-data-timeline__hint {
+    @container saved-data-timeline-foot (width < 130rem) {
         display: none;
     }
 }
 
-.console-delete-timeline__surface {
+.console-saved-data-timeline__surface {
     position: relative;
     width: 100%;
     height: 100%;
     font-family: var(--pluto-font-family);
-    cursor: crosshair;
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
 
-    &.console-delete-timeline__surface--resize {
+    &.console-saved-data-timeline__surface--select {
+        cursor: crosshair;
+    }
+
+    &.console-saved-data-timeline__surface--resize {
         cursor: ew-resize;
     }
 
-    &.console-delete-timeline__surface--pick {
+    &.console-saved-data-timeline__surface--pick {
         cursor: pointer;
     }
 
@@ -59,80 +62,67 @@
     }
 }
 
-.console-delete-timeline__axis {
+.console-saved-data-timeline__axis {
     fill: none;
     stroke: var(--pluto-gray-l10);
 }
 
-.console-delete-timeline__grid {
+.console-saved-data-timeline__grid {
     stroke: var(--pluto-gray-l3);
 }
 
-.console-delete-timeline__label {
+.console-saved-data-timeline__label {
     fill: var(--pluto-gray-l10);
     font-size: var(--pluto-small-size);
     font-variant-numeric: tabular-nums;
     text-anchor: middle;
 }
 
-.console-delete-timeline__label--size {
+.console-saved-data-timeline__label--size {
     text-anchor: end;
     dominant-baseline: central;
 }
 
-.console-delete-timeline__bar {
-    fill: var(--pluto-primary-z);
-}
+.console-saved-data-timeline__fill {
+    fill: var(--console-saved-data-color);
+    opacity: 0.1;
 
-.console-delete-timeline__bar--goes {
-    fill: var(--pluto-error-z);
-}
-
-.console-delete-timeline__taken {
-    fill: var(--pluto-error-z-10);
-}
-
-.console-delete-timeline__band {
-    fill: var(--console-range-color, var(--pluto-gray-l8));
-    opacity: 0.08;
-
-    &.console-delete-timeline__band--hovered {
-        opacity: 0.18;
+    &.console-saved-data-timeline__fill--dimmed {
+        opacity: 0.03;
     }
 }
 
-.console-delete-timeline__bounds {
-    stroke: var(--console-range-color, var(--pluto-gray-l8));
-    opacity: 0.45;
+.console-saved-data-timeline__bars {
+    fill: var(--console-saved-data-color);
 
-    &.console-delete-timeline__bounds--hovered {
-        opacity: 0.9;
+    &.console-saved-data-timeline__bars--dimmed {
+        opacity: 0.45;
     }
 }
 
-.console-delete-timeline__over {
+.console-saved-data-timeline__over {
     fill: var(--pluto-gray-l11);
     opacity: 0.08;
 }
 
-.console-delete-timeline__handle {
+.console-saved-data-timeline__handle {
     & > line {
-        stroke: var(--pluto-error-z);
+        stroke: var(--console-saved-data-color);
         stroke-width: 1.5;
     }
 
     & > rect {
-        fill: var(--pluto-error-z);
+        fill: var(--console-saved-data-color);
         stroke: var(--pluto-gray-l1);
         stroke-width: 1.5;
     }
 
-    &.console-delete-timeline__handle--lit > line {
+    &.console-saved-data-timeline__handle--lit > line {
         stroke-width: 3.5;
     }
 }
 
-.console-delete-timeline__chip {
+.console-saved-data-timeline__chip {
     position: absolute;
     display: flex;
     align-items: center;
@@ -146,9 +136,13 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: none;
+
+    &.console-saved-data-timeline__chip--raised {
+        z-index: 1;
+    }
 }
 
-.console-delete-timeline__range {
+.console-saved-data-timeline__range {
     position: absolute;
     display: flex;
     align-items: center;
@@ -163,32 +157,32 @@
     font-size: var(--pluto-small-size);
     line-height: 1;
 
-    &.console-delete-timeline__range--narrow {
+    &.console-saved-data-timeline__range--narrow {
         padding: 0;
         border-radius: 2px;
     }
 
-    &.console-delete-timeline__range--thin {
+    &.console-saved-data-timeline__range--thin {
         border: none;
         border-radius: 0;
         background: var(--console-range-solid);
     }
 
-    &.console-delete-timeline__range--cut-start {
+    &.console-saved-data-timeline__range--cut-start {
         border-left: none;
         border-top-left-radius: 0;
         border-bottom-left-radius: 0;
         mask-image: linear-gradient(to right, transparent, black 40px);
     }
 
-    &.console-delete-timeline__range--cut-end {
+    &.console-saved-data-timeline__range--cut-end {
         border-right: none;
         border-top-right-radius: 0;
         border-bottom-right-radius: 0;
         mask-image: linear-gradient(to left, transparent, black 40px);
     }
 
-    &.console-delete-timeline__range--cut-start.console-delete-timeline__range--cut-end {
+    &.console-saved-data-timeline__range--cut-start.console-saved-data-timeline__range--cut-end {
         mask-image: linear-gradient(
             to right,
             transparent,
@@ -199,11 +193,11 @@
     }
 }
 
-.console-delete-timeline--dimmed {
+.console-saved-data-timeline--dimmed {
     opacity: 0.5;
 }
 
-.console-delete-timeline__name {
+.console-saved-data-timeline__name {
     overflow: hidden;
     white-space: nowrap;
     mask-image: linear-gradient(to left, transparent, black 13px);
@@ -212,13 +206,13 @@
     padding: 0.5rem 0;
 }
 
-.console-delete-timeline__length {
+.console-saved-data-timeline__length {
     flex: none;
     opacity: 0.7;
     font-variant-numeric: tabular-nums;
 }
 
-.console-delete-timeline__beside {
+.console-saved-data-timeline__beside {
     position: absolute;
     display: block;
     color: var(--console-range-label);
@@ -227,25 +221,19 @@
     white-space: nowrap;
     pointer-events: none;
 
-    &.console-delete-timeline__beside--over {
+    &.console-saved-data-timeline__beside--over {
         z-index: 1;
         padding: 0 4px;
         background: var(--pluto-gray-l1);
     }
 }
 
-.console-delete-timeline__legend {
-    width: 1.5rem;
-    height: 1.5rem;
-    border-radius: 0.35rem;
-    background: var(--pluto-primary-z);
-
-    &.console-delete-timeline__legend--goes {
-        background: var(--pluto-error-z);
-    }
+.console-saved-data-timeline__legend {
+    min-width: 0;
+    overflow: hidden;
 }
 
-.console-delete-timeline__hover {
+.console-saved-data-timeline__card {
     position: absolute;
     z-index: 2;
     display: flex;
@@ -268,17 +256,23 @@
     }
 }
 
-.console-delete-timeline__swatch {
+.console-saved-data-timeline__swatch {
     display: flex;
-    align-items: center;
     gap: 1rem;
-    color: var(--pluto-gray-l11);
+
+    .console-saved-data-timeline__card > & {
+        color: var(--pluto-gray-l11);
+    }
 
     &::before {
         content: "";
+        flex: none;
         width: 8px;
         height: 8px;
+
+        /* On the first line, when the text takes two. */
+        margin-top: calc((1lh - 8px) / 2);
         border-radius: 2px;
-        background: var(--console-range-color, var(--pluto-gray-l8));
+        background: var(--console-saved-data-color, var(--pluto-gray-l8));
     }
 }

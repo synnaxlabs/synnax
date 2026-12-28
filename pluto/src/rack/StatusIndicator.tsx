@@ -16,18 +16,25 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { Synnax } from "@/synnax";
 
 export interface StatusIndicatorProps {
   status?: rack.Status;
   tooltipLocation?: Tooltip.DialogProps["location"];
 }
 
+/**
+ * The heart of a rack in the color of its Driver's status, with the message in a
+ * tooltip. While the Core is out of reach, the heart is gray and the tooltip gives the
+ * last status.
+ */
 export const StatusIndicator = ({
   status,
   tooltipLocation = "right",
 }: StatusIndicatorProps) => {
   const heartRef = useRef<SVGSVGElement>(null);
-  const variant = status?.variant ?? "disabled";
+  const unknown = Synnax.useUnknownStatus(status);
+  const variant = (unknown ?? status)?.variant ?? "disabled";
   const heartStyle = { color: Status.VARIANT_COLORS[variant] };
   useEffect(() => {
     if (variant !== "success") return;
@@ -40,8 +47,14 @@ export const StatusIndicator = ({
   }, [status]);
   return (
     <Tooltip.Dialog location={tooltipLocation}>
-      <Status.Summary variant={variant} hideIcon level="small" weight={450}>
-        {status?.message}
+      <Status.Summary
+        variant={variant}
+        description={unknown?.description}
+        hideIcon
+        level="small"
+        weight={450}
+      >
+        {(unknown ?? status)?.message}
       </Status.Summary>
       <Icon.Heart
         ref={heartRef}
