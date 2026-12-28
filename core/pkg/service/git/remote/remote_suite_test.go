@@ -111,7 +111,6 @@ func openEnvOn(
 		Certificate: e.certs,
 		Rack:        secrettestutil.CoreRack,
 		Signals:     sigs,
-		Silence:     5 * time.Second,
 		Now:         func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
 		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 			return e.ticks, func() {}
@@ -189,9 +188,9 @@ func newRemote(u *url.URL, auth remote.AuthVariant) remote.Remote {
 
 // tick lets the running service fetch again. It returns when the fetch before this one
 // ended.
-func (e *env) tick() {
+func (e *env) tick(ctx context.Context) {
 	GinkgoHelper()
-	Eventually(e.ticks).Should(BeSent(time.Time{}))
+	Eventually(ctx, e.ticks).Should(BeSent(time.Time{}))
 }
 
 // lastStatus returns the status that the remote under key owns.
@@ -215,11 +214,11 @@ func (e *env) expectStatus(
 ) status.Status[any] {
 	GinkgoHelper()
 	var s status.Status[any]
-	Eventually(func(g Gomega) {
+	Eventually(ctx, func(g Gomega) {
 		var err error
 		s, err = e.lastStatus(ctx, key)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(s.Message).To(Equal(message), "%s", s.Description)
-	}).WithTimeout(20 * time.Second).Should(Succeed())
+	}).Should(Succeed())
 	return s
 }

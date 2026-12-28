@@ -128,7 +128,7 @@ func (p *sshProtocol) start(
 	}
 	session, err := ssh.NewClient(sc, channels, requests).NewSession()
 	if err != nil {
-		return err
+		return p.conn.cause(err)
 	}
 	if p.stdin, err = session.StdinPipe(); err != nil {
 		return err
@@ -141,11 +141,14 @@ func (p *sshProtocol) start(
 	if p.stderr, err = session.StderrPipe(); err != nil {
 		return err
 	}
-	return session.Start(transport.UploadPackServiceName + " " + quote(repository.Path))
+	command := transport.UploadPackServiceName + " " + quote(repository.Path)
+	if err := session.Start(command); err != nil {
+		return p.conn.cause(err)
+	}
+	return nil
 }
 
-// output is what the command prints. The SSH library ends it with an EOF when the
-// connection fails, so output gives the error of the connection instead.
+// output is what the command prints. It ends with the cause of a failed connection.
 type output struct {
 	io.Reader
 	conn *conn
@@ -156,10 +159,7 @@ func (o output) Read(b []byte) (int, error) {
 	if err == nil {
 		return n, nil
 	}
-	if failure := o.conn.failure(); failure != nil {
-		return n, failure
-	}
-	return n, err
+	return n, o.conn.cause(err)
 }
 
 // hostKeyAlgorithms returns the algorithms that sign with key, so a host with several
