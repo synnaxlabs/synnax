@@ -770,31 +770,36 @@ export class Store {
    * ch, and of the clock, at the tile once the stream has left each of them and the
    * commit point has passed the tile, so a read fetches them again from history. The
    * stream of a calculation brings only the stamps of its own samples, so the block of
-   * the clock can miss others. A calculation with no history keeps its samples, and so
-   * does a block that history already replaced. The blocks of stored channels stay.
+   * the clock can miss others. A calculation with no history keeps its samples and
+   * their stamps, and so does a block that history already replaced. The blocks of
+   * stored channels stay.
    * @param ch - The calculated channel, or its clock.
    * @param tile - The raw tile of the blocks.
    */
   yieldToHistory(ch: channel.Key, tile: number): void {
     const clock = this.channels.get(ch)?.clock;
-    const state = clock == null ? undefined : this.clocks.get(clock);
+    if (clock == null) return;
+    const state = this.clocks.get(clock);
     if (state?.provisionalTiles.has(tile) !== true) return;
     // The reader trusts a calculation's history only up to its own commit point, and ch
     // can be an input on the same clock, whose commit point is later.
     const committed = this.now().sub(reader.CALCULATION_COMMIT_MARGIN);
     const { end } = grid.tileRange({ level: this.rawLevel, tile });
     if (end.after(committed)) return;
+    const own = channel.isCalculationClock(clock);
     const blocks: cacheBlock.Raw[] = [];
     for (const key of state.channels) {
       if (key !== clock && this.channels.get(key)?.calculated !== true) continue;
       const b = this.peekRaw(key, tile);
       if (b == null) continue;
-      if (b.joined || this.isHistoryless(key)) return;
-      blocks.push(b);
+      if (b.joined) return;
+      if (!this.isHistoryless(key)) blocks.push(b);
+      // Only the stream brings the stamps of its samples on the clock of a calculation,
+      // so each block on that clock stays, one of a calculation with history too.
+      else if (own) return;
     }
     state.provisionalTiles.delete(tile);
     // History can number a time of an own clock anew, so no stamp of the stream stays.
-    const own = this.hasOwnClock(ch);
     for (const b of blocks) {
       if (own && b.channel === clock) b.trimStamps(b.range.end);
       if (b.expire()) this.set(cacheBlock.rawKey(b.channel, b.tile), b);
