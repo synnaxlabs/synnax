@@ -60,7 +60,10 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogWrite = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
@@ -614,33 +617,144 @@ describe("AnalogWrite ports", () => {
     );
   });
 
-  it("should mark a scaled voltage channel that maps past every range", async () => {
-    const dev = await createNIDevice(client, {
-      hardware: createHardware(),
-    });
-    const customScale: NI.Task.Scale = {
-      type: "linear",
-      slope: 2,
-      yIntercept: 0,
-      preScaledUnits: "Volts",
-      scaledUnits: "psi",
-    };
+  const renderScaled = async (values: Partial<NI.Task.AOChannel>) => {
+    const dev = await createNIDevice(client, { hardware: createHardware() });
     await renderAnalogWrite(
-      createConfig(
-        [
-          createChannel("ao_voltage", 0, {
-            range: { lower: 0, upper: 30 },
-            customScale,
-          }),
-        ],
-        dev.key,
-      ),
+      createConfig([createChannel("ao_voltage", 0, values)], dev.key),
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("Maximum value").getAttribute("aria-invalid")).toBe(
-        "true",
+    await screen.findByLabelText("Maximum value");
+  };
+
+  const fieldInvalid = (label: string): boolean =>
+    screen.getByLabelText(label).getAttribute("aria-invalid") === "true";
+
+  it.each<[string, Partial<NI.Task.AOChannel>, string]>([
+    [
+      "the maximum of a linear scale above every range",
+      {
+        range: { lower: 0, upper: 100 },
+        customScale: {
+          type: "linear",
+          slope: 2,
+          yIntercept: 0,
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      },
+      "Maximum value",
+    ],
+    [
+      "the minimum of a map scale below every range",
+      {
+        range: { lower: -200, upper: 10 },
+        customScale: {
+          type: "map",
+          preScaledMin: 0,
+          preScaledMax: 1,
+          scaledMin: 0,
+          scaledMax: 10,
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      },
+      "Minimum value",
+    ],
+    [
+      "the maximum of a polynomial scale above every range",
+      {
+        range: { lower: 0, upper: 40 },
+        customScale: {
+          type: "polynomial",
+          forwardCoeffs: [0, 2],
+          reverseCoeffs: [0, 0.5],
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      },
+      "Maximum value",
+    ],
+  ])("should mark %s", async (_, values, label) => {
+    await renderScaled(values);
+    await waitFor(() => expect(fieldInvalid(label)).toBe(true));
+  });
+
+  it("should name the pre-scaled values of a scaled channel that fit in no range", async () => {
+    await renderScaled({
+      range: { lower: 0, upper: 100 },
+      customScale: {
+        type: "linear",
+        slope: 5,
+        yIntercept: 0,
+        preScaledUnits: "Volts",
+        scaledUnits: "psi",
+      },
+    });
+    await waitFor(() => expect(fieldInvalid("Maximum value")).toBe(true));
+    fireEvent.pointerEnter(screen.getByLabelText("Maximum value"));
+    expect(
+      await screen.findByText(
+        "The device has no range from 0 to 20 V, which the scale gives for 0 to 100 psi",
       ),
-    );
+    ).toBeTruthy();
+  });
+
+  it.each<[string, Partial<NI.Task.AOChannel>]>([
+    [
+      "with a custom scale",
+      {
+        range: { lower: 0, upper: 100 },
+        customScale: {
+          type: "linear",
+          slope: 10,
+          yIntercept: 0,
+          preScaledUnits: "Volts",
+          scaledUnits: "Volts",
+        },
+      },
+    ],
+    [
+      "with a table scale",
+      {
+        range: { lower: 0, upper: 1000 },
+        customScale: {
+          type: "table",
+          preScaledVals: [0, 1],
+          scaledVals: [0, 1],
+          preScaledUnits: "Volts",
+          scaledUnits: "Volts",
+        },
+      },
+    ],
+    [
+      "whose scale ends on the edge of a range after rounding",
+      {
+        range: { lower: -0.9, upper: 1.1 },
+        customScale: {
+          type: "linear",
+          slope: 0.1,
+          yIntercept: 0.1,
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      },
+    ],
+    [
+      "whose scale takes amps",
+      {
+        range: { lower: 0, upper: 1000 },
+        customScale: {
+          type: "linear",
+          slope: 1,
+          yIntercept: 0,
+          preScaledUnits: "Amps",
+          scaledUnits: "psi",
+        },
+      },
+    ],
+  ])("should not mark a channel %s", async (_, values) => {
+    await renderScaled(values);
+    expect(fieldInvalid("Minimum value")).toBe(false);
+    expect(fieldInvalid("Maximum value")).toBe(false);
   });
 
   it("should give a channel switched to current the device's current range", async () => {

@@ -17,6 +17,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/logix/controller/json.gen.h"
 #include "client/cpp/logix/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
@@ -50,6 +51,7 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         "channel",
         ::synnax::channel::Key(0)
     );
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     return result;
 }
 
@@ -58,6 +60,7 @@ inline x::json::json ReadChannel::to_json() const {
     if (const auto parent = BaseChannel::to_json(); parent.is_object())
         j.update(parent);
     j["channel"] = this->channel;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 

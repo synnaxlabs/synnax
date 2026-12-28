@@ -43,7 +43,7 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
+          scale: "6f1f5a5e-3c0b-4d5e-9a55-6f4f4a2f7c11",
           range: 10,
         },
         {
@@ -83,7 +83,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -110,7 +109,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -137,7 +135,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -148,56 +145,6 @@ describe("readConfigZ", () => {
     expect(
       deployReadConfigZ.safeParse(configWithStreamRateAboveSampleRate).data?.streamRate,
     ).toBe(100);
-  });
-
-  it("should validate a configuration with linear scale", () => {
-    const configWithLinearScale = {
-      device: DEVICE,
-      channels: [
-        {
-          key: "1",
-          channel: 1,
-          disabled: false,
-          type: "analog",
-          name: "ai_with_scale",
-          port: "AIN0",
-          scale: { type: "linear", slope: 2.5, offset: 0.5 },
-          range: 10,
-        },
-      ],
-      sampleRate: 1000,
-      streamRate: 500,
-    };
-
-    expect(readConfigZ.validate(configWithLinearScale)).toBe(true);
-  });
-
-  it("should validate a configuration with map scale", () => {
-    const configWithMapScale = {
-      device: DEVICE,
-      channels: [
-        {
-          key: "1",
-          channel: 1,
-          disabled: false,
-          type: "analog",
-          name: "ai_with_map_scale",
-          port: "AIN0",
-          scale: {
-            type: "map",
-            preScaledMin: 0,
-            preScaledMax: 10,
-            scaledMin: 0,
-            scaledMax: 100,
-          },
-          range: 10,
-        },
-      ],
-      sampleRate: 1000,
-      streamRate: 500,
-    };
-
-    expect(readConfigZ.validate(configWithMapScale)).toBe(true);
   });
 });
 

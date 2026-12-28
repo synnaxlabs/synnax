@@ -37,11 +37,16 @@ const TAB = {
     { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
     <Icon.Video />,
   ),
-  restore: async ({ client, project, resource }) => {
+  restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(client.videos.watch(resource.key).getCached());
-    // A restored record comes back in the project, as its group may be gone.
-    await client.videos.create({ ...corpse, project, group: undefined });
+    // A restored record comes back outside its group, which may be gone.
+    await client.videos.create(
+      { ...corpse, group: undefined },
+      { renameIfTaken: true },
+    );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.videos.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
 } satisfies Panel.Tab;

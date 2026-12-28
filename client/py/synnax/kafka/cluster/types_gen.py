@@ -249,7 +249,7 @@ class Cluster(BaseModel):
         status: Is the current connection status of the cluster.
         group: Is the group the cluster sits in, if any.
         project: Is the project that holds the cluster. Absent when the cluster is
-            Core-wide.
+            global.
     """
 
     key: Key = Field(default_factory=uuid4)

@@ -9,6 +9,8 @@
 
 import type { z } from "zod";
 
+import { narrow } from "@/narrow";
+
 export const nullToUndefined = <Z extends z.ZodType>(
   schema: Z,
 ): z.ZodOptional<
@@ -19,5 +21,5 @@ export const nullToUndefined = <Z extends z.ZodType>(
 > =>
   schema
     .nullable()
-    .transform((s) => s ?? undefined)
+    .transform(narrow.nullToUndefined<z.infer<Z>>)
     .optional();

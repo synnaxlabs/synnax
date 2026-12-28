@@ -19,7 +19,9 @@ import (
 
 	server "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -36,62 +38,402 @@ type RegisterString = v3.RegisterString
 // BaseReadChannel carries the fields every Modbus read channel shares.
 type BaseReadChannel = v3.BaseReadChannel
 
-// ReadChannel is a single Modbus read channel. The type field selects the register
-// space the channel reads from and the fields that accompany it.
-type ReadChannel = v3.ReadChannel
-
-// ReadChannelVariant is implemented by every ReadChannel variant.
-type ReadChannelVariant = v3.ReadChannelVariant
-
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
-type ReadChannelType = v3.ReadChannelType
+type ReadChannelType string
 
 const (
 	// CoilReadChannelType reads a single bit from a coil.
-	CoilReadChannelType ReadChannelType = v3.CoilReadChannelType
+	CoilReadChannelType ReadChannelType = "coil"
 	// DiscreteInputReadChannelType reads a single bit from a discrete input.
-	DiscreteInputReadChannelType ReadChannelType = v3.DiscreteInputReadChannelType
+	DiscreteInputReadChannelType ReadChannelType = "discrete_input"
 	// HoldingRegisterReadChannelType reads a typed value from one or more holding
 	// registers.
-	HoldingRegisterReadChannelType ReadChannelType = v3.HoldingRegisterReadChannelType
+	HoldingRegisterReadChannelType ReadChannelType = "holding_register"
 	// InputRegisterReadChannelType reads a typed value from one or more input
 	// registers.
-	InputRegisterReadChannelType ReadChannelType = v3.InputRegisterReadChannelType
+	InputRegisterReadChannelType ReadChannelType = "input_register"
 	// HoldingRegisterStringReadChannelType reads a string from consecutive holding
 	// registers.
-	HoldingRegisterStringReadChannelType ReadChannelType = v3.HoldingRegisterStringReadChannelType
+	HoldingRegisterStringReadChannelType ReadChannelType = "holding_register_string"
 	// InputRegisterStringReadChannelType reads a string from consecutive input
 	// registers.
-	InputRegisterStringReadChannelType ReadChannelType = v3.InputRegisterStringReadChannelType
+	InputRegisterStringReadChannelType ReadChannelType = "input_register_string"
 	// HoldingRegisterBitReadChannelType reads one bit of a holding register.
-	HoldingRegisterBitReadChannelType ReadChannelType = v3.HoldingRegisterBitReadChannelType
+	HoldingRegisterBitReadChannelType ReadChannelType = "holding_register_bit"
 	// InputRegisterBitReadChannelType reads one bit of an input register.
-	InputRegisterBitReadChannelType ReadChannelType = v3.InputRegisterBitReadChannelType
+	InputRegisterBitReadChannelType ReadChannelType = "input_register_bit"
 )
 
+// ReadChannelVariant is implemented by every ReadChannel variant.
+type ReadChannelVariant interface {
+	isReadChannelVariant()
+}
+
 // CoilReadChannel reads a single bit from a coil.
-type CoilReadChannel = v3.CoilReadChannel
+type CoilReadChannel struct {
+	BaseReadChannel
+}
+
+func (CoilReadChannel) isReadChannelVariant() {}
 
 // DiscreteInputReadChannel reads a single bit from a discrete input.
-type DiscreteInputReadChannel = v3.DiscreteInputReadChannel
+type DiscreteInputReadChannel struct {
+	BaseReadChannel
+}
+
+func (DiscreteInputReadChannel) isReadChannelVariant() {}
 
 // HoldingRegisterReadChannel reads a typed value from one or more holding registers.
-type HoldingRegisterReadChannel = v3.HoldingRegisterReadChannel
+type HoldingRegisterReadChannel struct {
+	BaseReadChannel
+	RegisterValue
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
+func (HoldingRegisterReadChannel) isReadChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HoldingRegisterReadChannel) SetDefaults() {
+	h.RegisterValue.SetDefaults()
+}
 
 // InputRegisterReadChannel reads a typed value from one or more input registers.
-type InputRegisterReadChannel = v3.InputRegisterReadChannel
+type InputRegisterReadChannel struct {
+	BaseReadChannel
+	RegisterValue
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
+func (InputRegisterReadChannel) isReadChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (i *InputRegisterReadChannel) SetDefaults() {
+	i.RegisterValue.SetDefaults()
+}
 
 // HoldingRegisterStringReadChannel reads a string from consecutive holding registers.
-type HoldingRegisterStringReadChannel = v3.HoldingRegisterStringReadChannel
+type HoldingRegisterStringReadChannel struct {
+	BaseReadChannel
+	RegisterString
+}
+
+func (HoldingRegisterStringReadChannel) isReadChannelVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HoldingRegisterStringReadChannel) Validate() error {
+	v := validate.New()
+	v.Exec(h.RegisterString.Validate)
+	return v.Error()
+}
 
 // InputRegisterStringReadChannel reads a string from consecutive input registers.
-type InputRegisterStringReadChannel = v3.InputRegisterStringReadChannel
+type InputRegisterStringReadChannel struct {
+	BaseReadChannel
+	RegisterString
+}
+
+func (InputRegisterStringReadChannel) isReadChannelVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i InputRegisterStringReadChannel) Validate() error {
+	v := validate.New()
+	v.Exec(i.RegisterString.Validate)
+	return v.Error()
+}
 
 // HoldingRegisterBitReadChannel reads one bit of a holding register.
-type HoldingRegisterBitReadChannel = v3.HoldingRegisterBitReadChannel
+type HoldingRegisterBitReadChannel struct {
+	BaseReadChannel
+	RegisterBit
+}
+
+func (HoldingRegisterBitReadChannel) isReadChannelVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HoldingRegisterBitReadChannel) Validate() error {
+	v := validate.New()
+	v.Exec(h.RegisterBit.Validate)
+	return v.Error()
+}
 
 // InputRegisterBitReadChannel reads one bit of an input register.
-type InputRegisterBitReadChannel = v3.InputRegisterBitReadChannel
+type InputRegisterBitReadChannel struct {
+	BaseReadChannel
+	RegisterBit
+}
+
+func (InputRegisterBitReadChannel) isReadChannelVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i InputRegisterBitReadChannel) Validate() error {
+	v := validate.New()
+	v.Exec(i.RegisterBit.Validate)
+	return v.Error()
+}
+
+// ReadChannel is a single Modbus read channel. The type field selects the register
+// space the channel reads from and the fields that accompany it.
+type ReadChannel struct {
+	Variant ReadChannelVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u ReadChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case CoilReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			CoilReadChannel
+		}{Type: CoilReadChannelType, CoilReadChannel: v})
+	case DiscreteInputReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			DiscreteInputReadChannel
+		}{Type: DiscreteInputReadChannelType, DiscreteInputReadChannel: v})
+	case HoldingRegisterReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterReadChannel
+		}{Type: HoldingRegisterReadChannelType, HoldingRegisterReadChannel: v})
+	case InputRegisterReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterReadChannel
+		}{Type: InputRegisterReadChannelType, InputRegisterReadChannel: v})
+	case HoldingRegisterStringReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterStringReadChannel
+		}{Type: HoldingRegisterStringReadChannelType, HoldingRegisterStringReadChannel: v})
+	case InputRegisterStringReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterStringReadChannel
+		}{Type: InputRegisterStringReadChannelType, InputRegisterStringReadChannel: v})
+	case HoldingRegisterBitReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterBitReadChannel
+		}{Type: HoldingRegisterBitReadChannelType, HoldingRegisterBitReadChannel: v})
+	case InputRegisterBitReadChannel:
+		return json.MarshalEncode(enc, struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterBitReadChannel
+		}{Type: InputRegisterBitReadChannelType, InputRegisterBitReadChannel: v})
+	default:
+		return errors.Newf("ReadChannel: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *ReadChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ReadChannelType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case CoilReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			CoilReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CoilReadChannel
+	case DiscreteInputReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			DiscreteInputReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DiscreteInputReadChannel
+	case HoldingRegisterReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterReadChannel
+		}
+		v.HoldingRegisterReadChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.HoldingRegisterReadChannel
+	case InputRegisterReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterReadChannel
+		}
+		v.InputRegisterReadChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.InputRegisterReadChannel
+	case HoldingRegisterStringReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterStringReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.HoldingRegisterStringReadChannel
+	case InputRegisterStringReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterStringReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.InputRegisterStringReadChannel
+	case HoldingRegisterBitReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			HoldingRegisterBitReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.HoldingRegisterBitReadChannel
+	case InputRegisterBitReadChannelType:
+		var v struct {
+			Type ReadChannelType `json:"type"`
+			InputRegisterBitReadChannel
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.InputRegisterBitReadChannel
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"ReadChannel: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u ReadChannel) Type() ReadChannelType {
+	switch u.Variant.(type) {
+	case CoilReadChannel:
+		return CoilReadChannelType
+	case DiscreteInputReadChannel:
+		return DiscreteInputReadChannelType
+	case HoldingRegisterReadChannel:
+		return HoldingRegisterReadChannelType
+	case InputRegisterReadChannel:
+		return InputRegisterReadChannelType
+	case HoldingRegisterStringReadChannel:
+		return HoldingRegisterStringReadChannelType
+	case InputRegisterStringReadChannel:
+		return InputRegisterStringReadChannelType
+	case HoldingRegisterBitReadChannel:
+		return HoldingRegisterBitReadChannelType
+	case InputRegisterBitReadChannel:
+		return InputRegisterBitReadChannelType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u ReadChannel) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case HoldingRegisterStringReadChannel:
+		v.Exec(variant.Validate)
+	case InputRegisterStringReadChannel:
+		v.Exec(variant.Validate)
+	case HoldingRegisterBitReadChannel:
+		v.Exec(variant.Validate)
+	case InputRegisterBitReadChannel:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u ReadChannel) Base() BaseReadChannel {
+	switch variant := u.Variant.(type) {
+	case CoilReadChannel:
+		return variant.BaseReadChannel
+	case DiscreteInputReadChannel:
+		return variant.BaseReadChannel
+	case HoldingRegisterReadChannel:
+		return variant.BaseReadChannel
+	case InputRegisterReadChannel:
+		return variant.BaseReadChannel
+	case HoldingRegisterStringReadChannel:
+		return variant.BaseReadChannel
+	case InputRegisterStringReadChannel:
+		return variant.BaseReadChannel
+	case HoldingRegisterBitReadChannel:
+		return variant.BaseReadChannel
+	case InputRegisterBitReadChannel:
+		return variant.BaseReadChannel
+	}
+	return BaseReadChannel{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *ReadChannel) SetBase(base BaseReadChannel) {
+	switch variant := u.Variant.(type) {
+	case CoilReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case DiscreteInputReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case HoldingRegisterReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case InputRegisterReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case HoldingRegisterStringReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case InputRegisterStringReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case HoldingRegisterBitReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	case InputRegisterBitReadChannel:
+		variant.BaseReadChannel = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("ReadChannel: cannot set the base of variant %T", variant))
+	}
+}
 
 // BaseWriteChannel carries the fields every Modbus write channel shares.
 type BaseWriteChannel = v3.BaseWriteChannel

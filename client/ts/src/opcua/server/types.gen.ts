@@ -476,9 +476,7 @@ const serverZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the server. Absent when the server is Core-wide.
-   */
+  /** project is the project that holds the server. Absent when the server is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;

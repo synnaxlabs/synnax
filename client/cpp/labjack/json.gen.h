@@ -20,6 +20,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/labjack/device/json.gen.h"
 #include "client/cpp/labjack/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/rate.h"
@@ -224,11 +225,7 @@ inline AnalogReadChannel AnalogReadChannel::parse(x::json::Parser parser) {
     result.port = parser.field<std::string>("port", "AIN0");
     result.range = parser.field<double>("range", 10);
     result.neg_chan = parser.field<std::optional<std::uint16_t>>("neg_chan");
-    result.scale = parser.has("scale")
-                     ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{
-                           std::in_place_type<::synnax::task::NoneScale>
-                       };
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.type = parser.field<std::string>("type");
     if (!parser.field_has_err("range") && result.range <= 0)
         parser.field_err("range", "must be greater than 0");
@@ -247,7 +244,7 @@ inline x::json::json AnalogReadChannel::to_json() const {
     j["port"] = this->port;
     j["range"] = this->range;
     if (this->neg_chan.has_value()) j["neg_chan"] = *this->neg_chan;
-    j["scale"] = ::synnax::task::to_json(this->scale);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["type"] = this->type;
     return j;
 }
@@ -279,11 +276,7 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
     result.cjc_slope = parser.field<double>("cjc_slope", 1);
     result.cjc_offset = parser.field<double>("cjc_offset", 0);
     result.units = parser.field<std::string>("units", "K");
-    result.scale = parser.has("scale")
-                     ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{
-                           std::in_place_type<::synnax::task::NoneScale>
-                       };
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.type = parser.field<std::string>("type");
     if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
         *result.neg_chan > 127)
@@ -302,7 +295,7 @@ inline x::json::json ThermocoupleReadChannel::to_json() const {
     j["cjc_slope"] = this->cjc_slope;
     j["cjc_offset"] = this->cjc_offset;
     j["units"] = this->units;
-    j["scale"] = ::synnax::task::to_json(this->scale);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["type"] = this->type;
     return j;
 }

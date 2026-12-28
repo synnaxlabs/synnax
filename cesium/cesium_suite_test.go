@@ -12,10 +12,13 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +32,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -100,6 +104,19 @@ func (l *errorLog) sent() []error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.errs)
+}
+
+// openReported opens a database on fs and returns it with the errors that the open
+// sent.
+func openReported(
+	ctx context.Context,
+	fs fs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, []error) {
+	GinkgoHelper()
+	var errs errorLog
+	db := openDBOnFS(ctx, fs, append(opts, errs.handler())...)
+	return db, errs.sent()
 }
 
 // awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
@@ -182,6 +199,15 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 	return set.New(keys...).Contains
 }
 
+// sampleSize returns the size of the samples that db stores.
+func sampleSize(db *cesium.DB) (size telem.Size) {
+	GinkgoHelper()
+	for _, key := range MustSucceed(db.Keys()) {
+		size += key.Size
+	}
+	return size
+}
+
 // segmentFiles returns the size of each segment file of key in fs, by name.
 func segmentFiles(fs fs.FS, key cesium.ChannelKey) map[string]int64 {
 	GinkgoHelper()
@@ -209,7 +235,111 @@ func readValues[T telem.Sample](
 	return values
 }
 
+// segments returns the paths of the segment files of key in fs.
+func segments(fs fs.FS, key cesium.ChannelKey) []string {
+	GinkgoHelper()
+	dir := channelKeyToPath(key)
+	var names []string
+	for _, info := range MustSucceed(fs.List(dir)) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			names = append(names, path.Join(dir, info.Name()))
+		}
+	}
+	return names
+}
+
+// segmentSync matches a sync of a segment file.
+func segmentSync(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpSync && strings.HasSuffix(c.Path, ".seg")
+}
+
+// logWrite matches a write to a log file.
+func logWrite(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpWriteAt && strings.HasSuffix(c.Path, ".log")
+}
+
+// logSync matches a sync of a log file.
+func logSync(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpSync && strings.HasSuffix(c.Path, ".log")
+}
+
+// segmentRemove matches a remove of a segment file.
+func segmentRemove(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpRemove && strings.HasSuffix(c.Path, ".seg")
+}
+
+// removeOf returns a Match for a remove of name.
+func removeOf(name string) fstestutil.Match {
+	return func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpRemove && c.Path == name
+	}
+}
+
+// syncOf returns a Match for a sync of the file at name.
+func syncOf(name string) fstestutil.Match {
+	return func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpSync && c.Path == name
+	}
+}
+
+// rootSync matches a sync of the root of a database.
+func rootSync(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpSyncDir && c.Path == "."
+}
+
+// failEach makes each call of disk that match accepts fail with err, until the Stop of
+// the Rule that it returns.
+func failEach(
+	disk *fstestutil.Interceptor,
+	match fstestutil.Match,
+	err error,
+) *fstestutil.Rule {
+	GinkgoHelper()
+	return disk.Add(match, func(*fstestutil.Call, func() error) error { return err })
+}
+
+// failWhile returns mem with a rule that fails each call that match accepts with err
+// while failing holds.
+func failWhile(
+	mem fs.FS,
+	match fstestutil.Match,
+	failing *atomic.Bool,
+	err error,
+) *fstestutil.Interceptor {
+	GinkgoHelper()
+	disk := fstestutil.Intercept(mem)
+	disk.Add(match, func(_ *fstestutil.Call, next func() error) error {
+		if failing.Load() {
+			return err
+		}
+		return next()
+	})
+	return disk
+}
+
+// failNext makes the next call of disk that match accepts fail with err.
+func failNext(disk *fstestutil.Interceptor, match fstestutil.Match, err error) {
+	GinkgoHelper()
+	var failed atomic.Bool
+	disk.Add(match, func(_ *fstestutil.Call, next func() error) error {
+		if failed.CompareAndSwap(false, true) {
+			return err
+		}
+		return next()
+	})
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+
+// listDir returns the files in dir of fs. A missing dir has none: a DB removes the
+// directory of a key in the background.
+func listDir(fs fs.FS, dir string) ([]fs.FileInfo, error) {
+	infos, err := fs.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return infos, err
+}
 
 // beMarked matches an error that ref marks.
 func beMarked(ref error) types.GomegaMatcher {

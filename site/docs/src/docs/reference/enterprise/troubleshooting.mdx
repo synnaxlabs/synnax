@@ -220,11 +220,14 @@ space left on device".
 </Problem.Cause>
 <Problem.Fix>
 
-1. Free space on the disk: delete data in Synnax, or remove other files.
+1. Free space on the disk: [delete data](/reference/client/delete-data) in Synnax, or
+   remove other files.
 2. If the Core stopped, start it.
 
-Saving starts again on its own. A status then gives the time that was not saved. To
-change the limit, set [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+Saving starts again on its own. A status then gives the time that was not saved. A
+[Kafka read task](/reference/hardware/kafka/read-task) reads the records of that time
+again and saves them. To change the limit, set
+[`--disk-reserve`](/reference/enterprise/cli-reference#start).
 
 </Problem.Fix>
 </Problem.Body>

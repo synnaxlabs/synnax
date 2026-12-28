@@ -25,7 +25,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -63,6 +66,7 @@ func openRack(ctx context.Context, statusSvc *status.Service) *rack.Service {
 var _ = Describe("Service", func() {
 	var (
 		svc        *logix.Service
+		scales     *scale.Service
 		channelSvc *svcchannel.Service
 		tasks      *tasktestutil.Tasks
 		racks      *rack.Service
@@ -80,10 +84,12 @@ var _ = Describe("Service", func() {
 			Status:  statusSvc,
 			Group:   groupSvc,
 		}))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 			Rack:   racks,
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -102,7 +108,31 @@ var _ = Describe("Service", func() {
 			Entry("db", "db"),
 			Entry("status", "status"),
 			Entry("rack", "rack"),
+			Entry("scale", "scale"),
 		)
+	})
+
+	It("Should change the config hash with the scale of an enabled channel", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+		create := func(ctx context.Context, disabled bool) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "tag": "Pressure", "data_type": "float32",
+					"scale":    key,
+					"disabled": disabled,
+				}},
+			}))
+		}
+		used, unused := create(ctx, false), create(ctx, true)
+		before := MustSucceed(svc.Read.Hash(ctx, db, used))
+		beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+		Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+			To(Succeed())
+		Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+		Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
 	})
 
 	Describe("Stores", func() {
@@ -122,7 +152,7 @@ var _ = Describe("Service", func() {
 		) {
 			c := controller.Controller{
 				Rack:    racks.EmbeddedKey,
-				Name:    "Pump PLC",
+				Name:    uuid.New().String(),
 				Address: net.Address{Host: "localhost"},
 				Path:    "1,0",
 			}
@@ -274,6 +304,63 @@ var _ = Describe("Service", func() {
 		Entry("zero sample rate", 0.0, 0.0, "sample_rate: must be greater than 0"),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
 	)
+
+	Describe("Points", func() {
+		var (
+			channels svcchannel.Keys
+			plc      controller.Controller
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			plc = controller.Controller{
+				Rack:    racks.EmbeddedKey,
+				Name:    uuid.New().String(),
+				Address: net.Address{Host: "localhost"},
+				Path:    "1,0",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Controllers.NewWriter(tx).Create(ctx, &plc)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return the tag that a task reads or writes each "+
+			"channel at",
+			func(ctx SpecContext, store func() config.Store, channelField string) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{
+						map[string]any{
+							"key":        "a",
+							"tag":        "Program:Main.Speed",
+							channelField: channels[0],
+						},
+						map[string]any{
+							"key":        "b",
+							"tag":        "Valves[3].Open",
+							channelField: channels[1],
+							"disabled":   true,
+						},
+						map[string]any{"key": "c", "tag": "Level"},
+					},
+				}))
+				id := controller.ResourceID(plc.Key)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: "Program:Main.Speed"},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  "Valves[3].Open",
+						Disabled: true,
+					},
+					{Device: id, Address: "Level"},
+				}))
+			},
+			Entry("read", func() config.Store { return svc.Read }, "channel"),
+			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+	})
 })
 
 var _ = bustestutil.DescribeDeviceEdits(
@@ -284,6 +371,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 			DB:     db,
 			Status: statusSvc,
 			Rack:   racks,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		return bustestutil.Devices{
 			Services: bustestutil.Services{
@@ -301,7 +389,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				return svc.Controllers.NewWriter(tx).Create(ctx, &controller.Controller{
 					Key:     key,
 					Rack:    rack,
-					Name:    "Pump PLC",
+					Name:    uuid.New().String(),
 					Address: net.Address{Host: "localhost"},
 					Path:    "1,0",
 				})

@@ -14,13 +14,20 @@ package logix
 import (
 	"context"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -36,7 +43,52 @@ const (
 )
 
 // ServiceConfig is the configuration for opening a Service.
-type ServiceConfig = controller.ServiceConfig
+type ServiceConfig struct {
+	// DB is the database config records and controllers are stored in.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Status stores the status of each controller.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Rack holds the racks that connect to the controllers.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Signals publishes controller changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
+	alamos.Instrumentation
+}
+
+var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements xconfig.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Scale = override.Nil(c.Scale, other.Scale)
+	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	return c
+}
+
+// Validate implements xconfig.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
+	v.NotNil("rack", c.Rack)
+	v.NotNil("scale", c.Scale)
+	return v.Error()
+}
 
 // Service owns the Logix controllers and the stored configuration records of the Logix
 // task types.
@@ -63,7 +115,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Controllers, err = controller.OpenService(ctx, cfg); !ok(err, s.Controllers) {
+	if s.Controllers, err = controller.OpenService(ctx, controller.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Rack:            cfg.Rack,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Controllers) {
 		return nil, err
 	}
 	if s.Read, err = s.openRead(ctx, cfg); !ok(err, s.Read) {
@@ -97,6 +155,7 @@ func (s *Service) openRead(
 	return config.OpenService(ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Rates:           readRates,
@@ -110,9 +169,12 @@ func (s *Service) openRead(
 			c *ReadConfig,
 			h *content.Hash,
 		) error {
-			return s.Controllers.Hash(ctx, snap, h, c.Device)
+			if err := s.Controllers.Hash(ctx, snap, h, c.Device); err != nil {
+				return err
+			}
+			return cfg.Scale.Hash(ctx, snap, h, scalesOf(c)...)
 		},
-		HashedTables:  controller.HashedTables(),
+		HashedTables:  append(controller.HashedTables(), scale.HashedTables()...),
 		ValidateEntry: validateReadConfig,
 	})
 }
@@ -124,6 +186,7 @@ func (s *Service) openWrite(
 	return config.OpenService(ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
+		Points:          writePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,
 		Ladder:          versions.WriteConfigLadder,
@@ -157,6 +220,16 @@ func validateReadConfig(c *ReadConfig) error {
 	v.Exec(c.Validate)
 	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	return v.Error()
+}
+
+// scalesOf returns the scale of each enabled channel of c that uses one.
+func scalesOf(c *ReadConfig) []scale.Key {
+	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (scale.Key, bool) {
+		if ch.Disabled || ch.Scale == nil {
+			return scale.Key{}, false
+		}
+		return *ch.Scale, true
+	})
 }
 
 func readRates(c *ReadConfig) []*telem.Rate {

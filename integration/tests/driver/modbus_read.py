@@ -7,13 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import override
+
 from examples.modbus import ModbusSim
 from examples.modbus.server import STRING_START
 
 import synnax as sy
 from framework.utils import create_channel
 from tests.driver.modbus_task import ModbusReadTaskCase
-from tests.driver.task import ConnectionEditCase, assert_streamed_values
+from tests.driver.task import (
+    ConnectionEditCase,
+    assert_streamed_values,
+    delete_scales,
+)
 
 
 def _register_channels(
@@ -122,6 +128,7 @@ class ModbusReadMixed(ModbusReadTaskCase):
 
 UINT8 = sy.DataType.UINT8
 UINT16 = sy.DataType.UINT16
+FLOAT64 = sy.DataType.FLOAT64
 HR = sy.modbus.HoldingRegisterReadChannel
 IR = sy.modbus.InputRegisterReadChannel
 COIL = sy.modbus.CoilReadChannel
@@ -160,12 +167,33 @@ REGISTER_BIT_VALUES: list[tuple[str, type[HR_BIT] | type[IR_BIT], int, int, floa
     ("ir_165_bit_7", IR_BIT, 165, 7, 1),
     ("ir_165_bit_6", IR_BIT, 165, 6, 0),
 ]
+# (name, address, register data type, channel data type, curve, value).
+SCALED_VALUES: list[
+    tuple[str, int, sy.DataType, sy.DataType, sy.curve.Curve, float]
+] = [
+    ("scaled_linear", 302, sy.DataType.INT16, FLOAT64, sy.curve.linear(0.5, 10), 9),
+    # A line goes on past its two points, and a table stops at its last one.
+    ("scaled_map", 299, UINT16, FLOAT64, sy.curve.map((0, 200), (0, 100)), 149.5),
+    ("scaled_table", 299, UINT16, FLOAT64, sy.curve.table([(0, 0), (200, 50)]), 50),
+    ("scaled_polynomial", 100, UINT16, FLOAT64, sy.curve.polynomial([1, 0, 0.5]), 5001),
+    # 1.5 on the curve is 7.5, and an integer channel drops the fraction.
+    (
+        "scaled_integer",
+        300,
+        sy.DataType.FLOAT32,
+        sy.DataType.INT16,
+        sy.curve.linear(5),
+        7,
+    ),
+    # 70000 does not fit, so the channel takes the closest value that does.
+    ("scaled_misfit", 303, sy.DataType.UINT32, UINT8, sy.curve.linear(1), 255),
+]
 
 
 class ModbusReadValues(ModbusReadTaskCase):
     """Reads the simulator's fixed values: a map wider than one request, each register
-    data type, overlapping registers, a register cast into a narrower channel, and
-    register bits."""
+    data type, overlapping registers, a register cast into a narrower channel, register
+    bits, and registers read through each kind of scale."""
 
     task_name = "Modbus Read Values"
 
@@ -189,13 +217,31 @@ class ModbusReadValues(ModbusReadTaskCase):
             cls(channel=create(name, UINT8), address=address, bit=bit)
             for name, cls, address, bit, _ in REGISTER_BIT_VALUES
         ]
-        return registers + bits + register_bits
+        scaled: list[sy.modbus.ReadChannel] = [
+            HR(
+                channel=create(name, ch_type),
+                address=address,
+                data_type=reg_type,
+                scale=client.scales.create(
+                    name=f"modbus_value_{name}", curve=curve, rename_if_taken=True
+                ).key,
+            )
+            for name, address, reg_type, ch_type, curve, _ in SCALED_VALUES
+        ]
+        return registers + bits + register_bits + scaled
+
+    @override
+    def release_channels(self) -> None:
+        super().release_channels()
+        assert self.tsk is not None
+        delete_scales(self.client, self.tsk.config.channels)
 
     def run(self) -> None:
         assert self.tsk is not None
         by_name = {f"modbus_value_{v[0]}": v[-1] for v in REGISTER_VALUES}
         by_name.update({f"modbus_value_{v[0]}": v[-1] for v in BIT_VALUES})
         by_name.update({f"modbus_value_{v[0]}": v[-1] for v in REGISTER_BIT_VALUES})
+        by_name.update({f"modbus_value_{v[0]}": v[-1] for v in SCALED_VALUES})
         channels = self.client.channels.retrieve(self._channel_keys(self.tsk))
         expected = {ch.key: by_name[ch.name] for ch in channels}
         with self.client.open_streamer(list(expected)) as streamer, self.tsk.run():

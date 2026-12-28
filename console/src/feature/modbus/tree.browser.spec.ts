@@ -15,19 +15,18 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  expectCopiesLink,
   findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { createCore, createCoreState } from "@/session/core/testutil";
-import { awaitTextEditingElement, commitTextEdit, createTestStore } from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
 
@@ -129,23 +128,14 @@ describe("Modbus server tree context menu", async () => {
   });
 
   it("should copy a link to the server", async () => {
-    const writeText = stubClipboardWriteText();
     const server = await createServer();
     const { ContextMenu } = Modbus.TREE_ITEMS.modbus_server;
     assertDefined(ContextMenu);
-    const id = modbus.server.resourceID(server.key);
-    const core = createCore("Alpha", { clusterKey: "cluster-1" });
-    await renderTreeContextMenu(ContextMenu, {
+    await expectCopiesLink(ContextMenu, {
       client,
-      resources: [createResource(id, server.name)],
-      store: await createTestStore({
-        preloadedState: createCoreState([core], core.key),
-      }),
+      id: modbus.server.resourceID(server.key),
+      name: server.name,
     });
-    fireEvent.click(await screen.findByText("Copy link"));
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
-    );
   });
 });
 

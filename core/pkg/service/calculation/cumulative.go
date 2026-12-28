@@ -31,32 +31,19 @@ func (s *Service) Cumulative(
 	outputs channel.Keys,
 ) (set.Set[channel.Key], error) {
 	var (
-		analyzer = s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
-		visited  = set.New(outputs...)
+		analyzer = s.newAnalyzer(snap, resolver.ByReader(s.channels, snap), nil)
 		found    channel.Keys
 		readers  = make(map[channel.Key]channel.Keys)
 	)
-	for next := visited.Slice(); len(next) > 0; {
-		calcs, err := s.Outputs(ctx, snap, next...)
+	for r, err := range s.walk(ctx, snap, analyzer, outputs) {
 		if err != nil {
 			return nil, err
 		}
-		next = nil
-		for key, c := range calcs {
-			result, err := analyze(ctx, analyzer, c)
-			if err != nil {
-				return nil, err
-			}
-			if result.Stateful || slices.ContainsFunc(c.Operations, Accumulates) {
-				found = append(found, key)
-			}
-			for _, read := range append(result.Deps, resets(c.Operations)...) {
-				readers[read] = append(readers[read], key)
-				if !visited.Contains(read) {
-					visited.Add(read)
-					next = append(next, read)
-				}
-			}
+		if r.result.Stateful || slices.ContainsFunc(r.Operations, Accumulates) {
+			found = append(found, r.Output)
+		}
+		for _, read := range r.reads {
+			readers[read] = append(readers[read], r.Output)
 		}
 	}
 	cumulative := make(set.Set[channel.Key])

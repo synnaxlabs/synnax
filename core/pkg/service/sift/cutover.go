@@ -68,13 +68,17 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, d); err != nil {
+				if err := s.move(ctx, tx, ins, d, &renames); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err := s.clearMissingEnvironments(ctx, tx, ins); err != nil {
 				return err
@@ -89,6 +93,7 @@ func (s *Service) move(
 	tx gorp.Tx,
 	ins alamos.Instrumentation,
 	d device.Device,
+	renames *device.Renames,
 ) error {
 	key := device.TypedKey(d.Key)
 	exists, err := s.Environments.NewRetrieve().
@@ -117,12 +122,15 @@ func (s *Service) move(
 	); err != nil {
 		return err
 	}
-	if err = s.Environments.NewWriter(tx).Create(ctx, &next); err != nil {
+	if err = s.Environments.NewWriter(tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
 		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
 	// Create gave an environment with no API key an error status that says to set one.
 	if next.APIKey == nil {
 		return nil

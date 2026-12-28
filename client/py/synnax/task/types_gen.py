@@ -11,15 +11,7 @@
 
 from __future__ import annotations
 
-from typing import (
-    Annotated,
-    Any,
-    Literal,
-    Self,
-    TypeAlias,
-    TypedDict,
-    override as _override,
-)
+from typing import Any, Literal, Self, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -88,56 +80,6 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
-
-
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and offset."""
-
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    offset: float = 0
-
-
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
-
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-
-
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
-
-    type: Literal["polynomial"] = "polynomial"
-    coeffs: list[float] = Field(default_factory=list)
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units by linear interpolation between the
-    breakpoints, and clips raw values outside the table to its first or last scaled
-    value.
-    """
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-
-
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
-
-
-# Determines how the raw values of a hardware read channel are transformed to
-# engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | PolynomialScale | TableScale | NoneScale,
-    Field(discriminator="type"),
-]
 
 
 class Where(BaseModel):
@@ -312,7 +254,7 @@ class Payload(BaseModel):
             detect drift.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
-        project: Is the project that holds the task. Absent when the task is Core-wide.
+        project: Is the project that holds the task. Absent when the task is global.
     """
 
     key: Key = Field(default_factory=uuid4)

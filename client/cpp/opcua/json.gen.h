@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -60,6 +61,7 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         ::synnax::channel::Key(0)
     );
     result.field = parser.field<std::string>("field", "");
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     return result;
 }
 
@@ -69,6 +71,7 @@ inline x::json::json ReadChannel::to_json() const {
         j.update(parent);
     j["channel"] = this->channel;
     j["field"] = this->field;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 

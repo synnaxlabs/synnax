@@ -22,6 +22,7 @@
 #include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
 
@@ -83,6 +84,10 @@ std::string make_unique_channel_name(const std::string &base_name) {
         return std::mt19937_64(seed);
     }();
     return base_name + "_" + std::to_string(gen());
+}
+
+std::string make_unique_name(const std::string &prefix) {
+    return prefix + " " + x::uuid::create().to_string();
 }
 
 synnax::channel::Channel create_virtual_channel(

@@ -12,6 +12,7 @@ import {
   type destructor,
   disposable,
   type Size,
+  sync,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -27,6 +28,7 @@ import { tile } from "@/framer/cache/tile";
 import { video } from "@/framer/cache/video";
 import type { Frame } from "@/framer/frame";
 import { HardenedStreamer } from "@/framer/hardened";
+import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { StreamOpener } from "@/framer/streamer";
 import type { SubscribeRequest, Subscription } from "@/framer/subscription";
 import { historyChangeZ } from "@/framer/types.gen";
@@ -131,6 +133,10 @@ export class Feed {
   // carries them once their channel is found.
   private listening = false;
   private signals: cacheStreamer.Demand | null = null;
+  // late is true once a lookup of their channel failed, so handlers can miss changes.
+  private late = false;
+  // Ends the wait before a retry once the feed closes.
+  private readonly closing = new sync.Notifier();
   private closed = false;
 
   constructor(props: FeedProps) {
@@ -286,32 +292,55 @@ export class Feed {
     });
   }
 
-  // Streams the history changes, which drop the cached samples they name. A failure to
-  // find the channel leaves fetched blocks to expire, and the next subscription tries
-  // again.
+  // Streams the history changes, which drop the cached samples they name.
   private async listen(): Promise<void> {
-    const { retrieveChannels, instrumentation } = this.props;
     this.listening = true;
+    const signal = await this.findSignalKey();
+    if (signal == null || this.closed) return;
+    this.store.setSignalKey(signal);
+    this.signals = this.streamer.demand([signal], (frame) => {
+      frame.get(signal)?.forEach((s) =>
+        s
+          .toStrings()
+          .flatMap((str) => binary.JSON_CODEC.decodeString(str, historyChangeZ.array()))
+          .forEach(({ key, timeRange }) =>
+            this.joiner.wake(this.joins.invalidate(key, timeRange)),
+          ),
+      );
+    });
+    if (!this.late) return;
     try {
-      const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (this.closed) return;
-      this.store.setSignalKey(payload.key);
-      this.signals = this.streamer.demand([payload.key], (frame) => {
-        frame.get(payload.key)?.forEach((s) =>
-          s
-            .toStrings()
-            .flatMap((str) =>
-              binary.JSON_CODEC.decodeString(str, historyChangeZ.array()),
-            )
-            .forEach(({ key, timeRange }) =>
-              this.joiner.wake(this.joins.invalidate(key, timeRange)),
-            ),
-        );
-      });
+      // The changes before the stream opened are lost, as in a reconnect.
+      await this.streamer.waitAcked([signal]);
+      this.joiner.wake(this.joins.invalidate());
     } catch (e) {
-      instrumentation?.L.warn("failed to stream history changes", { error: e });
-      this.listening = false;
+      if (this.closed) return;
+      this.props.instrumentation?.L.warn("failed to stream history changes", {
+        error: e,
+      });
     }
+  }
+
+  // Returns the key of the channel that carries the history changes. A failed lookup
+  // tries again until the feed closes. After one that the Core refuses, it returns
+  // null, fetched blocks expire, and the next subscription looks again.
+  private async findSignalKey(): Promise<channel.Key | null> {
+    const { retrieveChannels, instrumentation, breaker } = this.props;
+    const brk = createBreaker(this.closing, breaker);
+    while (!this.closed)
+      try {
+        const [{ key }] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
+        return key;
+      } catch (e) {
+        if (this.closed) return null;
+        instrumentation?.L.warn("failed to find the history changes", { error: e });
+        this.late = true;
+        if (isDefinitive(e) || !(await brk.wait())) {
+          this.listening = false;
+          return null;
+        }
+      }
+    return null;
   }
 
   /**
@@ -321,6 +350,7 @@ export class Feed {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.closing.notify();
     this.handles.forEach((h) => h.close());
     this.samples.close();
     this.joiner.close();

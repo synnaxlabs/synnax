@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -52,18 +53,43 @@ var _ = Describe("A delete with an end for each key", func() {
 		ends map[uint32]telem.TimeStamp,
 		clocks ...uint32,
 	) (*state.Delete, error) {
-		return s.BeginDeleteTo(keys, ends, s.Drops(), 0, 100, clocks...)
+		all := telem.TimeRange{Start: 0, End: 100}
+		early := make(map[uint32][]telem.TimeRange, len(ends))
+		for key, end := range ends {
+			early[key] = []telem.TimeRange{{Start: all.Start, End: end}}
+		}
+		return s.BeginDelete(
+			keys,
+			early,
+			s.Drops(),
+			[]telem.TimeRange{all},
+			clocks...,
+		)
 	}
 
 	It("Should claim each key up to its own end", func(ctx SpecContext) {
-		ended, end := context.WithCancel(ctx)
-		end()
+		h := sample()
+		h.Channels = append(h.Channels, state.NewChannel(7, state.Segment{
+			ID: 5, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 4,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
+		}))
+		s = MustSucceed(state.Open(config(a), h))
+		a.s = s
+		run(s)
+		// waits checks that a writer of key from start waits for the delete.
+		waits := func(key uint32, start telem.TimeStamp) {
+			GinkgoHelper()
+			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			Expect(open(short, key, start)).Error().
+				To(MatchError(context.DeadlineExceeded))
+		}
 		w := MustSucceed(open(ctx, 6, 60))
 		d := MustSucceed(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 60}))
-		Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(60)))
-		Expect(d.EndOf(7)).To(Equal(telem.TimeStamp(100)))
-		Expect(open(ended, 6, 59)).Error().To(MatchError(context.Canceled))
-		Expect(open(ended, 7, 99)).Error().To(MatchError(context.Canceled))
+		Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(60)))
+		Expect(endOf(d, 7)).To(Equal(telem.TimeStamp(100)))
+		waits(6, 59)
+		waits(7, 99)
 		MustOpen(open(ctx, 7, 100))
 		Expect(d.Release()).To(Succeed())
 		Expect(w.Close()).To(Succeed())
@@ -103,20 +129,27 @@ var _ = Describe("A delete with an end for each key", func() {
 				HaveField("Next.Pointer", pointer(1, 0, 10, 30, 0, 24, 3)),
 			),
 		))
-		Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(25)))
+		Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(25)))
 		Expect(d.Release()).To(Succeed())
 	})
+
+	It("Should end a clock where the samples of a key that left the delete start",
+		func() {
+			d := MustSucceed(begin([]uint32{5}, map[uint32]telem.TimeStamp{6: 0}))
+			Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(10)))
+			Expect(d.Release()).To(Succeed())
+		})
 
 	It("Should not free the stamps of the samples that a key keeps", func() {
 		d := MustSucceed(begin([]uint32{6}, map[uint32]telem.TimeStamp{6: 25}, 5))
 		Expect(d.Free).To(ConsistOf(
 			SatisfyAll(
-				HaveField("Start", telem.TimeStamp(0)),
-				HaveField("End", telem.TimeStamp(25)),
+				HaveField("TimeRange.Start", telem.TimeStamp(0)),
+				HaveField("TimeRange.End", telem.TimeStamp(25)),
 			),
 			SatisfyAll(
-				HaveField("Start", telem.TimeStamp(31)),
-				HaveField("End", telem.TimeStamp(100)),
+				HaveField("TimeRange.Start", telem.TimeStamp(31)),
+				HaveField("TimeRange.End", telem.TimeStamp(100)),
 			),
 		))
 		Expect(d.Release()).To(Succeed())
@@ -157,7 +190,7 @@ var _ = Describe("A delete with an end for each key", func() {
 		// it.
 		find := func(end telem.TimeStamp) *state.Edge {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, end))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 0, end))
 			Expect(d.Release()).To(Succeed())
 			Expect(d.Ends).To(HaveLen(1))
 			Expect(d.Ends[0].Right).To(BeNil())

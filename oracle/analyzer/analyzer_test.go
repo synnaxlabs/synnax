@@ -5862,6 +5862,37 @@ Node union on variant {
 			},
 		)
 
+		It("Should resolve the default of an alias type parameter", func() {
+			source := `
+				Bar struct {
+					x int32
+				}
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Bar> = Box<T>
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form, ok := table.MustGet("test.Holder").Form.(resolution.AliasForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.TypeParams[0].Default.Name).To(Equal("test.Bar"))
+		})
+
+		It(
+			"Should reject an alias type parameter default that does not resolve",
+			func() {
+				source := `
+				Box struct<T> {
+					value T
+				}
+				Holder<T = Missing> = Box<T>
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.String()).To(ContainSubstring("unresolved type: Missing"))
+			},
+		)
+
 		It("Should reject numeric constraint without a default", func() {
 			source := `
 				Bounds struct<T extends numeric> {

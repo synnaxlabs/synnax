@@ -79,8 +79,7 @@ type Socket struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the socket sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the socket. Absent when the socket is
-	// Core-wide.
+	// Project is the project that holds the socket. Absent when the socket is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

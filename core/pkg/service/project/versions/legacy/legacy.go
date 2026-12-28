@@ -195,7 +195,7 @@ func CreatePanels(
 	if err := imex.Codec.Decode(layoutData, &slice); err != nil {
 		slice = layoutSlice{}
 	}
-	writer := svc.NewWriter(tx)
+	writer := svc.NewWriter(tx).WithRenameIfTaken(true)
 	for _, windowKey := range sortedWindowKeys(t.Mosaics) {
 		root := convertNode(t.Mosaics[windowKey].Root, refs)
 		if root == nil {

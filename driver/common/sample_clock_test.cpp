@@ -502,23 +502,13 @@ TEST(TestSampleClock, testTimesEachTaskAtItsOwnRate) {
 }
 
 namespace {
-/// @brief a channel of a read task, as initialize_frame reads it.
-struct ReadChannel {
-    synnax::channel::Key synnax_key = 0;
-    synnax::channel::Channel ch;
-};
-
-/// @returns read channels of float64 with the given keys.
-std::vector<std::shared_ptr<ReadChannel>>
-read_channels(const std::vector<synnax::channel::Key> &keys) {
-    std::vector<std::shared_ptr<ReadChannel>> channels;
-    for (const auto key: keys) {
-        auto ch = std::make_shared<ReadChannel>();
-        ch->synnax_key = key;
-        ch->ch.data_type = x::telem::FLOAT64_T;
-        channels.push_back(std::move(ch));
-    }
-    return channels;
+/// @returns inputs of float64 channels with the given keys.
+std::vector<Input> read_inputs(const std::vector<synnax::channel::Key> &keys) {
+    std::vector<Input> inputs;
+    inputs.reserve(keys.size());
+    for (const auto key: keys)
+        inputs.push_back({.ch = {.key = key, .data_type = x::telem::FLOAT64_T}});
+    return inputs;
 }
 
 /// @returns the stamps of s in nanoseconds.
@@ -551,7 +541,7 @@ TEST(TestSampleClock, testEmplaceGroupTimeAddsTheTimeOfAGroup) {
 /// and leave the times of other groups alone.
 TEST(TestSampleClock, testEmplaceGroupTimeReusesTheBufferOfTheGroup) {
     x::telem::Frame fr;
-    initialize_frame(fr, read_channels({1}), 2, 4);
+    initialize_frame(fr, read_inputs({1}), 2, 4);
     const auto *buffer = fr.times->at(1).series.data();
     emplace_group_time(fr, 1, x::telem::Timestamp(0), x::telem::Timestamp(300), 3);
     EXPECT_EQ(fr.times->at(1).series.data(), buffer);
@@ -569,7 +559,7 @@ TEST(TestSampleClock, testEmplaceGroupTimeReusesTheBufferOfTheGroup) {
 /// @brief it should replace the time of a group whose buffer has no room for the read.
 TEST(TestSampleClock, testEmplaceGroupTimeGrowsATimeWithNoRoom) {
     x::telem::Frame fr;
-    initialize_frame(fr, read_channels({1}), 1, 2);
+    initialize_frame(fr, read_inputs({1}), 1, 2);
     emplace_group_time(fr, 0, x::telem::Timestamp(0), x::telem::Timestamp(400), 4);
     EXPECT_EQ(
         stamps_of(fr.times->at(0).series),
@@ -578,12 +568,12 @@ TEST(TestSampleClock, testEmplaceGroupTimeGrowsATimeWithNoRoom) {
     EXPECT_EQ(fr.times->size(), 1);
 }
 
-/// @brief it should make a series for each channel and a time for each group, by
+/// @brief it should make a series for each input and a time for each group, by
 /// position, and keep them on a later call.
 TEST(TestSampleClock, testInitializeFrameMakesATimePerGroup) {
     x::telem::Frame fr;
-    const auto channels = read_channels({1, 2});
-    initialize_frame(fr, channels, 2, 5);
+    const auto inputs = read_inputs({1, 2});
+    initialize_frame(fr, inputs, 2, 5);
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
     for (const auto &s: *fr.series) {
         EXPECT_EQ(s.data_type(), x::telem::FLOAT64_T);
@@ -598,10 +588,25 @@ TEST(TestSampleClock, testInitializeFrameMakesATimePerGroup) {
     }
     const auto *buffer = fr.series->at(0).data();
     const auto *time = fr.times->at(1).series.data();
-    initialize_frame(fr, channels, 2, 5);
+    initialize_frame(fr, inputs, 2, 5);
     EXPECT_EQ(fr.size(), 2);
     EXPECT_EQ(fr.times->size(), 2);
     EXPECT_EQ(fr.series->at(0).data(), buffer);
     EXPECT_EQ(fr.times->at(1).series.data(), time);
+}
+/// @brief it should make the series of an input in the type that its source fills.
+TEST(TestSampleClock, testInitializeFrameUsesTheReadType) {
+    x::telem::Frame fr;
+    const synnax::channel::Channel ch{.key = 1, .data_type = x::telem::INT16_T};
+    auto scaled = ch;
+    scaled.key = 2;
+    initialize_frame(
+        fr,
+        {{.ch = ch}, {.ch = scaled, .curve = x::curve::LinearCurve{}}},
+        1,
+        5
+    );
+    EXPECT_EQ(fr.series->at(0).data_type(), x::telem::INT16_T);
+    EXPECT_EQ(fr.series->at(1).data_type(), x::telem::FLOAT64_T);
 }
 }

@@ -560,30 +560,18 @@ describe("custom scales on deploy", () => {
     preScaledVals: [0, -1],
     scaledVals: [0, 1],
   };
-  const analogRead = (customScale: NI.Task.Scale) => ({
-    ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-    channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE, customScale }],
-  });
-  const counterRead = (customScale: NI.Task.Scale) => ({
-    ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-    channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE, customScale }],
-  });
   const analogWrite = (customScale: NI.Task.Scale) => ({
     ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: DEVICE, channels: [] }),
     channels: [{ ...NI.Task.createAOChannel(), key: "0", customScale }],
   });
-  const scalePaths = (deployZ: z.ZodType, config: unknown) =>
-    deployZ
+  const scalePaths = (config: unknown) =>
+    NI.Task.deployAnalogWriteConfigZ
       .safeParse(config)
       .error?.issues.map(({ path }) => path)
       .filter((path) => path.includes("customScale")) ?? [];
 
-  it.each([
-    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
-    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
-    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
-  ] as const)("should reject a reversed map scale on a %s channel", (_, z, create) => {
-    expect(scalePaths(z, create(REVERSED_MAP))).toContainEqual([
+  it("should reject a reversed map scale", () => {
+    expect(scalePaths(analogWrite(REVERSED_MAP))).toContainEqual([
       "channels",
       0,
       "customScale",
@@ -591,28 +579,16 @@ describe("custom scales on deploy", () => {
     ]);
   });
 
-  it.each([
-    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
-    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
-    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
-  ] as const)(
-    "should reject a decreasing table scale on a %s channel",
-    (_, z, create) => {
-      expect(scalePaths(z, create(DECREASING_TABLE))).toContainEqual([
-        "channels",
-        0,
-        "customScale",
-        "preScaledVals",
-      ]);
-    },
-  );
+  it("should reject a decreasing table scale", () => {
+    expect(scalePaths(analogWrite(DECREASING_TABLE))).toContainEqual([
+      "channels",
+      0,
+      "customScale",
+      "preScaledVals",
+    ]);
+  });
 
   it("should accept a valid map scale", () => {
-    expect(
-      scalePaths(
-        NI.Task.deployAnalogReadConfigZ,
-        analogRead(NI.Task.createScale("map")),
-      ),
-    ).toEqual([]);
+    expect(scalePaths(analogWrite(NI.Task.createScale("map")))).toEqual([]);
   });
 });

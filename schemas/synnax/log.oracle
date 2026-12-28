@@ -75,6 +75,7 @@ Log struct {
     }
     name                 string         {
         @doc value         "is a human-readable name for the log."
+        @index sibling     group project
         @index sorted
         @search
         @validate required
@@ -105,6 +106,7 @@ Log struct {
         @doc value     "is the project that holds the log."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
