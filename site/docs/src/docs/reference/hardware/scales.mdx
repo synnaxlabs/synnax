@@ -254,9 +254,9 @@ and when the Driver restarts. It ends when you do one of these things:
   removes it and shows the warning "Tare cleared".
 - Redeploy after you disable or remove the input.
 
-A copy or an export of the task has no tares. If the Core cannot save a tare, or the
-input sends no value for two minutes, the Console shows an error, and the old tare
-continues.
+A copy or an export of the task has no tares. If the Core refuses a tare, or the input
+sends no value for two minutes, the Console shows an error, and the old tare continues.
+If the error says that the Core did not answer, tare again.
 
 In code, the tares of a task are in `tares`, for reading only.
 

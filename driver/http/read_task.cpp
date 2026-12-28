@@ -203,6 +203,9 @@ ReadTaskSource::ReadTaskSource(
     endpoints(std::move(endpoints)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
+    const auto device = this->cfg.device.value().to_string();
+    for (auto &input: this->endpoints.inputs | std::views::values)
+        input.settings["device"] = device;
     for (const auto &reader: this->endpoints.readers) {
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
         std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));
@@ -380,9 +383,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 
     auto [endpoints, endpoints_err] = build_endpoints(*ctx->client, cfg.endpoints);
     if (endpoints_err) return {common::ConfigureResult{}, endpoints_err};
-    const auto device = cfg.device.value().to_string();
-    for (auto &input: endpoints.inputs | std::views::values)
-        input.settings["device"] = device;
 
     auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
     if (server_err) return {common::ConfigureResult{}, server_err};

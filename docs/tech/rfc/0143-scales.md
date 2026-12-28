@@ -256,22 +256,25 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   starts with none. Every write of a task reads and writes it in one Gorp transaction.
   Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an edit of a scale
   or a name cannot write old entries back.
-- A deploy applies the entries from the first sample. It reads the task again once the
-  new instance has replaced the old one, which can store a tare during the build.
+- A task applies the entries from its first sample, also when it starts on its own after
+  a restart of the Driver. When it replaces a live instance, which can store a tare
+  during the build, it reads the task again. If that read fails, the task shows a
+  warning.
 - The Driver refuses a tare while the task is stopped, because no value comes. While it
   runs, a tare waits two minutes for the values, then fails and names the channels that
-  sent none. The Console waits longer, so a tare that shows as failed never applies
-  later.
+  sent none. The Core gets 20 seconds more to store the tare. The Console waits longer
+  than both, so it always shows the answer of the Driver. When the Core does not answer
+  the Driver, the error says that the change may or may not be saved.
 - `tares` is a list with one entry for each channel, and not a map, because a map key
   cannot carry the link to its channel.
 - `input` is a hash of all that makes the value before the tare: the settings of the
   input, such as its port, type, and units, the ICD field that it reads, the requests
   that ask for it, and its curve. The names, the raw channel, the rate of a request, and
   the settings of other inputs are not in it. When a deploy or a restart finds another
-  hash, the offset has no meaning. The new instance does not apply the entry, and
-  removes it once it has replaced the old one (`driver/task/manager.cpp`), so a build
-  that fails removes nothing. The task warns which channels lost their tare. An upgrade
-  that adds a setting to an input can do this too.
+  hash, the offset has no meaning. The new instance does not apply the entry, and its
+  first start removes it from the Core, so a build that fails removes nothing. The task
+  warns which channels lost their tare. An upgrade that adds a setting to an input can
+  do this too.
 - `clear_tare` removes entries, also while the task is stopped. A second tare replaces
   the first.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A

@@ -183,10 +183,14 @@ cc_library(
     hdrs = ["testutil.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":common",
+        ":input",
+        "//x/cpp/json",
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest",
     ],
 )
 

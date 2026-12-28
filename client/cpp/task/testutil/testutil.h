@@ -10,10 +10,12 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,6 +37,7 @@ class Store {
     Task task;
     x::errors::Error err;
     std::size_t sent = 0;
+    std::optional<std::chrono::system_clock::time_point> last_deadline;
     bool held = false;
 
 public:
@@ -50,6 +53,13 @@ public:
     [[nodiscard]] std::size_t requests() const {
         std::lock_guard lock(this->mu);
         return this->sent;
+    }
+
+    /// @returns the deadline of the last tare request, or nullopt when it had none.
+    [[nodiscard]] std::optional<std::chrono::system_clock::time_point>
+    deadline() const {
+        std::lock_guard lock(this->mu);
+        return this->last_deadline;
     }
 
     /// @brief answers each request with err from now on, or answers again when err is
@@ -79,9 +89,11 @@ public:
         return {this->task, this->err};
     }
 
-    x::errors::Error tare(const ::grpc::task::TareRequest &req) {
+    x::errors::Error
+    tare(const ::grpc::task::TareRequest &req, const freighter::SendOptions &opts) {
         std::unique_lock lock(this->mu);
         this->sent++;
+        this->last_deadline = opts.deadline;
         this->cv.wait(lock, [this] { return !this->held; });
         if (this->err) return this->err;
         std::erase_if(this->task.tares, [&](const Tare &t) {
@@ -131,9 +143,9 @@ public:
     std::pair<google::protobuf::Empty, x::errors::Error> send_with(
         const std::string &,
         ::grpc::task::TareRequest &req,
-        const freighter::SendOptions &
+        const freighter::SendOptions &opts
     ) override {
-        return {google::protobuf::Empty(), this->store->tare(req)};
+        return {google::protobuf::Empty(), this->store->tare(req, opts)};
     }
 };
 

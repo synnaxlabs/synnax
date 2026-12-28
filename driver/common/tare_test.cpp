@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -100,7 +103,6 @@ protected:
             *this->state,
             this->max_wait
         );
-        this->tare->restore();
     }
 
     /// @returns the first answer to a command, or nullopt before it.
@@ -201,6 +203,43 @@ TEST_F(TestTare, testGivesUpOnASilentChannel) {
     EXPECT_EQ(this->after(1, 25), 20);
     EXPECT_EQ(this->after(1, 25), 20);
     EXPECT_EQ(this->store->requests(), 0);
+}
+
+/// @brief it should not measure a value that comes after the time is up while the Core
+/// is slow with the command before.
+TEST_F(TestTare, testDoesNotMeasureOnceTheTimeIsUp) {
+    this->max_wait = std::chrono::milliseconds(1);
+    this->open({input(1)});
+    this->store->hold();
+    this->tare->clear("clear_cmd", {});
+    ASSERT_EVENTUALLY_EQ(this->store->requests(), 1);
+    this->tare->tare("tare_cmd", {});
+    std::this_thread::sleep_for(this->max_wait);
+    EXPECT_EQ(this->after(1, 15), 15);
+    this->store->release();
+    ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(this->store->requests(), 1);
+    EXPECT_EQ(this->after(1, 15), 15);
+}
+
+/// @brief it should give the Core a limited time to store a tare, and say that the tare
+/// may be saved when the Core does not answer before it.
+TEST_F(TestTare, testLimitsTheTimeOfTheCore) {
+    this->open({input(1)});
+    this->store->fail(freighter::TIMEOUT);
+    this->tare->tare("tare_cmd", {});
+    const auto latest = std::chrono::system_clock::now() + MAX_TARE_WAIT +
+                        MAX_TARE_STORE;
+    EXPECT_EQ(this->after(1, 15), 15);
+    ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(
+        this->answer("tare_cmd").value().description,
+        "The Core did not answer, so the change may or may not be saved. Try again once "
+        "the Core answers."
+    );
+    ASSERT_TRUE(this->store->deadline().has_value());
+    EXPECT_LE(this->store->deadline().value(), latest);
+    EXPECT_GT(this->store->deadline().value(), std::chrono::system_clock::now());
 }
 
 /// @brief it should replace the tare of a channel with a second one, measured before
@@ -386,24 +425,42 @@ TEST_F(TestTare, testRestoresATareOfTheInstanceBefore) {
     ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
     StatusHandler next_state(this->ctx, before);
     Tare next(this->ctx, {input(1)}, next_state);
-    next.restore();
+    next.reload();
     const auto fr = frame<double>(1, {15});
     next.transform(fr);
     EXPECT_EQ(fr.at<double>(1, 0), 10);
 }
 
-/// @brief it should apply the tares that the deploy read when the Core does not answer.
-TEST_F(TestTare, testRestoresWithNoCore) {
+/// @brief it should apply the tares that the deploy read when the Core does not give
+/// them again, and warn until the task stops.
+TEST_F(TestTare, testWarnsWhenItCannotReadTheTaresAgain) {
     const auto in = input(1);
     this->open({in}, {stored(in, 5)});
-    const auto task = this->store->retrieve().first;
-    this->store->fail(freighter::UNREACHABLE);
-    StatusHandler next_state(this->ctx, task);
-    Tare next(this->ctx, {in}, next_state);
-    next.restore();
-    const auto fr = frame<double>(1, {15});
-    next.transform(fr);
-    EXPECT_EQ(fr.at<double>(1, 0), 10);
+    this->deploy({in});
+    this->store->fail(x::errors::Error(freighter::UNREACHABLE, "no route to the Core"));
+    this->tare->reload();
+    this->tare->begin_run();
+    EXPECT_EQ(this->after(1, 15), 10);
+    this->state->send_start("start_cmd");
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        this->ctx->last_status().message,
+        "Failed to read the tares",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_EQ(
+        this->ctx->last_status().description,
+        "A tare or a clear from during the deploy may not apply. Check the tares of the "
+        "task, and tare again if one is wrong. The Core answered: no route to the Core"
+    );
+    this->tare->end_run();
+    this->tare->begin_run();
+    // The status changes at most once per second.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->ctx->last_status().message != "Failed to read the tares",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
 }
 
 /// @brief it should remove the tare of an input whose settings changed, and warn from
@@ -416,7 +473,7 @@ TEST_F(TestTare, testDropsTheTareOfAChangedInput) {
     );
     EXPECT_EQ(this->after(1, 15), 10);
     EXPECT_EQ(this->after(2, 15), 15);
-    ASSERT_EQ(this->store->tares().size(), 1);
+    ASSERT_EVENTUALLY_EQ(this->store->tares().size(), 1);
     EXPECT_EQ(this->store->tares()[0].channel, 1);
     this->state->send_start("start_cmd");
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
@@ -441,11 +498,38 @@ TEST_F(TestTare, testDropsTheTareOfAChangedInput) {
     );
 }
 
+/// @brief it should run with no error when the Core does not remove the tare of a
+/// changed input.
+TEST_F(TestTare, testRunsWhenTheCoreKeepsAnOldTare) {
+    this->open({input(1)});
+    this->store->fail(x::errors::Error(x::errors::VALIDATION, "no space"));
+    auto old = stored(input(1), 6);
+    old.input = "changed";
+    synnax::task::Task t{.key = x::uuid::create(), .name = "Read", .tares = {old}};
+    StatusHandler next_state(this->ctx, t);
+    Tare next(this->ctx, {input(1)}, next_state);
+    next.begin_run();
+    ASSERT_EVENTUALLY_EQ(this->store->requests(), 1);
+    next.clear("clear_cmd", {});
+    ASSERT_EVENTUALLY_EQ(this->answered("clear_cmd"), synnax::status::VARIANT_ERROR);
+    const auto statuses = this->ctx->snapshot();
+    EXPECT_EQ(
+        std::ranges::count_if(
+            statuses,
+            [](const auto &s) { return s.variant == synnax::status::VARIANT_ERROR; }
+        ),
+        1
+    );
+    const auto fr = frame<double>(1, {15});
+    next.transform(fr);
+    EXPECT_EQ(fr.at<double>(1, 0), 15);
+}
+
 /// @brief it should remove the tare of a channel that the task no longer reads, with
 /// no warning.
 TEST_F(TestTare, testDropsTheTareOfAnUnreadChannel) {
     this->open({input(1)}, {stored(input(2), 6)});
-    EXPECT_TRUE(this->store->tares().empty());
+    ASSERT_EVENTUALLY_TRUE(this->store->tares().empty());
     this->state->send_start("start_cmd");
     // The answer to a stop lists the warnings that the task shows.
     this->state->send_stop("stop_cmd");

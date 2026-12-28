@@ -15,9 +15,9 @@ import * as z from "zod";
 import { useKey } from "@/platform/task/useKey";
 import { useIsRunning } from "@/platform/task/useStatus";
 
-// The Driver waits two minutes for the values of a tare. A longer wait here means that
-// a tare which shows as failed never applies later.
-const TIMEOUT = TimeSpan.minutes(2).add(TimeSpan.seconds(10));
+// The Driver answers within 140 seconds: two minutes for the values of a tare, then 20
+// seconds for the Core to store it. A longer wait here means that its answer shows.
+const TIMEOUT = TimeSpan.seconds(150);
 
 /**
  * @returns a function that sends the task a command on its channels, and shows the

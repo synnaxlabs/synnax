@@ -37,9 +37,12 @@ namespace driver::common {
 /// settings and its curve. A stored tare applies only while this hash stays the same.
 std::string hash(const Input &in);
 
-/// @brief how long a tare waits for the values of its channels. A client that waits
-/// longer for the answer knows that a tare which failed never applies later.
+/// @brief how long a tare waits for the values of its channels.
 constexpr std::chrono::minutes MAX_TARE_WAIT{2};
+
+/// @brief how long after MAX_TARE_WAIT the Core can still store the tare. A command is
+/// answered within the sum of both, so a client that waits longer gets the answer.
+constexpr std::chrono::seconds MAX_TARE_STORE{20};
 
 /// @brief subtracts from each channel the average of its samples in the first frame
 /// after its tare. The Core stores each tare before it applies, so a tare that applies
@@ -60,7 +63,7 @@ class Tare {
         std::string failure;
         /// @brief the channels that had no value yet.
         std::unordered_set<synnax::channel::Key> waiting;
-        /// @brief when the wait for values ends.
+        /// @brief when the wait for values ends. The Core has MAX_TARE_STORE more.
         std::chrono::steady_clock::time_point deadline;
         /// @brief the tares that the Core does not store yet.
         std::vector<synnax::task::Tare> measured;
@@ -96,6 +99,11 @@ class Tare {
     std::list<Request> requests;
     /// @brief names the channels that lost their tare in the last deploy.
     std::set<std::string> lost;
+    /// @brief the channels of the stored tares that no longer apply. The first run
+    /// removes them from the Core.
+    std::vector<synnax::channel::Key> stale;
+    /// @brief why the task could not read its tares again after a deploy.
+    x::errors::Error read_err;
     /// @brief whether the task runs, so that its channels get values.
     bool running = false;
     bool closing = false;
@@ -106,7 +114,11 @@ class Tare {
     [[nodiscard]] std::pair<std::vector<synnax::channel::Key>, x::errors::Error>
     parse_keys(const x::json::json::object_t &args) const;
 
-    /// @brief queues req for the writer. Requires mu.
+    /// @brief applies the stored tares, except one whose input changed or whose channel
+    /// the task does not read. Requires mu.
+    void load(const std::vector<synnax::task::Tare> &stored);
+
+    /// @brief queues req for the writer, and starts its time. Requires mu.
     void push(Request req);
 
     /// @brief ends the wait of req for values. Requires mu.
@@ -117,15 +129,25 @@ class Tare {
     /// @brief sends the requests in order until the tare closes.
     void write();
 
+    /// @brief stores tares and removes the tares of cleared in the Core.
+    /// @returns an error that says so when it is not known whether the Core did.
+    [[nodiscard]] x::errors::Error send(
+        const std::vector<synnax::task::Tare> &tares,
+        const std::vector<synnax::channel::Key> &cleared,
+        std::chrono::steady_clock::time_point deadline
+    ) const;
+
     /// @brief waits until a request changes, or ends the wait of the requests whose
     /// time is up.
     /// @param lock holds mu.
     void wait(std::unique_lock<std::mutex> &lock);
 
-    /// @brief shows or hides the warning of the channels that lost their tare.
-    void show_lost();
+    /// @brief shows or hides the warning about the tares that the last deploy found.
+    void show_warning();
 
 public:
+    /// @brief applies the tares that the task had when the Driver read it, except one
+    /// whose input changed. Sends nothing to the Core.
     /// @param inputs the inputs of the task. Only number channels take a tare.
     /// @param state answers the commands. It must outlive the tare.
     /// @param max_wait how long a command waits for values.
@@ -145,20 +167,21 @@ public:
     /// values. Answers cmd_key once the Core stores every tare, or with an error when
     /// the task does not run. A channel tares as soon as it has a value, so one that is
     /// silent does not hold the others back. The answer names the channels that had no
-    /// value in time, and they keep their old tare.
+    /// value in time, and they keep their old tare. Gives up on the Core at last
+    /// MAX_TARE_STORE after that.
     void tare(const std::string &cmd_key, const x::json::json::object_t &args);
 
     /// @brief removes the tares of the channels that args name, or of all channels.
     /// Answers cmd_key once the Core removed them.
     void clear(const std::string &cmd_key, const x::json::json::object_t &args);
 
-    /// @brief applies the stored tares of the task, except one whose input changed.
-    /// Removes that one from the Core, as well as one of a channel that the task does
-    /// not read. Call before the first run.
-    void restore();
+    /// @brief reads the tares of the task again, because the instance that this one
+    /// replaced can have changed them. Call before the first run.
+    void reload();
 
     /// @brief starts to take tares, and shows which channels lost theirs in the last
-    /// deploy. Call before the first transform of a run.
+    /// deploy. The first run removes those from the Core. Call before the first
+    /// transform of a run.
     void begin_run();
 
     /// @brief answers each command that waits for a value with an error, because the

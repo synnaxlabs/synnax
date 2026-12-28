@@ -399,7 +399,7 @@ public:
     }
 
     /// @brief implements driver::task::Task.
-    void deployed() override { this->tare.restore(); }
+    void replaced() override { this->tare.reload(); }
 
     /// @brief stops the task.
     void stop(const bool will_reconfigure) override {

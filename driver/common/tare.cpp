@@ -15,6 +15,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/curve/json.gen.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -80,6 +81,7 @@ Tare::Tare(
     for (const auto &in: inputs)
         if (in.ch.data_type.is_number())
             this->channels.emplace(in.ch.key, Tareable{in.ch.name, hash(in)});
+    this->load(this->state.task.tares);
 }
 
 Tare::~Tare() {
@@ -115,7 +117,23 @@ Tare::parse_keys(const x::json::json::object_t &args) const {
     return {std::move(keys), x::errors::NIL};
 }
 
+void Tare::load(const std::vector<synnax::task::Tare> &stored) {
+    this->offsets.clear();
+    this->lost.clear();
+    this->stale.clear();
+    for (const auto &t: stored) {
+        const auto ch = this->channels.find(t.channel);
+        if (ch != this->channels.end() && ch->second.input == t.input) {
+            this->offsets[t.channel] = t.offset;
+            continue;
+        }
+        this->stale.push_back(t.channel);
+        if (ch != this->channels.end()) this->lost.insert(ch->second.name);
+    }
+}
+
 void Tare::push(Request req) {
+    req.deadline = std::chrono::steady_clock::now() + this->max_wait;
     this->requests.push_back(std::move(req));
     if (!this->writer.joinable()) this->writer = std::thread(&Tare::write, this);
     this->cv.notify_all();
@@ -134,7 +152,6 @@ void Tare::tare(const std::string &cmd_key, const x::json::json::object_t &args)
                 .cmd_key = cmd_key,
                 .failure = TARE_FAILURE,
                 .waiting = {keys.begin(), keys.end()},
-                .deadline = std::chrono::steady_clock::now() + this->max_wait,
             });
             return;
         }
@@ -218,8 +235,9 @@ void Tare::write() {
         const auto cleared = std::exchange(req->cleared, {});
         x::errors::Error err;
         if (!tares.empty() || !cleared.empty()) {
+            const auto deadline = req->deadline + MAX_TARE_STORE;
             lock.unlock();
-            err = this->ctx->client->tasks.tare(this->state.task.key, tares, cleared);
+            err = this->send(tares, cleared, deadline);
             lock.lock();
         }
         if (!err) {
@@ -235,48 +253,70 @@ void Tare::write() {
         const auto done = std::move(*req);
         this->requests.erase(req);
         lock.unlock();
-        if (!tares.empty()) this->show_lost();
-        if (!done.answered) this->state.answer(done.cmd_key, err, done.failure);
+        if (!tares.empty()) this->show_warning();
+        if (done.cmd_key.empty()) {
+            // The next deploy tries again. Until then, the hash keeps a stale tare from
+            // applying.
+            if (err)
+                LOG(WARNING) << this->state.task.name
+                             << ": failed to remove the tares of changed inputs: "
+                             << err;
+        } else if (!done.answered)
+            this->state.answer(done.cmd_key, err, done.failure);
         lock.lock();
     }
 }
 
-void Tare::restore() {
-    auto stored = this->state.task.tares;
-    // The instance before this one can have stored a tare after the task was read.
-    auto [tsk, tsk_err] = this->ctx->client->tasks.retrieve(this->state.task.key);
-    if (tsk_err)
-        LOG(WARNING) << this->state.task.name
-                     << ": failed to read the tares after a deploy: " << tsk_err;
-    else
-        stored = std::move(tsk.tares);
-    std::vector<synnax::channel::Key> stale;
-    {
-        std::lock_guard lock(this->mu);
-        for (const auto &t: stored) {
-            const auto ch = this->channels.find(t.channel);
-            if (ch != this->channels.end() && ch->second.input == t.input) {
-                this->offsets[t.channel] = t.offset;
-                continue;
-            }
-            stale.push_back(t.channel);
-            if (ch != this->channels.end()) this->lost.insert(ch->second.name);
-        }
-    }
-    if (stale.empty()) return;
-    const auto err = this->ctx->client->tasks.tare(this->state.task.key, {}, stale);
-    // The next deploy tries again. Until then, the hash keeps a stale tare from
-    // applying.
-    if (err)
-        LOG(WARNING) << this->state.task.name
-                     << ": failed to remove the tares of changed inputs: " << err;
+x::errors::Error Tare::send(
+    const std::vector<synnax::task::Tare> &tares,
+    const std::vector<synnax::channel::Key> &cleared,
+    const std::chrono::steady_clock::time_point deadline
+) const {
+    using std::chrono::system_clock;
+    const auto left = deadline - std::chrono::steady_clock::now();
+    const auto err = this->ctx->client->tasks.tare(
+        this->state.task.key,
+        tares,
+        cleared,
+        system_clock::now() + std::chrono::duration_cast<system_clock::duration>(left)
+    );
+    // The connection can fail after the Core made the change.
+    if (!err.matches(
+            {freighter::TIMEOUT,
+             freighter::INTERRUPTED,
+             freighter::UNREACHABLE,
+             freighter::TRANSPORT,
+             freighter::CANCELLED}
+        ))
+        return err;
+    return x::errors::Error(
+        err.type(),
+        "The Core did not answer, so the change may or may not be saved. Try again once "
+        "the Core answers."
+    );
 }
 
-void Tare::show_lost() {
+void Tare::reload() {
+    const auto [tsk, err] = this->ctx->client->tasks.retrieve(this->state.task.key);
+    std::lock_guard lock(this->mu);
+    this->read_err = err;
+    if (!err) this->load(tsk.tares);
+}
+
+void Tare::show_warning() {
     Warning warning;
     {
         std::lock_guard lock(this->mu);
-        if (!this->lost.empty())
+        if (this->read_err)
+            warning = {
+                .message = "Failed to read the tares",
+                .description =
+                    "A tare or a clear from during the deploy may not apply. "
+                    "Check the tares of the task, and tare again if one is "
+                    "wrong. The Core answered: " +
+                    this->read_err.data(),
+            };
+        else if (!this->lost.empty())
             warning = {
                 .message = "Tare cleared",
                 .description = "The settings or the scale of " +
@@ -292,8 +332,10 @@ void Tare::begin_run() {
     {
         std::lock_guard lock(this->mu);
         this->running = true;
+        if (!this->stale.empty())
+            this->push({.cleared = std::exchange(this->stale, {})});
     }
-    this->show_lost();
+    this->show_warning();
 }
 
 void Tare::end_run() {
@@ -302,6 +344,7 @@ void Tare::end_run() {
         std::lock_guard lock(this->mu);
         if (!std::exchange(this->running, false)) return;
         this->lost.clear();
+        this->read_err = x::errors::NIL;
         for (auto &req: this->requests) {
             const auto names = this->stop_waiting(req);
             if (names.empty()) continue;
@@ -324,7 +367,8 @@ void Tare::transform(const x::telem::Frame &fr) {
     std::lock_guard lock(this->mu);
     bool measured = false;
     for (auto &req: this->requests) {
-        if (req.waiting.empty()) continue;
+        if (req.waiting.empty() || req.deadline <= std::chrono::steady_clock::now())
+            continue;
         for (const auto &[key, series]: fr) {
             if (!req.waiting.contains(key)) continue;
             const auto avg = finite_avg(series);

@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -182,13 +184,16 @@ public:
     /// @param key the key of the task.
     /// @param tares the tares to store, each in place of the one its channel had.
     /// @param clear the channels whose tares to remove.
-    /// @returns an error that matches NOT_FOUND when no task has the key, or VALIDATION
-    /// when the task cannot hold a tare.
+    /// @param deadline when to give up on the answer of the Core, if set.
+    /// @returns an error that matches NOT_FOUND when no task has the key, VALIDATION
+    /// when the task cannot hold a tare, or freighter::TIMEOUT at the deadline. The
+    /// Core may still make the change after a timeout.
     [[nodiscard]]
     x::errors::Error tare(
         Key key,
         const std::vector<Tare> &tares,
-        const std::vector<channel::Key> &clear = {}
+        const std::vector<channel::Key> &clear = {},
+        std::optional<std::chrono::system_clock::time_point> deadline = std::nullopt
     ) const;
 
     /// @brief Deletes a task by its key.

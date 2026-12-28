@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <set>
 #include <string>
 
@@ -15,6 +16,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/json/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -232,6 +234,24 @@ TEST(TaskTests, testTare) {
     EXPECT_EQ(got.tares[0].input, "a1");
     EXPECT_EQ(got.tares[0].time, x::telem::Timestamp(100));
     EXPECT_EQ(got.config_hash, t.config_hash);
+}
+
+/// @brief it should give up on a tare at its deadline.
+TEST(TaskTests, testTareTimesOut) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "test_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto t = alert_task();
+    ASSERT_NIL(r.tasks.create(t));
+    ASSERT_OCCURRED_AS(
+        client.tasks.tare(
+            t.key,
+            {},
+            {1},
+            std::chrono::system_clock::now() - std::chrono::seconds(1)
+        ),
+        freighter::TIMEOUT
+    );
 }
 
 /// @brief it should return a not found error when it dispatches to a task that does not

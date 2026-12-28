@@ -16,6 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -28,6 +29,7 @@ import {
   awaitTare,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
+import { CaptureStatuses } from "@/testutil";
 
 const { input0 } = deep.path<{ config: opcua.ReadConfig }>().config.channels;
 
@@ -47,6 +49,7 @@ interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
   drifted?: boolean;
   tareable?: boolean;
   mode?: Form.Mode;
+  onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
 
 /** Renders the scaling of an input that reads into the channel. */
@@ -60,18 +63,22 @@ const renderSection = async (
     tareable = true,
     mode,
     raw,
+    onStatuses = () => {},
   }: RenderOptions = {},
 ) =>
   await renderInTaskFormWithClient(
-    <Scale.Section
-      path={input0.scale}
-      rawPath={input0.raw}
-      channel={channel}
-      defaultName="load"
-      unit="kN"
-      scales={[]}
-      tareable={tareable}
-    />,
+    <>
+      <Scale.Section
+        path={input0.scale}
+        rawPath={input0.raw}
+        channel={channel}
+        defaultName="load"
+        unit="kN"
+        scales={[]}
+        tareable={tareable}
+      />
+      <CaptureStatuses onStatuses={onStatuses} />
+    </>,
     {
       client,
       mode,
@@ -119,6 +126,32 @@ describe("Scale.Section tare", () => {
     ).toBeTruthy();
     fireEvent.click(await findButton("Clear"));
     expect((await answered).args).toEqual({ keys: [ch.key] });
+  });
+
+  it("should show why the Driver did not clear the tare", async () => {
+    const ch = await createChannel();
+    const tsk = await createTask();
+    const description =
+      "The Core did not answer, so the change may or may not be saved.";
+    const { answered } = await answerNextCommand(client, tsk, {
+      type: "clear_tare",
+      variant: "error",
+      message: "Failed to clear the tare",
+      description,
+    });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderSection(ch, {
+      taskKey: tsk.key,
+      tare: { offset: 1 },
+      onStatuses: (next) => (statuses = next),
+    });
+    fireEvent.click(await findButton("Clear"));
+    await answered;
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({ message: "Failed to clear the tare", description }),
+      ),
+    );
   });
 
   it("should give the day of a tare from another day", async () => {
