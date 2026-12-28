@@ -95,10 +95,13 @@ var _ = Describe("Session", func() {
 			a.api = a.sendHalf
 			body := MustSucceed(open(ctx).Download(ctx, path, tar, greeting{}))
 			var got strings.Builder
-			Expect(io.Copy(writerFunc(func(p []byte) (int, error) {
+			// The bytes from before the cut arrive, so the count is not zero here.
+			n, err := io.Copy(writerFunc(func(p []byte) (int, error) {
 				a.line.cut()
 				return got.Write(p)
-			}), body)).Error().To(MatchError(io.ErrUnexpectedEOF))
+			}), body)
+			Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+			Expect(n).To(BeEquivalentTo(len("done")))
 			Expect(got.String()).To(Equal("done"))
 			Expect(body.Close()).To(Succeed())
 		})
@@ -115,6 +118,8 @@ var _ = Describe("Session", func() {
 			called, cancel := context.WithCancel(ctx)
 			s := open(called)
 			a.api = func(_ http.ResponseWriter, r *http.Request) {
+				// A server sees that its client is gone only after it read the body.
+				MustSucceed(io.Copy(io.Discard, r.Body))
 				cancel()
 				<-r.Context().Done()
 			}
