@@ -200,19 +200,19 @@ timestamp := time.now() // i64 ns
   does a number divided by a value with a unit
 - **Exponentiation**: If base has dimensions, exponent must be a literal integer
 
+```arc
+distance f64 m := 10.0
+time f64 s := 2.0
+speed := distance / time // f64 with no unit
+area := distance ^ 2 // f64 with no unit (literal exponent required)
+```
+
 A number with no unit takes the unit of the variable that it is written to. In
 arithmetic it has no unit of its own, so the write converts the result one time:
 
 ```arc
 timeout i64 ms := 5 // holds 5
 timeout = 1s * 2 // holds 2000
-```
-
-```arc
-distance f64 m := 10.0
-time f64 s := 2.0
-speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit (literal exponent required)
 ```
 
 ## Variables
