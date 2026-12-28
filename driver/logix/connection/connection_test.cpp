@@ -186,6 +186,34 @@ TEST_F(ClientTest, BadPath) {
     );
 }
 
+/// @brief it should blame the path for each later tag too. The library refuses these at
+/// once, sometimes before it has finished creating them. Many threads make that likely.
+TEST_F(ClientTest, BadPathAgain) {
+    constexpr std::size_t THREADS = 8;
+    constexpr std::size_t ROUNDS = 20;
+    auto config = config_of(this->controller);
+    config.path = "1,7";
+    std::vector<std::thread> threads;
+    threads.reserve(THREADS);
+    for (const auto group: take_groups(THREADS))
+        threads.emplace_back([&config, group] {
+            Batch batch;
+            Client wrong(config, batch, {group});
+            const auto first = wrong.open("Count");
+            ASSERT_NIL(wrong.wait());
+            for (std::size_t round = 0; round < ROUNDS; round++) {
+                std::vector<std::unique_ptr<Handle>> handles;
+                for (std::size_t i = 1; i < TAGS_PER_CONNECTION; i++)
+                    handles.push_back(wrong.open("Count"));
+                ASSERT_NIL(wrong.wait());
+                for (const auto &handle: handles)
+                    ASSERT_OCCURRED_AS(handle->error(), errors::BAD_PATH);
+            }
+        });
+    for (auto &thread: threads)
+        thread.join();
+}
+
 /// @brief it should give up on a controller that is off, and read once it is on.
 TEST_F(ClientTest, ControllerOff) {
     this->controller.stop();
@@ -218,6 +246,39 @@ TEST_F(ClientTest, ControllerSilent) {
     handle->read();
     ASSERT_NIL(this->client->wait());
     ASSERT_NIL(handle->error());
+}
+
+/// @brief it should connect once after a drop, also when a request starts while the
+/// connection closes. Many connections make that overlap likely.
+TEST_F(ClientTest, ReconnectsOnce) {
+    constexpr std::size_t COUNT = 32;
+    constexpr std::size_t DROPS = 5;
+    std::vector<std::unique_ptr<Client>> clients;
+    std::vector<std::unique_ptr<Handle>> handles;
+    for (std::size_t i = 0; i < COUNT; i++) {
+        clients.push_back(
+            std::make_unique<Client>(
+                config_of(this->controller),
+                this->batch,
+                take_groups(1)
+            )
+        );
+        handles.push_back(clients.back()->open("Count"));
+    }
+    ASSERT_NIL(this->client->wait());
+    ASSERT_EQ(this->controller.accepted(), COUNT);
+    for (std::size_t drops = 1; drops <= DROPS; drops++) {
+        this->controller.drop_connections();
+        // The second read needs the new connection to outlast the first one.
+        for (int i = 0; i < 2; i++) {
+            for (const auto &handle: handles)
+                handle->read();
+            this->recover();
+            for (const auto &handle: handles)
+                ASSERT_NIL(handle->error());
+        }
+        ASSERT_EQ(this->controller.accepted(), (drops + 1) * COUNT);
+    }
 }
 
 /// @brief it should not send a write after its handle is gone.

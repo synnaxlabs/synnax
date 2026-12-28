@@ -37,20 +37,6 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
-  foundation:
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/preview.site.yaml
-    with:
-      label: preview/foundation
-      project: prj_plE67kbtkjRiCik08iGvDTcValXJ
-      title: Foundation
-      prebuilt: true
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
   landing:
     permissions:
       contents: read
