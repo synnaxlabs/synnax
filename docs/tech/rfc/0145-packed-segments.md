@@ -137,10 +137,11 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
 - **The wait has a bound**: A segment that waits for its try stays in the head, which a
   switch writes and a start reads. So the records of the segments that wait take at most
   16 MiB, the limit that RFC 0121 §5.3 gives to unheld open segments. Each Seal wakes
-  the job, and before each try it adds these records up. Past the limit it logs a Kept
-  for the segment with the most pointers, then for the next, until the rest fits. Those
-  segments go to a part and stay raw for good. The Kept is in the log, so a replay finds
-  the same candidates.
+  the job. It adds these records up at the start of each pass and again after each
+  segment, tried or not, so a disk with no room for any try keeps the bound too. Past
+  the limit it logs a Kept for the segment with the most pointers, then for the next,
+  until the rest fits. Those segments go to a part and stay raw for good. The Kept is in
+  the log, so a replay finds the same candidates.
 - **What the bound costs**: A recording without a break has one pointer a segment, which
   is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
   the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
