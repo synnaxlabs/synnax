@@ -261,7 +261,7 @@ var _ = Describe("Authorization", func() {
 			Expect(value("shared")).To(Equal("false"))
 			Expect(value("timeout")).To(Equal("30"))
 			Expect(value("default-prompt.en")).
-				To(Equal("Synnax Core wants to make a change."))
+				To(Equal("Synnax Core Manager wants to make a change."))
 		})
 
 		It("Should replace a rule that another user added", func() {

@@ -46,21 +46,21 @@ describe("Panel", () => {
         "Open Console",
         "Restart Core…",
         "Stop Core…",
-        "Open Synnax Core",
+        "Open Core Manager",
         "Hide this iconCore keeps running",
       ],
     ],
-    ["starting", ["Open Synnax Core", "Hide this icon"]],
-    ["stopping", ["Open Synnax Core", "Hide this icon"]],
-    ["updating", ["Open Synnax Core", "Hide this icon"]],
-    ["held", ["Start Core", "Open Synnax Core", "Hide this icon"]],
-    ["stopped", ["Start Core", "Open Synnax Core", "Hide this icon"]],
-    ["crashed", ["Start Core", "Open Synnax Core", "Hide this icon"]],
+    ["starting", ["Open Core Manager", "Hide this icon"]],
+    ["stopping", ["Open Core Manager", "Hide this icon"]],
+    ["updating", ["Open Core Manager", "Hide this icon"]],
+    ["held", ["Start Core", "Open Core Manager", "Hide this icon"]],
+    ["stopped", ["Start Core", "Open Core Manager", "Hide this icon"]],
+    ["crashed", ["Start Core", "Open Core Manager", "Hide this icon"]],
     [
       "failed",
-      ["Try again", "See how to fix it", "Open Synnax Core", "Hide this icon"],
+      ["Try again", "See how to fix it", "Open Core Manager", "Hide this icon"],
     ],
-    ["unknown", ["Open Console", "Check again", "Open Synnax Core", "Hide this icon"]],
+    ["unknown", ["Open Console", "Check again", "Open Core Manager", "Hide this icon"]],
   ])("should offer what fits a Core that is %s", (condition, names) => {
     renderPanel(pretendSnapshot(condition));
     expect(itemNames()).toEqual(names);
@@ -246,7 +246,7 @@ describe("Panel", () => {
     fireEvent.keyDown(panel, { key: "ArrowDown" });
     expect(document.activeElement).toBe(item("Start Core"));
     fireEvent.keyDown(panel, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(item("Open Synnax Core"));
+    expect(document.activeElement).toBe(item("Open Core Manager"));
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(closePanel).toHaveBeenCalledOnce();
   });

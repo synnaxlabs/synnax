@@ -769,12 +769,12 @@ describe("Window", () => {
   describe("title bar", () => {
     it("should draw a title for the buttons of macOS", () => {
       renderWindow(pretendSnapshot(), "macos");
-      expect(screen.getByText("Synnax Core")).toBeTruthy();
+      expect(screen.getByText("Synnax Core Manager")).toBeTruthy();
     });
 
     it("should leave the title bar to Windows", () => {
       renderWindow(pretendSnapshot(), "windows");
-      expect(screen.queryByText("Synnax Core")).toBeNull();
+      expect(screen.queryByText("Synnax Core Manager")).toBeNull();
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     });
   });

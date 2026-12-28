@@ -50,7 +50,7 @@ $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall
 $listedBefore = "$(Split-Path $listed)\Synnax"
 $tool = "$program\Manager\synnax-manager.exe"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
+$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core Manager.lnk"
 $webview2 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" +
     "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -141,7 +141,7 @@ function Wait-State {
 
 # Returns the program that Windows starts at each login for the management tool.
 function Get-ToolLogin {
-    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
+    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core Manager"].Value
 }
 
 # Waits until the management tool of a Core is in place. After an update, the new Core

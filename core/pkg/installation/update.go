@@ -154,12 +154,12 @@ func (b UpdateBlock) err() error {
 	case UpdateBlockSettingOff:
 		return invalid(
 			"updates from the Console are off. An administrator can turn them on in " +
-				"the Synnax Core tool on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core",
 		)
 	case UpdateBlockNotEncrypted:
 		return invalid(
 			"the connection to the Core is not encrypted. Connect with TLS, or use " +
-				"the Synnax Core tool on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core",
 		)
 	default:
 		return invalid("the Core cannot update: " + string(b))
@@ -189,8 +189,8 @@ func (s *Service) checkNotRefused(to string) error {
 		return err
 	}
 	return invalid("an update to Core " + to + " failed before. Fix the cause. Then " +
-		"allow this version again on the computer of the Core, in the Synnax Core " +
-		"tool or with `synnax update retry`")
+		"allow this version again on the computer of the Core, in Synnax Core Manager " +
+		"or with `synnax update retry`")
 }
 
 // refusedVersion returns the version whose update of the data in dir failed. It returns
@@ -326,7 +326,7 @@ func (s *Service) startUpdater(
 	}
 	return errors.New(
 		"the updater ended before it began the update. Try again. If it ends again, " +
-			"use the Synnax Core tool on the computer of the Core",
+			"use Synnax Core Manager on the computer of the Core",
 	)
 }
 

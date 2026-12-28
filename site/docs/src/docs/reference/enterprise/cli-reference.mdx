@@ -843,9 +843,9 @@ The old Core can run meanwhile:
 synnax update retry
 ```
 
-On Windows and macOS, a button in the
-[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
-the same. See
+On Windows and macOS, a button in
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+does the same. See
 [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
@@ -1047,10 +1047,10 @@ prove who it is, so another program that answers on its port can read the passwo
 
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
-macOS, it also removes the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
-data, the logs, and the config file stay. When the command fails, fix the cause that it
-names, then use it again to finish the removal.
+macOS, it also removes
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal).
+The data, the logs, and the config file stay. When the command fails, fix the cause that
+it names, then use it again to finish the removal.
 
 ```bash
 synnax service uninstall

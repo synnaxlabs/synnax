@@ -30,7 +30,7 @@ export const TitleBar = (): ReactElement | null => {
       data-tauri-drag-region
     >
       <Text.Text level="small" weight={500} color={9} data-tauri-drag-region>
-        Synnax Core
+        Synnax Core Manager
       </Text.Text>
     </Flex.Box>
   );

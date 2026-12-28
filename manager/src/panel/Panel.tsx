@@ -333,7 +333,7 @@ export const Panel = (): ReactElement => {
         <Menu.Divider />
         <Menu.Item itemKey="window" onClick={() => openWindow()}>
           <Icon.OpenInNewWindow />
-          Open Synnax Core
+          Open Core Manager
         </Menu.Item>
         <Menu.Item itemKey="hide" onClick={hideIcon}>
           <Icon.Hidden />

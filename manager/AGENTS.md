@@ -8,8 +8,8 @@ Status text: @../docs/agents/status.md
 
 # Core management tool
 
-The program "Synnax Core": an icon in the Windows taskbar or the macOS menu bar, a
-panel, and a window that control the Core service of the computer. RFC 0137 holds the
+The program "Synnax Core Manager": an icon in the Windows taskbar or the macOS menu bar,
+a panel, and a window that control the Core service of the computer. RFC 0137 holds the
 design.
 
 - `src-tauri/` (Rust) reads the state folder of the Core, asks the service manager of

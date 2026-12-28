@@ -10,7 +10,7 @@ section: feature
 - Nothing stops without a warning. The Console lists the recordings that the update
   interrupts, and can install it once nothing records.
 - You decide which Cores allow it. On the computer of the Core, turn on **Allow updates
-  from the Console** in the Synnax Core tool. It works on Windows and macOS, for an
+  from the Console** in Synnax Core Manager. It works on Windows and macOS, for an
   administrator with an encrypted connection.
 - The Core installs only a newer version that Synnax signed. When an update fails, the
   old Core comes back by itself, and the page says why. See
