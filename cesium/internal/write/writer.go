@@ -334,7 +334,7 @@ func (w *Writer) writeGroups(
 	return fr, partial || skipped, nil
 }
 
-// prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
+// prepareGroups claims the free keys of fr, checks fr, places its samples, and plans
 // the moves of each group with a source.
 func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 	for _, g := range w.groups {
@@ -348,11 +348,6 @@ func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 	for _, g := range w.groups {
 		if err := g.check(fr); err != nil {
 			return w.failUnlessLate(err)
-		}
-	}
-	for _, g := range w.groups {
-		if err := g.settle(ctx); err != nil {
-			return w.fail(err)
 		}
 	}
 	for _, g := range w.groups {
