@@ -117,7 +117,10 @@ func Run(ctx context.Context, cfg Config) error {
 		ConfigPath:   cfg.Path,
 		CrashLogPath: crashLogPath(),
 	}); err != nil {
-		ins.L.Warn("only an administrator can read the log", zap.Error(err))
+		ins.L.Warn(
+			"failed to write the copies that every user can read",
+			zap.Error(err),
+		)
 	}
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))

@@ -246,8 +246,7 @@ func (s *Service) checkWaiting() error {
 }
 
 // CheckUpdate returns an error while an updater changes the version of the Core with
-// the
-// state folder dir. An update that waits does not count.
+// the state folder dir. An update that waits does not count.
 func CheckUpdate(dir string) error {
 	update, err := ReadUpdate(dir)
 	if err != nil || update == nil {

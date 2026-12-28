@@ -10,10 +10,9 @@
 // Package installation holds what a Core that runs as a service tells its own
 // computer: its state in core.json, the hold of an administrator in hold.json, the last
 // update in update.json, and copies of its log, its crash log, and its config file.
-// They
-// are files in the state folder, which every user of the computer can read and only
-// administrators can write. No file holds a secret or a sample. The package also gives
-// the log of the Core and a support file.
+// They are files in the state folder, which every user of the computer can read and
+// only administrators can write. No file holds a secret or a sample. The package also
+// gives the log of the Core and a support file.
 package installation
 
 import (
