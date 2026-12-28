@@ -5197,7 +5197,9 @@ var _ = Describe("Task", func() {
 					sensor := createStored(ctx, "old_sensor")
 					repeat := createStored(ctx, "old_repeat")
 					receive := streamValves(ctx, valve)
-					click := telem.Now()
+					// The Core counts a command from the future at its arrival, and its
+					// clock can be behind telem.Now on Windows.
+					click := telem.Now().Add(-telem.Second)
 					person, keys := openTimed(ctx, framer.WriterConfig{
 						Keys: channel.Keys{valve.Key()}, Start: click,
 					})
