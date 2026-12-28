@@ -1444,8 +1444,8 @@ var _ = Describe("Rack", Ordered, func() {
 		)
 
 		DescribeTable(
-			"Should count a rack status as a heartbeat only when the Driver runs or starts",
-			func(ctx SpecContext, variant status.Variant, running, alive bool) {
+			"Should count a rack status as a heartbeat only when the Driver is running",
+			func(ctx SpecContext, variant status.Variant, running bool) {
 				name := CurrentSpecReport().LeafNodeText
 				var writes, alerts atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
@@ -1490,7 +1490,7 @@ var _ = Describe("Rack", Ordered, func() {
 					})).To(Succeed())
 				}
 
-				if !alive {
+				if !running {
 					Eventually(writes.Load).Should(BeEquivalentTo(1))
 					Eventually(alerts.Load).Should(BeEquivalentTo(1))
 					return
@@ -1502,16 +1502,10 @@ var _ = Describe("Rack", Ordered, func() {
 					g.Expect(s.Variant).To(Equal(variant))
 				}, 100*time.Millisecond, 5*time.Millisecond).Should(Succeed())
 			},
-			Entry("an error from a running Driver", status.VariantError, true, true),
-			Entry("a warning from a running Driver", status.VariantWarning, true, true),
-			Entry("a warning from the Core", status.VariantWarning, false, false),
-			Entry(
-				"a success without a running Driver",
-				status.VariantSuccess,
-				false,
-				false,
-			),
-			Entry("a Driver that starts", status.VariantLoading, false, true),
+			Entry("an error from a running Driver", status.VariantError, true),
+			Entry("a warning from a running Driver", status.VariantWarning, true),
+			Entry("a warning from the Core", status.VariantWarning, false),
+			Entry("a success without a running Driver", status.VariantSuccess, false),
 		)
 
 		It("Should write an outage again when a Driver stops while it starts",
@@ -1542,8 +1536,72 @@ var _ = Describe("Rack", Ordered, func() {
 					})
 				})).To(Succeed())
 				expectMessage("Driver is starting")
+				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval / 2)))
+				Consistently(func(g Gomega) {
+					s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+					g.Expect(s.Message).To(Equal("Driver is starting"))
+				}, 50*time.Millisecond, 5*time.Millisecond).Should(Succeed())
 				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval)))
 				expectMessage("Driver not running")
+			},
+		)
+
+		It("Should write one outage for a Driver that crashes on each start",
+			func(ctx SpecContext) {
+				const name = "crash loop test rack"
+				var alerts atomic.Int32
+				DeferCleanup(
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
+						if s.Name == name {
+							alerts.Add(1)
+						}
+						return nil
+					}),
+				)
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				r := rack.Rack{Name: name}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				start := func() {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).Set(ctx, &rack.Status{
+							Owner:   new(r.ResourceID()),
+							Name:    r.Name,
+							Time:    now,
+							Variant: status.VariantLoading,
+							Message: "Driver is starting",
+						})
+					})).To(Succeed())
+				}
+				advance := func() {
+					now = now.Add(svc.HealthCheckInterval / 2)
+					frozenNow.Store(int64(now))
+				}
+				expectMessage := func(message string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+						g.Expect(s.Message).To(Equal(message))
+					}).Should(Succeed())
+				}
+				// Each start comes half an interval after the last one.
+				for range 4 {
+					advance()
+					start()
+				}
+				Eventually(alerts.Load).Should(BeEquivalentTo(1))
+				advance()
+				start()
+				expectMessage("Driver is starting")
+				advance()
+				advance()
+				expectMessage("Driver not running")
+				Consistently(
+					alerts.Load, 100*time.Millisecond, 5*time.Millisecond,
+				).Should(BeEquivalentTo(1))
 			},
 		)
 
