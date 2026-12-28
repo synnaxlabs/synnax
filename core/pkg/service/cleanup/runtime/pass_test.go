@@ -922,7 +922,7 @@ var _ = Describe("Run", func() {
 		Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
 	})
 
-	It("Should delete nothing when every channel refuses", func(ctx SpecContext) {
+	It("Should try again when every channel refuses", func(ctx SpecContext) {
 		var (
 			held = f.createChannel(ctx, nil, 38)
 			key  = f.createRules(ctx, cleanup.Rule{
@@ -941,6 +941,9 @@ var _ = Describe("Run", func() {
 		))
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, held)).To(Equal(append([]int{40}, from(38, 1)...)))
+		advance(telem.Hour)
+		Expect(stored(ctx, held)).To(Equal(from(29, 1)))
+		Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
 	})
 
 	It("Should keep the newest sample of a recording, which goes on",

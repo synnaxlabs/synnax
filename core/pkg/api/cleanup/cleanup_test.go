@@ -299,6 +299,21 @@ var _ = Describe("Delete", func() {
 		Expect(rulesOf(ctx, *r.Target)).To(BeEmpty())
 	})
 
+	It("Should delete the rule of a channel whose samples alone the user can delete",
+		func(ctx SpecContext) {
+			u := CreateUser(ctx, db, svc)
+			r := store(ctx, channel.ResourceID(createChannel(ctx)))
+			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID(), resource.ID{
+				Type: resource.TypeFramer, Key: r.Target.Key,
+			})
+			grant(ctx, access.ActionUpdate, u.ResourceID(), *r.Target)
+			MustSucceed(del(AuthedCtx(ctx, u), apicleanup.DeleteRequest{
+				Keys: []cleanup.Key{r.Key},
+			}))
+			Expect(rulesOf(ctx, *r.Target)).To(BeEmpty())
+		},
+	)
+
 	It("Should refuse a user who cannot delete the samples", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		r := store(ctx, createFolder(ctx))
@@ -313,9 +328,11 @@ var _ = Describe("Delete", func() {
 	It("Should refuse a user who cannot delete the rule", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		r := store(ctx, createFolder(ctx))
+		grant(ctx, access.ActionUpdate, u.ResourceID(), *r.Target)
+		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
 		Expect(del(AuthedCtx(ctx, u), apicleanup.DeleteRequest{
 			Keys: []cleanup.Key{r.Key},
-		})).Error().To(MatchError(access.ErrDenied))
+		})).Error().To(Denied(u, access.ActionDelete, r.ResourceID()))
 		Expect(rulesOf(ctx, *r.Target)).To(HaveLen(1))
 	})
 })

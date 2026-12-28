@@ -364,6 +364,8 @@ class Client:
         does not exist is not an error.
 
         :param keys: A single rule key or a list of keys to delete.
+        :raises AccessDeniedError: If the caller may not delete the rules, or may not
+            delete the samples that a rule deletes.
         """
         self._client.send(
             "/cleanup/rule/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
