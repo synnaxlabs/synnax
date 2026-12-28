@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -178,13 +179,16 @@ var _ = Describe("Core", func() {
 				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 					Should(HaveField("Phase", installation.PhaseRunning))
 				state := MustSucceed(installation.ReadState(dir))
-				res, err := http.Get(fmt.Sprintf(
-					"http://127.0.0.1:%d/driver/update/synnax-driver-v0.63.1-linux",
-					state.Addresses[0].Port,
+				req := MustSucceed(http.NewRequestWithContext(
+					ctx,
+					http.MethodGet,
+					fmt.Sprintf(
+						"http://127.0.0.1:%d/driver/update/synnax-driver-v0.63.1-linux",
+						state.Addresses[0].Port,
+					),
+					nil,
 				))
-				Expect(err).ToNot(HaveOccurred())
-				Expect(io.Copy(io.Discard, res.Body)).Error().ToNot(HaveOccurred())
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 				Expect(fetches.Load()).To(BeEquivalentTo(want))
 				core.Stop()
