@@ -11,7 +11,7 @@
 
 import reactRenderer from "@astrojs/react/server.js";
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
@@ -41,10 +41,10 @@ const alts = (node: Root | Element): unknown[] =>
     .filter((child) => child.tagName === "img")
     .map((img) => img.properties.alt);
 
-let container: AstroContainer;
+let container: experimental_AstroContainer;
 
 beforeAll(async () => {
-  container = await AstroContainer.create();
+  container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
 });
 

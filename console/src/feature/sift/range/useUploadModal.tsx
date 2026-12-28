@@ -23,17 +23,17 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import type { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Synnax } from "@synnaxlabs/pluto";
-import { type CrudeTimeRange, DataType, deep, errors } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
+import { type CrudeTimeRange, deep, errors } from "@synnaxlabs/x";
 import { useState } from "react";
 import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
 import { Environment } from "@/feature/sift/environment";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -57,19 +57,6 @@ export interface UploadModalParams {
   /** The key of the range to upload, or a plain time range. */
   source: ranger.Key | CrudeTimeRange;
 }
-
-// Sift stores only persisted channels, and no video.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: {
-    not: { dataType: { eq: DataType.VIDEO } },
-    virtual: false,
-    builtin: { eq: false },
-  },
-};
-
-const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to upload",
-};
 
 type Rejection = Pick<status.Status, "message" | "description">;
 
@@ -142,34 +129,25 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
         <Modal.Header icon={<Icon.Logo.Sift />}>
           {typeof source === "string" ? RANGE_HEADER : SPAN_HEADER}
         </Modal.Header>
-        <Modal.Body gap="large">
-          <Flex.Box y gap="tiny">
-            <Text.Text level="h3" weight={450}>
-              Upload {name} to Sift
-            </Text.Text>
-            {typeof source !== "string" && (
-              <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
-            )}
-          </Flex.Box>
-          <Flex.Box x gap="large">
-            <Asset.Destination
-              path={path.config.asset}
-              environmentPath={path.config.device}
-              grow
-            />
-          </Flex.Box>
-          <Form.Field path={path.config.channels} label="Channels" required>
-            {({ value, onChange }) => (
-              <Channel.SelectMultiple
-                value={value}
-                onChange={onChange}
-                query={CHANNEL_QUERY}
-                triggerProps={CHANNEL_TRIGGER_PROPS}
-                full="x"
+        <Modals.Cards>
+          <Channels.Field path={path.config.channels} />
+          <Flex.Box y gap="huge" className={CSS.BE("sift-upload", "destination")}>
+            <Flex.Box y gap="tiny">
+              <Text.Text level="h3" weight={450}>
+                Upload {name} to Sift
+              </Text.Text>
+              {typeof source !== "string" && (
+                <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
+              )}
+            </Flex.Box>
+            <Flex.Box y gap="large">
+              <Asset.Destination
+                path={path.config.asset}
+                environmentPath={path.config.device}
               />
-            )}
-          </Form.Field>
-        </Modal.Body>
+            </Flex.Box>
+          </Flex.Box>
+        </Modals.Cards>
         <Modal.Footer>
           {rejection != null && (
             <Nav.Bar.Start>

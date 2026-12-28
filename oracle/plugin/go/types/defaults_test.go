@@ -344,6 +344,31 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should escape a widened receiver that is a Go keyword",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			IfBlock struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToBeValidGoSource().
+				ToContain("func (ifVal IfBlock) Validate() error {")
+		},
+	)
+
+	It(
 		"Should widen the receiver when the type name would collide with a check index",
 		func() {
 			source := `

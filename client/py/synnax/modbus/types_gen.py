@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.modbus import server
 from x import telem
 
@@ -154,12 +154,14 @@ class HoldingRegisterReadChannel(BaseReadChannel, RegisterValue):
     """Reads a typed value from one or more holding registers."""
 
     type: Literal["holding_register"] = "holding_register"
+    scale: scale_.Key | None = None
 
 
 class InputRegisterReadChannel(BaseReadChannel, RegisterValue):
     """Reads a typed value from one or more input registers."""
 
     type: Literal["input_register"] = "input_register"
+    scale: scale_.Key | None = None
 
 
 class HoldingRegisterStringReadChannel(BaseReadChannel, RegisterString):

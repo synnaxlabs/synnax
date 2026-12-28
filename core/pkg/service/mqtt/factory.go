@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -80,6 +81,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// QueueSize is the count of messages that the queue of one read task holds
 	// before it drops the oldest.
@@ -484,16 +488,18 @@ func (f *Factory) configureRead(
 		ins: f.cfg.Child(t.Key.String()),
 	}
 	w := writers{stored: make(map[channel.Key]channel.Keys)}
+	var scaler *scale.Scaler
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
+		scaler = c.Scaler()
 		return src.addEntries(c, cfg.Entries, &w)
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	rt, err := f.openRead(t, src, w, cfg.DataSavingDisabled)
+	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }
 
@@ -501,6 +507,7 @@ func (f *Factory) openRead(
 	t task.Task,
 	src *readSource,
 	w writers,
+	scaler *scale.Scaler,
 	dataSavingDisabled bool,
 ) (autoStarter, error) {
 	mode := framer.WriterModePersistStream
@@ -519,6 +526,7 @@ func (f *Factory) openRead(
 		Channels:        w.keys,
 		TimeGroups:      w.timeGroups,
 		Task:            t,
+		Scaler:          scaler,
 		Mode:            mode,
 	})
 	if err != nil {
@@ -600,12 +608,11 @@ func (s *readSource) addEntry(
 		if entry.Disabled {
 			return nil
 		}
-		path := []string{"entries", strconv.Itoa(i), "channel"}
-		ch, err := c.BindTag(entry.Channel, path)
+		ch, converter, err := c.BindTag(tagOf(i, entry))
 		if err != nil {
 			return err
 		}
-		tag, err := newReadTag(entry, ch)
+		tag, err := newReadTag(entry, ch, converter)
 		if err != nil {
 			return err
 		}

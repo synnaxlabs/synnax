@@ -33,6 +33,7 @@ cc_library(
         "//client/cpp/secret",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/common:last_stored",
         "//driver/opcua/certificate",
         "//driver/opcua/certificate:records",
@@ -73,6 +74,7 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/common",
         "//driver/common:last_stored",

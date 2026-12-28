@@ -19,7 +19,6 @@ class Microphone(Analog):
     Microphone channel type for NI analog read tasks.
 
     Supported kwargs (in addition to Analog base kwargs):
-        sound_pressure_units (str): "Pascals", "PoundsPerSquareInch", etc.
         microphone_sensitivity (float): Microphone sensitivity value
         max_sound_pressure_level (float): Maximum sound pressure level
         current_excitation_source (str): "Internal", "External", "None"
@@ -34,7 +33,6 @@ class Microphone(Analog):
         name: str,
         device: str,
         *,
-        sound_pressure_units: sy.ni.PressureUnits | None = None,
         sensitivity: float | None = None,
         max_sound_pressure_level: float | None = None,
         current_excitation_source: sy.ni.ExcitationSource | None = None,
@@ -43,7 +41,6 @@ class Microphone(Analog):
     ) -> None:
         super().__init__(layout=layout, name=name, device=device, **kwargs)
 
-        self._configure_dropdown("Sound pressure units", sound_pressure_units)
         self._configure_input("Microphone sensitivity", sensitivity)
         self._configure_input("Max sound pressure level", max_sound_pressure_level)
         self._configure_dropdown("Current excitation source", current_excitation_source)

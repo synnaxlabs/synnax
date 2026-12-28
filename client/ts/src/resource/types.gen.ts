@@ -63,6 +63,8 @@ export const TYPES = [
   "logix_controller",
   "commit",
   "scale",
+  "git_remote",
+  "cleanup_rule",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

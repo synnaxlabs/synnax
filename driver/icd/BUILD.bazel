@@ -60,6 +60,7 @@ cc_library(
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
+        "//driver/common:input",
         "//x/cpp/errors",
     ],
 )
@@ -99,6 +100,7 @@ cc_test(
     ],
     deps = [
         ":retrieve",
+        "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",

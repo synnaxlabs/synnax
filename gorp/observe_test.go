@@ -268,19 +268,7 @@ var _ = Describe("Changes", func() {
 	})
 
 	It("Should mark a cascaded delete as derived", func(ctx SpecContext) {
-		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-			DB:   db,
-			Name: "rack",
-		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-			DB:   db,
-			Name: "label",
-		}))
-		devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-			DB:         db,
-			Name:       "device",
-			References: newDeviceRefs().all(),
-		}))
+		racks, _, devices := openDevices(ctx, db, newDeviceRefs())
 		Expect(
 			racks.NewCreate().Entry(&refRack{Key: 1}).Exec(ctx, db),
 		).To(Succeed())
