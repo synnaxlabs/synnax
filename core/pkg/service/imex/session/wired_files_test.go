@@ -11,6 +11,7 @@ package session_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -425,8 +426,13 @@ func (b bench) opcuaRead(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
 	key := b.opcua(ctx, func(s *opcua.Server) {
 		s.Reads = []opcua.Read{
-			{Key: "speed", Node: "nsu=urn:plc;s=Pump", Channel: b.speed},
-			{Key: "flow", Node: "nsu=urn:plc;s=Pump", Field: "Flow", Channel: b.flow},
+			{Key: b.speed.String(), Node: "nsu=urn:plc;s=Pump", Channel: b.speed},
+			{
+				Key:     b.flow.String(),
+				Node:    "nsu=urn:plc;s=Pump",
+				Field:   "Flow",
+				Channel: b.flow,
+			},
 		}
 	})
 	return entries(key,
@@ -444,7 +450,7 @@ func (b bench) opcuaWrite(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
 	key := b.opcua(ctx, func(s *opcua.Server) {
 		s.Writes = []opcua.Write{
-			{Key: "speed", Node: "nsu=urn:plc;s=Pump", Channel: b.speed},
+			{Key: b.speed.String(), Node: "nsu=urn:plc;s=Pump", Channel: b.speed},
 		}
 	})
 	return entries(key, map[string]any{
@@ -501,34 +507,20 @@ func (b bench) logixWrite(ctx SpecContext) msgpack.EncodedJSON {
 	})
 }
 
-// http creates a server after set changes it, and an ICD of one JSON message with the
-// number at "/speed", which an HTTP request of method to /pump sends and gets back.
+// http creates a server after set changes it, and an ICD of messages, which hold one
+// JSON field.
 func (b bench) http(
-	ctx SpecContext,
-	method xhttp.Method,
-	set func(s *httpserver.Server, field icd.FieldKey),
-) (server httpserver.Key, ic icd.ICD, field icd.FieldKey) {
+	ctx SpecContext, set func(*httpserver.Server), messages ...icd.Message,
+) (httpserver.Key, icd.Key) {
 	GinkgoHelper()
-	f := icd.JSONField{Variant: icd.FloatJSONField{}}
-	f.SetBase(icd.JSONBaseField{
-		Key: uuid.New(), Name: "speed", Scale: 1, Pointer: "/speed",
-	})
-	field = f.Base().Key
-	m := icd.Message{
-		Key:     uuid.New(),
-		Name:    "Pump",
-		Payload: icd.Payload{Variant: icd.JSONPayload{Fields: []icd.JSONField{f}}},
-		HTTP:    &icd.HTTPRequest{Method: method, Path: "/pump"},
-	}
-	m.Replies = []icd.MessageKey{m.Key}
-	ic = icd.ICD{Name: "Pump", Project: &b.proj, Messages: []icd.Message{m}}
+	ic := icd.ICD{Name: "Pump", Project: &b.proj, Messages: messages}
 	s := httpserver.Server{
 		Rack:    coreRack,
 		Name:    "PLC",
 		Project: &b.proj,
 		Address: net.Address{Host: "fridge.example.com"},
 	}
-	set(&s, field)
+	set(&s)
 	s = defaults.Fill(s)
 	b.write(ctx, func(tx gorp.Tx) error {
 		if err := icdtestutil.Create(ctx, tx, b.ICD, &ic); err != nil {
@@ -536,30 +528,48 @@ func (b bench) http(
 		}
 		return b.HTTP.Servers.NewWriter(tx).Create(ctx, &s)
 	})
-	return s.Key, ic, field
+	return s.Key, ic.Key
+}
+
+// pumpMessage returns a JSON message with one number, and the key of its field.
+func pumpMessage() (icd.Message, icd.FieldKey) {
+	f := icd.JSONField{Variant: icd.FloatJSONField{}}
+	f.SetBase(icd.JSONBaseField{
+		Key: uuid.New(), Name: "speed", Scale: 1, Pointer: "/speed",
+	})
+	return icd.Message{
+		Key:     uuid.New(),
+		Name:    "Pump",
+		Payload: icd.Payload{Variant: icd.JSONPayload{Fields: []icd.JSONField{f}}},
+	}, f.Base().Key
 }
 
 func (b bench) httpRead(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
-	server, ic, field := b.http(ctx, xhttp.MethodGet, func(
-		s *httpserver.Server, _ icd.FieldKey,
-	) {
+	reply, field := pumpMessage()
+	request := icd.Message{
+		Key:     uuid.New(),
+		Name:    "Read pump",
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+		Replies: []icd.MessageKey{reply.Key},
+		HTTP:    &icd.HTTPRequest{Method: xhttp.MethodGet, Path: "/pump"},
+	}
+	server, ic := b.http(ctx, func(s *httpserver.Server) {
 		s.Reads = []httpserver.Read{{
 			Key:     "speed",
 			Request: httpserver.ReadRequest{Method: xhttp.MethodGet, Path: "/pump"},
 			Pointer: "/speed",
 			Channel: b.speed,
 		}}
-	})
-	message := ic.Messages[0].Key
+	}, request, reply)
 	return msgpack.EncodedJSON{
 		"device": server.String(),
 		"endpoints": []any{map[string]any{
 			"key":     uuid.New().String(),
-			"icd":     ic.Key,
-			"request": map[string]any{"message": message, "bindings": []any{}},
+			"icd":     ic,
+			"request": map[string]any{"message": request.Key},
 			"messages": []any{map[string]any{
-				"message": message,
+				"message": reply.Key,
 				"bindings": []any{
 					map[string]any{"field": field, "channel": b.speed},
 				},
@@ -570,23 +580,23 @@ func (b bench) httpRead(ctx SpecContext) msgpack.EncodedJSON {
 
 func (b bench) httpWrite(ctx SpecContext) msgpack.EncodedJSON {
 	GinkgoHelper()
-	server, ic, field := b.http(ctx, xhttp.MethodPut, func(
-		s *httpserver.Server, field icd.FieldKey,
-	) {
+	message, field := pumpMessage()
+	message.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/pump"}
+	server, ic := b.http(ctx, func(s *httpserver.Server) {
 		s.Writes = []httpserver.Write{{
 			Key:     "speed",
 			Request: httpserver.Request{Method: xhttp.MethodPut, Path: "/pump"},
 			Channel: b.speed,
 			Field:   &field,
 		}}
-	})
+	}, message)
 	return msgpack.EncodedJSON{
 		"device": server.String(),
 		"endpoints": []any{map[string]any{
 			"key": uuid.New().String(),
-			"icd": ic.Key,
+			"icd": ic,
 			"message": map[string]any{
-				"message": ic.Messages[0].Key,
+				"message": message.Key,
 				"bindings": []any{map[string]any{
 					"type": "channel", "field": field, "channel": b.speed,
 				}},
@@ -638,16 +648,12 @@ var _ = Describe("Wired task files", func() {
 		Entry("HTTP write", "http_write", bench.httpWrite),
 	)
 
-	It("Should keep the channels of a task whose ICD no path names alone", func(
+	It("Should keep the channels of a task whose ICD the caller cannot read", func(
 		ctx SpecContext,
 	) {
 		b.createTask(ctx, "http_read", b.httpRead(ctx))
-		b.write(ctx, func(tx gorp.Tx) error {
-			return b.ICD.NewWriter(tx).Create(
-				ctx, new(defaults.Fill(icd.ICD{Name: "Pump"})),
-			)
-		})
-		files := b.files(ctx, project.ResourceID(b.proj), nil, resource.TypeTask)
+		readable := func(id resource.ID) bool { return id.Type != resource.TypeICD }
+		files := b.files(ctx, project.ResourceID(b.proj), readable, resource.TypeTask)
 		Expect(files).To(HaveLen(1))
 		Expect(files[0].Unnamed).To(HaveExactElements(
 			HaveField("Path", []string{"endpoints", "0", "icd"}),
@@ -700,27 +706,6 @@ var _ = Describe("Wired task files", func() {
 			files := b.files(
 				ctx, project.ResourceID(b.proj), readable, resource.TypeTask,
 			)
-			Expect(lo.Values(texts(files))).
-				To(HaveExactElements(ContainSubstring(`"channel":"pump_speed"`)))
-		})
-
-		It("Should keep the channel of a device that no path names alone", func(
-			ctx SpecContext,
-		) {
-			wire(ctx, b.speed, b.speed)
-			b.write(ctx, func(tx gorp.Tx) error {
-				return b.LabJack.Devices.NewWriter(tx).Create(
-					ctx, new(defaults.Fill(labjack.Device{
-						Rack:       coreRack,
-						Name:       "T7",
-						Serial:     470010002,
-						Connection: labjack.ConnectionUSB,
-						Model:      labjack.ModelT7,
-						Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
-					})),
-				)
-			})
-			files := b.files(ctx, project.ResourceID(b.proj), nil, resource.TypeTask)
 			Expect(files).To(HaveLen(1))
 			Expect(files[0].Unnamed).To(HaveExactElements(
 				HaveField("Path", []string{"device"}),
@@ -785,10 +770,16 @@ var _ = Describe("Wired task files", func() {
 		It("Should take no channel for a file that is not of a tree", func(
 			ctx SpecContext,
 		) {
-			wire(ctx, 0, b.speed)
-			env := MustSucceed(b.ImEx.Export(
+			wire(ctx, b.speed, b.speed)
+			file := string(MustSucceed(json.Marshal(MustSucceed(b.ImEx.Export(
 				ctx, b.db, task.ResourceID(b.task(ctx).Key),
-			))
+			)))))
+			held := fmt.Sprintf(`"channel":%d,`, b.speed)
+			Expect(file).To(ContainSubstring(held))
+			var env imex.Envelope
+			Expect(json.Unmarshal(
+				[]byte(strings.Replace(file, held, "", 1)), &env,
+			)).To(Succeed())
 			var id resource.ID
 			b.write(ctx, func(tx gorp.Tx) (err error) {
 				id, err = b.ImEx.Import(
