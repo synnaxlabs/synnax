@@ -427,9 +427,7 @@ func (s *Server) Completion(
 		return nil, nil
 	}
 
-	displayContent := doc.displayContent()
-
-	line, ok := lsp.GetLine(displayContent, params.Position.Line)
+	line, ok := lsp.GetLine(doc.Content, params.Position.Line)
 	if !ok {
 		return &protocol.CompletionList{}, nil
 	}
@@ -443,7 +441,7 @@ func (s *Server) Completion(
 	prefix := line[start:col]
 
 	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
-	lines := strings.Split(displayContent, "\n")
+	lines := strings.Split(doc.Content, "\n")
 	for _, item := range items {
 		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
 			edit.Range = utf16Range(lines, edit.Range)
@@ -463,7 +461,7 @@ func (s *Server) getCompletionItems(
 	pos protocol.Position,
 ) []protocol.CompletionItem {
 	cfg := parser.Config{}
-	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
+	completionCtx := DetectCompletionContext(doc.Content, pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
 		return []protocol.CompletionItem{}
@@ -486,7 +484,7 @@ func (s *Server) getCompletionItems(
 	// A block document is a func body, so a call in it takes positional arguments.
 	if !doc.isBlock() && (completionCtx == ContextInputParamName ||
 		completionCtx == ContextInputParamValue) {
-		inputInfo := extractInputContext(doc.displayContent(), pos, cfg)
+		inputInfo := extractInputContext(doc.Content, pos, cfg)
 		if inputInfo != nil {
 			if completionCtx == ContextInputParamName {
 				return s.getInputParamCompletions(ctx, doc, prefix, inputInfo, root)
@@ -497,7 +495,7 @@ func (s *Server) getCompletionItems(
 
 	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
 		// A trailing dot does not parse, so the text before it gives the symbols.
-		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
+		if content, ok := withoutDotBefore(doc.Content, pos); ok {
 			// The content differs from the document, so it gets its own token cache.
 			tokens := &tokenCache{}
 			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
@@ -564,7 +562,7 @@ func detectCursorNesting(
 	pos protocol.Position,
 	cfg parser.Config,
 ) nestingKind {
-	tokens := tokenizeContent(doc.displayContent(), cfg)
+	tokens := tokenizeContent(doc.Content, cfg)
 	nesting := detectNesting(getTokensBeforeCursor(tokens, pos))
 	if doc.isBlock() && nesting == nestingTopLevel {
 		return nestingFunction
@@ -1072,7 +1070,7 @@ func importBinding(
 	moduleName string,
 	cfg parser.Config,
 ) (string, []protocol.TextEdit) {
-	if alias, ok := sourceImportAlias(doc.displayContent(), moduleName, cfg); ok {
+	if alias, ok := sourceImportAlias(doc.Content, moduleName, cfg); ok {
 		return alias, nil
 	}
 	return moduleName, formatter.AddImport(doc.IR.Symbols, moduleName)
@@ -1184,7 +1182,7 @@ func (s *Server) getAuthorityEntryCompletions(
 	root *symbol.Symbol,
 ) []protocol.CompletionItem {
 	existing := extractAuthorityExistingChannels(
-		doc.displayContent(),
+		doc.Content,
 		pos,
 		parser.Config{},
 	)
