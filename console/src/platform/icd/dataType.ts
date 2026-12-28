@@ -70,7 +70,7 @@ const holds = (field: icd.BinaryField, to: payload.Kind, dataType: string): bool
   return bits <= new DataType(dataType).density.valueOf() * 8;
 };
 
-/** @returns whether a read can put the values of field through a scale of the Library. */
+/** @returns whether a read can put the values of field through a Library scale. */
 export const takesScale = (field: Field): boolean => {
   const kind = valueKind(field);
   return kind === "float" || widens(kind, "float");

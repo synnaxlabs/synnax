@@ -13,12 +13,15 @@
 .console-task-configure--opc_write {
     .console-channel-list {
         max-width: 100% !important;
-        flex-grow: 5;
 
         & .console-channel-name__container {
             max-width: calc(100% - 10rem);
         }
     }
+}
+
+.console-task-configure--opc_write .console-channel-list {
+    flex-grow: 5;
 }
 
 /* An open scale is wide, so the list takes a share of the width and not what it holds,

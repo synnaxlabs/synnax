@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  NotFoundError,
   opcua,
   scale,
   type Synnax,
@@ -121,13 +120,8 @@ const createTask = async (...inputs: Input[]): Promise<task.Task> =>
   });
 
 const exists = async (key: scale.Key): Promise<boolean> => {
-  try {
-    await createTestClient().scales.retrieve(key);
-    return true;
-  } catch (e) {
-    if (NotFoundError.matches(e)) return false;
-    throw e;
-  }
+  const where = { key: { in: [key] } };
+  return (await createTestClient().scales.retrieve({ where })).length === 1;
 };
 
 const commit = (label: string, value: string): void =>

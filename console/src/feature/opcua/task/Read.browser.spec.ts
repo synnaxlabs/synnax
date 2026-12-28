@@ -61,6 +61,7 @@ import {
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
+  getBySelector,
   getLabeledInput,
   interceptFilePicker,
   pickOption,
@@ -312,6 +313,23 @@ describe("Read", () => {
     expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
     fireEvent.click(toggle);
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+  });
+
+  it("should keep the width of the server browser when a scale opens", async () => {
+    // A table of points is the widest curve.
+    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const s = await createScale(client, { curve: { type: "table", breakpoints } });
+    const dev = await createOPCServer(client);
+    const channels = [createReadChannel({ scale: s.key })];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const browser = getBySelector(container, ".console-opc-browser");
+    const { width } = browser.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
+    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("button", { name: "Remove point 1" });
+    expect(browser.getBoundingClientRect().width).toBe(width);
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

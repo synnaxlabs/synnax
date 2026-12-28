@@ -147,7 +147,7 @@ export const fillsOnRead = (field: icd.JSONField): boolean => {
 export const givesTime = (field?: Field): boolean =>
   field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
-/** @returns the data types that a channel of field, read through a scale, cannot take. */
+/** @returns the data types that a channel of field, read through a scale, refuses. */
 export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
   DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
 

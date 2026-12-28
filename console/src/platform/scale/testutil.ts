@@ -12,7 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import * as z from "zod";
 
-/** Creates a scale with a unique name: two points that turn 0 to 10 V into 0 to 500 psi. */
+/** Creates a scale with a unique name that turns 0 to 10 V into 0 to 500 psi. */
 export const createScale = async (
   client: Synnax,
   overrides: Partial<scale.New> = {},

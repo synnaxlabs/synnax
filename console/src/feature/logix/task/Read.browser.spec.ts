@@ -35,8 +35,8 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
-import type { Task } from "@/platform/task";
 import { createScale, pickScale } from "@/platform/scale/testutil";
+import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   awaitTare,

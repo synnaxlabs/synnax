@@ -34,7 +34,7 @@ import {
   selectFromDropdown,
   START_FAILURE,
 } from "@/platform/task/testutil";
-import { findIconButton, getIconButton } from "@/testutil";
+import { findIconButton, getBySelector, getIconButton } from "@/testutil";
 
 const client = createTestClient();
 
@@ -119,6 +119,30 @@ describe("Read", () => {
     expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
     fireEvent.click(toggle);
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+  });
+
+  it("should show the whole scale when it opens from the end of a wide list", async () => {
+    const dev = await createModbusServer(client);
+    const { holding_register: register } = Modbus.Task.READ_CHANNEL_SCHEMAS;
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        register.parse({ type: "holding_register", key: id.create(), address: 0 }),
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const box = getBySelector<HTMLElement>(container, ".console-task-configure");
+    box.style.width = "600px";
+    const list = getBySelector(container, ".console-channel-list");
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    toggle.scrollIntoView();
+    const left = (el: Element): number => el.getBoundingClientRect().left;
+    const item = getBySelector(container, ".console-list-channel-item");
+    expect(left(item)).toBeLessThan(left(list));
+    fireEvent.click(toggle);
+    const drawer = await screen.findByRole("region", { name: /^Scaling of/ });
+    await waitFor(() => expect(left(drawer)).toBeGreaterThanOrEqual(left(list)));
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

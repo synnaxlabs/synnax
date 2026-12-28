@@ -38,7 +38,7 @@ import {
   type WriteChannel,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
-import { Task } from "@/platform/task";
+import type { Task } from "@/platform/task";
 
 const readPath = deep.path<Task.Values<ReadSchemas>>();
 
