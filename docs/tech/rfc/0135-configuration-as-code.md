@@ -565,9 +565,11 @@ Milestone 2 adds a Git repository to the Core.
   because an open one stops every other metadata write. So a fetch, a pull, or a push
   does its network work first. The transaction that then moves the ref checks that the
   ref is still where the work read it, and the work starts again if not. After a few
-  attempts it stops, and the Core raises a status that names the ref. A commit starts
-  from the tree at the head of the branch and replaces only the files that the person
-  checked. So two teams that commit at the same moment make two commits in order.
+  attempts it stops, and the Core raises a status that names the ref. The last
+  transaction of a push does not start again, because the host has the commits by then.
+  It moves each ref that is still where the push read it. A commit starts from the tree
+  at the head of the branch and replaces only the files that the person checked. So two
+  teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks. It stores the commits of a download
   last, so a commit that the Core holds always has its files.
@@ -594,10 +596,10 @@ Milestone 2 adds a Git repository to the Core.
   other change to the unit since the stored one. For a unit with no stored commit, this
   holds when the branch had no files of the unit. A range attached next then holds it.
   In every other case the stored commit stays: before the push, while a pull request is
-  open, and when the branch held another change. The next pull then keeps the Console
-  edits that are not on the branch, since only the Core changed them. It finds the
-  merged ones equal, so they do not conflict. If the stored commit moved before the
-  merge, that pull would undo the edits.
+  open, when the branch held another change, and when the answer of the host to a push
+  was lost. The next pull then keeps the Console edits that are not on the branch, since
+  only the Core changed them. It finds the merged ones equal, so they do not conflict.
+  If the stored commit moved before the merge, that pull would undo the edits.
 - **Review**: Review happens in pull requests on the Git host. The Core adds no approval
   step.
 - **Stored commits**: The Core stores commit hashes, never branch names. So it never
@@ -652,7 +654,7 @@ a tree from the last stable release, and single files that v0.62 exported.
 | 23    | Connect the Core to a Git host with a scoped credential   | `schemas/synnax`, `core/pkg/service/git/remote`, `core/pkg/api/git/remote`, `client/ts`, `client/py`                                                                                           | 22                           |
 | 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
-| 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 26    | Commit and push changed records from the Console          | `schemas/synnax`, `core/pkg/service/git`, `core/pkg/api`, `client/ts`, `client/py`, `console/src`                                                                                              | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
 | 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 
