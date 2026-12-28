@@ -4134,15 +4134,16 @@ public:
         return this->err;
     }
 
-    /// @brief queues fr for the Core. When it keeps fr, it gives fr the cleared vectors
-    /// of a frame that went to the Core, if it has one, so the caller can refill them
-    /// with no allocation. When the budget is full, fr and the frames after it go to
-    /// the spool until the forwarder thread reaches them. The spill thread writes them
-    /// to disk, and the task waits only while spill_size bytes of them wait for the
-    /// disk. Without a spool, it waits for space while a Core writer is open, and
-    /// drops and counts fr while none is. While the spool refuses frames, it also waits
-    /// while a Core writer is open. interrupt() ends either wait. A frame larger
-    /// than the whole budget goes through when the queue of this forwarder is empty.
+    /// @brief queues fr for the Core. When it keeps fr, it gives fr a frame that went
+    /// to the Core, if it has one, with its old series. The caller must clear fr before
+    /// it fills it again. The refill then needs no new vectors. When the budget is
+    /// full, fr and the frames after it go to the spool until the forwarder thread
+    /// reaches them. The spill thread writes them to disk, and the task waits only
+    /// while spill_size bytes of them wait for the disk. Without a spool, it waits for
+    /// space while a Core writer is open, and drops and counts fr while none is. While
+    /// the spool refuses frames, it also waits while a Core writer is open. interrupt()
+    /// ends either wait. A frame larger than the whole budget goes through when the
+    /// queue of this forwarder is empty.
     /// @param routed tells which channels of fr the task held at the write, when the
     /// control state could tell. The spool then keeps those instead of filtering fr.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged

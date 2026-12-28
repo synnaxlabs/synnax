@@ -116,8 +116,8 @@ public:
 
     /// @brief writes fr, and leaves in it a frame that the writer is done with. That
     /// frame can still hold its old series, so the caller chooses the thread that
-    /// frees them. A writer that keeps fr can take it instead of copying it. Leaves fr
-    /// unchanged on error.
+    /// frees them, and must clear fr before it fills it again. A writer that keeps fr
+    /// can take it instead of copying it. Leaves fr unchanged on error.
     [[nodiscard]] virtual x::errors::Error write_and_swap(x::telem::Frame &fr) {
         return this->write(fr);
     }
