@@ -236,7 +236,7 @@ var _ = Describe("Channel links", func() {
 			"pressures.json": createLinkedLog(ctx, src.Key, key),
 			"graph.json":     a.ResourceID(),
 		})
-		files["controls.json"] = bundlePanel("Controls", "graph.json")
+		files["controls.json"] = bundlePanel("graph.json")
 		Expect(memberOfType(files, "log")["channels"]).To(ConsistOf(
 			HaveKeyWithValue("channel", folder+"."+name),
 		))
@@ -272,7 +272,7 @@ var _ = Describe("Channel links", func() {
 			"pressures.json": createLinkedLog(ctx, src.Key, key),
 			"graph.json":     a.ResourceID(),
 		})
-		files["controls.json"] = bundlePanel("Controls", "graph.json")
+		files["controls.json"] = bundlePanel("graph.json")
 		suffixes := map[any]string{"arc-automation": "_arc", "log": "_log"}
 		for name, b := range files {
 			if suffix, ok := suffixes[decode(b)["type"]]; ok {

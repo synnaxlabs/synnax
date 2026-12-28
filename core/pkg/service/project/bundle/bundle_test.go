@@ -195,7 +195,8 @@ func bundleLog(name string) []byte {
 	}))
 }
 
-func bundlePanel(name string, paths ...string) []byte {
+// bundlePanel returns the file of a panel named Controls with one tab for each path.
+func bundlePanel(paths ...string) []byte {
 	GinkgoHelper()
 	tabs := make([]any, len(paths))
 	for i, p := range paths {
@@ -206,7 +207,7 @@ func bundlePanel(name string, paths ...string) []byte {
 	return MustSucceed(json.Marshal(map[string]any{
 		"version": 0,
 		"type":    "panel",
-		"name":    name,
+		"name":    "Controls",
 		"root":    map[string]any{"variant": "leaf", "tabs": tabs},
 	}))
 }
@@ -435,7 +436,7 @@ var _ = Describe("Import", func() {
 			"Propulsion/pressure.json": grouped.ResourceID(),
 			"metrics.json":             createLog(ctx, src.Key, "Metrics").ResourceID(),
 		})
-		files["controls.json"] = bundlePanel("Controls", "Propulsion/pressure.json")
+		files["controls.json"] = bundlePanel("Propulsion/pressure.json")
 		proj := importProject(ctx, files)
 		Expect(proj.Key).ToNot(Equal(src.Key))
 		Expect(proj.Name).To(Equal("Test Stand 12 (1)"))
@@ -497,7 +498,7 @@ var _ = Describe("Import", func() {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
-			"Deck/Controls.json": bundlePanel("Controls", "Deck/Pressure.json"),
+			"Deck/Controls.json": bundlePanel("Deck/Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(2))
@@ -514,7 +515,7 @@ var _ = Describe("Import", func() {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":        bundleManifest("Paneled"),
 			"Pressure.json":        bundleLog("Pressure"),
-			"Panels/Controls.json": bundlePanel("Controls", "Pressure.json"),
+			"Panels/Controls.json": bundlePanel("Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(2))
@@ -579,7 +580,7 @@ var _ = Describe("Import", func() {
 		files := exportBundle(ctx, "Panel Tasks", map[string]resource.ID{
 			"sequence.json": t.ResourceID(),
 		})
-		files["controls.json"] = bundlePanel("Controls", "sequence.json")
+		files["controls.json"] = bundlePanel("sequence.json")
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -604,7 +605,7 @@ var _ = Describe("Import", func() {
 		files := exportBundle(ctx, "Panel Arcs", map[string]resource.ID{
 			"startup.json": a.ResourceID(),
 		})
-		files["controls.json"] = bundlePanel("Controls", "startup.json")
+		files["controls.json"] = bundlePanel("startup.json")
 		// The import lands beside the original, where the name is taken.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return arcSvc.NewWriter(tx).Apply(
@@ -698,7 +699,7 @@ var _ = Describe("Import", func() {
 	) {
 		files := zip.Files{
 			"manifest.json": bundleManifest("Dangling"),
-			"Controls.json": bundlePanel("Controls", "Missing.json"),
+			"Controls.json": bundlePanel("Missing.json"),
 		}
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
