@@ -876,10 +876,10 @@ func (r *refusedRequest) run(s *State) {
 	}
 }
 
-// retrySeal logs the Seal of seg, which the state holds, once no writer holds seg and
-// no
-// pointer uses it. It does so once for each seg. The entry may use the delete reserve,
-// since the Seal frees a file.
+// retrySeal logs the Seal of seg, which the state holds, when no writer holds seg and
+// no pointer uses it, unless its key has a live delete intent. Such a seg is at its
+// durable length, since a pointer covers each sample past it. It does so once for each
+// segment. The entry may use the delete reserve, since the Seal frees a file.
 func (s *State) retrySeal(seg *segEntry) {
 	if !seg.unused() || seg.sealRetried || s.core.intents.Contains(seg.key) {
 		return
@@ -901,7 +901,8 @@ func (s *State) retrySeal(seg *segEntry) {
 // with a delete that empties its segment or leaves it worth a rewrite, or else in the
 // first entry of the next log. A refused Seal of a key with a live delete intent waits
 // for the Drop of the key. A refused Seal of a segment with samples that no durable
-// record covers waits for the take back of its writer. Refused returns at once.
+// record covers waits for the take back of its writer, which logs it as above when it
+// leaves the segment with no pointer. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -1375,11 +1376,12 @@ type Taken struct {
 // every segment that w holds, and of every segment that w sealed with a Seal that is
 // not durable yet, seals each at its durable length, and returns their Seals, which the
 // caller logs, and the samples it took, in key order. It returns no Seal that the state
-// holds after a refusal or logged itself. It also takes such samples out of each
-// segment of a writer that pins the clock of w and needs the stamps that w took back,
-// and returns them with its own. A segment with no durable Create leaves the state for
-// OnDead instead. A writer calls it after a failed segment sync or a refused entry,
-// with no entry of its own in the log queue.
+// holds after a refusal or logged itself, and the state logs a held one, once, when no
+// pointer is left in its segment. It also takes such samples out of each segment of a
+// writer that pins the clock of w and needs the stamps that w took back, and returns
+// them with its own. A segment with no durable Create leaves the state for OnDead
+// instead. A writer calls it after a failed segment sync or a refused entry, with no
+// entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	return w.takeBack(false)
 }
@@ -1497,9 +1499,10 @@ func (s *State) sealPending(seg *segEntry) bool {
 
 // takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
 // back to its durable view, keeps it sealed there, and appends its Seal at the durable
-// length to seals. It appends none when unknown is true, or when the state holds a
-// refused Seal of seg or gave it to the log. A segment with no durable Create leaves
-// the state instead, unless unknown is true.
+// length to seals. It appends none when unknown is true, when the state gave the Seal
+// of seg to the log, or when the state holds it after a refusal, which retrySeal then
+// logs if it can. A segment with no durable Create leaves the state instead, unless
+// unknown is true.
 func (s *State) takeBackSealed(
 	w *Writer,
 	seg *segEntry,
