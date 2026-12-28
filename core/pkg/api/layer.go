@@ -183,6 +183,8 @@ type Transport struct {
 	// CORE
 	// CoreRename gives the Core a name.
 	CoreRename freighter.UnaryServer[core.RenameRequest, struct{}]
+	// CoreBackup answers with a new backup of the Core.
+	CoreBackup freighter.UnaryServer[struct{}, core.BackupResponse]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
@@ -765,6 +767,7 @@ func (l *Layer) BindTo(t Transport) {
 
 		// CORE
 		t.CoreRename,
+		t.CoreBackup,
 
 		// AVATAR
 		t.AvatarSet,
@@ -1176,6 +1179,7 @@ func (l *Layer) BindTo(t Transport) {
 
 	// CORE
 	t.CoreRename.BindHandler(bind.WriteUnchecked(db, l.Core.Rename))
+	t.CoreBackup.BindHandler(l.Core.Backup)
 
 	// LICENSE
 	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
@@ -1827,8 +1831,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Core, err = core.NewService(core.ServiceConfig{
-		Core: cfg.Service.Core,
-		RBAC: cfg.Service.RBAC,
+		Instrumentation: cfg.Child("core"),
+		DB:              cfg.Distribution.DB,
+		Core:            cfg.Service.Core,
+		RBAC:            cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

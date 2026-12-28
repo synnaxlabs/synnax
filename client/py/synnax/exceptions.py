@@ -163,7 +163,8 @@ class InProgressError(Error):
 class DiskFullError(Error):
     """Raised by a write that only stores samples while the disk of the Core is full.
     Write the samples again later. A writer that also streams goes on, and its
-    commit_result says that samples were not saved.
+    commit_result says that samples were not saved. A backup that the disk of the Core
+    has no room for raises it too.
     """
 
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "storage.full"

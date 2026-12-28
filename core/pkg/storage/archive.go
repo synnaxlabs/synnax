@@ -34,11 +34,7 @@ func writeArchive(fsys xfs.FS, name string, dirs, files []string) (err error) {
 	defer func() { err = errors.Combine(err, f.Close()) }()
 	tw := tar.NewWriter(f)
 	for _, dir := range dirs {
-		if err = tw.WriteHeader(&tar.Header{
-			Typeflag: tar.TypeDir,
-			Name:     dir + "/",
-			Mode:     0o700,
-		}); err != nil {
+		if err = writeDir(tw, dir); err != nil {
 			return err
 		}
 	}
@@ -53,6 +49,14 @@ func writeArchive(fsys xfs.FS, name string, dirs, files []string) (err error) {
 	return f.Sync()
 }
 
+func writeDir(tw *tar.Writer, name string) error {
+	return tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeDir,
+		Name:     name + "/",
+		Mode:     0o700,
+	})
+}
+
 func writeEntry(tw *tar.Writer, fsys xfs.FS, name string) (err error) {
 	f, err := fsys.Open(name, os.O_RDONLY)
 	if err != nil {
@@ -63,15 +67,20 @@ func writeEntry(tw *tar.Writer, fsys xfs.FS, name string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = tw.WriteHeader(&tar.Header{
+	return writeFile(tw, name, info.Size(), f)
+}
+
+// writeFile writes the file name, which holds the size bytes of r.
+func writeFile(tw *tar.Writer, name string, size int64, r io.Reader) error {
+	if err := tw.WriteHeader(&tar.Header{
 		Typeflag: tar.TypeReg,
 		Name:     name,
 		Mode:     0o600,
-		Size:     info.Size(),
+		Size:     size,
 	}); err != nil {
 		return err
 	}
-	_, err = io.Copy(tw, f)
+	_, err := io.Copy(tw, r)
 	return err
 }
 

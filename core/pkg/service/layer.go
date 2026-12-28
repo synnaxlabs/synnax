@@ -320,7 +320,7 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
-	// Core stores the name of the Core.
+	// Core names the Core and backs it up.
 	Core *core.Service
 	// Avatar makes and stores the pictures of users.
 	Avatar *avatar.Service
@@ -1085,6 +1085,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Core, err = core.OpenService(ctx, core.ServiceConfig{
 		Instrumentation: cfg.Child("core"),
 		DB:              cfg.Distribution.DB,
+		Storage:         cfg.Storage,
 		Key:             cfg.Distribution.Identity.Key,
 	}); !ok(err, l.Core) {
 		return nil, err

@@ -7,16 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package core stores what a Core says about itself: the name that an administrator
-// gives it.
+// Package core holds what concerns this Core as a whole: the name that an administrator
+// gives it, and a backup of its metadata.
 package core
 
 import (
 	"context"
+	"io"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -30,6 +32,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Storage makes the backups.
+	//
+	// [REQUIRED]
+	Storage *storage.Layer
 	// Key is the key of the cluster of this Core.
 	//
 	// [REQUIRED]
@@ -46,6 +52,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Key = override.UUID(c.Key, other.Key)
 	return c
 }
@@ -54,14 +61,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("storage", c.Storage)
 	v.Ternary("key", c.Key == uuid.Nil(), "must be set")
 	return v.Error()
 }
 
-// Service stores the name of this Core.
+// Service names this Core and backs it up.
 type Service struct {
-	key   Key
-	table *gorp.Table[Key, *Core]
+	key     Key
+	table   *gorp.Table[Key, *Core]
+	storage *storage.Layer
 }
 
 // OpenService opens a [Service] with the given configurations. If the error is nil, the
@@ -78,7 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{key: cfg.Key, table: table}, nil
+	return &Service{key: cfg.Key, table: table, storage: cfg.Storage}, nil
 }
 
 // Close closes the service and releases its resources.
@@ -98,6 +107,13 @@ func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
 		return "", false, err
 	}
 	return c.Name, true, nil
+}
+
+// WriteBackup writes a new backup of the metadata of this Core to w, as
+// storage.Layer.WriteBackup does. The backup holds every credential of the Core, and
+// WriteBackup makes no access check: the caller authorizes it.
+func (s *Service) WriteBackup(ctx context.Context, w io.Writer) error {
+	return s.storage.WriteBackup(ctx, w)
 }
 
 // NewWriter opens a [Writer] that runs in tx.

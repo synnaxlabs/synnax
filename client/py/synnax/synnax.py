@@ -515,8 +515,8 @@ class Synnax(framer.Client):
 
     @_Lazy
     def core(self) -> core_.Client:
-        """The client of the name of the Core."""
-        return core_.Client(self._transport.unary)
+        """The client of the name and the backup of the Core."""
+        return core_.Client(self._transport.unary, self._transport.file_transport)
 
     @_Lazy
     def license(self) -> license_.Client:

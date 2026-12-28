@@ -673,7 +673,11 @@ export default class Synnax extends framer.Client {
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
-    this.core = new core.Client({ unary, connection: this.conn });
+    this.core = new core.Client({
+      unary,
+      file: this.transport.file,
+      connection: this.conn,
+    });
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.installation = new installation.Client({
       unary,
