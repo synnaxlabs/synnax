@@ -383,15 +383,18 @@ func embedded[B any](variant any, name string) (B, bool) {
 	return reflect.TypeAssert[B](field)
 }
 
-// logRange logs the range of a channel when the migration swaps it or gives it the
-// default of its type. An all-zero pair is unset, so its default is no change.
+// logRange logs the range of a channel when the migration swaps it or gives it one that
+// does not come from the old one. An all-zero pair is unset, so its default is no
+// change. The range of a scaled input that its scale turns into readings is no change.
 func logRange(l changeLog, old, migrated any) {
 	o, ok := embedded[v3.MinMaxVal](old, "MinMaxVal")
 	if !ok || (o.MinVal == 0 && o.MaxVal == 0) {
 		return
 	}
-	if _, scaled := inputScaleOf(old); scaled {
-		return
+	if s, scaled := inputScaleOf(old); scaled {
+		if _, ok := s.readingRange(old); ok {
+			return
+		}
 	}
 	n, ok := embedded[MinMaxVal](migrated, "MinMaxVal")
 	if !ok || (o.MinVal == n.Range.Lower && o.MaxVal == n.Range.Upper) {
