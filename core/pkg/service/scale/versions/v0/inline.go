@@ -25,7 +25,8 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 )
 
-// NewInline returns old, the scale that a task config held for its channel with the given
+// NewInline returns old, the scale that a task config held for its channel with the
+// given
 // key. It returns false when old applies no scaling.
 func NewInline(channel string, old task.Scale) (Inline, bool) {
 	if old.Variant == nil {
@@ -63,8 +64,11 @@ func curveOf(old task.Scale) *curve.Curve {
 		c.Variant = curve.LinearCurve{Slope: s.Slope, Offset: s.Offset}
 	case task.MapScale:
 		m := curve.MapCurve{
-			PreScaled: spatial.ClosedBounds{Lower: s.PreScaledMin, Upper: s.PreScaledMax},
-			Scaled:    spatial.Endpoints{Lower: s.ScaledMin, Upper: s.ScaledMax},
+			PreScaled: spatial.ClosedBounds{
+				Lower: s.PreScaledMin,
+				Upper: s.PreScaledMax,
+			},
+			Scaled: spatial.Endpoints{Lower: s.ScaledMin, Upper: s.ScaledMax},
 		}
 		if s.PreScaledMin > s.PreScaledMax {
 			m.PreScaled.Lower, m.PreScaled.Upper = m.PreScaled.Upper, m.PreScaled.Lower

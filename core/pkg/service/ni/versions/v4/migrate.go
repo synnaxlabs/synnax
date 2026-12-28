@@ -234,7 +234,8 @@ func MigrateCounterReadConfig(
 	return cfg, nil
 }
 
-// MigrateAIChannel gives a channel that had a custom scale the units and the range of its
+// MigrateAIChannel gives a channel that had a custom scale the units and the range of
+// its
 // reading. The scale itself goes to the inline scales of the config.
 func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) {
 	ch, err := autoMigrateAIChannel(ctx, old)

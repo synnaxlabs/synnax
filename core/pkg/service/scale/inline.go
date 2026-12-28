@@ -9,6 +9,7 @@
 package scale
 
 import (
+	"cmp"
 	"context"
 	"uuid"
 
@@ -27,6 +28,7 @@ type InlineInput struct {
 	// Channel is the channel that the input writes, or 0 for none.
 	Channel channel.Key
 	// Unit is the unit that the input reads in, or empty when the config does not say.
+	// The record takes it when its scale names no input unit of its own.
 	Unit string
 	// Use points the input at the scale with key.
 	Use func(key Key)
@@ -78,7 +80,13 @@ func (s *Service) LiftInline(
 			)
 			continue
 		}
-		sc := Scale{Key: uuid.New(), Name: name, InputUnit: in.Unit, Curve: *old.Curve}
+		sc := Scale{
+			Key:        uuid.New(),
+			Name:       name,
+			InputUnit:  cmp.Or(old.InputUnit, in.Unit),
+			OutputUnit: old.OutputUnit,
+			Curve:      *old.Curve,
+		}
 		in.Use(sc.Key)
 		scales = append(scales, sc)
 	}
