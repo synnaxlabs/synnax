@@ -1233,7 +1233,7 @@ class TestAssertEventuallyChannelsAreFound:
         )
         client.channels.delete(ch.key)
         with pytest.raises(AssertionError):
-            assert_eventually_channels_are_found(client, [ch.key])
+            assert_eventually_channels_are_found(client, [ch.key], timeout=0.2)
 
     def test_passes_for_found_channel(self, client: sy.Synnax) -> None:
         """Should pass when each key names a channel."""
