@@ -14,6 +14,7 @@ package v0
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"uuid"
 
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key uniquely identifies a link.
@@ -182,12 +184,72 @@ func (u Route) Validate() error {
 	return v.Error()
 }
 
+// State is whether the two Cores of a link are connected.
+type State string
+
+const (
+	// StateDisconnected is a link that cannot reach the other Core or was refused by
+	// it.
+	StateDisconnected State = "disconnected"
+	// StateConnected is a link that is up.
+	StateConnected State = "connected"
+	// StateShutDown is a link whose other Core said that it shuts down, and has not
+	// come back.
+	StateShutDown State = "shut_down"
+)
+
+// IsValid reports whether s is one of the defined State
+// values.
+func (s State) IsValid() bool {
+	switch s {
+	case StateDisconnected, StateConnected, StateShutDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // StatusDetails identifies the link that a status pertains to.
 type StatusDetails struct {
 	// Link is the key of the link.
 	Link Key `json:"link" msgpack:"link"`
-	// Connected is true while the two Cores are connected.
-	Connected bool `json:"connected" msgpack:"connected"`
+	// State is whether the two Cores are connected, and if not, why.
+	State State `json:"state" msgpack:"state"`
+	// Version is the version that the other Core ran at the last contact. Absent until
+	// the first one.
+	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *StatusDetails) SetDefaults() {
+	s.State = StateDisconnected
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *StatusDetails) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *StatusDetails) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s StatusDetails) Validate() error {
+	v := validate.New()
+	v.Ternaryf("state", !s.State.IsValid(), "invalid state: %v", s.State)
+	return v.Error()
 }
 
 // Status is the connection status of a link.

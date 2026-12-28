@@ -65,11 +65,17 @@ Route union on type {
 }
 
 StatusDetails struct {
-    link      Key  {
+    link    Key     {
         @doc value "is the key of the link."
     }
-    connected bool = false {
-        @doc value "is true while the two Cores are connected."
+    state   State = disconnected {
+        @doc value "is whether the two Cores are connected, and if not, why."
+    }
+    version string? {
+        @doc value """
+            is the version that the other Core ran at the last contact. Absent until the
+            first one.
+        """
     }
 
     @doc value "identifies the link that a status pertains to."
@@ -152,4 +158,20 @@ Where filter Link {
 
     @doc value         "is a filter that selects links."
     @go request_output "core/pkg/api/link"
+}
+
+State enum {
+    disconnected = "disconnected" {
+        @doc value "is a link that cannot reach the other Core or was refused by it."
+    }
+    connected    = "connected" {
+        @doc value "is a link that is up."
+    }
+    shut_down    = "shut_down" {
+        @doc value """
+            is a link whose other Core said that it shuts down, and has not come back.
+        """
+    }
+
+    @doc value "is whether the two Cores of a link are connected."
 }

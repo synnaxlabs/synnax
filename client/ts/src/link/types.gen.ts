@@ -18,6 +18,13 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 import { user } from "@/user";
 
+export const STATES = ["disconnected", "connected", "shut_down"] as const;
+const stateZSchema = z.enum(STATES);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
+export const stateZ: StateZ = stateZSchema;
+export type State = z.infer<typeof stateZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -95,8 +102,13 @@ export const ROUTE_SCHEMAS: {
 const statusDetailsZSchema = z.object({
   /** link is the key of the link. */
   link: keyZ,
-  /** connected is true while the two Cores are connected. */
-  connected: z.boolean().default(false),
+  /** state is whether the two Cores are connected, and if not, why. */
+  state: stateZ.default("disconnected"),
+  /**
+   * version is the version that the other Core ran at the last contact. Absent until
+   * the first one.
+   */
+  version: z.string().optional(),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}

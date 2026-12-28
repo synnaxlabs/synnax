@@ -52,6 +52,20 @@ type Status = versions.Status
 // the data and the schematics of the other.
 type Link = versions.Link
 
+// State is whether the two Cores of a link are connected.
+type State = versions.State
+
+const (
+	// StateDisconnected is a link that cannot reach the other Core or was refused by
+	// it.
+	StateDisconnected State = versions.StateDisconnected
+	// StateConnected is a link that is up.
+	StateConnected State = versions.StateConnected
+	// StateShutDown is a link whose other Core said that it shuts down, and has not
+	// come back.
+	StateShutDown State = versions.StateShutDown
+)
+
 // Where is a filter that selects links.
 type Where struct {
 	// And matches when every child matches.
