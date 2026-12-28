@@ -213,6 +213,9 @@ func (s *Service) Retrieve(
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.OriginCore != nil {
+		q = q.Where(ranger.MatchOriginCore(*req.OriginCore))
+	}
 	named := req.Named()
 	if err = q.Where(ranger.Match(func(
 		_ gorp.Context,

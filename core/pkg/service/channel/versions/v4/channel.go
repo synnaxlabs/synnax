@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v3 holds the version 3 format of a stored channel, which is the current
-// format. It stores the key of a channel whole. Its migrations stage how each channel
-// took its time, then drop the index fields.
-package v3
+// Package v4 holds the version 4 format of a stored channel, which is the current
+// format. It adds the origin of a channel that is a copy.
+package v4
 
 import (
 	"fmt"
@@ -82,11 +81,11 @@ func (c Channel) String() string {
 
 // payloadSize is the most keys a payload holds: the fields of ToPayload, and the
 // leaseholder and the built-in flag that signals add.
-const payloadSize = 10
+const payloadSize = 11
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
-// omitted when the channel has no group, and the "project" key when it has no project.
-// The map has room for two more keys.
+// omitted when the channel has no group, the "project" key when it has no project, and
+// the "origin" key when it is no copy. The map has room for two more keys.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
@@ -100,6 +99,9 @@ func (c Channel) ToPayload() map[string]any {
 	}
 	if c.Project != nil {
 		p["project"] = *c.Project
+	}
+	if c.Origin != nil {
+		p["origin"] = *c.Origin
 	}
 	return p
 }

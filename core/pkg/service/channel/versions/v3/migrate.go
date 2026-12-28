@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a stored channel. It stores the key of a
+// channel whole. Its migrations stage how each channel took its time, then drop the
+// index fields.
 package v3
 
 import (

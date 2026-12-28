@@ -10,7 +10,7 @@
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
-import "schemas/synnax/versions/ranger/v5"
+import "schemas/synnax/versions/ranger/v6"
 
 Key = uuid {
     @doc value "is a unique identifier for a video view, represented as a UUID."

@@ -511,6 +511,9 @@ func (s *Service) retrieve(
 			return nil, err
 		}
 	}
+	if req.OriginCore != nil {
+		q = q.Where(channel.MatchOriginCore(*req.OriginCore))
+	}
 	if hides {
 		q = q.Where(bind.Filter(snap, channel.Match))
 	}
@@ -630,8 +633,8 @@ func (s *Service) refuseNamed(
 }
 
 // checkStrict returns a validation error when the strict retrieve req holds a search
-// term, an order, a cursor, or a limit, since a strict retrieve returns each channel
-// that it looks up.
+// term, an order, a cursor, a limit, or the Core of an origin, since a strict retrieve
+// returns each channel that it looks up.
 func checkStrict(req RetrieveRequest) error {
 	for _, f := range []struct {
 		path, name string
@@ -641,6 +644,7 @@ func checkStrict(req RetrieveRequest) error {
 		{"order", "order", req.Order != nil},
 		{"after", "cursor", req.After != nil},
 		{"limit", "limit", req.Limit != nil},
+		{"origin_core", "Core of an origin", req.OriginCore != nil},
 	} {
 		if f.set {
 			return validate.PathedError(
@@ -897,6 +901,7 @@ func translateChannelsForward(
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+			Origin:      ch.Origin,
 		}
 	}
 	return translated
@@ -923,6 +928,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Group:       ch.Group,
 			Description: ch.Description,
 			Project:     ch.Project,
+			Origin:      ch.Origin,
 		}
 	}
 	return translated, nil

@@ -43,6 +43,24 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, r)).To(Succeed())
 			Expect(r.Key).ToNot(Equal(uuid.Nil()))
 		})
+		It("Should store the Core that a range was copied from", func(ctx SpecContext) {
+			core := uuid.New()
+			copied := ranger.Range{Name: "Copied", Origin: &core}
+			Expect(w.CreateMany(ctx, &[]ranger.Range{
+				copied,
+				{Name: "From another Core", Origin: new(uuid.New())},
+				{Name: "Made here"},
+			})).To(Succeed())
+			var got []ranger.Range
+			Expect(svc.NewRetrieve().
+				Where(ranger.MatchOriginCore(core)).
+				Entries(&got).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(got).To(HaveExactElements(SatisfyAll(
+				HaveField("Name", "Copied"),
+				HaveField("Origin", HaveValue(Equal(core))),
+			)))
+		})
 		It(
 			"Should return a validation error when the name is empty",
 			func(ctx SpecContext) {

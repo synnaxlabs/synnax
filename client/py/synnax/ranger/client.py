@@ -14,6 +14,7 @@ import functools
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -285,6 +286,7 @@ class Range(Payload, _Clients):
         parent: Key | Payload | None = None,
         has_children: bool = False,
         configuration: Configuration | None = None,
+        origin: UUID | None = None,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
         _kv: kv.Client | None = None,
@@ -309,6 +311,8 @@ class Range(Payload, _Clients):
             sets it on each retrieve, and it is never stored.
         :param configuration: The configuration that a person attached to the range. The
             Core sets it, and a create ignores it.
+        :param origin: The cluster key of the Core that the range was copied from, or
+            None for a range made on this Core.
         :param _frame_client: The backing client for reading and writing data to
             and from the cluster. This is provided by Synnax during calls to
             .ranges.create() and .ranges.retrieve(), and should not be set by the user.
@@ -325,6 +329,7 @@ class Range(Payload, _Clients):
             parent=parent.key if isinstance(parent, Payload) else parent,
             has_children=has_children,
             configuration=configuration,
+            origin=origin,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
@@ -429,6 +434,7 @@ class Range(Payload, _Clients):
             parent=self.parent,
             has_children=self.has_children,
             configuration=self.configuration,
+            origin=self.origin,
         )
 
     @overload
