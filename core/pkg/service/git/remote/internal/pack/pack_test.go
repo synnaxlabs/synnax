@@ -44,8 +44,7 @@ func content(last string) map[string]string {
 }
 
 // entry returns an object as a pack holds it. A delta names the object that it builds
-// on
-// in base.
+// on in base.
 func entry(kind plumbing.ObjectType, base, content []byte) []byte {
 	GinkgoHelper()
 	size := len(content)

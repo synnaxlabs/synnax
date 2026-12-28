@@ -52,6 +52,7 @@ apiranger
 apiremote
 apiresource
 apirole
+apiscale
 apischematic
 apisecret
 apiserver
@@ -396,6 +397,7 @@ grpcframer
 grpcicd
 grpclogixcontroller
 grpcmaster
+grpcscale
 grpcserver
 grpcslave
 grpcstatus
@@ -764,6 +766,7 @@ samps
 sarif
 satteri
 sayf
+scalepb
 schem
 schemadiff
 schematicversions
@@ -850,6 +853,7 @@ svcdevice
 svcframer
 svclayer
 svcs
+svcscale
 svcserver
 svctestutil
 swaggo
@@ -996,6 +1000,7 @@ unstreamed
 untaken
 unthemed
 untimed
+unuse
 unvalidated
 upserts
 uptrace
