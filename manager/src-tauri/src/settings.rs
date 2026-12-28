@@ -37,8 +37,8 @@ pub struct Settings {
     pub console_updates: Option<bool>,
 }
 
-/// Writes the settings as `synnax service set` takes them. The words end up in a command
-/// of an administrator, so each type here lets nothing else through.
+/// Writes the settings as `synnax service set` takes them. The words end up in a
+/// command of an administrator, so each type here lets nothing else through.
 impl Display for Settings {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let on_or_off = |on: bool| if on { "on" } else { "off" }.to_owned();
@@ -106,7 +106,8 @@ pub struct Network {
 }
 
 impl Network {
-    /// Returns the network of the address whose addresses share the given number of bits.
+    /// Returns the network of the address whose addresses share the given number of
+    /// bits.
     pub fn new(address: IpAddr, bits: u8) -> Self {
         let rest = |size: u8| u32::from(size.saturating_sub(bits));
         let first = match address {

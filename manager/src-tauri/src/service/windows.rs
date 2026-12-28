@@ -556,13 +556,13 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Opens the config file at `path` in Notepad as an administrator, because its folder is
-/// closed to each other user.
-pub fn show_settings(path: &Path) -> Answer {
+/// Opens the config file at `path` in Notepad as an administrator, because its folder
+/// is closed to each other user.
+pub fn show_settings(path: &Path) -> Result<(), Refusal> {
     let notepad = system_program("notepad.exe");
     let file = format!("\"{}\"", path.display());
     elevate(&notepad.to_string_lossy(), &file, SW_SHOWNORMAL)?;
-    Ok(Vec::new())
+    Ok(())
 }
 
 #[cfg(test)]

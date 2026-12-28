@@ -43,12 +43,7 @@ export const Notice = ({
           {title}
         </Text.Text>
         {detail != null && (
-          <Text.Text
-            level="small"
-            color={9}
-            overflow="wrap"
-            className={CSS.BE("page", "notice-detail")}
-          >
+          <Text.Text level="small" color={9} overflow="wrap">
             {detail}
           </Text.Text>
         )}

@@ -336,7 +336,7 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(22))
+		Expect(checked).To(Equal(21))
 		Expect(contract.Windows.Commands).
 			To(ContainElements(contract.Windows.UserCommands))
 	})

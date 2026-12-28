@@ -321,7 +321,7 @@ impl Watcher {
     pub fn show_settings(&self) -> Result<(), String> {
         let folder = self.source.dir.parent().ok_or("the Core has no folder")?;
         match service::show_settings(&folder.join("config.yaml")) {
-            Ok(_) | Err(Refusal::Declined) => Ok(()),
+            Ok(()) | Err(Refusal::Declined) => Ok(()),
             Err(Refusal::Failed(reason)) => Err(reason),
         }
     }
@@ -577,6 +577,28 @@ mod tests {
             .update
             .as_ref()
             .map(|update| &update["phase"])
+    }
+
+    #[test]
+    fn finds_the_closest_folder_that_this_user_can_see() {
+        let top = format!("synnax-visible-{}", std::process::id());
+        let top = std::env::temp_dir().join(top);
+        let folder = top.join("closed");
+        let data = folder.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(find_visible(&data), data);
+        assert_eq!(find_visible(&data.join("none").join("cesium")), data);
+        #[cfg(unix)]
+        {
+            use std::fs::{Permissions, set_permissions};
+            use std::os::unix::fs::PermissionsExt;
+
+            // This user can still open what the folder holds, but not list it.
+            set_permissions(&folder, Permissions::from_mode(0o100)).unwrap();
+            assert_eq!(find_visible(&data), folder);
+            set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+        }
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     /// A Core with only a state folder, which goes away with this value.

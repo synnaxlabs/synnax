@@ -17,6 +17,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"go.uber.org/zap"
@@ -91,7 +92,7 @@ func (w *sizeWatch) measure(ctx context.Context, ts *cesium.DB) error {
 	}
 	usage, err := w.fs.GetDiskUsage(w.dir)
 	if err != nil {
-		return err
+		return errors.Wrap(err, "failed to read the free space of the disk")
 	}
 	w.cfg.SpaceHandler(Space{
 		Telemetry: size,

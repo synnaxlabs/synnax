@@ -162,8 +162,7 @@ type Actions struct {
 	// Stop stops the Core and holds it for the administrator with the given name.
 	Stop func(administrator string) error
 	// Set changes settings of the Core. It checks the words, which come from the
-	// request
-	// and hold the name of each setting before its value.
+	// request and hold the name of each setting before its value.
 	Set func(settings []string) error
 }
 

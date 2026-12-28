@@ -45,7 +45,7 @@ too. This file holds what is only here.
 - The address and the certificate code each have their own line. Their buttons show on
   hover and on focus, before the value, so the value does not move.
 - The data card has the size of the data, the free space, and a bar for both. The path
-  is a button that opens the folder in File Explorer or Finder.
+  is a button that shows the folder in File Explorer or Finder.
 - Settings, Log, and More are quiet text buttons in the footer. Rare actions go in More.
 
 ## Settings

@@ -235,15 +235,15 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   request. It accepts a fixed list of verbs. An update, an undo, the first setup, the
   uninstall, and a move of the data each start one `synnax` command, which outlives the
   job. The job does the others itself, with the functions behind the commands. The only
-  argument is a version, which the job parses first. Settings, and the folder of a move,
-  follow as bytes, because a path can hold a space. `start` and `restart` need nothing.
-  Every other verb needs a macOS Authorization right, `com.synnaxlabs.core.manage`, that
-  the tool gets with Touch ID or a password and the control job checks. The four verbs
-  of the Core itself are the exception: start the update that waits, and update now,
-  update when idle, and resume for the Console (§6). The job takes them only from root,
-  which it reads from the socket, and parses the version again. A root helper with a
-  longer life or a wider protocol was rejected: that class has the longest list of
-  public failures.
+  arguments are a version, or the names and values of settings, which the job checks
+  first. The folder of a move follows as bytes, because a path can hold a space. `start`
+  and `restart` need nothing. Every other verb needs a macOS Authorization right,
+  `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
+  control job checks. The four verbs of the Core itself are the exception: start the
+  update that waits, and update now, update when idle, and resume for the Console (§6).
+  The job takes them only from root, which it reads from the socket, and parses the
+  version again. A root helper with a longer life or a wider protocol was rejected: that
+  class has the longest list of public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
   because that path could lead to a file of the system. A password and an update file
   cross the socket, or a named pipe on Windows, as bytes. New settings are words of the
@@ -482,9 +482,10 @@ the text editor that the person has.
   nothing that needs a restart, and says why.
 - **The keys**: `synnax service set` takes `networks` (§7.1) in place of
   `other-computers`, with `none`, `all`, or one network. It takes three new keys:
-  `disk-reserve`, `driver`, and `verbose`. The key `debug` was rejected for the detail
-  of the log, because it also opens the debug endpoints of the Core. No stable release
-  has `other-computers`.
+  `disk-reserve`, `driver`, and `verbose`. A `disk-reserve` of `default` gives the
+  choice back to the Core. The key `debug` was rejected for the detail of the log,
+  because it also opens the debug endpoints of the Core. No stable release has
+  `other-computers`.
 - **The networks**: The tool reads them from the system, so the list also shows while
   the Core is stopped. A network of the file stays in the list while its cable is out.
 - **A file that the page cannot change**: With several listeners, or several networks

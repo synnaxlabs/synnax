@@ -14,6 +14,6 @@ section: feature
   it interrupts. When the Core does not start with the new settings, the old ones come
   back by themselves.
 - Synnax Core Manager now also shows how much data the Core holds and how much space the
-  disk has left, and opens the folder of the data.
+  disk has left, and shows you the folder of the data.
 - In a terminal, `synnax service set` takes several settings at once. See
   [Change the settings of the Core](/reference/enterprise/service#change-the-settings-of-the-core).

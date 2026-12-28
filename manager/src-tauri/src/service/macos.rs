@@ -254,9 +254,8 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
 }
 
 /// Shows the config file at `path`. No editor with the rights of this user can open it.
-pub fn show_settings(path: &Path) -> Answer {
-    reveal(path)?;
-    Ok(Vec::new())
+pub fn show_settings(path: &Path) -> Result<(), Refusal> {
+    Ok(reveal(path)?)
 }
 
 fn open(arguments: &[&OsStr]) -> std::io::Result<()> {
