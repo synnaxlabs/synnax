@@ -16,21 +16,3 @@
 .console-channel-explorer__message {
     padding: 3rem;
 }
-
-/* A control without its name is a square, as an icon button is. The range explorer drops
-   the name of its sort at the same width. */
-@container view-frame (width < 62rem) {
-    .console-channel-explorer__grouping {
-        min-width: 0;
-    }
-
-    .console-channel-explorer__grouping-trigger {
-        justify-content: center;
-        min-width: var(--pluto-height-medium);
-        padding: 0;
-    }
-
-    .console-channel-explorer__grouping-name {
-        display: none;
-    }
-}

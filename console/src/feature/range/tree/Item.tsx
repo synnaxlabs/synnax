@@ -180,12 +180,26 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
   );
 };
 
+/** What the heading above an item leaves to say. */
+export interface Heading {
+  /** The day that the heading names, so the item shows only the time of that day. */
+  day?: string;
+  /** Whether the item names the Core that its range came from. */
+  showCore?: boolean;
+}
+
+const NO_HEADING: Heading = {};
+
+export const [HeadingContext, useHeading] = context.create<Heading>({
+  defaultValue: NO_HEADING,
+  displayName: "Range.Tree.HeadingContext",
+});
+
 /** The Core that a range came from. Absent where no other Core copies its data to. */
 const From = ({ range }: { range: ranger.Range }): ReactElement | null => {
   const all = Origin.useAll();
-  const direction = Origin.useDirection();
-  // The headings of direction A name the Core.
-  if (all.length === 0 || direction !== "tests") return null;
+  const { showCore = false } = useHeading();
+  if (all.length === 0 || !showCore) return null;
   const key = Origin.ofRange(range);
   return (
     <Text.Text
@@ -307,6 +321,8 @@ export const When = ({ range }: { range: ranger.Range }): ReactElement => {
       </Text.Text>
     );
   const hasStart = Range.scheduled(range.timeRange);
+  const { day: headingDay } = useHeading();
+  const time = Telem.Text.formatTime(start, TimeSpan.MINUTE);
   return (
     // Once the start column hides, the cell shows the start on hover.
     <Tooltip.Dialog hide={(when) => !hasStart || startShown(when)}>
@@ -328,7 +344,9 @@ export const When = ({ range }: { range: ranger.Range }): ReactElement => {
         >
           {hasStart && (
             <>
-              <span className={CSS.BE("range-item", "start-full")}>{full}</span>
+              <span className={CSS.BE("range-item", "start-full")}>
+                {day === headingDay ? time : full}
+              </span>
               <span className={CSS.BE("range-item", "start-compact")}>
                 {compactStart(start, now)}
               </span>

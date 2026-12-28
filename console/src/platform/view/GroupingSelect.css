@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A control without its name is a square, as an icon button is. The range explorer drops
+   the name of its sort at the same width. */
+@container view-frame (width < 62rem) {
+    .console-view-grouping {
+        min-width: 0;
+    }
+
+    .console-view-grouping__trigger {
+        justify-content: center;
+        min-width: var(--pluto-height-medium);
+        padding: 0;
+    }
+
+    .console-view-grouping__name {
+        display: none;
+    }
+}

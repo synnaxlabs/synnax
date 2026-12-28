@@ -12,7 +12,7 @@ import { type Channel, Flux, Label, Ranger, Synnax } from "@synnaxlabs/pluto";
 import { strings, unique } from "@synnaxlabs/x";
 
 export * from "@/platform/origin/cores";
-export * from "@/platform/origin/DirectionSwitch";
+export * from "@/platform/origin/PrototypeSwitch";
 
 // Stand-in of the prototype for an origin field on ranges and channels. Until it exists,
 // a copied range has a label with one of these keys, and a copied channel sits in the

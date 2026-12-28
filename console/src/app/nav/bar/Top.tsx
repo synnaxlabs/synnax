@@ -79,7 +79,7 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
         <Panel.Selector />
       </Nav.Bar.Start>
       <Nav.Bar.Content data-tauri-drag-region grow>
-        <Origin.DirectionSwitch />
+        <Origin.PrototypeSwitch />
       </Nav.Bar.Content>
       <Nav.Bar.End justify="end" align="center" data-tauri-drag-region gap="small">
         <Core.SavingIndicator />

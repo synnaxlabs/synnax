@@ -13,4 +13,5 @@ export {
   DayHeading,
   More,
 } from "@/feature/range/explorer/sections/Heading";
+export * from "@/feature/range/explorer/sections/grouping";
 export * from "@/feature/range/explorer/sections/sections";

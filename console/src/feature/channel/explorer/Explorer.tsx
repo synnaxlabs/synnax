@@ -114,67 +114,12 @@ const ListMenu = ({ keys, target, onOpenAll }: ListMenuProps): ReactElement => {
   );
 };
 
-interface GroupingInfo {
-  name: string;
-  icon: Icon.ReactElement;
-}
-
-const GROUPINGS: Record<view.ChannelGrouping, GroupingInfo> = {
+const GROUPINGS: Record<view.ChannelGrouping, View.GroupingInfo> = {
   folder: { name: "Folder", icon: <Icon.Group /> },
   device: { name: "Device", icon: <Icon.Device /> },
   task: { name: "Task", icon: <Icon.Task /> },
   none: { name: "No grouping", icon: <Icon.Menu /> },
 };
-
-const GROUPING_NAME_CLASS = CSS.BE(B, "grouping-name");
-
-interface GroupingSelectProps {
-  value: view.ChannelGrouping;
-  onChange: (value: view.ChannelGrouping) => void;
-  preview: boolean;
-}
-
-const GroupingSelect = ({
-  value,
-  onChange,
-  preview,
-}: GroupingSelectProps): ReactElement => (
-  <Select.Simple<view.ChannelGrouping>
-    resourceName="grouping"
-    searchHidden
-    value={value}
-    onChange={onChange}
-    preview={preview}
-    className={CSS.BE(B, "grouping")}
-    triggerProps={{
-      variant: "text",
-      size: "medium",
-      hideCaret: true,
-      textColor: 9,
-      className: CSS.BE(B, "grouping-trigger"),
-      "aria-label": "Group by",
-      tooltip: `Group by: ${GROUPINGS[value].name}`,
-      tooltipLocation: "bottom",
-    }}
-  >
-    {view.CHANNEL_GROUPINGS.map((grouping) => (
-      <Select.Item<view.ChannelGrouping>
-        key={grouping}
-        itemKey={grouping}
-        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
-        label={
-          <>
-            {GROUPINGS[grouping].icon}
-            <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
-          </>
-        }
-      >
-        {GROUPINGS[grouping].icon}
-        {GROUPINGS[grouping].name}
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
 
 interface CreateMenuProps {
   onCreate: () => void;
@@ -385,7 +330,12 @@ const Internal = (): ReactElement => {
       itemHeight={ITEM_HEIGHT}
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
-        <GroupingSelect value={grouping} onChange={setGrouping} preview={!editable} />
+        <View.GroupingSelect
+          value={grouping}
+          onChange={setGrouping}
+          groupings={GROUPINGS}
+          preview={!editable}
+        />
         {canCreate && (
           <CreateButton
             onCreate={() => openCreate()}

@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-direction-switch {
+.console-prototype-switch {
     margin: 0 auto;
     padding: 0.25rem 0.5rem 0.25rem 1.5rem;
     border: 1px dashed var(--pluto-gray-l6);

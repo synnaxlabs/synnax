@@ -35,6 +35,7 @@ import { Origin } from "@/platform/origin";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { View } from "@/platform/view";
+import { Session } from "@/session";
 
 interface SortSelectProps {
   value: view.RangeSort;
@@ -139,9 +140,11 @@ const Internal = (): ReactElement => {
   const [term, setTerm] = useState("");
   const [sort, setSort] = View.useField("range", "sort");
   const [storedLayout, setLayout] = View.useField("range", "layout");
-  const direction = Origin.useDirection();
+  const isPrototype = Origin.usePrototype();
   const cores = Origin.useCores();
-  const sectioned = direction !== "today" && cores.length > 0;
+  const self = Session.Core.useSelectSelected()?.name ?? "This Core";
+  const [grouping, setGrouping] = Sections.useGrouping();
+  const sectioned = isPrototype && cores.length > 0;
   const layout = sectioned ? "tree" : storedLayout;
   const flat = layout === "list";
   const searching = isCapped(term, where, flat);
@@ -191,9 +194,11 @@ const Internal = (): ReactElement => {
   const today = useNow((now) => Telem.Text.nextMidnight(now));
   const found = sectioned ? root.getItem(roots) : [];
   let sections: Sections.Section[] = [];
-  if (direction === "tests") sections = Sections.byDay(found, today, choices);
-  else if (direction === "cores")
-    sections = Sections.byCore(found, cores, today, choices);
+  if (sectioned)
+    sections =
+      grouping === "day"
+        ? Sections.byDay(found, today, choices)
+        : Sections.byCore(found, cores, self, choices);
   const shownRoots = sectioned ? Sections.rootsOf(sections) : undefined;
   const tree = Tree.use(
     capped
@@ -212,13 +217,22 @@ const Internal = (): ReactElement => {
   const data = sectioned
     ? Sections.entriesOf(sections, tree.nodes)
     : tree.nodes.map((n) => n.key);
+  const days = Sections.daysOf(sections, tree.nodes);
   const handleOpenChange = (key: string, open: boolean) =>
     setChoices((prev) => ({ ...prev, open: new Map(prev.open).set(key, open) }));
   const showAll = (key: string) =>
     setChoices((prev) => ({ ...prev, all: new Set(prev.all).add(key) }));
   const renderSectioned: List.ItemRenderProp<ranger.Key> = (props) => {
     const { itemKey, translate } = props;
-    if (Sections.isRangeKey(itemKey)) return Tree.treeItem(props);
+    if (Sections.isRangeKey(itemKey))
+      return (
+        <Tree.HeadingContext
+          key={itemKey}
+          value={{ day: days.get(itemKey), showCore: grouping === "day" }}
+        >
+          {Tree.treeItem(props)}
+        </Tree.HeadingContext>
+      );
     const section = sections.find(({ key }) => key === Sections.sectionOf(itemKey));
     if (section == null) return null;
     const shared = { key: itemKey, section, translate };
@@ -276,6 +290,14 @@ const Internal = (): ReactElement => {
         {searchTerm === "" && !sectioned && (
           <SortSelect value={sort} onChange={setSort} preview={!editable} />
         )}
+        {sectioned && (
+          <View.GroupingSelect
+            value={grouping}
+            onChange={setGrouping}
+            groupings={Sections.GROUPINGS}
+            preview={!editable}
+          />
+        )}
         {!sectioned && (
           <Tree.LayoutSelect
             value={layout}
@@ -297,7 +319,7 @@ const Internal = (): ReactElement => {
           </Button.Button>
         )}
       </View.Toolbar>
-      {direction === "tests" && cores.length > 0 && <Sections.CoreBar cores={cores} />}
+      {sectioned && grouping === "day" && <Sections.CoreBar cores={cores} />}
       <Tree.Layout
         layout={layout}
         nodes={tree.nodes}

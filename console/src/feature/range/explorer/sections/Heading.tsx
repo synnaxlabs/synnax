@@ -47,7 +47,7 @@ export const DayHeading = ({
     >
       {name}
       <Text.Text level="tiny" color={9}>
-        {ranges.length}
+        {ranges.length} {ranges.length === 1 ? "range" : "ranges"}
       </Text.Text>
     </Header.Group>
   </div>
