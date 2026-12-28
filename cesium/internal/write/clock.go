@@ -36,17 +36,17 @@ var errNoRecordedClocks = errors.New(
 	"a group needs a clock, and SetRecordedClocks was not called",
 )
 
-// logGroup is a group of an open on the pointer log layout.
-type logGroup struct {
-	w *logWriter
+// opening is a group of an open on the pointer log layout.
+type opening struct {
+	w *groupWriter
 	// cfg configures the state writer of w. Its Clock is zero until the open picks one.
 	cfg state.WriterConfig
 }
 
 // setClock makes key the clock that w writes, which the state picked when continuing is
 // true, and which is new otherwise.
-func (g *logGroup) setClock(key channel.Key, continuing bool) {
-	lk := &logKey{
+func (g *opening) setClock(key channel.Key, continuing bool) {
+	lk := &groupKey{
 		ch:     read.ClockChannel(key),
 		code:   telem.CodeOf(telem.TimestampT),
 		newDir: !continuing,
@@ -62,7 +62,7 @@ func (g *logGroup) setClock(key channel.Key, continuing bool) {
 }
 
 // dropClock takes back setClock.
-func (g *logGroup) dropClock() {
+func (g *opening) dropClock() {
 	delete(g.w.byKey, g.w.clock)
 	g.w.clock, g.w.keys = 0, g.w.keys[1:]
 	g.cfg.Clock, g.cfg.Continuing, g.cfg.Offers, g.cfg.Keys = 0, false, nil, g.cfg.Keys[1:]
@@ -70,7 +70,7 @@ func (g *logGroup) dropClock() {
 
 // checkGroups returns the error that the open of one of groups would return now. It
 // takes no claim.
-func checkGroups(ctx context.Context, e *store.Engine, groups []logGroup) error {
+func checkGroups(ctx context.Context, e *store.Engine, groups []opening) error {
 	for _, g := range groups {
 		if err := e.State.CheckOpen(ctx, g.cfg); err != nil {
 			return err
@@ -82,7 +82,7 @@ func checkGroups(ctx context.Context, e *store.Engine, groups []logGroup) error 
 // openGroup opens the state writer of groups[i]. When another writer takes the clock
 // that the group continues before it opens, it gives the group another clock and tries
 // again.
-func (ws *Writers) openGroup(ctx context.Context, groups []logGroup, i int) error {
+func (ws *Writers) openGroup(ctx context.Context, groups []opening, i int) error {
 	for {
 		err := groups[i].w.openState(ctx, groups[i].cfg)
 		if !errors.Is(err, state.ErrClockTaken) {
@@ -98,8 +98,8 @@ func (ws *Writers) openGroup(ctx context.Context, groups []logGroup, i int) erro
 // pickClocks gives each of groups with no clock the clock that it continues, or else a
 // new clock key. An unstored group continues no clock, since it takes no claim that
 // keeps other writers off the clock.
-func (ws *Writers) pickClocks(ctx context.Context, groups []logGroup) error {
-	var pick []*logGroup
+func (ws *Writers) pickClocks(ctx context.Context, groups []opening) error {
+	var pick []*opening
 	for i := range groups {
 		if groups[i].cfg.Clock == 0 {
 			pick = append(pick, &groups[i])
@@ -150,14 +150,14 @@ func (ws *Writers) pickClocks(ctx context.Context, groups []logGroup) error {
 func continuedClocks(
 	ctx context.Context,
 	e *store.Engine,
-	groups []logGroup,
-	pick []*logGroup,
+	groups []opening,
+	pick []*opening,
 ) ([]channel.Key, []state.Offer, error) {
 	keys := make([][]channel.Key, len(pick))
 	for i, g := range pick {
 		keys[i] = lo.Map(
 			g.w.keys,
-			func(lk *logKey, _ int) channel.Key { return lk.ch.Key },
+			func(lk *groupKey, _ int) channel.Key { return lk.ch.Key },
 		)
 	}
 	for {
@@ -230,7 +230,7 @@ func offerOf(e *store.Engine, key channel.Key) (state.Offer, bool) {
 // in an open of groups.
 func takenClocks(
 	e *store.Engine,
-	groups []logGroup,
+	groups []opening,
 	keys [][]channel.Key,
 	offers []state.Offer,
 ) []channel.Key {
@@ -272,83 +272,4 @@ func makeKeyDir(e *store.Engine, key channel.Key) error {
 		return err
 	}
 	return e.FS.SyncDir("")
-}
-
-// storesOwnStamps reports whether key is a clock by its newest segment, which then
-// holds the stamps of key itself, in the state or else in parts. When no segment of key
-// holds a live sample, it reports whether a segment or a part names key as its clock.
-// It returns the error of a part that it cannot read.
-func storesOwnStamps(e *store.Engine, key channel.Key) (bool, error) {
-	_, own, err := newestStamps(e, key)
-	return own, err
-}
-
-// newestStamps reports, from one view of the state, whether the state holds a segment
-// or a live part record of key, and whether key stores its own stamps as
-// storesOwnStamps reports. Run can take the segments of key between two views, so no
-// answer joins facts of two views. It returns the error of a part that it cannot read.
-func newestStamps(e *store.Engine, key channel.Key) (known, own bool, err error) {
-	if known, own, ok := stampsOf(e.State.Channel(key), key); ok {
-		return known, own, nil
-	}
-	count := e.Register()
-	defer e.Unregister(count)
-	loaded := e.LoadChannel(key)
-	if known, own, ok := stampsOf(loaded, key); ok {
-		return known, own, nil
-	}
-	r, found, err := e.Ckpt.Cache().Newest(loaded)
-	if err != nil {
-		return true, false, err
-	}
-	if found {
-		return true, r.Segment.Clock == key, nil
-	}
-	clocks, err := e.Ckpt.Cache().Clocks(loaded)
-	if err != nil {
-		return true, false, err
-	}
-	return true, slices.Contains(clocks, key), nil
-}
-
-// stampsOf reports what newestStamps reports from the segments of ch, the state of key,
-// and ok false when only the parts of ch can tell whether key stores its own stamps.
-func stampsOf(ch *state.Channel, key channel.Key) (known, own, ok bool) {
-	if clock, found := ch.NewestClock(); found {
-		return true, clock == key, true
-	}
-	if ch == nil {
-		return false, false, true
-	}
-	if slices.Contains(ch.Clocks(), key) {
-		return true, true, true
-	}
-	if ch.Oldest == 0 {
-		return ch.Len() > 0, false, true
-	}
-	return true, false, false
-}
-
-// IsClock reports whether key stores its own stamps. A part that it cannot read goes
-// to the error handler, and key then counts as a clock, so that it keeps its
-// directory.
-func IsClock(e *store.Engine, key channel.Key) bool {
-	clock, err := storesOwnStamps(e, key)
-	if err != nil {
-		e.ErrorHandler(err)
-		return true
-	}
-	return clock
-}
-
-// ClocksAmong returns the keys of keys for which IsClock reports true. The caller does
-// not hold the lock of the keys.
-func ClocksAmong(e *store.Engine, keys []channel.Key) set.Set[channel.Key] {
-	clocks := set.New[channel.Key]()
-	for _, key := range keys {
-		if IsClock(e, key) {
-			clocks.Add(key)
-		}
-	}
-	return clocks
 }

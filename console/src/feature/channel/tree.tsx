@@ -136,7 +136,8 @@ interface NewestProps {
 const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
-  return <Channel.Value channel={ch} className={CSS.BE(B, "value")} />;
+  // As gray as the port, so the names are what stands out in a long list.
+  return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
 };
 
 const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) => {

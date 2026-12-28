@@ -83,6 +83,29 @@ var _ = Describe("Channel", func() {
 		}))
 	})
 
+	DescribeTable(
+		"Should report whether a part can hold a live record of the key",
+		func(ch *state.Channel, part uint64, may bool) {
+			Expect(ch.MayHold(part)).To(Equal(may))
+		},
+		Entry("with no channel", nil, uint64(3), false),
+		Entry("with no part", &state.Channel{}, uint64(0), false),
+		Entry(
+			"below the oldest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(2),
+			false,
+		),
+		Entry("at the oldest", &state.Channel{Oldest: 3, Newest: 5}, uint64(3), true),
+		Entry("at the newest", &state.Channel{Oldest: 3, Newest: 5}, uint64(5), true),
+		Entry(
+			"above the newest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(6),
+			false,
+		),
+	)
+
 	Describe("Time order", func() {
 		// Pointer 20..22 goes on with the alignment of 10..12, so its range starts at
 		// 13.

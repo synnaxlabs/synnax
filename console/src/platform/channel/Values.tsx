@@ -201,6 +201,8 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
 
 export interface ValueProps {
   channel: Readable;
+  /** The color of a fresh value. An old one is dimmer. */
+  color?: Text.TextProps["color"];
   className?: string;
 }
 
@@ -208,7 +210,11 @@ export interface ValueProps {
  * The newest value of a channel, which {@link Values} above it reads. An old one is
  * dim, and its tooltip gives its age.
  */
-export const Value = ({ channel: ch, className }: ValueProps): ReactElement => {
+export const Value = ({
+  channel: ch,
+  color = 11,
+  className,
+}: ValueProps): ReactElement => {
   const { key, calculated } = ch;
   const { add } = useLines("Channel.Value");
   const granted = Access.useRetrieveGranted(framer.resourceID(String(key)));
@@ -223,7 +229,7 @@ export const Value = ({ channel: ch, className }: ValueProps): ReactElement => {
   const text = (
     <Text.Text
       level="small"
-      color={at == null ? 11 : 8}
+      color={at == null ? color : 8}
       overflow="fade"
       className={CSS.cls(CSS.B(B), isEmpty && CSS.BM(B, "empty"), className)}
     >
