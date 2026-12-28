@@ -11,7 +11,8 @@ Cesium stores each sample at its full size. After a segment closes, the backgrou
 of RFC 0121 §5.6 now also packs it: each block of 64 KiB is stored with the smallest of
 three simple methods, or as it is. A noisy sensor takes about a third of the space, a
 valve that seldom moves almost none. A live write never waits for it, nothing about the
-stored pointers changes, and a client on the same machine reads about as fast as today.
+stored pointers changes, and a long read at a client on the same machine takes about as
+long as today.
 
 ## 1 Motivation
 
@@ -30,13 +31,17 @@ It relies on principles 1, 2, 4, 6, and 10 of `docs/agents`, and adds four rules
 
 1. **No live write waits**: Packing reads only sealed segments, in the background.
 2. **A read pays at most 15 %**: The limit holds for the whole read at a client on the
-   same machine, with the data in memory, with 1 reader and with 8. For a packed segment
-   it replaces the limit of RFC 0121 §8, which holds inside Cesium. There, a packed read
-   takes up to 65 % longer (§4).
+   same machine, with the data in memory, with 1 reader and with 8. It holds for each
+   kind of read of RFC 0121 §8: full, long streamed, and point reads, and time lookups.
+   For a packed segment it replaces the time limit of that section, which holds inside
+   Cesium. There, a packed read takes up to 65 % longer (§4). The limits of that section
+   on bytes and allocations stay.
 3. **Exact**: Each sample comes back bit for bit. No method rounds, and values compare
    by their bits.
-4. **Small or not at all**: A block or a segment that does not shrink by a fifth stays
-   as it is, so a read never unpacks for nothing. A segment counts its padding.
+4. **Small or not at all**: A block that does not shrink by a fifth is stored raw, and a
+   segment that does not is not packed, so a read never unpacks for nothing. A segment
+   counts its padding. Only a copy of a segment that is packed already can save less
+   (§3.4).
 
 ## 3 Design
 
@@ -55,8 +60,11 @@ or 8 bytes. It knows nothing of segments or channels.
 - The packer works out the exact size of each method and takes the smallest. Runs need
   32 samples a run on average, and steps must beat the others by a fifth, since both
   read slower than a list below that. No list of more than 2^13 values saves a fifth.
-- Steps are differences of the samples as integers, for types of 4 and 8 bytes. Each
+- Steps are differences of the samples as integers, for types of 4 and 8 bytes. They
+  wrap at the size of the sample, so each one is exact, also between two floats. Each
   group of 1,024 stands alone, so one stamp costs at most one group to read.
+- Steps hold at most 56 bits a sample, so one load of 8 bytes always covers one. A block
+  with a group that needs more, as `float64` noise around zero does, cannot use steps.
 - A list with one-bit indexes of one-byte samples has its own loop, which reads 8
   samples at a time. It is the format for a fast on/off signal, so booleans need no
   method of their own.
@@ -73,7 +81,7 @@ back, zeros, and a table that ends the last block:
 | --------- | ------ | ---- | -------- | ------------------------------------------------------------------------- |
 | Entry     | 0      | 4    | `uint32` | Stream offset of the packed block. The last entry holds only the end      |
 | Entry     | 4      | 1    | `uint8`  | Method                                                                    |
-| Entry     | 5      | 1    | `uint8`  | Width of an index in bits, for a list                                     |
+| Entry     | 5      | 1    | `uint8`  | Width of an index in bits: 1 to 13 for a list, also of one value, else 0  |
 | Entry     | 6      | 2    | `uint16` | Runs, or values in the list                                               |
 | Footer    | 0      | 8    | `uint64` | Raw length `n` in bytes. The `ceil(n / 65,536) + 1` entries end before it |
 
@@ -89,16 +97,19 @@ back, zeros, and a table that ends the last block:
   4 KiB of the stream, which covers a segment of almost 32 MiB. A reader of a longer one
   makes a second read for the entries that it needs. It keeps both until it reads
   another segment, as it keeps the table of version 2.
-- **The method is in the table**: So a raw block goes straight into the result, with no
-  copy, as on `main`.
+- **The method is in the table**: So a read takes a raw block straight into the result,
+  as on `main`. With `--check-reads` it costs one more copy than on `main`: the block
+  crosses a trailer, so the reader checks two stored blocks in its own buffer first.
 - Version 3 stays reserved for struct storage (RFC 0121 §5.9).
 
 ### 3.2 Which segments
 
 Each sealed segment with 2 live blocks or more whose samples take 1, 2, 4, or 8 bytes. A
-clock is first tried as progressions, and packed when that does not halve it. UUIDs,
-strings, bytes, and JSON stay raw, since no method takes them, and so does video, which
-is compressed already.
+clock is first tried as progressions, and packed when that does not halve it. Both are
+one try, so a clock gets its Kept record only when both fail. UUIDs, strings, bytes, and
+JSON stay raw, since no method takes them, and so does video, which is compressed
+already. A segment with more pointers than one log entry takes stays raw too, as no
+Replace can name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
 
 ### 3.3 The background job
 
@@ -106,23 +117,34 @@ is compressed already.
   goes on only when they shrink by a fifth. So noise costs 4 MiB of reads, not a copy of
   1 GiB.
 - **One copy**: The job then reads the segment once and writes the packed one, under the
-  Create and Replace of RFC 0121 §5.6. An old file (version 0) goes straight to a packed
-  segment, in the pass that copies it anyway.
+  Create and Replace of RFC 0121 §5.6. A copy that passes four fifths of the raw size
+  stops there, and the try has failed: the sample can miss noise. An old file
+  (version 0) goes straight to a packed segment, in the pass that copies it anyway.
 - **A failed try is marked**: The Kept record means "do not try this segment again", now
   for any sealed segment and not only for a clock. Its bytes do not change.
 - **Pace**: The job starts at the 16 MiB/s that all background work shares. A Core that
-  stores more than that would fall behind for good, and its head holds each segment that
-  waits. So that limit grows with the raw bytes that wait and have room:
-  `16 MiB/s × (1 + waiting / 16 GiB)`, and at most 64 MiB/s. There, on the Mac of §4,
-  the p99 of a live write did not rise, with 1 channel or with 32. The median write of 1
-  channel rose from 18.5 to 22.8 µs, and that of 32 channels from 138 to 141 µs. Phase 2
-  checks both against `main` and the target of RFC 0121 §8. A Core that stores more than
-  64 MiB/s for good falls behind, and the segments that wait stay raw.
+  stores more than that would fall behind for good. So that limit grows with the raw
+  bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at most 64
+  MiB/s, which 48 GiB reach. There, on the Mac of §4, the p99 of a live write did not
+  rise, with 1 channel or with 32. The median write of 1 channel rose from 18.5 to 22.8
+  µs, and that of 32 channels from 138 to 141 µs. Phase 2 checks both against `main` and
+  the target of RFC 0121 §8.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
   free space above twice the disk reserve. Old files follow this rule today, but only
   with `WithVersion0Rewritable`, so the room becomes an option of its own. A segment
   with no room does not end the pass, since a later one can be smaller. A disk that
   stays below that space packs nothing until a delete makes room.
+- **The wait has a bound**: A segment that waits for its try stays in the head, which a
+  switch writes and a start reads. So the records of the segments that wait take at most
+  16 MiB, the limit that RFC 0121 §5.3 gives to unheld open segments. Each Seal wakes
+  the job, and before each try it adds these records up. Past the limit it logs a Kept
+  for the segment with the most pointers, then for the next, until the rest fits. Those
+  segments go to a part and stay raw for good. The Kept is in the log, so a replay finds
+  the same candidates.
+- **What the bound costs**: A recording without a break has one pointer a segment, which
+  is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
+  the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
+  full to pack. Segments cut into 4,096 pointers meet it at 113.
 
 ### 3.4 Deletes
 
@@ -134,11 +156,13 @@ again when one of two tests passes the threshold of RFC 0121 §5.6:
 
 Only the footer holds the raw length, and the state reads no file, so a cut at the end
 alone waits for the second test. The copy stays at version 5, also when it no longer
-saves a fifth, so a raw copy never takes the place of a smaller packed one. This differs
-from version 2, which is never compacted: a packed segment can hold four fifths of its
-raw size, too much to leave until the whole segment is dead. The preview of a delete and
-the sizes in the Console take the live share of the first test from the bytes on disk,
-so they are estimates.
+saves a fifth. A raw copy would take more space than the packed one, and each block
+still follows rule 4 of §2. This differs from version 2, which is never compacted: a
+packed segment can hold four fifths of its raw size, too much to leave until the whole
+segment is dead. Today the state rewrites only segments of the version that new ones
+get, so version 5 gets a test of its own there. The preview of a delete uses it too. The
+preview and the sizes in the Console take the live share of the first test from the
+bytes on disk, so they are estimates.
 
 ### 3.5 Checks and repair
 
@@ -161,14 +185,22 @@ written. When packing ships in v0.63, that holds by itself. When v0.63 ships fir
 reader (phase 1) goes out one release before the writer (phase 2). No release waits for
 either. The undo from v0.63 to v0.62 is that of RFC 0121 §9.0.
 
-The reader must also accept the new records: a Kept of any sealed segment, and a Replace
-of version 1 by 5. The rules of RFC 0121 §5.2 refuse both, so without this a Core does
-not start after an undo to the reader's release. An older release than that refuses the
-version, so it does not start either.
+The reader must also accept what a writer leaves in the log and in a head. The state
+refuses each of these today, so without them a Core does not start after an undo to the
+reader's release. Phase 1 pins each with a spec:
+
+- a Replace of version 1 by 5;
+- a Kept of any sealed segment, and its flag in a head, which only a clock can have;
+- a pointer that ends past the stored length of a version 5 segment, in a Replace and in
+  a head. It keeps raw offsets, and only version 2 may do so today.
+
+The sizes in the Console read raw offsets as file bytes for each version but 2, so phase
+1 also gives them the live share of §3.4. An older release than the reader's refuses the
+version, so it does not start.
 
 A segment whose record a checkpoint part holds is no candidate of a rewrite (RFC 0121
-§5.6). A segment that waits for a try stays out of the parts, so this matters only for a
-store that ran v0.63 without packing. Such a store keeps those segments raw.
+§5.6). So a store that ran v0.63 without packing keeps the segments that its parts hold
+raw, and each clock that it marked Kept.
 
 ## 4 Results
 
@@ -204,8 +236,10 @@ except 1 M samples with 8 readers: +18 % in the first test, and -0.1 % at the me
 27 more rounds.
 
 A 2017 Intel Xeon unpacks about four times slower than the M3 Max, and a read inside
-Cesium took 40 % longer there. A read at a client is not measured on Intel. Phase 1
-measures it with both clocks, and phase 2 does not start when it passes the limit of §2.
+Cesium took 40 % longer there. Not measured yet are a read at a client on Intel, long
+streamed reads, point reads, time lookups, and allocations. Phase 1 measures each kind
+of read of §2 at a client on both machines, with both clocks, and its bytes and
+allocations inside Cesium. Phase 2 does not start while one of them passes its limit.
 
 ## 5 What this RFC does not cover
 
