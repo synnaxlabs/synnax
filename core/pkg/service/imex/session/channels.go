@@ -24,6 +24,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// expressionField is the field of a calculation that names the channels it reads.
+const expressionField = "expression"
+
 // recorded reports whether storage holds samples of the channel id.
 func (w *unitApply) recorded(id resource.ID) (bool, error) {
 	key, err := channel.ParseKey(id.Key)
@@ -199,7 +202,7 @@ func (w *unitApply) checkReads(m *matcher) error {
 						validate.ErrValidation,
 						"reads the channel of %q, which the files no longer hold",
 						at,
-					), "expression")),
+					), expressionField)),
 				)
 			}
 		}

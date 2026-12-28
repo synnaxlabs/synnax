@@ -1562,6 +1562,48 @@ var _ = Describe("Applier", func() {
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
+		It("Should rename a calculation together with the channels that it reads", func(
+			ctx SpecContext,
+		) {
+			quad := c.createChannel(ctx, "pt_1_quad", telem.Float32T, feed, &p.Key,
+				&calculation.Calculation{
+					Expression: "return feed.pt_1_double * 2 + feed.pt_1",
+				})
+			unit := applied(ctx, p)
+			unit.Files[file] = strings.NewReplacer(
+				`"pt_1`, `"pt_01`, "feed.pt_1", "feed.pt_01",
+			).Replace(unit.Files[file])
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{
+				entry + "pt_01", entry + "pt_01_double", entry + "pt_01_quad",
+			}))
+			Expect(res.Lines).To(HaveEach(SatisfyAll(
+				HaveField("Change", impact.UnitChangeRename),
+				HaveField("Side", impact.UnitSideFiles),
+			)))
+			Expect(calculations(ctx)).To(Equal(map[channel.Key]string{
+				double.Key(): "return feed.pt_01 * 2",
+				quad.Key():   "return feed.pt_01_double * 2 + feed.pt_01",
+			}))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should not rename a calculation whose expression changed otherwise", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
+			edit(unit.Files, file, `"pt_1_double"`, `"pt_01_triple"`)
+			edit(unit.Files, file, "feed.pt_1 * 2", "feed.pt_01 * 3")
+			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(line(res, entry+"pt_01").Change).
+				To(Equal(impact.UnitChangeRename))
+			Expect(line(res, entry+"pt_01_triple").Change).
+				To(Equal(impact.UnitChangeCreate))
+			Expect(line(res, entry+"pt_1_double").Change).
+				To(Equal(impact.UnitChangeDelete))
+		})
+
 		It("Should send only the new description of a channel", func(
 			ctx SpecContext,
 		) {
@@ -1834,21 +1876,20 @@ var _ = Describe("Applier", func() {
 		DescribeTable("Should refuse a calculation that reads a channel whose entry "+
 			"is gone", func(
 			ctx SpecContext,
-			expression string,
+			expression, message string,
 		) {
 			unit := applied(ctx, p)
 			remove(unit.Files, file, "pt_1")
 			edit(unit.Files, file, "feed.pt_1 * 2", expression)
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					file+": channels.0.calculation.expression: reads the channel of "+
-						`"channels/feed/channels.json#pt_1"`,
-				)),
+				MatchError(ContainSubstring(file+": channels.0.calculation"+message)),
 			))
 		},
-			Entry("in a file with the same calculation", "feed.pt_1 * 2"),
-			Entry("in a file with a new expression", "feed.pt_1 * 3"),
+			Entry("in a file with the same calculation", "feed.pt_1 * 2",
+				`.expression: reads the channel of "channels/feed/channels.json#pt_1"`),
+			Entry("in a file with a new expression", "feed.pt_1 * 3",
+				`: no channel is at "feed.pt_1"`),
 		)
 
 		It("Should refuse the token of a plan that counts other holders", func(
