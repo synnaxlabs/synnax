@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, scale, Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  NotFoundError,
+  type scale,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { DataType, payload, unique } from "@synnaxlabs/x";
 
 import { firstFree, numberedNames } from "@/platform/task/numberedNames";
@@ -84,6 +89,7 @@ const rawChannelOf = (ch: channel.Channel): RawChannel | undefined => {
  *
  * @param before - The inputs as they were before the deploy gave them channels.
  * @param after - The inputs with their channels. Each binding is updated in place.
+ * @throws {NotFoundError} if the channel of such an input does not exist.
  */
 export const bindRawChannels = async (
   client: Synnax,
@@ -103,6 +109,9 @@ export const bindRawChannels = async (
     unique.unique(unbound.map(({ channel }) => channel)),
   );
   const raws = new Map(channels.map((ch) => [ch.key, rawChannelOf(ch)]));
+  const missing = unbound.find(({ channel }) => !raws.has(channel));
+  if (missing != null)
+    throw new NotFoundError(`Found no channel with key ${missing.channel}`);
   const names = [...raws.values()].flatMap((raw) => (raw == null ? [] : [raw.name]));
   if (names.length === 0) return;
   const holders = await client.channels.retrieve({

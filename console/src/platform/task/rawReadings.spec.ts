@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { type channel, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -96,6 +96,19 @@ describe("rawReadings", () => {
       const binding: Task.ReadBinding = { channel: ch.key, raw: { channel: 0 } };
       await deployNew([binding]);
       expect(binding.raw).toEqual({ channel: 0 });
+      expect(await client.channels.retrieve([`${ch.name}_raw`])).toHaveLength(0);
+    });
+
+    it("should fail and create nothing when the channel of an input is gone", async () => {
+      const [ch, gone] = [await createChannel(), await createChannel()];
+      await client.channels.delete(gone.key);
+      const bindings = [ch, gone].map(({ key }) => ({
+        channel: key,
+        raw: { channel: 0 },
+      }));
+      await expect(deployNew(bindings)).rejects.toThrow(
+        new NotFoundError(`Found no channel with key ${gone.key}`),
+      );
       expect(await client.channels.retrieve([`${ch.name}_raw`])).toHaveLength(0);
     });
 
