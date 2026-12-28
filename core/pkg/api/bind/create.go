@@ -283,7 +283,7 @@ func (s *Service) checkReplay(
 		return found.Contains(id)
 	})
 	for _, o := range owners {
-		if o != subject {
+		if !subject.Is(o) {
 			objects = append(objects, o)
 		}
 	}

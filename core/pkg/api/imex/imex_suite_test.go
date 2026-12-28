@@ -169,7 +169,7 @@ func rootCtx(ctx SpecContext) freighter.Context { return subjectCtx(ctx, root) }
 // subjectCtx returns a freighter.Context with u installed as the request subject.
 func subjectCtx(ctx SpecContext, u user.User) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", u.ResourceID())
+	fctx.Set("Session", auth.Session{Subject: u.ResourceID()})
 	return fctx
 }
 

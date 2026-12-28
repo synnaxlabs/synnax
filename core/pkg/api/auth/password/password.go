@@ -133,7 +133,7 @@ func (s *Service) PrepareCreate(
 	if err != nil {
 		return password.Hash{}, err
 	}
-	if caller := apiauth.GetSubject(ctx); subject != caller {
+	if caller := apiauth.GetSubject(ctx); !caller.Is(subject) {
 		// A first password logs its holder in as the user, so it needs update, as
 		// setting one does, and the binder checks create when the password is stored.
 		// Each hash is slow, so a denied caller costs none.
@@ -236,7 +236,7 @@ func (s *Service) PrepareSet(
 	if err != nil {
 		return password.Hash{}, err
 	}
-	if caller := apiauth.GetSubject(ctx); subject != caller {
+	if caller := apiauth.GetSubject(ctx); !caller.Is(subject) {
 		// Each hash is slow, so a caller that cannot update the user costs none. The
 		// binder checks delete on the user when Set ends its sessions.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -298,10 +298,11 @@ func (s *Service) Set(
 	if err := w.RevokeCredential(ctx, current.Key); err != nil {
 		return SetResponse{}, err
 	}
-	if apiauth.GetSession(ctx).Credential != current.Key {
+	caller := apiauth.GetSession(ctx)
+	if caller.Credential != current.Key {
 		return SetResponse{}, nil
 	}
-	session, token, err := w.Open(ctx, subject, current.Key)
+	session, token, err := w.Open(ctx, subject, current.Key, caller.Scope)
 	if err != nil {
 		return SetResponse{}, err
 	}
@@ -340,7 +341,7 @@ func (s *Service) Retrieve(
 	caller := apiauth.GetSubject(ctx)
 	q := s.password.NewRetrieve()
 	if len(req.Subjects) == 0 && len(req.Usernames) == 0 {
-		q = q.Where(password.MatchSubjects(caller))
+		q = q.Where(password.MatchSubjects(caller.ID()))
 	}
 	if len(req.Subjects) > 0 {
 		q = q.Where(password.MatchSubjects(req.Subjects...))
@@ -357,7 +358,7 @@ func (s *Service) Retrieve(
 		passwords,
 		func(p password.Password, _ int) (Password, bool) {
 			return Password{Key: p.Key, Subject: p.Subject, Username: p.Username},
-				p.Subject == caller || allowed(p.Subject)
+				caller.Is(p.Subject) || allowed(p.Subject)
 		},
 	)}, nil
 }

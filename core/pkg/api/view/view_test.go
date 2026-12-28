@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -281,7 +282,7 @@ var _ = Describe("Retrieve", func() {
 			AuthedCtx(ctx, u),
 			byKeys(allowed.GorpKey(), denied.GorpKey()),
 		)).Error().To(MatchError(access.Denied(
-			u.ResourceID(),
+			rbactestutil.Subject(u.ResourceID()),
 			access.ActionRetrieve,
 			denied.ResourceID(),
 		).Error()))

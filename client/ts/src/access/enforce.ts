@@ -11,6 +11,7 @@ import { array } from "@synnaxlabs/x";
 
 import type { access } from "@/access/action";
 import { policy } from "@/access/policy";
+import type { auth } from "@/auth";
 import type { resource } from "@/resource";
 
 /**
@@ -60,3 +61,26 @@ export const allowRequest = (req: Request, policies: policy.Policy[]): boolean =
         policies.some((p) => allows(p, action, obj)),
     );
 };
+
+// The types of the records that decide what a subject may do.
+const GRANT_TYPES: resource.Type[] = ["user", "role", "policy"];
+
+/**
+ * Checks if a scope allows a request of the session that it narrows, as the Core does.
+ *
+ * @remarks
+ * A permission covers every record of its types. A narrowed session never changes a
+ * user, a role, or a policy. The Core also refuses what the role of the session's
+ * subject does not allow, which the scope does not show.
+ */
+export const scopeAllows = (
+  { permissions }: auth.Scope,
+  { action, objects }: Omit<Request, "subject">,
+): boolean =>
+  array
+    .toArray(objects)
+    .every(
+      ({ type }) =>
+        (action === "retrieve" || !GRANT_TYPES.includes(type)) &&
+        permissions.some((p) => p.types.includes(type) && p.actions.includes(action)),
+    );

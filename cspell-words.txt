@@ -322,6 +322,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freighterctxorigin
+freighterctxparams
 freightertestutil
 freightfluence
 fromdate

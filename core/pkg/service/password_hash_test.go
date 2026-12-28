@@ -83,6 +83,6 @@ var _ = Describe("Password hashes", func() {
 		}))
 		MustSucceed2(second.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: root},
-		}))
+		}, nil))
 	})
 })

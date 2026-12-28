@@ -302,9 +302,21 @@ var _ = Describe("A delete of many time ranges", func() {
 			ctx, []cesium.ChannelKey{r.fast, r.text}, nil, times...,
 		)).To(Succeed())
 		Expect(changed()).To(ConsistOf(
-			cesium.HistoryChange{Key: r.fast, TimeRange: times[0]},
-			cesium.HistoryChange{Key: r.fast, TimeRange: times[1]},
-			cesium.HistoryChange{Key: r.text, TimeRange: times[0]},
+			cesium.HistoryChange{
+				Key:       r.fast,
+				TimeRange: times[0],
+				Kind:      cesium.HistoryDeleted,
+			},
+			cesium.HistoryChange{
+				Key:       r.fast,
+				TimeRange: times[1],
+				Kind:      cesium.HistoryDeleted,
+			},
+			cesium.HistoryChange{
+				Key:       r.text,
+				TimeRange: times[0],
+				Kind:      cesium.HistoryDeleted,
+			},
 		))
 	})
 

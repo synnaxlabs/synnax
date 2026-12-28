@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -80,31 +81,47 @@ func channels(n int) []resource.ID {
 }
 
 // BenchmarkEnforce measures the access check of one request, which reads the policies
-// of the subject's role.
+// of the subject's role, for a full and for a narrowed session.
 func BenchmarkEnforce(b *testing.B) {
-	ctx := b.Context()
-	db, svc, userSvc, u := benchUser(b)
-	if _, err := rbactestutil.Grant(
-		ctx,
-		db,
-		svc.RBAC,
-		userSvc,
-		u.Key,
-		[]access.Action{access.ActionRetrieve},
-		resource.ID{Type: resource.TypeChannel},
-	); err != nil {
-		b.Fatal(err)
-	}
-	req := access.Request{
-		Subject: user.ResourceID(u.Key),
-		Action:  access.ActionRetrieve,
-		Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := svc.RBAC.NewEnforcer(db).Enforce(ctx, req); err != nil {
-			b.Fatal(err)
-		}
+	for name, scope := range map[string]*auth.Scope{
+		"full": nil,
+		"narrowed": {
+			Name: "bench",
+			Permissions: []auth.Permission{{
+				Types:   []resource.Type{resource.TypeChannel},
+				Actions: []access.Action{access.ActionRetrieve},
+			}},
+		},
+	} {
+		b.Run("session="+name, func(b *testing.B) {
+			ctx := b.Context()
+			db, svc, userSvc, u := benchUser(b)
+			if _, err := rbactestutil.Grant(
+				ctx,
+				db,
+				svc.RBAC,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				resource.ID{Type: resource.TypeChannel},
+			); err != nil {
+				b.Fatal(err)
+			}
+			req := access.Request{
+				Subject: access.SubjectOf(auth.Session{
+					Subject: user.ResourceID(u.Key),
+					Scope:   scope,
+				}),
+				Action:  access.ActionRetrieve,
+				Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := svc.RBAC.NewEnforcer(db).Enforce(ctx, req); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -128,7 +145,7 @@ func BenchmarkEnforceObjects(b *testing.B) {
 				b.Fatal(err)
 			}
 			req := access.Request{
-				Subject: user.ResourceID(u.Key),
+				Subject: rbactestutil.Subject(user.ResourceID(u.Key)),
 				Action:  access.ActionRetrieve,
 				Objects: objects,
 			}
@@ -155,7 +172,11 @@ func BenchmarkAllows(b *testing.B) {
 		}}
 		b.ReportAllocs()
 		for b.Loop() {
-			allowed := rbac.Allows(subject, policies, access.ActionRetrieve)
+			allowed := rbac.Allows(
+				rbactestutil.Subject(subject),
+				policies,
+				access.ActionRetrieve,
+			)
 			for _, row := range rows {
 				if !allowed(row) {
 					b.Fatal("denied")

@@ -180,6 +180,22 @@ var _ = Describe("Create", func() {
 		Expect(decoded).To(HaveKey("key"))
 		Expect(decoded).ToNot(HaveKey("hash"))
 	})
+	It("Should open a session that the scope narrows", func(ctx SpecContext) {
+		scope := &auth.Scope{Name: "Alice, through Core B"}
+		res := MustSucceed(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+			Proof: passwordProof(creds.Username, creds.Password),
+			Scope: scope,
+		}))
+		Expect(res.Session.Scope).To(Equal(scope))
+		Expect(MustSucceed(authSvc.Authenticate(ctx, res.Token)).Scope).
+			To(Equal(scope))
+	})
+	It("Should reject an invalid scope", func(ctx SpecContext) {
+		Expect(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+			Proof: passwordProof(creds.Username, creds.Password),
+			Scope: &auth.Scope{},
+		})).Error().To(MatchError(validate.ErrValidation))
+	})
 	It("Should reject a wrong password", func(ctx SpecContext) {
 		Expect(apiSvc.Create(
 			requestCtx(ctx),
@@ -211,6 +227,31 @@ var _ = Describe("Renew", func() {
 	})
 })
 
+var _ = Describe("Renew of a narrowed session", func() {
+	It("Should keep the scope", func(ctx SpecContext) {
+		scope := &auth.Scope{Name: "Alice, through Core B"}
+		created := MustSucceed(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+			Proof: passwordProof(creds.Username, creds.Password),
+			Scope: scope,
+		}))
+		res := MustSucceed(apiSvc.Renew(authed(ctx, created.Token), struct{}{}))
+		Expect(res.Session.Key).To(Equal(created.Session.Key))
+		Expect(res.Session.Scope).To(Equal(scope))
+	})
+	It("Should return the user with no username", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+			Proof: passwordProof(creds.Username, creds.Password),
+			Scope: &auth.Scope{Name: "Alice, through Core B"},
+		}))
+		res := MustSucceed(apiSvc.Renew(authed(ctx, created.Token), struct{}{}))
+		for _, u := range []*session.User{created.User, res.User} {
+			Expect(u).ToNot(BeNil())
+			Expect(u.Key).To(Equal(root.Key))
+			Expect(u.Username).To(BeEmpty())
+		}
+	})
+})
+
 var _ = Describe("Respond", func() {
 	open := func(ctx SpecContext, subject resource.ID, credential uuid.UUID) (
 		auth.Session,
@@ -222,7 +263,7 @@ var _ = Describe("Respond", func() {
 			token string
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			ses, token, err = authSvc.NewWriter(tx).Open(ctx, subject, credential)
+			ses, token, err = authSvc.NewWriter(tx).Open(ctx, subject, credential, nil)
 			return err
 		})).To(Succeed())
 		return ses, token

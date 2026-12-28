@@ -24,6 +24,7 @@ import (
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -150,7 +151,7 @@ var _ = Describe("Retrieve", func() {
 				Key: &filter.Set[ranger.Key]{Eq: &child.Key},
 			}},
 		)).Error().To(MatchError(access.Denied(
-			u.ResourceID(),
+			rbactestutil.Subject(u.ResourceID()),
 			access.ActionRetrieve,
 			parent.ResourceID(),
 		).Error()))

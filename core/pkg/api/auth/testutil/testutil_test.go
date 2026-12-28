@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -74,11 +75,13 @@ var _ = Describe("Testutil", func() {
 			"Should let the root user log in with the credentials",
 			func(ctx SpecContext) {
 				authSvc := services.OpenAuth(ctx, nil)
-				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(creds)))
+				session, _ := MustSucceed2(
+					authSvc.LogIn(ctx, passwordProof(creds), nil),
+				)
 				Expect(session.Subject).To(Equal(services.Root.ResourceID()))
 				wrong := creds
 				wrong.Password = "wrong"
-				Expect(authSvc.LogIn(ctx, passwordProof(wrong))).Error().
+				Expect(authSvc.LogIn(ctx, passwordProof(wrong), nil)).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -110,7 +113,7 @@ var _ = Describe("Testutil", func() {
 	Describe("NewBinder", func() {
 		It("Should run a write as the subject of the request", func(ctx SpecContext) {
 			authSvc := services.OpenAuth(ctx, nil)
-			_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(creds)))
+			_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(creds), nil))
 			fctx := freighter.Context{
 				Context: ctx,
 				Params:  freighter.Params{},
@@ -130,7 +133,7 @@ var _ = Describe("Testutil", func() {
 				_ struct{},
 			) (apikey.APIKey, error) {
 				key, _, err := services.APIKey.NewWriter(tx).
-					Create(ctx, apiauth.GetSubject(ctx), "spec", apikey.Expiry{})
+					Create(ctx, apiauth.GetSubject(ctx).ID(), "spec", apikey.Expiry{})
 				return key, err
 			})
 			key := MustSucceed(create(authed, struct{}{}))
@@ -146,7 +149,7 @@ var _ = Describe("Testutil", func() {
 				Expect(u.Name).To(Equal("alice"))
 				authSvc := services.OpenAuth(ctx, nil)
 				c := auth.Credentials{Username: "alice", Password: "alice-password"}
-				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c), nil))
 				Expect(session.Subject).To(Equal(u.ResourceID()))
 			},
 		)
@@ -160,7 +163,7 @@ var _ = Describe("Testutil", func() {
 			proof := auth.Proof{Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: token},
 			}}
-			session, _ := MustSucceed2(authSvc.LogIn(ctx, proof))
+			session, _ := MustSucceed2(authSvc.LogIn(ctx, proof, nil))
 			Expect(session.Subject).To(Equal(u.ResourceID()))
 		})
 	})
@@ -169,7 +172,7 @@ var _ = Describe("Testutil", func() {
 		It("Should let the subject do the action on the object", func(ctx SpecContext) {
 			u := services.CreateUser(ctx, "carol", "carol-password")
 			req := access.Request{
-				Subject: u.ResourceID(),
+				Subject: rbactestutil.Subject(u.ResourceID()),
 				Action:  access.ActionRetrieve,
 				Objects: []resource.ID{services.Root.ResourceID()},
 			}
@@ -193,9 +196,10 @@ var _ = Describe("Testutil", func() {
 				u := services.CreateUser(ctx, "dave", "dave-password")
 				authSvc := services.OpenAuth(ctx, nil)
 				c := auth.Credentials{Username: "dave", Password: "dave-password"}
-				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c), nil))
 				authed := Authed(ctx, authSvc, token)
-				Expect(apiauth.GetSubject(authed)).To(Equal(u.ResourceID()))
+				Expect(apiauth.GetSubject(authed)).
+					To(Equal(rbactestutil.Subject(u.ResourceID())))
 			},
 		)
 	})

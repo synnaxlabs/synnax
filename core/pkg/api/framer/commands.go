@@ -114,7 +114,7 @@ func opcuaFromArgs(cmd task.Command) bool {
 // that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	fr Frame,
 ) error {
 	cmds, err := s.argsCommands(fr)
@@ -183,7 +183,7 @@ func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 func (s *Service) allowedActions(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	subject resource.ID,
+	subject access.Subject,
 ) (map[access.Action]func(resource.ID) bool, error) {
 	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {

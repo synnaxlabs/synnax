@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -824,6 +825,26 @@ var _ = Describe("Service", func() {
 					Variant.(certificate.FileCertificate)
 				Expect(ok).To(BeTrue())
 				Expect(got.Details).To(BeNil())
+			},
+		)
+		It("Should deny the certificate's rack in a session that a scope narrows",
+			func(ctx SpecContext) {
+				Expect(refresh(
+					SessionCtx(ctx, auth.Session{
+						Subject: rk.ResourceID(),
+						Scope: &auth.Scope{
+							Name: "narrowed",
+							Permissions: []auth.Permission{{
+								Types:   []resource.Type{resource.TypeCertificate},
+								Actions: access.AllActions,
+							}},
+						},
+					}),
+					apicertificate.RefreshRequest{
+						Key:     file.Base().Key,
+						Details: details,
+					},
+				)).Error().To(MatchError(access.ErrDenied))
 			},
 		)
 		It("Should deny a subject that is not a rack", func(ctx SpecContext) {
