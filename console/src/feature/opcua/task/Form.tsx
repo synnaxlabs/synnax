@@ -13,7 +13,7 @@ import { channel, opcua, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Header as PHeader } from "@synnaxlabs/lyra/header";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -68,10 +68,10 @@ const ChannelListItem = <C extends Channel>({
   tareable = false,
   ...rest
 }: ChannelListItemProps<C>) => {
-  const item = PForm.useFieldValue(path);
+  const item = Form.useFieldValue(path);
   const fields = deep.widen<Channel>(path);
-  const nodeIdState = PForm.useFieldState(fields.nodeId, { optional: true });
-  PForm.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
+  const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
+  Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
   const [scaling, setScaling] = useState(false);
   if (item == null) return null;
   const { nodeName, nodeId } = item;
@@ -164,7 +164,7 @@ const Header = <C extends Channel>({
   onImport,
   path,
 }: HeaderProps<C>) => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const isPreview = Task.useIsPreview();
   const download = Runtime.useDownload();
   const handleError = Status.useErrorHandler();
@@ -345,9 +345,9 @@ const ChannelList = <C extends Channel>({
   timed,
   ...rest
 }: ChannelListProps<C>) => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const { path } = rest;
-  const fieldListReturn = PForm.useFieldList(path);
+  const fieldListReturn = Form.useFieldList(path);
   const { data, push } = fieldListReturn;
   const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;

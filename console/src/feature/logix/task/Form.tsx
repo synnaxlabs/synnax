@@ -11,7 +11,7 @@ import "@/feature/logix/task/Task.css";
 
 import { channel, logix, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -48,8 +48,8 @@ interface FieldProps {
 }
 
 const TagField = ({ path }: FieldProps): ReactElement => {
-  const field = PForm.useField(path.tag);
-  PForm.useStatusDisplay(path.tag);
+  const field = Form.useField(path.tag);
+  Form.useStatusDisplay(path.tag);
   return (
     <Input.Item
       showLabel={false}
@@ -86,7 +86,7 @@ interface DataTypeFieldProps extends FieldProps {
  * it shows the data type of the channel, and a pick changes the channel itself.
  */
 const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
-  const field = PForm.useField(path.dataType);
+  const field = Form.useField(path.dataType);
   const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
   const { update } = PChannel.useEdit();
   const canUpdate = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
@@ -147,14 +147,14 @@ export const createForm = <C extends Channel>({
   const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
     const entry = path[itemKey];
     const fields = deep.widen<Channel>(entry);
-    const channel = PForm.useFieldValue<C>(entry);
+    const channel = Form.useFieldValue<C>(entry);
     const planned = Task.usePlannedName(channel.key);
     const controller = useContext(ControllerContext);
     const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     const [open, setOpen] = useState(false);
     const paths = Scale.shows(channel) ? getScaling?.(entry) : undefined;
-    const { set } = PForm.useContext();
+    const { set } = Form.useContext();
     // A new channel keeps the fraction of its scaled values. The user can pick another
     // data type after.
     const handleScaled = () => {
@@ -205,14 +205,14 @@ export const createForm = <C extends Channel>({
   const Content = ({
     device: controller,
   }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
-    const channels = PForm.useFieldValue<C[]>(path);
+    const channels = Form.useFieldValue<C[]>(path);
     const [plan] = Task.useChannelPlans(
       [{ key: controller.key, bindings: controller[side.bindings], channels }],
       (planner) => [planChannels(planner, controller, channels, side)],
     );
-    const ctx = PForm.useContext();
+    const ctx = Form.useContext();
     const client = Synnax.use();
-    const { push } = PForm.useFieldList(path);
+    const { push } = Form.useFieldList(path);
     // Another task's browser can still drag here in preview, so the list takes no drop.
     const isPreview = Task.useIsPreview();
     const newChannels = (tags: Controller.TagNode[]): C[] => {

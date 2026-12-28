@@ -10,7 +10,7 @@
 import type { ni } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select as PSelect } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import { deep, record } from "@synnaxlabs/x";
 import type { FC } from "react";
 
@@ -83,11 +83,11 @@ const terminalConfigItems = (
   ).map((c) => {
     const resolved = port.defaultTerminalConfig;
     return (
-      <PSelect.Item<TerminalConfig> key={c} itemKey={c}>
+      <Select.Item<TerminalConfig> key={c} itemKey={c}>
         {c !== "Cfg_Default" || resolved == null
           ? TERMINAL_CONFIG_NAMES[c]
           : `${TERMINAL_CONFIG_NAMES[c]} (${TERMINAL_CONFIG_NAMES[resolved]})`}
-      </PSelect.Item>
+      </Select.Item>
     );
   });
 
@@ -381,18 +381,18 @@ const SelectCJCSource = Form.buildSelectField<CJCType>({
     resourceName: "CJC source",
     children: (
       <>
-        <PSelect.Item itemKey="builtin">
+        <Select.Item itemKey="builtin">
           <Icon.Device />
           Built in
-        </PSelect.Item>
-        <PSelect.Item itemKey="const_val">
+        </Select.Item>
+        <Select.Item itemKey="const_val">
           <Icon.Constant />
           Constant value
-        </PSelect.Item>
-        <PSelect.Item itemKey="chan">
+        </Select.Item>
+        <Select.Item itemKey="chan">
           <Icon.Channel />
           Channel
-        </PSelect.Item>
+        </Select.Item>
       </>
     ),
   },
