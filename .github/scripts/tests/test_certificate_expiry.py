@@ -1,0 +1,164 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+# cspell:words inkey newkey passout
+
+import base64
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from certificate_expiry import CERTIFICATES, check, expiry
+
+SCRIPT = Path(__file__).resolve().parents[1] / "certificate_expiry.py"
+APPLICATION = "Developer ID Application"
+INSTALLER = "Developer ID Installer"
+OWNER = "Example Owner"
+PASSWORD = "example-password"
+
+
+def openssl(*args: str) -> bytes:
+    return subprocess.run(["openssl", *args], check=True, capture_output=True).stdout
+
+
+def p12(path: Path, kind: str, *, days: int = 100, legacy: bool = True) -> str:
+    """Returns a base64 .p12 with a new certificate of kind that expires in days."""
+    path.mkdir()
+    key, cert = path / "key.pem", path / "cert.pem"
+    subject = f"/CN={kind}: {OWNER} (TEAM)"
+    create = f"req -x509 -newkey rsa:2048 -noenc -days {days} -keyout {key} -out {cert}"
+    openssl(*create.split(), "-subj", subject)
+    export = f"pkcs12 -export -inkey {key} -in {cert} -passout pass:{PASSWORD}"
+    exported = openssl(*export.split(), *(["-legacy"] if legacy else []))
+    return base64.encodebytes(exported).decode()
+
+
+def secrets(application: str, installer: str) -> dict[str, str]:
+    return {
+        **os.environ,
+        "APPLE_CERTIFICATE": application,
+        "APPLE_CERTIFICATE_PASSWORD": PASSWORD,
+        "APPLE_INSTALLER_CERTIFICATE": installer,
+        "APPLE_INSTALLER_CERTIFICATE_PASSWORD": PASSWORD,
+    }
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """Two certificates that expire in 100 days, one with each .p12 encryption."""
+    root = tmp_path_factory.mktemp("certificates")
+    return secrets(
+        p12(root / "application", APPLICATION),
+        p12(root / "installer", INSTALLER, legacy=False),
+    )
+
+
+@pytest.fixture(scope="module")
+def expires(env: dict[str, str]) -> datetime:
+    """The earlier expiry of the two certificates."""
+    return min(expiry(secret, kind, env) for secret, kind in CERTIFICATES.items())
+
+
+class TestCheck:
+    def test_should_read_the_expiry(self, expires: datetime) -> None:
+        left = expires - datetime.now(UTC)
+        assert timedelta(days=99) < left <= timedelta(days=100)
+
+    def test_should_pass_with_more_than_45_days_left(
+        self, env: dict[str, str], expires: datetime
+    ) -> None:
+        ok, lines = check(env, now=expires - timedelta(days=45, seconds=1))
+        assert ok
+        assert lines == [
+            f"{APPLICATION} certificate: expires {expires:%Y-%m-%d}, 45 days left",
+            f"{INSTALLER} certificate: expires {expires:%Y-%m-%d}, 45 days left",
+        ]
+
+    def test_should_fail_with_45_days_left(
+        self, env: dict[str, str], expires: datetime
+    ) -> None:
+        ok, lines = check(env, now=expires - timedelta(days=45))
+        assert not ok
+        assert lines[0] == (
+            f"::error::{APPLICATION} certificate: expires {expires:%Y-%m-%d}, 45 days "
+            "left. Create a new certificate and update the secrets APPLE_CERTIFICATE "
+            "and APPLE_CERTIFICATE_PASSWORD."
+        )
+
+    def test_should_fail_at_the_expiry(
+        self, env: dict[str, str], expires: datetime
+    ) -> None:
+        ok, lines = check(env, now=expires)
+        assert not ok
+        assert f"certificate: expired {expires:%Y-%m-%d}. Create" in lines[0]
+
+    @pytest.mark.parametrize(
+        ("change", "problem"),
+        [
+            ({"APPLE_CERTIFICATE": ""}, "the secret APPLE_CERTIFICATE has no value"),
+            (
+                {"APPLE_CERTIFICATE_PASSWORD": ""},
+                "the secret APPLE_CERTIFICATE_PASSWORD has no value",
+            ),
+            ({"APPLE_CERTIFICATE": "a"}, "it is not base64"),
+            ({"APPLE_CERTIFICATE": "aaaa"}, "openssl pkcs12 cannot read it"),
+            (
+                {"APPLE_CERTIFICATE_PASSWORD": "wrong"},
+                "openssl pkcs12 cannot read it, or its password is wrong",
+            ),
+        ],
+    )
+    def test_should_fail_for_a_certificate_it_cannot_read(
+        self,
+        env: dict[str, str],
+        expires: datetime,
+        change: dict[str, str],
+        problem: str,
+    ) -> None:
+        now = expires - timedelta(days=60)
+        ok, lines = check({**env, **change}, now=now)
+        assert not ok
+        assert lines[0].startswith(f"::error::{APPLICATION} certificate: {problem}")
+        assert lines[1].startswith(f"{INSTALLER} certificate: expires ")
+
+    def test_should_fail_for_a_certificate_of_the_other_type(
+        self, env: dict[str, str], expires: datetime
+    ) -> None:
+        swapped = {**env, "APPLE_INSTALLER_CERTIFICATE": env["APPLE_CERTIFICATE"]}
+        ok, lines = check(swapped, now=expires - timedelta(days=60))
+        assert not ok
+        assert f"it holds no {INSTALLER} certificate" in lines[1]
+
+
+class TestScript:
+    @pytest.mark.parametrize(("days", "code"), [(60, 0), (40, 1)])
+    def test_should_exit_by_the_days_left_and_print_no_secret(
+        self, tmp_path: Path, env: dict[str, str], days: int, code: int
+    ) -> None:
+        application = p12(tmp_path / "application", APPLICATION, days=days)
+        work = tmp_path / "work"
+        work.mkdir()
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            cwd=work,
+            env={**env, "APPLE_CERTIFICATE": application},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == code
+        assert result.stderr == ""
+        assert len(result.stdout.splitlines()) == 2
+        assert result.stdout.startswith("::error::") == bool(code)
+        for private in (OWNER, "TEAM", PASSWORD, application[:40]):
+            assert private not in result.stdout
+        assert list(work.iterdir()) == []
