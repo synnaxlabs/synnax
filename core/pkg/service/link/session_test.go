@@ -82,10 +82,12 @@ var _ = Describe("Session", func() {
 
 	It("Should download the bytes of an answer", func(ctx SpecContext) {
 		a.api = func(w http.ResponseWriter, r *http.Request) {
-			MustSucceed(io.WriteString(w, r.Header.Get("Accept")))
+			defer GinkgoRecover()
+			Expect(r.Header.Get("Accept")).To(Equal(tar))
+			MustSucceed(io.WriteString(w, "an archive"))
 		}
 		body := DeferClose(MustSucceed(open(ctx).Download(ctx, path, tar, greeting{})))
-		Expect(io.ReadAll(body)).To(BeEquivalentTo(tar))
+		Expect(io.ReadAll(body)).To(BeEquivalentTo("an archive"))
 	})
 
 	It("Should end a download that the link cuts with an error",

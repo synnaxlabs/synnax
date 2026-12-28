@@ -128,14 +128,14 @@ var _ = Describe("Client", func() {
 					w http.ResponseWriter, r *http.Request,
 				) {
 					defer GinkgoRecover()
-					MustSucceed(io.WriteString(w, r.Header.Get("Accept")+" for "+
-						r.Header.Get("Authorization")))
+					Expect(r.Header.Get("Accept")).To(Equal("application/x-tar"))
+					Expect(r.Header.Get("Authorization")).To(Equal("Bearer a-token"))
+					MustSucceed(io.WriteString(w, "an archive"))
 				}), true)
 				body := DeferClose(MustSucceed(open("http://"+string(addr)).Download(
 					ctx, "/file", "a-token", "application/x-tar", greetRequest{},
 				)))
-				Expect(io.ReadAll(body)).
-					To(BeEquivalentTo("application/x-tar for Bearer a-token"))
+				Expect(io.ReadAll(body)).To(BeEquivalentTo("an archive"))
 			})
 
 		It("Should end bytes that the server cuts short with an error",
