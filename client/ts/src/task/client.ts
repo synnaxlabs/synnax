@@ -29,6 +29,7 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import type { project } from "@/project";
@@ -123,6 +124,12 @@ const COMMAND_DEADLINE = TimeSpan.seconds(10);
  */
 const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
 
+/**
+ * How long to wait for the answer to a tare. The Driver gives one within 140 seconds:
+ * two minutes for the channels to get values, then 20 seconds for the Core to store it.
+ */
+export const TARE_TIMEOUT = TimeSpan.seconds(150);
+
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
   cmd: Command;
@@ -205,6 +212,10 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
   ExecuteCommandSyncInternalParams<StatusData>,
   "frameClient" | "openStatuses" | "name" | "racks"
 > {}
+
+const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
+  if (reply.variant === "error") throw status.toError(reply);
+};
 
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
@@ -324,6 +335,38 @@ export class Task<S extends Schemas = Schemas> {
 
   async stop(): Promise<void> {
     await this.executeCommand({ type: "stop" });
+  }
+
+  /**
+   * Makes the present values of channels of a running read task read as zero, until a
+   * clear, another tare, or a deploy that changes how the task gets the values.
+   * @param channels - The channels to tare. Defaults to every float channel of the
+   * task, so name an integer channel to tare it.
+   * @throws {Error} if the Driver refuses the tare or does not answer in time.
+   */
+  async tare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
+  }
+
+  /**
+   * Removes the tares of channels of a read task, which does not have to run.
+   * @param channels - The channels to clear. Defaults to every channel of the task.
+   * @throws {Error} if the Driver refuses the clear or does not answer in time.
+   */
+  async clearTare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "clear_tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {

@@ -230,11 +230,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 )
             )
 
-            status = self.tsk._internal.execute_command_sync(
-                "tare", args={"keys": channel_keys}
-            )
-            if status.variant != "success":
-                self.fail(f"Failed to tare: {status.message}. {status.description}")
+            self.tsk.tare(channel_keys)
 
             largest = max(channel_keys, key=lambda k: abs(pre_avgs[k]))
             with self.client.open_streamer([largest]) as streamer:

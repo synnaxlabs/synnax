@@ -216,9 +216,9 @@ type Task struct {
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
 	ConfigHash string `protobuf:"bytes,6,opt,name=config_hash,json=configHash,proto3" json:"config_hash,omitempty"`
-	// tares are the tares of the channels that the task writes, at most one for each. The
-	// Core changes them only through the tare commands of the task, and ignores them on
-	// every other write.
+	// tares are the tares of the channels that the task writes, at most one for each.
+	// Only the tare commands of the task change them: a create stores none, and the Core
+	// refuses an action that sets them.
 	Tares []*Tare `protobuf:"bytes,7,rep,name=tares,proto3" json:"tares,omitempty"`
 	// internal is true if this is an internal system task.
 	Internal bool `protobuf:"varint,8,opt,name=internal,proto3" json:"internal,omitempty"`

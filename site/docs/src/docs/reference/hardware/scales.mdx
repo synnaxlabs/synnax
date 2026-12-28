@@ -233,20 +233,56 @@ they were.
 
 A tare makes the present value of an input read as zero, such as the weight of an empty
 tank. The task subtracts it from each value after the scale. An input with no scale can
-have a tare too. The channel must be `float32` or `float64`, and the task must be
-running.
+have a tare too. The task must be running. The Console tares only `float32` and
+`float64` channels. The clients also tare an integer channel that you name, and the task
+rounds each value to an integer.
+
+<Client.Tabs>
+  <Fragment slot="console">
 
 1. Open the read task and go to **Scaling** of the input.
 2. Click **Tare**. The Console shows the value that now reads as zero, and when you
    tared.
 
 To tare several channels, select them in the channel list, right-click, and select
-**Tare**. MQTT and Kafka read tasks have no tare.
+**Tare**.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clear_tare` removes the tares of the channels, or with no keys every tare:
+
+```python
+task.tare([tank_weight.key])
+task.clear_tare([tank_weight.key])
+```
+
+`client.tasks.retrieve(key=task.key).tares` holds the offset and the time of each tare.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clearTare` removes the tares of the channels, or with no keys every tare:
+
+```typescript
+await task.tare([tankWeight.key]);
+await task.clearTare([tankWeight.key]);
+```
+
+`(await client.tasks.retrieve({ key: task.key })).tares` holds the offset and the time
+of each tare.
+
+  </Fragment>
+</Client.Tabs>
+
+MQTT and Kafka read tasks have no tare.
 
 The Core saves the tare with the task, so it stays when you stop or redeploy the task,
 and when the Driver restarts. It ends when you do one of these things:
 
-- Click **Clear**.
+- Clear the tare.
 - Tare again. The new tare replaces the old one.
 - Redeploy after you change how the task gets the value: the settings of the input, such
   as its port or its units, the curve of its scale, the ICD field that it reads, or the
@@ -257,8 +293,6 @@ and when the Driver restarts. It ends when you do one of these things:
 A copy or an export of the task has no tares. If the Core refuses a tare, or the input
 sends no value for two minutes, the Console shows an error, and the old tare continues.
 If the error says that the Core did not answer, tare again.
-
-In code, the tares of a task are in `tares`, for reading only.
 
 <Divider.Divider x />
 

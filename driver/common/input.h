@@ -57,8 +57,7 @@ struct Input {
 /// @returns the settings of an input from its entry in the config of a task: the entry
 /// without the fields that leave its readings as they are, such as its name.
 [[nodiscard]] inline x::json::json reading_settings(x::json::json entry) {
-    for (const auto *field:
-         {"key", "name", "node_name", "disabled", "channel", "scale", "raw"})
+    for (const auto *field: {"key", "name", "disabled", "channel", "scale", "raw"})
         entry.erase(field);
     return entry;
 }

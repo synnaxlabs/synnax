@@ -11,27 +11,16 @@ import "@/feature/enumeration/Settings.css";
 
 import { enumeration } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
-import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
-import { deep, uuid } from "@synnaxlabs/x";
-import {
-  createContext,
-  type KeyboardEvent,
-  type ReactElement,
-  use,
-  useState,
-} from "react";
+import { deep } from "@synnaxlabs/x";
+import { createContext, type ReactElement, use, useState } from "react";
 
 import { useDeleteModal } from "@/feature/enumeration/Delete";
 import { Collection } from "@/platform/collection";
@@ -74,8 +63,6 @@ interface ItemProps extends List.ItemProps<enumeration.Key> {
 /** An enumeration in the table, with its entries under it while it is open. */
 const Item = ({
   enumeration: e,
-  open,
-  onOpenChange,
   autoFocus,
   onEntriesFocus,
   ...props
@@ -83,128 +70,55 @@ const Item = ({
   const builtin = use(ShippedContext).get(e.key);
   const canUpdate = Access.useUpdateGranted(enumeration.resourceID(e.key));
   const { update: rename } = Enumeration.useRename();
-  const itemClass = Collection.useItemClass(e.key);
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const handleKeyDown = (ev: KeyboardEvent<HTMLElement>): void => {
-    if (ev.target !== ev.currentTarget) return;
-    if (ev.key === "ArrowRight") onOpenChange(true);
-    else if (ev.key === "ArrowLeft") onOpenChange(false);
-    else return;
-    ev.preventDefault();
-  };
-  // No wrapper, so the checked items share the parent that the context menu searches.
   return (
-    <>
-      <Select.Item<enumeration.Key>
-        {...props}
-        ref={setElement}
-        checkable
-        align="center"
-        aria-label={e.name}
-        aria-expanded={open}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
-        onActivate={() => onOpenChange(!open)}
-        className={CSS.cls(CSS.BE("enumeration-settings", "item"), itemClass)}
-      >
-        <List.Cells>
-          <List.Cell>
-            <Flex.Box x align="center" gap="small">
-              <Caret.Animated enabled={open} enabledLoc="bottom" disabledLoc="right" />
-              <Text.MaybeEditable
-                id={List.itemNameID(e.key)}
-                value={e.name}
-                onChange={canUpdate && ((name) => rename({ key: e.key, name }))}
-                allowDoubleClick={false}
-                overflow="fade"
-              />
-              {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
-              {builtin != null && edited(e, builtin) && (
-                <Tooltip.Dialog location="bottom">
-                  <Text.Text level="small">
-                    This built-in enumeration differs from the one that Synnax ships.
-                  </Text.Text>
-                  <Badge.Badge status="warning">Edited</Badge.Badge>
-                </Tooltip.Dialog>
-              )}
-            </Flex.Box>
-          </List.Cell>
-          <List.Cell>
-            <Text.Text level="small" color={9}>
-              {e.entries.length}
-            </Text.Text>
-          </List.Cell>
-          <List.Cell>
-            <UsedBy.Popover
-              itemKey={e.key}
-              kind="enumeration"
-              uses={e.uses?.map((id) => ({ id }))}
-              anchor={element}
-            />
-          </List.Cell>
-        </List.Cells>
-      </Select.Item>
-      {open && (
-        // A right click in the grid keeps the browser's menu, not the settings menu.
-        <div
-          role="region"
-          aria-label={`${e.name} entries`}
-          className={CSS.BE("enumeration-settings", "entries")}
-          onFocus={onEntriesFocus}
-          onContextMenu={(ev) => ev.stopPropagation()}
-        >
-          <Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />
-        </div>
-      )}
-    </>
+    <Collection.ExpandableItem
+      {...props}
+      name={e.name}
+      onRename={canUpdate && ((name) => rename({ key: e.key, name }))}
+      kind="enumeration"
+      uses={e.uses?.map((id) => ({ id }))}
+      badges={
+        <>
+          {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
+          {builtin != null && edited(e, builtin) && (
+            <Tooltip.Dialog location="bottom">
+              <Text.Text level="small">
+                This built-in enumeration differs from the one that Synnax ships.
+              </Text.Text>
+              <Badge.Badge status="warning">Edited</Badge.Badge>
+            </Tooltip.Dialog>
+          )}
+        </>
+      }
+      details={<Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />}
+      detailsProps={{
+        "aria-label": `${e.name} entries`,
+        className: CSS.BE("enumeration-settings", "entries"),
+        onFocus: onEntriesFocus,
+      }}
+    >
+      <List.Cell>
+        <Text.Text level="small" color={9}>
+          {e.entries.length}
+        </Text.Text>
+      </List.Cell>
+    </Collection.ExpandableItem>
   );
 };
 
-interface CreateFormProps {
-  onCreated: (key: enumeration.Key) => void;
-}
+type CreateFormProps = Pick<Collection.NameFormProps, "onCreated">;
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
-  const { close, creating, created } = Collection.useCreate();
   const { updateAsync, variant } = Enumeration.useCreate();
-  const handleError = Status.useErrorHandler();
-  const [name, setName] = useState("");
-  const handleSave = (): void => {
-    const trimmed = name.trim();
-    if (trimmed === "" || variant === "loading") return;
-    const key = uuid.create();
-    creating(key);
-    handleError(async () => {
-      if (
-        (await updateAsync({
-          key,
-          name: trimmed,
-          entries: Enumeration.createEntries(),
-        })) === false
-      )
-        return;
-      // The new enumeration lists at the top, so its entries show to take focus.
-      created(key);
-      close();
-      onCreated(key);
-    }, "Failed to create enumeration");
-  };
-  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
-    <Collection.CreateFrame>
-      <Flex.Box x align="center" gap="medium">
-        <Input.Text
-          value={name}
-          onChange={setName}
-          placeholder="Enumeration name"
-          aria-label="Enumeration name"
-          autoFocus
-          grow
-          onKeyDown={onKeyDown}
-        />
-        <Collection.CreateActions onSave={handleSave} status={variant} />
-      </Flex.Box>
-    </Collection.CreateFrame>
+    <Collection.NameForm
+      kind="enumeration"
+      status={variant}
+      onCreate={async (key, name) =>
+        await updateAsync({ key, name, entries: Enumeration.createEntries() })
+      }
+      onCreated={onCreated}
+    />
   );
 };
 

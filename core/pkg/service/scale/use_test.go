@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Input", func() {
+var _ = Describe("Use", func() {
 	var (
 		svc   *scale.Service
 		tx    gorp.Tx
@@ -84,9 +84,39 @@ var _ = Describe("Input", func() {
 		})
 	})
 
+	Describe("A config of a task", func() {
+		type config struct{ uses []scale.Use }
+		usesOf := func(c *config) []scale.Use { return c.uses }
+
+		It("Should hash the scales that the config uses, in order", func(
+			ctx SpecContext,
+		) {
+			other := scale.Scale{Name: "LC-203", InputUnit: "mV/V", Curve: line}
+			Expect(createOne(ctx, w, &other)).To(Succeed())
+			want, got := content.NewHash(), content.NewHash()
+			Expect(svc.Hash(ctx, tx, &want, other.Key, pt104.Key)).To(Succeed())
+			Expect(svc.HashReferences(usesOf)(ctx, tx, &config{uses: []scale.Use{
+				{Name: "port AIN1", Scale: other.Key},
+				{Name: "port AIN0", Scale: pt104.Key},
+			}}, &got)).To(Succeed())
+			Expect(got.Sum()).To(Equal(want.Sum()))
+		})
+
+		It("Should refuse a config that uses a scale on a port in another unit", func(
+			ctx SpecContext,
+		) {
+			check := svc.CheckReferences(usesOf)
+			use := scale.Use{Name: "port AIN0", Unit: "V", Scale: pt104.Key}
+			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).To(Succeed())
+			use.Unit = "K"
+			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("CheckUnits", func() {
 		check := func(ctx context.Context, unit string) error {
-			return svc.CheckUnits(ctx, tx, []scale.Input{
+			return svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: unit, Scale: pt104.Key},
 			})
 		}
@@ -112,18 +142,42 @@ var _ = Describe("Input", func() {
 			Entry("of another kind", "K"),
 		)
 
+		DescribeTable("Should compare the units that only a port reads in",
+			func(ctx SpecContext, port, input string, same bool) {
+				sc := scale.Scale{Name: "LC-203", InputUnit: input, Curve: line}
+				Expect(createOne(ctx, w, &sc)).To(Succeed())
+				err := svc.CheckUnits(ctx, tx, []scale.Use{
+					{Name: "ai0", Unit: port, Scale: sc.Key},
+				})
+				if same {
+					Expect(err).ToNot(HaveOccurred())
+				} else {
+					Expect(err).To(MatchError(validate.ErrValidation))
+				}
+			},
+			Entry("one ratio", "mV/V", "mV/V", true),
+			Entry("two ratios", "mV/V", "V/V", false),
+			Entry("a ratio and a voltage", "V/V", "V", false),
+			Entry("two temperatures", "°C", "°F", false),
+			Entry("a temperature and kelvins", "°C", "K", false),
+			Entry("a resistance and a voltage", "Ω", "V", false),
+			Entry("two names of a degree", "°", "deg", true),
+			Entry("a degree and a radian", "°", "rad", false),
+			Entry("a unit and text that names no unit", "mV/V", "counts", true),
+		)
+
 		It("Should pass a scale that does not say its input unit", func(
 			ctx SpecContext,
 		) {
 			open := scale.Scale{Name: "TC-12", Curve: line}
 			Expect(createOne(ctx, w, &open)).To(Succeed())
-			Expect(svc.CheckUnits(ctx, tx, []scale.Input{
+			Expect(svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: "K", Scale: open.Key},
 			})).To(Succeed())
 		})
 
 		It("Should pass a scale that does not exist", func(ctx SpecContext) {
-			Expect(svc.CheckUnits(ctx, tx, []scale.Input{
+			Expect(svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: "V", Scale: uuid.New()},
 			})).To(Succeed())
 		})
