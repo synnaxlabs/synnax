@@ -725,6 +725,7 @@ qstr
 qualifiedname
 quser
 rackless
+rackpb
 racktask
 racktestutil
 rackversions
@@ -855,6 +856,7 @@ starassign
 statedeclare
 statefuls
 statused
+statuspb
 statusv
 statusversions
 stderrors
