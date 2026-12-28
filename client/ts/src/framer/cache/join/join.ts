@@ -388,7 +388,7 @@ export class Joins {
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
       const stamps = part.timestamps[0];
-      const p = block.unheld(withStamps(part.series[0], stamps), stamps);
+      const p = block.unheld(cacheBlock.withStamps(part.series[0], stamps), stamps);
       if (p.length === 0) {
         // The stream moved past the open block even when a read holds every sample.
         const open = this.store.open(m.key);
@@ -426,13 +426,6 @@ class Stamped {
     return true;
   }
 }
-
-// Returns the series with the time range of its stamps: from the first to just after
-// the last.
-const withStamps = (s: Series, t: Series): Series =>
-  cacheBlock.derive(s, {
-    timeRange: new TimeRange(BigInt(t.data[0]), BigInt(t.data[t.length - 1]) + 1n),
-  });
 
 // Returns the samples of the held series stamped before end, with their time. Samples
 // with no stamps stay out unless end is open.

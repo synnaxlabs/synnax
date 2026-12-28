@@ -731,7 +731,7 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				DeferCleanup(closeLog)
 				n := logSize - reserve - log.FramesStart - 24
-				Expect(l.Append(commitEntry(n)).Wait()).Error().
+				Expect(l.Append(fenced(n)).Wait()).Error().
 					To(MatchError(ContainSubstring(full)))
 				Expect(hook.refusals()).
 					To(HaveExactElements(MatchError(ContainSubstring("log file is full"))))
@@ -874,7 +874,8 @@ var _ = Describe("Log", func() {
 			})
 
 			It("Should refuse an entry larger than a frame", func() {
-				open(logSize)
+				// The file has room for the entry, so only the frame limit refuses it.
+				open(17 << 20)
 				DeferCleanup(closeLog)
 				Expect(l.Append(bigEntry(log.MaxFrame)).Wait()).Error().
 					To(MatchError(ContainSubstring(full)))

@@ -51,13 +51,12 @@ import {
 } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
+import { git } from "@/git";
 import { group } from "@/group";
 import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
-import { inspector } from "@/inspector";
-import { binding } from "@/inspector/binding";
 import { installation } from "@/installation";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
@@ -77,6 +76,7 @@ import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
+import { scale } from "@/scale";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -335,6 +335,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.slave.DELETE_CHANNEL_NAME,
   ),
   framer: null,
+  git_remote: changes(git.remote.ACTION_CHANNEL_NAME, git.remote.DELETE_CHANNEL_NAME),
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
@@ -372,6 +373,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
   rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
+  scale: changes(scale.ACTION_CHANNEL_NAME, scale.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -422,12 +424,12 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
-  readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
+  readonly scales: scale.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -437,6 +439,7 @@ export default class Synnax extends framer.Client {
   readonly http: http.Client;
   readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
+  readonly git: git.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
   readonly logix: logix.Client;
@@ -679,6 +682,7 @@ export default class Synnax extends framer.Client {
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
+    this.scales = new scale.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -736,14 +740,6 @@ export default class Synnax extends framer.Client {
       groups: this.groups,
       projects: this.projects,
       node: () => this.conn.status.details.nodeKey,
-    });
-    this.forPluto = inspector.createTools({
-      cache,
-      cacheEnabled: parsedParams.cache,
-      closing: this.closing.signal,
-      bind: (key, changed) => this.channels[binding.selection](key, changed),
-      resources: this.resources[binding.resources],
-      ...inspector.lookups(unary),
     });
     this.calculations = new calculation.Client({
       unary,
@@ -835,6 +831,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
+    this.git = new git.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,
