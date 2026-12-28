@@ -1004,6 +1004,49 @@ var _ = Describe("Copier", func() {
 			Expect(projects).ToNot(ContainElement(HaveField("Name", "Stand 3")))
 		})
 
+		It("Should name each channel of a log and a line plot that is not there", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			key := createChannel(ctx, c, "valve_1")
+			l := defaults.Fill(log.Log{
+				Name:    "Events",
+				Project: &p.Key,
+				Channels: []log.ChannelEntry{
+					defaults.Fill(log.ChannelEntry{Channel: key}),
+				},
+			})
+			plot := defaults.Fill(lineplot.LinePlot{
+				Name:     "Valves",
+				Project:  &p.Key,
+				Channels: lineplot.Channels{Y1: []channel.Key{key}},
+			})
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Log.NewWriter(tx).Create(ctx, &l)
+			})
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.LinePlot.NewWriter(tx).Create(ctx, &plot)
+			})
+			next := openCore(ctx)
+			Expect(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"projects/stand 3/logs/events.json: channels.0.channel: "+
+						`no channel is at "valve_1"`,
+				)),
+				MatchError(ContainSubstring(
+					"projects/stand 3/lineplots/valves.json: channels.y1.0: "+
+						`no channel is at "valve_1"`,
+				)),
+				MatchError(ContainSubstring(
+					"projects/stand 3/lineplots/valves.json: lines.0.y_channel: "+
+						`no channel is at "valve_1"`,
+				)),
+			))
+		})
+
 		It("Should leave out a tab with a record of another project, which the export "+
 			"lists",
 			func(ctx SpecContext) {
