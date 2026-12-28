@@ -1001,6 +1001,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/git/unit/retrieve",
 		),
+		GitChangeRetrieve: unary[unit.ChangesRequest, unit.ChangesResponse](
+			router,
+			"/api/v1/git/change/retrieve",
+		),
+		GitCommit: unary[unit.CommitRequest, unit.CommitResponse](
+			router,
+			"/api/v1/git/commit",
+		),
 		GitPush: unary[unit.PushRequest, unit.PushResponse](
 			router,
 			"/api/v1/git/push",

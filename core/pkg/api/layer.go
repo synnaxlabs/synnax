@@ -442,8 +442,10 @@ type Transport struct {
 	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
 
 	// GIT UNIT
-	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
-	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
+	GitUnitRetrieve   freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitChangeRetrieve freighter.UnaryServer[unit.ChangesRequest, unit.ChangesResponse]
+	GitCommit         freighter.UnaryServer[unit.CommitRequest, unit.CommitResponse]
+	GitPush           freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -1027,6 +1029,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
 		t.GitUnitRetrieve,
+		t.GitChangeRetrieve,
+		t.GitCommit,
 		t.GitPush,
 
 		// SIFT ENVIRONMENT
@@ -1567,6 +1571,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitUnitRetrieve,
 		l.GitUnit.RetrieveHandler(l.binder),
 	)
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitChangeRetrieve,
+		l.GitUnit.ChangesHandler(l.binder),
+	)
+	t.GitCommit.BindHandler(l.GitUnit.CommitHandler(l.binder))
 	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
 
 	// SIFT ENVIRONMENT
@@ -2085,8 +2095,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		DB:     cfg.Distribution.DB,
 		Unit:   cfg.Service.GitUnit,
 		Remote: cfg.Service.GitRemote,
+		Commit: cfg.Service.Commit,
 	}); err != nil {
 		return nil, err
 	}

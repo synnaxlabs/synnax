@@ -380,6 +380,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// GIT UNIT
 	t.GitUnitRetrieve = noop.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]{}
+	t.GitChangeRetrieve = noop.UnaryServer[unit.ChangesRequest, unit.ChangesResponse]{}
+	t.GitCommit = noop.UnaryServer[unit.CommitRequest, unit.CommitResponse]{}
 	t.GitPush = noop.UnaryServer[unit.PushRequest, unit.PushResponse]{}
 
 	// SIFT ENVIRONMENT

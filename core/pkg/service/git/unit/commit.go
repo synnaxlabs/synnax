@@ -1,0 +1,204 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package unit
+
+import (
+	"context"
+	"path"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Commit is a commit of the changes of one unit.
+type Commit struct {
+	// Project is the unit, or nil for the Global tier.
+	Project *project.Key
+	// User is the author.
+	User user.Key
+	// Paths are the files to commit, as FileChange.Path names them. With none, the
+	// commit takes each added and changed file, and leaves out each removed one.
+	Paths []string
+	// Message says what changed. It is required.
+	Message string
+}
+
+// Commit stores c in tx on the Core's own branch and returns its hash. A push sends it
+// to the remote. The commit follows the branch of the remote as the last fetch left it,
+// so Commit first merges that branch when the two changed different files. With nothing
+// to commit, it returns the head of the branch. followed is what
+// remote.Service.Followed returned before tx opened.
+//
+// Commit returns ErrPullFirst when a file of c is a conflict, and a
+// resource.DeniedError for a file with a record, a folder, or a link to a record that
+// allowed refuses. It returns a validation error for a path with no change, and an
+// error wrapping query.ErrNotFound when the project or the user does not exist.
+func (s *Service) Commit(
+	ctx context.Context,
+	tx gorp.Tx,
+	followed remote.Followed,
+	c Commit,
+	allowed func(resource.ID) bool,
+) (git.Hash, error) {
+	author, err := s.authorOf(ctx, tx, c.User)
+	if err != nil {
+		return "", err
+	}
+	var p *project.Project
+	if c.Project != nil {
+		p = new(project.Project)
+		if err = s.cfg.Project.NewRetrieve().
+			Where(project.MatchKeys(*c.Project)).
+			Entry(p).
+			Exec(ctx, tx); err != nil {
+			return "", err
+		}
+	}
+	if followed, err = s.cfg.Remote.Reread(ctx, tx, followed); err != nil {
+		return "", err
+	}
+	if followed, err = s.cfg.Remote.CatchUp(ctx, tx, followed, author); err != nil {
+		return "", err
+	}
+	r, err := s.readRepository(ctx, tx, followed)
+	if err != nil {
+		return "", err
+	}
+	// After CatchUp, the two differ only when both branches changed one file.
+	r.head = r.own
+	unit, err := s.compareUnit(ctx, tx, r, p, allowed)
+	if err != nil {
+		return "", err
+	}
+	lines, err := c.pick(unit.lines)
+	if err != nil {
+		return "", err
+	}
+	change := git.Change{
+		Author: author, Message: c.Message, Files: make(map[string]string),
+	}
+	// An error that names a file comes after the check that the person can see it.
+	for _, l := range lines {
+		if err = s.refuse(ctx, tx, allowed, l); err != nil {
+			return "", err
+		}
+	}
+	if err = checkConflicts(lines); err != nil {
+		return "", err
+	}
+	for _, l := range lines {
+		for at, text := range l.Write {
+			change.Files[path.Join(r.folder, at)] = text
+		}
+		for _, at := range l.Remove {
+			change.Removed = append(change.Removed, path.Join(r.folder, at))
+		}
+	}
+	if len(lines) > 0 {
+		if err = unit.addHeaders(r, change.Files); err != nil {
+			return "", err
+		}
+	}
+	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, change)
+}
+
+// authorOf returns the user with key as the author of a commit.
+func (s *Service) authorOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key user.Key,
+) (git.Author, error) {
+	var u user.User
+	err := s.cfg.User.NewRetrieve().
+		Where(user.MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, snap)
+	return git.Author{Name: u.Name, Email: key.String() + emailDomain}, err
+}
+
+// pick returns the lines that c commits.
+func (c Commit) pick(lines []line) ([]line, error) {
+	picked := make([]line, 0, len(lines))
+	if len(c.Paths) == 0 {
+		picked = lo.Filter(lines, func(l line, _ int) bool {
+			return l.change.Kind != ChangeKindRemoved
+		})
+	}
+	v := validate.New()
+	for _, p := range lo.Uniq(c.Paths) {
+		l, ok := lo.Find(lines, func(l line) bool { return l.Path == p })
+		v.Ternaryf("paths", !ok, "%s has no change to commit", p)
+		picked = append(picked, l)
+	}
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	return picked, nil
+}
+
+// checkConflicts returns ErrPullFirst when one of lines is a conflict.
+func checkConflicts(lines []line) error {
+	conflicts := lo.FilterMap(lines, func(l line, _ int) (string, bool) {
+		return l.Path, l.change.Conflict
+	})
+	if len(conflicts) == 0 {
+		return nil
+	}
+	return errors.Wrapf(
+		ErrPullFirst, "Git has another change of %s", strings.Join(conflicts, ", "),
+	)
+}
+
+// addHeaders adds to files the two files without which no apply reads the unit, when
+// the branch lacks them: the one of the tree and the one of the project. It returns a
+// validation error when another folder of the branch has the name of the project.
+func (c comparison) addHeaders(r *repository, files map[string]string) error {
+	header := path.Join(c.folder, projectFile)
+	for _, f := range c.files {
+		at := f.Path
+		if len(f.Records) > 0 && f.Records[0].Type == resource.TypeProject {
+			at = header
+		} else if at != imex.FormatFilename {
+			continue
+		}
+		if _, ok := r.head[at]; ok {
+			continue
+		}
+		text, err := f.Content()
+		if err != nil {
+			return err
+		}
+		files[path.Join(r.folder, at)] = text
+	}
+	text, ok := files[path.Join(r.folder, header)]
+	if !ok || c.folder == "" {
+		return nil
+	}
+	for _, folder := range r.head.projects(nameOf(text)) {
+		if folder != c.folder {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s in Git also names a project %q. Commit the new name of that "+
+					"project first, or remove its folder in Git",
+				path.Join(folder, projectFile), nameOf(text),
+			)
+		}
+	}
+	return nil
+}

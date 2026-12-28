@@ -24,7 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -68,7 +70,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Project *project.Service
-	// User names the author of a push.
+	// Resource checks who can retrieve the records of a file.
+	//
+	// [REQUIRED]
+	Resource *resource.Service
+	// Applier writes the files of a unit and compares them with a tree.
+	//
+	// [REQUIRED]
+	Applier *session.Applier
+	// User names the author of a commit and of a push.
 	//
 	// [REQUIRED]
 	User *user.Service
@@ -87,6 +97,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Remote = override.Nil(c.Remote, other.Remote)
 	c.Commit = override.Nil(c.Commit, other.Commit)
 	c.Project = override.Nil(c.Project, other.Project)
+	c.Resource = override.Nil(c.Resource, other.Resource)
+	c.Applier = override.Nil(c.Applier, other.Applier)
 	c.User = override.Nil(c.User, other.User)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -100,6 +112,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("remote", c.Remote)
 	v.NotNil("commit", c.Commit)
 	v.NotNil("project", c.Project)
+	v.NotNil("resource", c.Resource)
+	v.NotNil("applier", c.Applier)
 	v.NotNil("user", c.User)
 	return v.Error()
 }

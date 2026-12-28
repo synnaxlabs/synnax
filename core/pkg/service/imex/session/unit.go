@@ -124,20 +124,11 @@ func readUnits(
 		out[i].folder = u.folder
 		wrong = append(wrong, checkTypes(u, typesOf(u.folder)))
 		if u.folder != "" {
-			env, err := projectFile(u.name)
+			rec, err := projectRecord(u)
 			if err != nil {
 				return nil, err
 			}
-			text, err := encode(env)
-			if err != nil {
-				return nil, err
-			}
-			u.records = slices.Insert(u.records, 0, fileRecord{
-				text: text,
-				file: path.Join(u.folder, projectFilename),
-				typ:  resource.TypeProject,
-				env:  env,
-			})
+			u.records = slices.Insert(u.records, 0, rec)
 		}
 		for _, rec := range u.records {
 			r, err := newUnitRecord(u, rec)
@@ -148,6 +139,21 @@ func readUnits(
 		}
 	}
 	return out, errors.Join(wrong...)
+}
+
+// projectRecord returns the record of the project of unit.
+func projectRecord(unit unitFiles) (fileRecord, error) {
+	env, err := projectFile(unit.name)
+	if err != nil {
+		return fileRecord{}, err
+	}
+	text, err := encode(env)
+	return fileRecord{
+		text: text,
+		file: path.Join(unit.folder, projectFilename),
+		typ:  resource.TypeProject,
+		env:  env,
+	}, err
 }
 
 // recordsOf returns a copy of each record of the unit of units at folder. It returns a

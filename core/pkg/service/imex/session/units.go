@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -105,17 +106,18 @@ func (t *Tree) unit(
 		return nil, err
 	}
 	files = append(files, header)
-	for _, f := range files {
+	for i, f := range files {
 		for _, id := range f.Records {
 			rec, _, err := of.recs.get(id)
 			if err != nil {
 				return nil, err
 			}
 			shown.Add(id)
-			for _, folder := range rec.folders {
-				shown.Add(folder.ID)
-			}
+			files[i].Folders = lo.Map(
+				rec.folders, func(r resource.Resource, _ int) resource.ID { return r.ID },
+			)
 		}
+		shown.Add(files[i].Folders...)
 	}
 	return files, nil
 }

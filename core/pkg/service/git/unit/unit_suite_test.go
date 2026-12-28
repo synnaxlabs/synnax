@@ -11,6 +11,7 @@ package unit_test
 
 import (
 	"context"
+	"encoding/pem"
 	"sort"
 	"strings"
 	"testing"
@@ -24,20 +25,22 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestUnit(t *testing.T) {
@@ -48,45 +51,19 @@ func TestUnit(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// env is a unit service that runs, and the services that it reads.
+// env is a service layer whose unit service does not run.
 type env struct {
-	db       *gorp.DB
-	git      *git.Service
-	remote   *remote.Service
-	commit   *commit.Service
-	projects *project.Service
-	users    *user.Service
-	secrets  *secret.Service
-	certs    *certificate.Service
+	*service.Layer
+	db *gorp.DB
 }
 
-// openEnv opens the services that a unit service reads on a new database.
+// openEnv opens a service layer on a new database, with the services that a unit service
+// reads.
 func openEnv(ctx context.Context) *env {
 	GinkgoHelper()
-	e := &env{db: DeferClose(gorp.Wrap(memkv.New()))}
-	StartRun(e.db.Run)
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: e.db}))
-	e.secrets = secrettestutil.OpenService(ctx, e.db)
-	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-		DB:      e.db,
-		Secret:  e.secrets,
-		Status:  statuses,
-		Rack:    secrettestutil.CoreRack,
-		HostKey: 1,
-	}))
-	e.projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: e.db}))
-	e.users = MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: e.db}))
-	e.commit = MustOpen(commit.OpenService(ctx, commit.ServiceConfig{DB: e.db}))
-	e.git = MustOpen(git.OpenService(ctx, git.ServiceConfig{DB: e.db}))
-	e.remote = MustOpen(remote.OpenService(ctx, remote.ServiceConfig{
-		DB:          e.db,
-		Git:         e.git,
-		Status:      statuses,
-		Secret:      e.secrets,
-		Certificate: e.certs,
-		Rack:        secrettestutil.CoreRack,
-	}))
-	return e
+	node := disttestutil.NewNode(ctx)
+	l := MustOpenContext(layer.Open(ctx, node))
+	return &env{Layer: l, db: node.DB}
 }
 
 // secret stores value in a new secret and returns its key.
@@ -96,19 +73,21 @@ func (e *env) secret(ctx context.Context, value string) secret.Key {
 		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	e.write(ctx, func(tx gorp.Tx) error {
-		return e.secrets.NewWriter(tx).Create(ctx, &s, []byte(value))
+		return e.Secret.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})
 	return s.Base().Key
 }
 
 func (e *env) config() unit.ServiceConfig {
 	return unit.ServiceConfig{
-		DB:      e.db,
-		Git:     e.git,
-		Remote:  e.remote,
-		Commit:  e.commit,
-		Project: e.projects,
-		User:    e.users,
+		DB:       e.db,
+		Git:      e.Git,
+		Remote:   e.GitRemote,
+		Commit:   e.Commit,
+		Project:  e.Project,
+		Resource: e.Resource,
+		Applier:  e.Applier,
+		User:     e.User,
 	}
 }
 
@@ -148,7 +127,7 @@ func (e *env) follow(ctx context.Context, folder string) remote.Remote {
 		}},
 	}
 	e.write(ctx, func(tx gorp.Tx) error {
-		return e.remote.NewWriter(tx).Create(ctx, &r)
+		return e.GitRemote.NewWriter(tx).Create(ctx, &r)
 	})
 	return r
 }
@@ -188,7 +167,7 @@ func (e *env) pushTree(
 	Expect(c.Encode(&o)).To(Succeed())
 	head := o.Hash().String()
 	e.write(ctx, func(tx gorp.Tx) error {
-		w := e.git.NewWriter(tx)
+		w := e.Git.NewWriter(tx)
 		if err := w.Store(ctx, append(objects, &o)...); err != nil {
 			return err
 		}
@@ -233,7 +212,7 @@ func (e *env) project(ctx context.Context) *project.Key {
 	GinkgoHelper()
 	p := project.Project{Name: uuid.New().String()}
 	e.write(ctx, func(tx gorp.Tx) error {
-		return e.projects.NewWriter(tx).Create(ctx, &p)
+		return e.Project.NewWriter(tx).Create(ctx, &p)
 	})
 	return &p.Key
 }
@@ -242,8 +221,57 @@ func (e *env) project(ctx context.Context) *project.Key {
 func (e *env) apply(ctx context.Context, p *project.Key, hash git.Hash, at string) {
 	GinkgoHelper()
 	e.write(ctx, func(tx gorp.Tx) error {
-		return e.commit.NewWriter(tx).Set(ctx, &commit.Commit{
+		return e.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
 			Project: p, Hash: hash, Path: at,
 		})
 	})
+}
+
+// connect stores a remote for the branch main of r, with folder as the folder of the
+// configuration.
+func (e *env) connect(ctx context.Context, r testutil.Repository, folder string) {
+	GinkgoHelper()
+	s := r.ServeHTTPS(nil)
+	trusted := certificate.Certificate{Variant: certificate.StoredCertificate{
+		Base: certificate.Base{Name: "Git host"},
+		Pem: string(pem.EncodeToMemory(&pem.Block{
+			Type: "CERTIFICATE", Bytes: s.Certificate().Raw,
+		})),
+	}}
+	e.write(ctx, func(tx gorp.Tx) error {
+		return e.Certificate.NewWriter(tx).Create(ctx, &trusted, nil)
+	})
+	stored := remote.Remote{
+		URL:    s.Repository().String(),
+		Branch: "main",
+		Folder: folder,
+		Auth: remote.Auth{Variant: remote.TokenAuth{
+			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{
+					Certificate: trusted.Base().Key,
+				},
+			}},
+			Username: testutil.Username,
+			Token:    e.secret(ctx, testutil.Password),
+		}},
+	}
+	e.write(ctx, func(tx gorp.Tx) error {
+		return e.GitRemote.NewWriter(tx).Create(ctx, &stored)
+	})
+}
+
+// user stores a new user with name.
+func (e *env) user(ctx context.Context, name string) (u user.User) {
+	GinkgoHelper()
+	viewer := role.Role{Name: "viewer of " + name}
+	e.write(ctx, func(tx gorp.Tx) (err error) {
+		if err = e.RBAC.Role.NewWriter(tx, false).Create(ctx, &viewer); err != nil {
+			return err
+		}
+		u, err = e.User.NewWriter(tx).Create(
+			ctx, user.User{Name: name, Role: viewer.Key},
+		)
+		return err
+	})
+	return u
 }
