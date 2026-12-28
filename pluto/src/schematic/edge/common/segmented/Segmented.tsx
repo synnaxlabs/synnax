@@ -102,13 +102,17 @@ const grabbedAt = (points: xy.XY[], { corner, at }: Picked): Grabbed | null => {
   return index === 0 ? null : { index, corner };
 };
 
+/** sameEnds reports whether two paths run between the same two points. */
+const sameEnds = (a: xy.XY[], b: xy.XY[]): boolean =>
+  xy.equals(a[0], b[0]) && xy.equals(a[a.length - 1], b[b.length - 1]);
+
 /** Nudging is a series of arrow key presses. Each press moves the part from where the
  * series started, as a drag does, so parts that join on the way come apart again. */
 interface Nudging extends Grabbed {
   points: xy.XY[];
   by: xy.XY;
-  /** picked and bends are what the last press left. Any other change ends the
-   * series. */
+  /** picked and bends are what the last press left. Any other change, or a symbol that
+   * moves an end of the line, ends the series. */
   picked: Picked;
   bends: xy.XY[];
 }
@@ -343,11 +347,10 @@ export const Edge = ({
       reach: SPECK,
       stub,
     });
-    const { at } = pick(points, drag);
     return {
       bends: next.slice(1, -1),
       guides,
-      picked: { corner: false, at: xy.translate(at, xy.scale(n, by)) },
+      picked: { corner: false, at: Pen.slidTo(points, index, by, stub) },
     };
   };
 
@@ -399,7 +402,12 @@ export const Edge = ({
     const { bends = [] } = config;
     const { stub } = Route.DEFAULT_OPTIONS;
     let from = nudgingRef.current;
-    if (from == null || from.picked !== picked || !deep.equal(from.bends, bends)) {
+    if (
+      from == null ||
+      from.picked !== picked ||
+      !deep.equal(from.bends, bends) ||
+      !sameEnds(from.points, line.points)
+    ) {
       const grabbed = grabbedAt(line.points, picked);
       if (grabbed == null) return;
       from = { ...grabbed, points: line.points, by: xy.ZERO, picked, bends };
@@ -414,14 +422,14 @@ export const Edge = ({
     const next = Pen.nudge(points, { index, corner, by, stub });
     // A part does not move along itself, and stops where the path has no more room.
     if (next == null || deep.equal(next, line.points)) return;
-    const start = pick(points, from).at;
-    let moved = by;
-    if (!corner) {
-      const n = xy.normal(xy.sub(points[index + 1], points[index]));
-      moved = xy.scale(n, xy.dot(by, n));
-    }
+    const n = xy.normal(xy.sub(points[index + 1], points[index]));
     const change = {
-      picked: { corner, at: xy.translate(start, moved) },
+      picked: {
+        corner,
+        at: corner
+          ? xy.translate(points[index], by)
+          : Pen.slidTo(points, index, xy.dot(by, n), stub),
+      },
       bends: next.slice(1, -1),
     };
     nudgingRef.current = { ...from, ...change, by };

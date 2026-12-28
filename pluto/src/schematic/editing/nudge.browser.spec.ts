@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { xy } from "@synnaxlabs/x";
 import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -261,6 +263,46 @@ describe("Schematic editing", () => {
       await expectBends(s, BENDS);
       await press("{ArrowRight}");
       await expectBends(s, middleAt(306));
+    });
+
+    it("should keep a short first part picked past its step out of the port", async () => {
+      // The first part is shorter than two stubs, so the step takes its middle.
+      const s = await render([
+        { x: 180, y: 118 },
+        { x: 180, y: 318 },
+      ]);
+      const from = { x: 173, y: 118 };
+      await dragTo(from, xy.translate(from, { x: 0, y: 30 }));
+      await waitFor(() => expect(selectedKeys()).toEqual(["e"]));
+      expect(filled()).toEqual([`${PART} 2`]);
+      const levels = async (): Promise<number[]> =>
+        (await s.stored()).edges[0].config.bends.map(({ y }) => Math.round(y));
+      const [port, dropped, , end] = await levels();
+      expect(dropped).toBeGreaterThan(port);
+      await press("{Shift>}{ArrowDown}{/Shift}");
+      await waitFor(async () =>
+        expect(await levels()).toEqual([port, dropped + 1, dropped + 1, end]),
+      );
+      expect(filled()).toEqual([`${PART} 2`]);
+    });
+
+    it("should follow a symbol that another person moves between two presses", async () => {
+      const s = await render();
+      await clickAt(MIDDLE);
+      await press("{ArrowRight}");
+      await expectBends(s, middleAt(306));
+      const [, to] = ends();
+      const remote = createTestClient();
+      await remote.schematics.retrieve(s.key);
+      await act(async () => {
+        await remote.schematics.dispatch(
+          s.key,
+          schematic.setNodePosition({ key: "b", position: { x: 400, y: 360 } }),
+        );
+      });
+      await waitFor(() => expect(ends()[1].y).toBeCloseTo(to.y + 60, 1));
+      await press("{ArrowRight}");
+      await expectBends(s, middleAt(312));
     });
 
     it("should keep the picked part on a right-click of another part", async () => {

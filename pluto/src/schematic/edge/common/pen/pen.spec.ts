@@ -210,6 +210,21 @@ describe("Pen", () => {
     });
   });
 
+  describe("slidTo", () => {
+    it("should return the middle of the part past a 45° neighbor that shortens it", () => {
+      const points = [at(0, 0), at(50, 0), at(100, 50), at(150, 50), at(150, 100)];
+      expect(Pen.slidTo(points, 2, 40, 14)).toEqual(at(145, 90));
+    });
+
+    it("should return the middle of the part past the step at a handle", () => {
+      const first = [at(0, 0), at(20, 0), at(20, 100)];
+      expect(Pen.slidTo(first, 0, 30, 14)).toEqual(at(17, 30));
+      const last = [at(0, 0), at(0, 100), at(20, 100)];
+      expect(Pen.slidTo(last, 1, 30, 14)).toEqual(at(3, 130));
+      expect(Pen.slidTo([at(0, 0), at(100, 0)], 0, 30, 14)).toEqual(at(50, 30));
+    });
+  });
+
   describe("nudge", () => {
     const bent = [at(0, 0), at(50, 0), at(50, 100), at(100, 100)];
 

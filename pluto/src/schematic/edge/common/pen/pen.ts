@@ -277,6 +277,17 @@ export const slide = (
 };
 
 /**
+ * slidTo returns the middle of part i after {@link slide} moves it by `by`. A part
+ * beside it at a slant, or a new part at an end, shortens it on one side.
+ */
+export const slidTo = (points: xy.XY[], i: number, by: number, stub: number): xy.XY => {
+  const next = slide(points, i, by, stub);
+  // The step out of the first handle adds two points before the part.
+  const start = i === 0 ? 2 : i;
+  return xy.scale(xy.translate(next[start], next[start + 1]), 0.5);
+};
+
+/**
  * close snaps a slide of part i, `by` along its normal, onto the slide that closes a
  * part beside it, when the two are within pull. The slid part then runs through the
  * corner past the closed part, and clean merges the two parts there when they run along

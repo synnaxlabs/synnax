@@ -20,6 +20,7 @@ export {
   type NudgeParams,
   type Posture,
   slide,
+  slidTo,
   straighten,
   type StraightenOptions,
   tail,
