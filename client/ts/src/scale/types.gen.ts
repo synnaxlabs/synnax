@@ -12,6 +12,7 @@
 import { curve, filter, telem, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { channel } from "@/channel";
 import { project } from "@/project";
 import { resource } from "@/resource";
 
@@ -21,6 +22,18 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const rawReadingsZSchema = z.object({
+  /** channel is the channel that the readings are written to. Zero until it exists. */
+  channel: channel.keyZ.default(0),
+});
+type RawReadingsZSchema = typeof rawReadingsZSchema;
+export interface RawReadingsZ extends RawReadingsZSchema {}
+/**
+ * RawReadings says where a task saves the readings of an input, before the scale and
+ * the tare.
+ */
+export const rawReadingsZ: RawReadingsZ = rawReadingsZSchema;
+export interface RawReadings extends z.infer<typeof rawReadingsZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}

@@ -32,6 +32,12 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*rb.Scale)[:])
 	}
+	if rb.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rb.Raw.HashContent(h)
+	}
 }
 
 // HashContent writes the content of the value to h, without its keys.
