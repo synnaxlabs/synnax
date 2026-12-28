@@ -162,6 +162,40 @@ describe("Select.Item", () => {
       });
       expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
     });
+
+    it("should call moveX with the hovered option on the right arrow key", () => {
+      const moveX = vi.fn();
+      renderButtons({ moveX, initialHover: 0, keysActive: true });
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+      });
+      expect(moveX).toHaveBeenCalledExactlyOnceWith(1, "right");
+    });
+
+    it.each([
+      { does: "keep the dialog open by default", closes: false },
+      {
+        does: "close the dialog with closeDialogOnSelect",
+        closeDialogOnSelect: true,
+        closes: true,
+      },
+    ])("should $does on a selection", ({ closeDialogOnSelect, closes }) => {
+      const onVisibleChange = vi.fn();
+      const c = render(
+        <Dialog.Frame visible onVisibleChange={onVisibleChange}>
+          <Select.Buttons
+            value={1}
+            onChange={vi.fn()}
+            closeDialogOnSelect={closeDialogOnSelect}
+          >
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      fireEvent.click(c.getByText("Option 2"));
+      expect(onVisibleChange.mock.calls).toEqual(closes ? [[false]] : []);
+    });
   });
 
   describe("disabled", () => {

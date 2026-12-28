@@ -32,6 +32,9 @@ export interface ButtonsProps<K extends record.Key = record.Key>
       | "itemHeight"
       | "overscan"
       | "onFetchMore"
+      | "selectedFirst"
+      | "pinned"
+      | "cursor"
     > {
   /** Whether the buttons ignore clicks and keys. */
   disabled?: boolean;
@@ -64,10 +67,7 @@ export const Buttons = <K extends record.Key = record.Key>({
   closeDialogOnSelect = false,
   autoSelectOnNone,
   initialHover,
-  cursor,
   moveX,
-  selectedFirst,
-  pinned,
   disabled,
   preview = false,
   variant = "text",
@@ -86,10 +86,7 @@ export const Buttons = <K extends record.Key = record.Key>({
     closeDialogOnSelect,
     autoSelectOnNone,
     initialHover,
-    cursor,
     moveX,
-    selectedFirst,
-    pinned,
   } as FrameProps<K, record.Keyed<K>>;
   const isEmpty = value == null || (Array.isArray(value) && value.length === 0);
   const itemStatus = Input.useItemStatus({});
