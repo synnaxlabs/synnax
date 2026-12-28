@@ -30,7 +30,8 @@ var _ = Describe("A certificate file that another program has open", func() {
 		open := func(host string) *cert.Factory {
 			GinkgoHelper()
 			return MustSucceed(cert.NewFactory(cert.FactoryConfig{
-				LoaderConfig:  cert.LoaderConfig{FS: disk, CertsDir: "certs"},
+				FS:            disk,
+				CertsDir:      "certs",
 				AllowKeyReuse: new(true),
 				Hosts:         []string{host},
 				KeySize:       testutil.SmallKeySize,
