@@ -156,7 +156,7 @@ markers = [
     "certificate: mark test as a certificate test",
     "channel: mark test as a channel test",
     "cli: mark test as a cli test",
-    "cleanup: mark test as a cleanup rule test",
+    "retention: mark test as a retention rule test",
     "color: mark test as a color test",
     "enumeration: mark test as an enumeration test",
     "scale: mark test as a scale test",

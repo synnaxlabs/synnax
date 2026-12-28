@@ -259,6 +259,9 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
+        // The server bounds its messages. With the default of 4 MiB, a call that reads
+        // a longer sample fails each time.
+        args.SetMaxReceiveMessageSize(-1);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};

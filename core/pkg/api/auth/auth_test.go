@@ -53,35 +53,59 @@ var _ = Describe("NewService", func() {
 	})
 })
 
+// createCredentials writes one of each record that lets a caller log in as the root
+// user, and returns its API key.
+func createCredentials(ctx context.Context, tx gorp.Tx) apikey.APIKey {
+	GinkgoHelper()
+	k, _ := MustSucceed2(
+		apiKeySvc.NewWriter(tx).
+			Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
+	)
+	h := MustSucceed(passwordSvc.Hash(creds.Password))
+	passwords := passwordSvc.NewWriter(tx)
+	Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+	MustSucceed(oidcSvc.NewWriter(tx).Create(
+		ctx,
+		root.Key,
+		oidc.Account{
+			Provider: "idp",
+			Issuer:   provider.Issuer(),
+			ID:       uuid.New().String(),
+		},
+	))
+	MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
+	return k
+}
+
+// changedTables returns the table of each record that tx changed.
+func changedTables(tx gorp.Tx) []string {
+	return lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
+		return c.Record.Table
+	})
+}
+
 var _ = Describe("HeldTables", func() {
 	It("Should name the tables of the records that a user holds", func(
 		ctx SpecContext,
 	) {
 		tx := DeferClose(db.OpenTx())
-		k, _ := MustSucceed2(
-			apiKeySvc.NewWriter(tx).
-				Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
-		)
-		h := MustSucceed(passwordSvc.Hash(creds.Password))
-		passwords := passwordSvc.NewWriter(tx)
-		Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+		k := createCredentials(ctx, tx)
 		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
-		MustSucceed(oidcSvc.NewWriter(tx).Create(
-			ctx,
-			root.Key,
-			oidc.Account{
-				Provider: "idp",
-				Issuer:   provider.Issuer(),
-				ID:       uuid.New().String(),
-			},
-		),
-		)
-		MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
 		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
-		tables := lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
-			return c.Record.Table
-		})
-		Expect(tables).To(ConsistOf(apiauth.HeldTables()))
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+	})
+})
+
+var _ = Describe("CredentialTables", func() {
+	It("Should name the tables of the records that log a caller in as a user", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		createCredentials(ctx, tx)
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.CredentialTables()))
+	})
+	It("Should name only held tables", func() {
+		Expect(apiauth.HeldTables()).To(ContainElements(apiauth.CredentialTables()))
 	})
 })
 

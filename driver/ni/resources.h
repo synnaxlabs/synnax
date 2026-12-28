@@ -97,8 +97,9 @@ public:
 
     /// @brief saves the scanned hardware: the chassis first, then the devices under
     /// them.
-    /// @returns the error of the chassis sync, which skips the device sync, or the
-    /// error of the device sync.
+    /// @returns the error of the chassis sync, which skips the device sync unless it
+    /// is a common::REFUSED_ERROR, or the error of the device sync. Refusals of both
+    /// join in one common::REFUSED_ERROR.
     x::errors::Error sync(const std::vector<Device> &scanned);
 
     /// @brief returns the stored hardware of the scanned device, if the Driver holds

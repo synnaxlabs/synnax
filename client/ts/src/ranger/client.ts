@@ -16,7 +16,7 @@ import {
   type CrudeTimeStamp,
   deep,
   type destructor,
-  type Series,
+  type MultiSeries,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -201,9 +201,9 @@ export class Range {
     return await this.rangeClient.retrieve({ parents: [this.key] });
   }
 
-  async read(channel: channel.Key | channel.Name): Promise<Series>;
+  async read(channel: channel.Lookup | channel.Payload): Promise<MultiSeries>;
   async read(channels: channel.Params): Promise<framer.Frame>;
-  async read(channels: channel.Params): Promise<Series | framer.Frame> {
+  async read(channels: channel.Params): Promise<MultiSeries | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
   }
 

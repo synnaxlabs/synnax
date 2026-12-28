@@ -3839,3 +3839,56 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 			"a function cannot declare a stage or sequence"),
 	)
 })
+
+var _ = Describe("A write of a scalar to a series or a series to a scalar", func() {
+	DescribeTable("Should report a type mismatch",
+		func(bCtx SpecContext, body, message string) {
+			ctx := context.NewRoot(
+				bCtx,
+				MustSucceed(parser.Parse("func f() {\n"+body+"\n}")),
+				NewRoot(nil),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TypeMismatch.Code))
+			Expect(d.Message).To(Equal("type mismatch: " + message))
+		},
+		Entry("a literal declared as a series",
+			"s series i64 := 5",
+			"cannot assign integer to 's' (type series i64)"),
+		Entry("a literal declared as a stateful series",
+			"s series f64 $= 1.5",
+			"cannot assign float to 's' (type series f64)"),
+		Entry("a series added to a literal variable",
+			"x := 5\n x += [1, 2]",
+			"cannot use series integer in compound assignment to integer"),
+		Entry("a series variable added to a literal variable",
+			"s series i64 := [1]\n x := 5\n x += s",
+			"cannot use series i64 in compound assignment to integer"),
+		Entry("a series assigned to an element",
+			"s := [1]\n s[0] = [2]",
+			"cannot assign series integer to series element of type integer"),
+		Entry("a series added to an element",
+			"s := [1]\n s[0] += [2]",
+			"cannot use series integer in compound assignment to series element "+
+				"of type integer"),
+		Entry("a series of series added to a series",
+			"s := [1]\n s += [[2]]",
+			"cannot use series series integer in compound assignment to series "+
+				"integer"),
+	)
+
+	It("Should report a literal returned as a series", func(bCtx SpecContext) {
+		ctx := context.NewRoot(
+			bCtx,
+			MustSucceed(parser.Parse("func f() series i64 {\n return 5\n}")),
+			NewRoot(nil),
+		)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+			"type mismatch: cannot return integer from 'f': expected series i64",
+		))
+	})
+})

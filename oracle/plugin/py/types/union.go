@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -102,6 +103,11 @@ func processVariant(
 		Doc:       doc.Get(v.Domains),
 	}
 	inherited, declared := resolver.VariantBases(form, v, "py", table)
+	hides := sensitive.InRef(v.Type, table) || sensitive.InFields(declared, table)
+	parents := inherited
+	if !v.Inline {
+		parents = append(slices.Clone(inherited), v.Type)
+	}
 	for _, ext := range inherited {
 		if parent, ok := ext.Resolve(table); ok {
 			vd.Parents = append(
@@ -140,6 +146,9 @@ func processVariant(
 	vd.ModelConfig = modelConfig(hasAlias, false, protected)
 	if vd.ModelConfig != "" {
 		data.imports.addPydantic("ConfigDict")
+	}
+	if hides && !inheritsSensitive(parents, table) {
+		vd.Parents = slices.Insert(vd.Parents, 0, data.imports.addSensitiveModel())
 	}
 	if len(vd.Parents) == 0 {
 		data.imports.addPydantic("BaseModel")

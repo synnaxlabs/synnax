@@ -124,7 +124,7 @@ class _WriteTask[C: BaseModel, Ch: _Keyed](
         ...
 
 
-class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
+class AnalogReadTask(task.TareMixin, _ReadTask[AnalogReadConfig, AIChannel]):
     """A task for reading analog data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating an analog read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/analog-read-task
@@ -174,7 +174,7 @@ class AnalogWriteTask(_WriteTask[AnalogWriteConfig, AOChannel]):
         return self.config.channels
 
 
-class CounterReadTask(_ReadTask[CounterReadConfig, CIChannel]):
+class CounterReadTask(task.TareMixin, _ReadTask[CounterReadConfig, CIChannel]):
     """A task for reading counter data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating a counter read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/counter-read-task

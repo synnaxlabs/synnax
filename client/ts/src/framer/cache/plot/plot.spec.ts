@@ -740,8 +740,12 @@ describe("Plot", () => {
 
   describe("calculation", () => {
     // Streams half a second at a time until the Core commits the time.
-    const streamPast = async (core: SyntheticCore, time: TimeStamp): Promise<void> => {
-      const committed = time.add(cacheReader.CALCULATION_COMMIT_MARGIN);
+    const streamPast = async (
+      core: SyntheticCore,
+      store: cacheStore.Store,
+      time: TimeStamp,
+    ): Promise<void> => {
+      const committed = time.add(store.commitMargin(core.calculated!.key));
       while (!core.now().after(committed)) {
         core.advance(TimeSpan.milliseconds(500));
         await sleep.sleep(TimeSpan.milliseconds(5));
@@ -780,7 +784,7 @@ describe("Plot", () => {
         const reach = range.end.sub(TimeSpan.seconds(20));
         stalled = true;
         // The block gives way to history once the commit point passes it.
-        await streamPast(core, range.end);
+        await streamPast(core, h.store, range.end);
         await expect
           .poll(() => refills.some((tr) => tr.start.equals(range.start)), POLL)
           .toBe(true);
@@ -845,7 +849,7 @@ describe("Plot", () => {
         core.pause([key], TimeSpan.milliseconds(500));
         // An input that arrives late changes the history of the trusted samples.
         core.rewrite(key, trusted, 1000);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -863,7 +867,7 @@ describe("Plot", () => {
         await expect.poll(() => drawn(points).length, POLL).toBeGreaterThanOrEqual(149);
         const count = drawn(points).length;
         core.rewrite(key, trusted, 1000);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -893,7 +897,7 @@ describe("Plot", () => {
         await h.joined(key);
         const count = drawn(points).length;
         expect(count).toBeGreaterThanOrEqual(99);
-        await streamPast(core, end);
+        await streamPast(core, h.store, end);
         await expect
           .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
           .toBe(count);
@@ -955,6 +959,28 @@ describe("Plot", () => {
       );
       expect(x.length).toBeGreaterThan(0);
       expect(y).toEqual(x);
+    });
+
+    it("should read no tiles of the samples the store drops while the view settles", async () => {
+      const core = createFast();
+      await using h = createPlot(core, { store: { liveSamples: LIVE_SAMPLES } });
+      const key = core.index.key;
+      const points = h.subscribe(key, LIVE, TILED);
+      await h.joined(key);
+      await streamOn(core, 100, PAUSE);
+      await loads(points);
+      await sleep.sleep(QUIET);
+      const reads = h.tileReads().length;
+      points.update(LIVE, { ...TILED, settling: true });
+      const kept = h.store.floor(key)?.kept;
+      await streamOn(core, 100, PAUSE);
+      expect(h.store.floor(key)?.kept?.after(kept!)).toBe(true);
+      points.value();
+      await sleep.sleep(QUIET);
+      expect(h.tileReads()).toHaveLength(reads);
+      points.update(LIVE, TILED);
+      points.value();
+      await expect.poll(() => h.tileReads().length, POLL).toBeGreaterThan(reads);
     });
 
     it("should draw the samples the store drops until their tiles land", async () => {

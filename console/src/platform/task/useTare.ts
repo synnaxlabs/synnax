@@ -7,28 +7,50 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DisconnectedError, query } from "@synnaxlabs/client";
+import { type channel, DisconnectedError, query, task } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
+import * as z from "zod";
 
 import { useKey } from "@/platform/task/useKey";
 import { useIsRunning } from "@/platform/task/useStatus";
 
-/** @returns a function that zeroes the task's channels at their present values. */
-export const useTare = (): ((channels: channel.Key[]) => void) => {
+/**
+ * @returns a function that sends the task a command on its channels, and shows the
+ * error when the Driver refuses it or does not answer.
+ */
+const useChannelCommand = (
+  type: string,
+  failure: string,
+): ((channels: channel.Key[]) => void) => {
   const client = Synnax.use();
   const key = useKey();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   return (keys) => {
     if (client == null) throw new DisconnectedError();
     if (key == null) throw new Error("Task has not been configured");
-    handleError(
-      async () =>
-        await client.tasks.executeCommand({ task: key, type: "tare", args: { keys } }),
-      "Failed to tare channels",
-    );
+    handleError(async () => {
+      const { variant, name, message, description } =
+        await client.tasks.executeCommandSync({
+          task: key,
+          type,
+          args: { keys },
+          timeout: task.TARE_TIMEOUT,
+          statusDataZ: z.unknown(),
+        });
+      if (variant === "error") addStatus({ variant, name, message, description });
+    }, failure);
   };
 };
+
+/** @returns a function that zeroes the task's channels at their present values. */
+export const useTare = (): ((channels: channel.Key[]) => void) =>
+  useChannelCommand("tare", "Failed to tare");
+
+/** @returns a function that removes the tares of the task's channels. */
+export const useClearTare = (): ((channels: channel.Key[]) => void) =>
+  useChannelCommand("clear_tare", "Failed to clear the tare");
 
 export interface Tareable {
   /** The float channels among the given ones. */

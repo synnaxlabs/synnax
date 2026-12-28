@@ -919,6 +919,37 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+		It("Should need update access on the rack for a command that acts on it",
+			func(ctx SpecContext) {
+				scan := task.Task{
+					Type:   "opc_scan",
+					Rack:   new(rk),
+					Name:   "OPC UA scanner",
+					Config: msgpack.EncodedJSON{},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &scan)
+				})).To(Succeed())
+				cmd = task.Command{
+					Task: scan.Key,
+					Type: "regenerate_certificate",
+					Key:  "cmd",
+				}
+				u := createUser(ctx)
+				allowGrants(ctx, u)
+				uCtx := SubjectCtx(ctx, u.ResourceID())
+				req := grantReq(createSecret(ctx, "v").Base().Key)
+				Expect(createGrant(uCtx, req)).Error().
+					To(MatchError(access.ErrDenied))
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionUpdate},
+					rk.ResourceID(),
+				)
+				Expect(createGrant(uCtx, req)).Error().ToNot(HaveOccurred())
+			},
+		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {
 			s := createSecret(ctx, "v")
 			Expect(createGrant(
