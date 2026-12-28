@@ -30,28 +30,43 @@ import (
 )
 
 type IteratorConfig struct {
+	// Bounds is the time range that the iterator reads.
+	//
+	// [OPTIONAL]
 	Bounds telem.TimeRange
 	// AutoChunkSize sets the target size of a chunk that will be returned by the
 	// iterator when using AutoSpan in calls to Next or Prev. A chunk grows past it to
 	// hold a whole run of equal timestamps.
+	//
+	// [OPTIONAL] - Defaults to 1e5.
 	AutoChunkSize int64
 	// Reduction reduces the samples the iterator reads. A stride keeps the samples
 	// whose alignment is a multiple of its factor. A limit reduces numeric channels to
 	// about PointLimit points over groups anchored at sample 0 of each index domain.
 	// Under a limit, AutoChunkSize counts points, auto spans end on group boundaries,
 	// and a fixed span clips groups at the view edges.
+	//
+	// [OPTIONAL]
 	Reduction telem.Reduction
 	// Cache memoizes the iterator's index lookups. Iterators that share it resolve each
 	// lookup on a shared index once. The caller resets it before each read.
+	//
+	// [OPTIONAL]
 	Cache *index.Cache
 	// Index gives the index of the clock that each range of the channel names. When it
 	// is nil, each range takes the index of the channel.
+	//
+	// [OPTIONAL]
 	Index Indexes
 	// Timed makes the iterator read the stamps of each series it reads. See Time.
+	//
+	// [OPTIONAL]
 	Timed bool
 	// Stamps memoizes the stamps that timed iterators read. Iterators that share it
 	// read the stamps of each segment of a shared clock once. The caller resets it
 	// before each read.
+	//
+	// [OPTIONAL]
 	Stamps *StampCache
 }
 
