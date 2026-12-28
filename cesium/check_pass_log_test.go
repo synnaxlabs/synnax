@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
@@ -197,7 +198,7 @@ func startPass(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	pace := cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced})
+	pace := cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced})
 	db = openDBOnFS(ctx, fs, append([]cesium.Option{pace}, opts...)...)
 	opened()
 	stop := StartRun(db.Run)
@@ -770,7 +771,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithInstrumentation(ins),
 				cesium.WithIdentity(id),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: unpaced}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced}),
 			)
 			if err != nil {
 				return err
@@ -929,7 +930,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: unpaced, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())

@@ -522,6 +522,70 @@ describe("Latest", () => {
     });
   });
 
+  describe("a lookup that settles after its load", () => {
+    // Opens a latest whose lookups each wait on a gate of their own.
+    const createGated = () => {
+      const gates: (() => void)[] = [];
+      const onRetrieve = async () =>
+        await new Promise<void>((resolve) => gates.push(resolve));
+      return { ...createLatest({ onRetrieve }), gates };
+    };
+
+    it("should keep repeated samples out of the load that replaced it", async () => {
+      await using h = createGated();
+      const { key } = h.core.data[0];
+      const latest = h.open({ key });
+      latest.update(undefined, 50);
+      await expect.poll(() => h.gates.length, POLL).toBe(2);
+      h.gates[0]();
+      await streams(h.core, key);
+      const write = (): void =>
+        h.core.stream(
+          new framer.Frame(
+            key,
+            new Series({
+              data: new Float32Array(3),
+              alignment: 7n << 32n,
+              timeRange: START.spanRange(TimeSpan.seconds(3)),
+            }),
+          ),
+        );
+      write();
+      await holds(latest, 3);
+      write();
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(latest.value().series.length).toBe(3);
+      h.gates[1]();
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+    });
+
+    it("should give a closed latest no time", async () => {
+      await using h = createGated();
+      const { key } = h.core.index;
+      const latest = h.open({ key });
+      await streams(h.core, key);
+      const time = new BigInt64Array([START.valueOf()]);
+      h.core.stream(
+        new framer.Frame(
+          key,
+          new Series({
+            data: time,
+            dataType: DataType.TIMESTAMP,
+            clock: key,
+            alignment: 7n << 32n,
+            timeRange: START.spanRange(TimeSpan.NANOSECOND),
+          }),
+        ),
+      );
+      await holds(latest, 1);
+      const snapshot = latest.value();
+      latest.close();
+      h.gates[0]();
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(snapshot.time).toBeUndefined();
+    });
+  });
+
   describe("a static window", () => {
     const ENDED = staticWindow(START.spanRange(TimeSpan.seconds(10)));
 

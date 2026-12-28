@@ -121,6 +121,10 @@
       "types": "./dist/csv/csv.d.ts",
       "default": "./dist/csv/csv.js"
     },
+    "./curve": {
+      "types": "./dist/curve/external.d.ts",
+      "default": "./dist/curve/external.js"
+    },
     "./deep": {
       "types": "./dist/deep/external.d.ts",
       "default": "./dist/deep/external.js"
@@ -394,6 +398,10 @@
       "./csv": {
         "types": "./dist/csv/csv.d.ts",
         "default": "./dist/csv/csv.js"
+      },
+      "./curve": {
+        "types": "./dist/curve/external.d.ts",
+        "default": "./dist/curve/external.js"
       },
       "./deep": {
         "types": "./dist/deep/external.d.ts",
