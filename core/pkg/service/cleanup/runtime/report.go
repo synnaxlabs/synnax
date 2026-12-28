@@ -105,20 +105,23 @@ func (s *Service) newStatus(
 				"keep it, add the range or the label again.",
 			res.lost,
 		)
-	case last.size > 0:
-		st.Variant = status.VariantSuccess
-		st.Message = "Deleted " + last.size.String()
-		st.Description = fmt.Sprintf(
-			"On %s, this rule deleted data from before %s.",
-			date(last.at),
-			date(last.before),
-		)
 	default:
 		st.Variant = status.VariantSuccess
-		st.Message = "Nothing to delete"
-		st.Description = "No stored data is older than this rule keeps."
+		st.Message, st.Description = last.describe()
 	}
 	return st
+}
+
+// describe returns the text of the status of a rule that has nothing left to delete.
+func (d deletion) describe() (message, description string) {
+	if d.size > 0 {
+		return "Deleted " + d.size.String(), fmt.Sprintf(
+			"On %s, this rule deleted data from before %s.",
+			date(d.at),
+			date(d.before),
+		)
+	}
+	return "Nothing to delete", "No stored data is older than this rule keeps."
 }
 
 // describe returns the message of err with the names of its channels.

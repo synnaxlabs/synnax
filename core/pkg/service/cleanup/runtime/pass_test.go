@@ -597,7 +597,7 @@ var _ = Describe("Run", func() {
 			advance(day)
 			f.write(ctx, func(tx gorp.Tx) error {
 				g := MustSucceed(resource.ParseUUIDKey(folder))
-				return f.cfg.Cleanup.NewWriter(tx).DeleteGroups(ctx, group.Key(g))
+				return f.cfg.Cleanup.NewWriter(tx).DeleteGroups(ctx, g)
 			})
 			advance(5 * day)
 			Expect(stored(ctx, ch)).To(Equal(from(34, 1)))

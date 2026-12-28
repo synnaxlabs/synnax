@@ -83,10 +83,10 @@ func rulesOf(ctx context.Context, targets ...resource.ID) []cleanup.Rule {
 	return rules
 }
 
-func keepFor(span telem.TimeSpan) []cleanup.Action {
+func keepOneDay() []cleanup.Action {
 	return []cleanup.Action{cleanup.NewSetAction(cleanup.SetPayload{
 		Path:  []string{"keep"},
-		Value: span,
+		Value: day,
 	})}
 }
 
@@ -202,7 +202,7 @@ var _ = Describe("Dispatch", func() {
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
 		rec := &Recorder[cleanup.Key, cleanup.Action]{}
 		DeferCleanup(svc.Cleanup.Actions().OnChange(rec.Record))
-		Expect(dispatchAs(ctx, r.Key, keepFor(day))).Error().ToNot(HaveOccurred())
+		Expect(dispatchAs(ctx, r.Key, keepOneDay())).Error().ToNot(HaveOccurred())
 		Expect(rulesOf(ctx, *r.Target)).
 			To(HaveExactElements(HaveField("Keep", new(day))))
 		frames := rec.Snapshot()
@@ -212,21 +212,21 @@ var _ = Describe("Dispatch", func() {
 
 	It("Should refuse a user who cannot delete the samples", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
-		Expect(dispatchAs(ctx, r.Key, keepFor(day))).Error().
+		Expect(dispatchAs(ctx, r.Key, keepOneDay())).Error().
 			To(Denied(u, access.ActionDelete, allSamples))
 		Expect(rulesOf(ctx, *r.Target)).To(Equal([]cleanup.Rule{r}))
 	})
 
 	It("Should refuse a user who cannot change the rule", func(ctx SpecContext) {
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		Expect(dispatchAs(ctx, r.Key, keepFor(day))).Error().
+		Expect(dispatchAs(ctx, r.Key, keepOneDay())).Error().
 			To(MatchError(access.ErrDenied))
 		Expect(rulesOf(ctx, *r.Target)).To(Equal([]cleanup.Rule{r}))
 	})
 
 	It("Should refuse a rule that does not exist", func(ctx SpecContext) {
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		Expect(dispatchAs(ctx, uuid.New(), keepFor(day))).Error().
+		Expect(dispatchAs(ctx, uuid.New(), keepOneDay())).Error().
 			To(MatchError(query.ErrNotFound))
 	})
 })

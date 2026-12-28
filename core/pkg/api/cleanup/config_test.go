@@ -29,9 +29,9 @@ var _ = Describe("ServiceConfig", func() {
 	}
 
 	DescribeTable("Should refuse to open a service without",
-		func(clear func(cfg *apicleanup.ServiceConfig), message string) {
+		func(unset func(cfg *apicleanup.ServiceConfig), message string) {
 			cfg := full
-			clear(&cfg)
+			unset(&cfg)
 			Expect(apicleanup.NewService(cfg)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
