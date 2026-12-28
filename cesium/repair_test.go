@@ -5441,8 +5441,7 @@ var _ = Describe("Repair", func() {
 		)
 
 		// switchOnce commits 10 and 11, switches to log 2, and leaves head 1 as the
-		// only
-		// good head, so that a repair walks log 1 and then log 2.
+		// only good head, so that a repair walks log 1 and then log 2.
 		switchOnce := func(ctx context.Context) {
 			GinkgoHelper()
 			older := make(map[string][]byte)
