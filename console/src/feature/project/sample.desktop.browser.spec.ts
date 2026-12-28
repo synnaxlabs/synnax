@@ -24,9 +24,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
-import { create, type CreateOptions, exists, KEYS } from "@/feature/project/sample";
-import sequence from "@/feature/project/sampleSequence.arc?raw";
-import simulator from "@/feature/project/sampleSimulator.arc?raw";
+import { createSample, deleteSample, sampleExists } from "@/feature/project/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { MemoryKV, type TestStore } from "@/testutil";
@@ -411,6 +409,7 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
   const report = async (
     stat: Partial<rack.Status> & { details: rack.StatusDetails },
   ): Promise<void> => {
+    running = stat.details.running;
     await client.statuses.set({
       name: r.name,
       variant: "success",
@@ -425,10 +424,7 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
     lost,
     started,
     report,
-    beat: async () => {
-      running = true;
-      await report({ details: { running: true } });
-    },
+    beat: async () => await report({ details: { running: true } }),
     close: async () => {
       commands.close();
       await done;
@@ -436,19 +432,15 @@ const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
   };
 };
 
-describe("create", () => {
+describe("Sample project on a chosen Driver", () => {
   let driver: Awaited<ReturnType<typeof openDriver>>;
 
-  const open = async (options: Partial<CreateOptions>) =>
-    await create(client, { simulator, sequence }, { driver: driver.key, ...options });
+  const open = async (startTimer: timer.Start) =>
+    await createSample(client, { driver: driver.key, startTimer });
 
   afterEach(async () => {
     await driver.close();
-    await client.arcs.delete([KEYS.simulator, KEYS.sequence]);
-    await client.panels.delete(KEYS.panel);
-    await client.schematics.delete(KEYS.schematic);
-    await client.linePlots.delete(KEYS.linePlot);
-    await client.projects.delete(KEYS.project);
+    await deleteSample(client);
     await client.racks.delete(driver.key);
   });
 
@@ -460,7 +452,7 @@ describe("create", () => {
       details: { running: false },
     });
     const limit = manualTimer();
-    const opened = open({ startTimer: limit.start });
+    const opened = open(limit.start);
     void limit.started.then(driver.beat);
     await opened;
     expect(driver.lost).toEqual([]);
@@ -471,7 +463,7 @@ describe("create", () => {
   it("should start the programs when the Driver already runs", async () => {
     driver = await openDriver();
     await driver.beat();
-    await open({ startTimer: manualTimer().start });
+    await open(manualTimer().start);
     expect(driver.started).toEqual(["Tank simulator", "Press sequence"]);
   });
 
@@ -482,32 +474,42 @@ describe("create", () => {
     driver = await openDriver();
     await driver.report({ ...stat, details: { running: false } });
     const limit = manualTimer();
-    const failed = expect(open({ startTimer: limit.start })).rejects.toThrow(NOT_READY);
+    const failed = expect(open(limit.start)).rejects.toThrow(NOT_READY);
     await limit.started;
     // A second report makes the wait read the status again before the limit.
     await driver.report({ ...stat, details: { running: false } });
     await client.racks.retrieve(driver.key);
     limit.expire();
     await failed;
-    expect(await exists(client)).toBe(false);
+    expect(await sampleExists(client)).toBe(false);
   });
 
-  it.each<Pick<rack.Status, "variant" | "message"> & rack.StatusDetails>([
-    { variant: "disabled", message: "Driver disabled", running: false },
-    { variant: "error", message: "Driver needs an update", running: true },
-  ])("should fail at once with the status $message", async ({ running, ...stat }) => {
+  it("should start the programs on a Driver that runs with an error", async () => {
     driver = await openDriver();
-    await driver.report({ ...stat, details: { running } });
-    await expect(open({ startTimer: manualTimer().start })).rejects.toThrow(
-      stat.message,
-    );
-    expect(await exists(client)).toBe(false);
+    await driver.report({
+      variant: "error",
+      message: "Failed to open outbox",
+      details: { running: true },
+    });
+    await open(manualTimer().start);
+    expect(driver.started).toEqual(["Tank simulator", "Press sequence"]);
+  });
+
+  it("should fail at once when the Core runs without its Driver", async () => {
+    driver = await openDriver();
+    await driver.report({
+      variant: "disabled",
+      message: "Driver disabled",
+      details: { running: false },
+    });
+    await expect(open(manualTimer().start)).rejects.toThrow("Driver disabled");
+    expect(await sampleExists(client)).toBe(false);
   });
 
   it("should fail when the running Driver has no Arc integration", async () => {
     driver = await openDriver([]);
     await driver.beat();
-    await expect(open({ startTimer: manualTimer().start })).rejects.toThrow(
+    await expect(open(manualTimer().start)).rejects.toThrow(
       "No Driver can run Arc programs",
     );
   });

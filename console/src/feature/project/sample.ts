@@ -211,14 +211,16 @@ const createLinePlot = (ch: Channels): lineplot.New => ({
 const DRIVER_READY_LIMIT = TimeSpan.seconds(30);
 
 /**
- * Returns the Driver to run the Arc programs, or undefined while one may still start.
+ * Returns the Driver to run the Arc programs, or undefined while one may still start. A
+ * Driver that runs with an error, such as an outbox that did not open, still takes
+ * commands.
  * @throws when no Driver can run them, with the status that says why if there is one.
  */
 const pickDriver = (racks: rack.Rack[]): rack.Key | undefined => {
   let waiting = false;
   let blocked: rack.Status | undefined;
   for (const { key, integrations, status: stat } of racks)
-    if (stat?.variant === "error" || stat?.variant === "disabled") blocked ??= stat;
+    if (stat?.variant === "disabled") blocked ??= stat;
     else if (stat?.details.running !== true || stat.variant === "loading")
       waiting = true;
     else if (integrations.includes(rack.integrationZ.enum.arc)) return key;
