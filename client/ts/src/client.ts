@@ -759,6 +759,7 @@ export default class Synnax extends framer.Client {
       cache,
       users: this.users,
       caller: () => this.auth.subject,
+      scope: () => this.auth.session?.scope,
     });
     this.tasks = new task.Client({
       unary,

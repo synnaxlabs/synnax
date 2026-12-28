@@ -11,6 +11,7 @@ import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { access } from "@/access";
+import type { auth } from "@/auth";
 import type { resource } from "@/resource";
 
 const id = (type: resource.Type, key: string): resource.ID => ({ type, key });
@@ -179,5 +180,32 @@ describe("allowRequest", () => {
       const allowed = allowAsUser("retrieve", [], policies);
       expect(allowed).toBe(true);
     });
+  });
+});
+
+describe("scopeAllows", () => {
+  const scope: auth.Scope = {
+    name: "Alice",
+    permissions: [
+      { types: ["range", "user", "role", "policy"], actions: ["retrieve", "update"] },
+    ],
+  };
+  it.each<[string, resource.ID[], access.Action, boolean]>([
+    ["a type and an action of a permission", [id("range", "a")], "update", true],
+    ["no objects", [], "delete", true],
+    ["another action", [id("range", "a")], "delete", false],
+    ["another type", [id("channel", "1")], "retrieve", false],
+    [
+      "one object of another type",
+      [id("range", "a"), id("channel", "1")],
+      "retrieve",
+      false,
+    ],
+    ["a retrieve of a user", [id("user", "u1")], "retrieve", true],
+    ["a change of a user", [id("user", "u1")], "update", false],
+    ["a change of a role", [id("role", "r1")], "update", false],
+    ["a change of a policy", [id("policy", "p1")], "update", false],
+  ])("should decide %s", (_, objects, action, allowed) => {
+    expect(access.scopeAllows(scope, { objects, action })).toBe(allowed);
   });
 });

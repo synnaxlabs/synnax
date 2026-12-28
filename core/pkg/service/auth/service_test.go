@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -20,9 +21,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -167,7 +170,7 @@ var _ = Describe("Service", func() {
 	)
 	logIn := func(ctx SpecContext) (auth.Session, string) {
 		GinkgoHelper()
-		return MustSucceed2(svc.LogIn(ctx, proof(username, "secret")))
+		return MustSucceed2(svc.LogIn(ctx, proof(username, "secret"), nil))
 	}
 	endSessions := func(ctx context.Context, keys ...auth.SessionKey) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -205,6 +208,41 @@ var _ = Describe("Service", func() {
 			Expect(auth.OpenService(ctx, auth.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
+		Describe("With a session that an earlier release stored", func() {
+			var (
+				stored v3.Session
+				token  string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         db,
+					Namespace:  "Session",
+					Migrations: []gorp.Migration{v3.NewMigration(pw.Version)},
+				})).To(Succeed())
+				var p password.Password
+				Expect(pw.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
+					Exec(ctx, db)).To(Succeed())
+				stored = v3.Session{
+					Key:               uuid.New(),
+					Subject:           alice,
+					Credential:        p.Key,
+					CredentialVersion: MustSucceed(pw.Version(ctx, db, p.Key)),
+					LastActive:        telem.NewTimeStamp(clock.Now()),
+				}
+				token, _ = MustSucceed2(auth.NewToken("sys_", stored.Key))
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				stored.Hash = sum[:]
+				Expect(gorp.WrapWriter[v3.SessionKey, *v3.Session](db).
+					Set(ctx, &stored)).To(Succeed())
+			})
+			It("Should accept its token as a full session", func(ctx SpecContext) {
+				session := MustSucceed(svc.Authenticate(ctx, token))
+				Expect(session.Key).To(Equal(stored.Key))
+				Expect(session.Subject).To(Equal(alice))
+				Expect(session.Scope).To(BeNil())
+			})
+		})
 	})
 	Describe("LogIn", func() {
 		It(
@@ -237,11 +275,11 @@ var _ = Describe("Service", func() {
 			Expect(string(stored.Hash)).ToNot(ContainSubstring(token))
 		})
 		It("Should return the authenticator's error", func(ctx SpecContext) {
-			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
+			Expect(svc.LogIn(ctx, proof(username, "wrong"), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should reject a proof with no method", func(ctx SpecContext) {
-			Expect(svc.LogIn(ctx, auth.Proof{})).Error().
+			Expect(svc.LogIn(ctx, auth.Proof{}, nil)).Error().
 				To(MatchError(validate.ErrValidation))
 		})
 		Describe("With no authenticator for the method", func() {
@@ -249,13 +287,169 @@ var _ = Describe("Service", func() {
 				authenticators = auth.Authenticators{APIKey: pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
-				Expect(svc.LogIn(ctx, proof(username, "secret"))).Error().
+				Expect(svc.LogIn(ctx, proof(username, "secret"), nil)).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("not accepted")),
 					))
 			})
 		})
+	})
+	Describe("Scope", func() {
+		scope := &auth.Scope{
+			Name: "Alice, through Core B",
+			Permissions: []auth.Permission{{
+				Types:   []resource.Type{resource.TypeChannel},
+				Actions: []access.Action{access.ActionRetrieve},
+			}},
+		}
+		// authenticated returns the scope of the session that token belongs to.
+		authenticated := func(ctx SpecContext, token string) *auth.Scope {
+			GinkgoHelper()
+			return MustSucceed(svc.Authenticate(ctx, token)).Scope
+		}
+		storedScope := func(ctx SpecContext, key auth.SessionKey) *auth.Scope {
+			GinkgoHelper()
+			var stored auth.Session
+			Expect(svc.NewRetrieve().Where(auth.MatchKeys(key)).Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Scope
+		}
+		narrowed := func(ctx SpecContext) (auth.Session, string) {
+			GinkgoHelper()
+			return MustSucceed2(svc.LogIn(ctx, proof(username, "secret"), scope))
+		}
+
+		It("Should narrow the session of a login", func(ctx SpecContext) {
+			session, token := narrowed(ctx)
+			Expect(session.Scope).To(Equal(scope))
+			Expect(storedScope(ctx, session.Key)).To(Equal(scope))
+			Expect(authenticated(ctx, token)).To(Equal(scope))
+		})
+		It("Should open a full session with no scope", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			Expect(session.Scope).To(BeNil())
+			Expect(authenticated(ctx, token)).To(BeNil())
+		})
+		DescribeTable("Should refuse an invalid scope and open no session",
+			func(ctx SpecContext, scope auth.Scope, message string) {
+				Expect(svc.LogIn(ctx, proof(username, "secret"), &scope)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("scope."+message)),
+					))
+				Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
+					Exists(ctx, db)).To(BeFalse())
+			},
+			Entry("no name", auth.Scope{}, "name: required"),
+			Entry(
+				"a name that is too long",
+				auth.Scope{Name: strings.Repeat("a", 257)},
+				"name: must be",
+			),
+			Entry(
+				"too many permissions",
+				auth.Scope{Name: "B", Permissions: make([]auth.Permission, 1025)},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many types",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Types: make([]resource.Type, 512)},
+					{Types: make([]resource.Type, 511)},
+				}},
+				"permissions: must hold at most 1024",
+			),
+			Entry(
+				"too many actions",
+				auth.Scope{Name: "B", Permissions: []auth.Permission{
+					{Actions: make([]access.Action, 1024)},
+				}},
+				"permissions: must hold at most 1024",
+			),
+		)
+		It("Should narrow a session that the Writer opens", func(ctx SpecContext) {
+			old, _ := logIn(ctx)
+			var token string
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				_, token, err = svc.NewWriter(tx).
+					Open(ctx, alice, old.Credential, scope)
+				return err
+			})).To(Succeed())
+			Expect(authenticated(ctx, token)).To(Equal(scope))
+		})
+		It("Should refuse an invalid scope that the Writer opens", func(
+			ctx SpecContext,
+		) {
+			old, _ := logIn(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).
+					Open(ctx, alice, old.Credential, &auth.Scope{})
+				return err
+			})).To(MatchError(validate.ErrValidation))
+		})
+		DescribeTable("Should keep the scope when the session is stored again",
+			func(ctx SpecContext, store func(SpecContext, auth.Session, string)) {
+				session, token := narrowed(ctx)
+				store(ctx, session, token)
+				Expect(storedScope(ctx, session.Key)).To(Equal(scope))
+				Expect(authenticated(ctx, token)).To(Equal(scope))
+			},
+			Entry("with its last use", func(
+				ctx SpecContext,
+				session auth.Session,
+				token string,
+			) {
+				clock.Advance(idle / 2)
+				MustSucceed(svc.Authenticate(ctx, token))
+				var stored auth.Session
+				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				Expect(stored.LastActive).To(Equal(telem.NewTimeStamp(clock.Now())))
+			}),
+			Entry("by a sweep while it is held", func(
+				ctx SpecContext,
+				session auth.Session,
+				_ string,
+			) {
+				_, release := MustSucceed2(svc.Hold(ctx, session.Key))
+				defer release()
+				clock.Advance(idle / 2)
+				Expect(svc.Sweep(ctx)).To(Succeed())
+			}),
+			Entry("with the hash of this release", func(
+				ctx SpecContext,
+				session auth.Session,
+				token string,
+			) {
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				session.Hash = sum[:]
+				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
+					Set(ctx, &session)).To(Succeed())
+				Expect(MustSucceed(svc.Authenticate(ctx, token)).Hash).
+					To(Equal(auth.HashSecret(secret)))
+			}),
+			Entry("at a new version of its credential", func(
+				ctx SpecContext,
+				session auth.Session,
+				_ string,
+			) {
+				changed := hash(pw, "changed")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := pw.NewWriter(tx).
+						SetHash(ctx, alice, changed); err != nil {
+						return err
+					}
+					version, err := pw.Version(ctx, tx, session.Credential)
+					if err != nil {
+						return err
+					}
+					return svc.NewWriter(tx).
+						SetCredentialVersion(ctx, session.Credential, version)
+				})).To(Succeed())
+			}),
+		)
 	})
 	Describe("Methods", func() {
 		BeforeEach(func() { authenticators.APIKey = pw })
@@ -367,7 +561,9 @@ var _ = Describe("Service", func() {
 					Password: otherPw,
 				},
 			}))
-			session, token := MustSucceed2(on.LogIn(ctx, proof(username, "secret")))
+			session, token := MustSucceed2(
+				on.LogIn(ctx, proof(username, "secret"), nil),
+			)
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
@@ -445,7 +641,7 @@ var _ = Describe("Service", func() {
 				"Should open no session",
 				func(ctx SpecContext, change func(context.Context) auth.Proof) {
 					p := change(ctx)
-					Expect(svc.LogIn(ctx, p)).Error().
+					Expect(svc.LogIn(ctx, p, nil)).Error().
 						To(MatchError(auth.ErrInvalidCredentials))
 					Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 						Exists(ctx, db)).To(BeFalse())
@@ -659,7 +855,7 @@ var _ = Describe("Service", func() {
 					Variant: auth.APIKeyProof{
 						APIKeyCredentials: auth.APIKeyCredentials{Key: token},
 					},
-				}))
+				}, nil))
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				clock.Advance(idle / 2)
@@ -894,7 +1090,9 @@ var _ = Describe("Service", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "p"))
 					})).To(Succeed())
-					_, bobToken := MustSucceed2(svc.LogIn(ctx, proof(bobName, "p")))
+					_, bobToken := MustSucceed2(
+						svc.LogIn(ctx, proof(bobName, "p"), nil),
+					)
 					deleteSubject(ctx, alice)
 					Expect(svc.Authenticate(ctx, token)).Error().
 						To(MatchError(auth.ErrInvalidToken))
@@ -941,7 +1139,7 @@ var _ = Describe("Service", func() {
 					return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "secret"))
 				})).To(Succeed())
 				b, bToken := MustSucceed2(
-					svc.LogIn(ctx, proof(bobName, "secret")),
+					svc.LogIn(ctx, proof(bobName, "secret"), nil),
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
@@ -1025,7 +1223,7 @@ var _ = Describe("Service", func() {
 							return err
 						}
 						var err error
-						session, token, err = w.Open(ctx, alice, old.Credential)
+						session, token, err = w.Open(ctx, alice, old.Credential, nil)
 						return err
 					})).To(Succeed())
 					Expect(session.Subject).To(Equal(alice))
@@ -1037,7 +1235,7 @@ var _ = Describe("Service", func() {
 			)
 			It("Should reject an unknown credential", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, _, err := svc.NewWriter(tx).Open(ctx, alice, uuid.New())
+					_, _, err := svc.NewWriter(tx).Open(ctx, alice, uuid.New(), nil)
 					return err
 				})).
 					To(MatchError(query.ErrNotFound))

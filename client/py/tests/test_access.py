@@ -458,6 +458,49 @@ class TestAllowRequest:
         assert sy.access.allow_request(_SUBJECT, [], "retrieve", [])
 
 
+class TestScopeAllows:
+    """Tests for deciding a request of a narrowed session, as the Core does."""
+
+    @pytest.mark.parametrize(
+        ("objects", "action", "allowed"),
+        [
+            (_range("a"), "retrieve", True),
+            (_range("a"), "update", True),
+            ([], "delete", True),
+            (_range("a"), "delete", False),
+            (sy.resource.ID(type="channel", key="1"), "retrieve", False),
+            (
+                [_range("a"), sy.resource.ID(type="channel", key="1")],
+                "retrieve",
+                False,
+            ),
+            (sy.resource.ID(type="user", key="u"), "retrieve", True),
+            (sy.resource.ID(type="user", key="u"), "update", False),
+            (sy.resource.ID(type="role", key="r"), "update", False),
+            (sy.resource.ID(type="policy", key="p"), "update", False),
+        ],
+    )
+    def test_allows(
+        self,
+        objects: sy.resource.ID | list[sy.resource.ID],
+        action: sy.access.Action,
+        allowed: bool,
+    ) -> None:
+        """Should allow only the types and the actions of a permission, and no change
+        of a user, a role, or a policy.
+        """
+        scope = sy.auth.Scope(
+            name="Alice",
+            permissions=[
+                sy.auth.Permission(
+                    types=["range", "user", "role", "policy"],
+                    actions=["retrieve", "update"],
+                )
+            ],
+        )
+        assert sy.access.scope_allows(scope, objects, action) is allowed
+
+
 @pytest.mark.access
 class TestGranted:
     """Tests for permission questions about a user."""
@@ -475,6 +518,23 @@ class TestGranted:
         grantee, user_client = create_user_client(client, role.key)
         assert user_client.access.granted.retrieve(grantee, _RANGES, "retrieve")
         user_client.close()
+
+    def test_retrieve_narrowed(self, client: sy.Synnax) -> None:
+        """Should answer for the caller from the scope that narrows its session."""
+        grantee, session = client.auth.user, client.auth.session
+        assert grantee is not None
+        assert session is not None
+        assert client.access.granted.retrieve(grantee, _RANGES, "delete")
+        scope = sy.auth.Scope(
+            name="Alice",
+            permissions=[sy.auth.Permission(types=["range"], actions=["retrieve"])],
+        )
+        granted = sy.access.Granted(
+            client.access.policies,
+            lambda: session.model_copy(update={"scope": scope}),
+        )
+        assert granted.retrieve(grantee, _RANGES, "retrieve")
+        assert not granted.retrieve(grantee, _RANGES, "delete")
 
     def test_retrieve_other_user_without_policy_access(self, client: sy.Synnax) -> None:
         """Should raise AccessDenied when the caller cannot retrieve every policy and

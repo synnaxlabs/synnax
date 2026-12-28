@@ -21,6 +21,8 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -36,14 +38,29 @@ import (
 var _ = Describe("AuthedCtx", func() {
 	It("Should install the user as the request subject", func(ctx SpecContext) {
 		u := user.User{Key: uuid.New(), Name: "author"}
-		Expect(auth.GetSubject(AuthedCtx(ctx, u))).To(Equal(u.ResourceID()))
+		Expect(auth.GetSubject(AuthedCtx(ctx, u))).
+			To(Equal(rbactestutil.Subject(u.ResourceID())))
 	})
 })
 
 var _ = Describe("SubjectCtx", func() {
 	It("Should install the subject as the request subject", func(ctx SpecContext) {
 		subject := rack.NewKey(1, 2).ResourceID()
-		Expect(auth.GetSubject(SubjectCtx(ctx, subject))).To(Equal(subject))
+		Expect(auth.GetSubject(SubjectCtx(ctx, subject))).
+			To(Equal(rbactestutil.Subject(subject)))
+	})
+})
+
+var _ = Describe("SessionCtx", func() {
+	It("Should act in the session", func(ctx SpecContext) {
+		session := svcauth.Session{
+			Key:     uuid.New(),
+			Subject: rack.NewKey(1, 2).ResourceID(),
+			Scope:   &svcauth.Scope{Name: "through Core B"},
+		}
+		sessionCtx := SessionCtx(ctx, session)
+		Expect(auth.GetSession(sessionCtx)).To(Equal(session))
+		Expect(auth.GetSubject(sessionCtx)).To(Equal(access.SubjectOf(session)))
 	})
 })
 
@@ -86,7 +103,7 @@ var _ = Describe("CreateUser and Grant", func() {
 		).
 			To(BeTrue())
 		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionRetrieve,
 			Objects: []resource.ID{rack.NewKey(1, 2).ResourceID()},
 		})).To(MatchError(access.ErrDenied))
@@ -99,7 +116,7 @@ var _ = Describe("CreateUser and Grant", func() {
 		obj := rack.NewKey(1, 2).ResourceID()
 		Grant(ctx, node.DB, svc, u, []access.Action{access.ActionRetrieve}, obj)
 		req := access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionRetrieve,
 			Objects: []resource.ID{obj},
 		}
@@ -119,7 +136,7 @@ var _ = Describe("GrantRetrieve", func() {
 		GrantRetrieve(ctx, node.DB, svc, u, obj)
 		enforcer := svc.RBAC.NewEnforcer(node.DB)
 		req := access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionRetrieve,
 			Objects: []resource.ID{obj},
 		}
@@ -146,7 +163,7 @@ var _ = Describe("GrantWrites", func() {
 		enforcer := svc.RBAC.NewEnforcer(node.DB)
 		enforce := func(action access.Action, obj resource.ID) error {
 			return enforcer.Enforce(ctx, access.Request{
-				Subject: u.ResourceID(),
+				Subject: rbactestutil.Subject(u.ResourceID()),
 				Action:  action,
 				Objects: []resource.ID{obj},
 			})
@@ -175,7 +192,7 @@ var _ = Describe("NewGrant", func() {
 		obj := rack.NewKey(1, 2).ResourceID()
 		NewGrant(node.DB, svc)(ctx, access.ActionRetrieve, u.ResourceID(), obj)
 		req := access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionRetrieve,
 			Objects: []resource.ID{obj},
 		}
@@ -222,7 +239,13 @@ var _ = Describe("Denied", func() {
 	u := user.User{Key: uuid.New(), Name: "denied"}
 	object := rack.NewKey(1, 2).ResourceID()
 	It("Should match the error that denies the user the action", func() {
-		Expect(access.Denied(u.ResourceID(), access.ActionUpdate, object)).
+		Expect(
+			access.Denied(
+				rbactestutil.Subject(u.ResourceID()),
+				access.ActionUpdate,
+				object,
+			),
+		).
 			To(Denied(u, access.ActionUpdate, object))
 	})
 	DescribeTable(
@@ -231,12 +254,12 @@ var _ = Describe("Denied", func() {
 			Expect(err).ToNot(Denied(u, access.ActionUpdate, object))
 		},
 		Entry("a denial of another action", access.Denied(
-			u.ResourceID(),
+			rbactestutil.Subject(u.ResourceID()),
 			access.ActionDelete,
 			object,
 		)),
 		Entry("a denial of another object", access.Denied(
-			u.ResourceID(),
+			rbactestutil.Subject(u.ResourceID()),
 			access.ActionUpdate,
 			rack.NewKey(1, 3).ResourceID(),
 		)),

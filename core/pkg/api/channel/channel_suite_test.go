@@ -146,7 +146,9 @@ func deniedOn(
 ) types.GomegaMatcher {
 	return SatisfyAll(
 		MatchError(access.ErrDenied),
-		MatchError(access.Denied(subject, action, object).Error()),
+		MatchError(
+			access.Denied(rbactestutil.Subject(subject), action, object).Error(),
+		),
 	)
 }
 

@@ -12,6 +12,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { Granted } from "@/access/granted";
 import { policy } from "@/access/policy";
 import { role } from "@/access/role";
+import type { auth } from "@/auth";
 import type { query } from "@/query";
 import type { resource } from "@/resource";
 import type { user } from "@/user";
@@ -22,6 +23,8 @@ export interface ClientConfig {
   users: user.Client;
   /** Returns the subject the client logged in as, once logged in. */
   caller: () => resource.ID | undefined;
+  /** Returns the scope that narrows the session of the client, if one does. */
+  scope: () => auth.Scope | undefined;
 }
 
 export class Client {
@@ -32,6 +35,10 @@ export class Client {
   constructor(cfg: ClientConfig) {
     this.policies = new policy.Client(cfg);
     this.roles = new role.Client(cfg);
-    this.granted = new Granted({ policies: this.policies, caller: cfg.caller });
+    this.granted = new Granted({
+      policies: this.policies,
+      caller: cfg.caller,
+      scope: cfg.scope,
+    });
   }
 }

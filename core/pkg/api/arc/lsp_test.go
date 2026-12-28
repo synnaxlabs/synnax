@@ -187,7 +187,7 @@ var _ = Describe("LSP", func() {
 			ctx SpecContext,
 		) {
 			denied := access.Denied(
-				u.ResourceID(),
+				rbactestutil.Subject(u.ResourceID()),
 				access.ActionUpdate,
 				ch.ResourceID(),
 			)

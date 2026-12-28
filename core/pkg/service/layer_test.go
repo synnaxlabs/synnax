@@ -1440,7 +1440,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: pwd},
 				},
-			})
+			}, nil)
 			return err
 		}
 		It("Should write a new password that logs in", func(ctx SpecContext) {
@@ -1490,7 +1490,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "admin", Password: second},
 				},
-			}))
+			}, nil))
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should report the password when there is no file", func(
@@ -1677,7 +1677,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
-			}))
+			}, nil))
 			Expect(first.Close(ctx)).To(Succeed())
 			second := open("p1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
@@ -1713,7 +1713,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
-			}))
+			}, nil))
 			Expect(session.Subject).To(Equal(alice.ResourceID()))
 		},
 	)
@@ -1752,7 +1752,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
-			}))
+			}, nil))
 			Expect(session.Subject).To(Equal(alice.ResourceID()))
 		},
 	)

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -144,7 +145,11 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 		seen, secret := virtual(ctx), virtual(ctx)
 		u := createUserGranted(ctx, data(seen), channel.ResourceID(seen.Key()))
 		Expect(read(ctx, u.ResourceID(), seen.Key(), secret.Key())).To(MatchError(
-			access.Denied(u.ResourceID(), access.ActionRetrieve, data(secret)),
+			access.Denied(
+				rbactestutil.Subject(u.ResourceID()),
+				access.ActionRetrieve,
+				data(secret),
+			),
 		))
 	})
 })

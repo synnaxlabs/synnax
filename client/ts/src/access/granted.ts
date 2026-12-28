@@ -10,8 +10,9 @@
 import { type destructor, map } from "@synnaxlabs/x";
 
 import type { access } from "@/access/action";
-import { allowRequest } from "@/access/enforce";
+import { allowRequest, scopeAllows } from "@/access/enforce";
 import { policy } from "@/access/policy";
+import type { auth } from "@/auth";
 import { AccessDeniedError } from "@/errors";
 import type { query } from "@/query";
 import type { resource } from "@/resource";
@@ -28,6 +29,7 @@ export interface Grantee extends Pick<user.User, "key" | "role"> {}
 
 interface Verdict extends Grantee {
   policies: policy.Policy[];
+  scope: auth.Scope | undefined;
   verdict: boolean;
 }
 
@@ -35,6 +37,8 @@ export interface GrantedConfig {
   policies: policy.Client;
   /** Returns the subject the client logged in as, once logged in. */
   caller: () => resource.ID | undefined;
+  /** Returns the scope that narrows the session of the client, if one does. */
+  scope: () => auth.Scope | undefined;
 }
 
 type PolicyLive = ReturnType<policy.Client["watch"]>;
@@ -43,11 +47,13 @@ type PolicyLive = ReturnType<policy.Client["watch"]>;
  * The cached read surface for permission checks, answering {@link GrantedQuery}
  * questions against the cached policies of the grantee's role. Snapshot reads memoize
  * the verdict per query object, so render-hot callers pay a policy evaluation only when
- * the policies actually change.
+ * the policies actually change. For the logged-in user, a scope that narrows the
+ * session answers in place of the policies.
  */
 export class Granted {
   private readonly policies: policy.Client;
   private readonly caller: () => resource.ID | undefined;
+  private readonly scope: () => auth.Scope | undefined;
   private readonly ownQueries = new Map<string, policy.RetrieveMultipleParams>();
   private readonly queries = new Map<string, policy.RetrieveMultipleParams>();
   private readonly verdicts = new WeakMap<GrantedQuery, Verdict>();
@@ -55,6 +61,12 @@ export class Granted {
   constructor(cfg: GrantedConfig) {
     this.policies = cfg.policies;
     this.caller = cfg.caller;
+    this.scope = cfg.scope;
+  }
+
+  private isCaller(grantee: Grantee): boolean {
+    const caller = this.caller();
+    return caller?.type === user.TYPE_RESOURCE_ID.type && caller.key === grantee.key;
   }
 
   // Returns the caller's own policies, undefined before login, or null when the grantee
@@ -62,8 +74,7 @@ export class Granted {
   private ownPolicies(grantee: Grantee): PolicyLive | null | undefined {
     const caller = this.caller();
     if (caller == null) return undefined;
-    if (caller.type === user.TYPE_RESOURCE_ID.type && caller.key === grantee.key)
-      return null;
+    if (this.isCaller(grantee)) return null;
     const q = map.getOrInsert(this.ownQueries, `${caller.type}:${caller.key}`, () => ({
       subjects: [caller],
     }));
@@ -169,20 +180,22 @@ export class Granted {
     q: GrantedQuery,
     policies: policy.Policy[],
   ): boolean {
+    const scope = this.isCaller(grantee) ? this.scope() : undefined;
     const held = this.verdicts.get(q);
     if (
       held != null &&
       held.policies === policies &&
+      held.scope === scope &&
       held.key === grantee.key &&
       held.role === grantee.role
     )
       return held.verdict;
-    const verdict = allowRequest(
-      { subject: user.resourceID(grantee.key), objects: q.objects, action: q.action },
-      policies,
-    );
     const { key, role } = grantee;
-    this.verdicts.set(q, { key, role, policies, verdict });
+    const verdict =
+      scope != null
+        ? scopeAllows(scope, q)
+        : allowRequest({ ...q, subject: user.resourceID(key) }, policies);
+    this.verdicts.set(q, { key, role, policies, scope, verdict });
     return verdict;
   }
 }

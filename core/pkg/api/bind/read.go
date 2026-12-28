@@ -29,9 +29,10 @@ type Named interface {
 	Named() []resource.ID
 }
 
-// Held is a retrieve request that reads records that users or racks hold.
+// Held is a retrieve request that reads credentials or sessions.
 type Held interface {
-	// Holders returns the users and racks whose records the request reads.
+	// Holders returns the users and racks whose credentials or sessions the request
+	// reads.
 	Holders() []resource.ID
 }
 
@@ -55,7 +56,6 @@ func Keys[K any](set *filter.Set[K], id func(K) resource.ID) []resource.ID {
 // subject of the request.
 type Snapshot struct {
 	gorp.Snapshot
-	subject resource.ID
 	allowed func(resource.ID) bool
 	rights  rbac.Rights
 	holders *taskconfig.Holders
@@ -87,13 +87,13 @@ func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {
-	return deny(s.subject, s.allowed, ids)
+	return deny(s.rights.Subject(), s.allowed, ids)
 }
 
 // deny returns an error that wraps access.ErrDenied and names the first of ids that
 // allowed refuses subject.
 func deny(
-	subject resource.ID,
+	subject access.Subject,
 	allowed func(resource.ID) bool,
 	ids []resource.ID,
 ) error {
@@ -121,9 +121,10 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 // The subject needs retrieve on each record that a Named request names, and on each
 // holder of a Held request other than itself: as with Write, a subject needs no policy
 // for the records it holds. Else the handler returns an error that wraps
-// access.ErrDenied and names the record. retrieve leaves out the other records that the
-// subject cannot retrieve, through Filter or Snapshot.Allowed. Policies are read once,
-// from the snapshot. An error returns a zero response.
+// access.ErrDenied and names the record. A subject that a scope narrows is denied each
+// Held request. retrieve leaves out the other records that the subject cannot retrieve,
+// through Filter or Snapshot.Allowed. Policies are read once, from the snapshot. An
+// error returns a zero response.
 func Read[RQ, RS freighter.Payload](
 	s *Service,
 	retrieve func(context.Context, Snapshot, RQ) (RS, error),
@@ -138,7 +139,6 @@ func Read[RQ, RS freighter.Payload](
 			}
 			rs := Snapshot{
 				Snapshot: snap,
-				subject:  subject,
 				allowed:  rights.Allowed(access.ActionRetrieve),
 				rights:   rights,
 				holders:  s.cfg.Holders,
@@ -149,7 +149,16 @@ func Read[RQ, RS freighter.Payload](
 				}
 			}
 			if h, ok := any(req).(Held); ok {
-				if err = rs.Enforce(lo.Without(h.Holders(), subject)...); err != nil {
+				if err = checkHeld(
+					subject,
+					"read credentials or sessions",
+				); err != nil {
+					return err
+				}
+				if err = rs.Enforce(lo.Reject(
+					h.Holders(),
+					func(id resource.ID, _ int) bool { return subject.Is(id) },
+				)...); err != nil {
 					return err
 				}
 			}

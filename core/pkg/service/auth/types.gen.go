@@ -22,6 +22,14 @@ import (
 // SessionKey is a unique identifier for a session.
 type SessionKey = versions.SessionKey
 
+// Permission lets a session act on every record of some types.
+type Permission = versions.Permission
+
+// Scope narrows a session to less than its subject may do. A narrowed session is not
+// its subject: it owns none of the subject's records, reads and changes no password,
+// API key, or session, and changes no user, role, or policy.
+type Scope = versions.Scope
+
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
 type Session = versions.Session

@@ -129,7 +129,7 @@ func findRoot(ctx SpecContext, svc *user.Service) user.User {
 // passes.
 func rootCtx(ctx SpecContext) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", root.ResourceID())
+	fctx.Set("Session", auth.Session{Subject: root.ResourceID()})
 	return fctx
 }
 

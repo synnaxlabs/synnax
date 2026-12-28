@@ -58,7 +58,7 @@ var _ = Describe("Grant", func() {
 			user.User{Name: "u"},
 		))
 		Expect(rbacSvc.NewEnforcer(db).Enforce(ctx, access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionUpdate,
 			Objects: []resource.ID{u.ResourceID()},
 		})).To(MatchError(access.ErrDenied))
@@ -73,7 +73,7 @@ var _ = Describe("Grant", func() {
 			user.User{Name: "u"},
 		))
 		req := access.Request{
-			Subject: u.ResourceID(),
+			Subject: rbactestutil.Subject(u.ResourceID()),
 			Action:  access.ActionUpdate,
 			Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 		}
@@ -113,7 +113,7 @@ var _ = Describe("Grant", func() {
 		}
 		for _, a := range []access.Action{access.ActionUpdate, access.ActionDelete} {
 			Expect(rbacSvc.NewEnforcer(db).Enforce(ctx, access.Request{
-				Subject: u.ResourceID(),
+				Subject: rbactestutil.Subject(u.ResourceID()),
 				Action:  a,
 				Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 			})).To(Succeed())
@@ -165,5 +165,15 @@ var _ = Describe("Grant", func() {
 			[]access.Action{access.ActionUpdate},
 			resource.ID{Type: resource.TypeChannel},
 		)).Error().To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("Subject", func() {
+	It("Should return the subject of a full session", func() {
+		id := resource.ID{Type: resource.TypeUser, Key: uuid.New().String()}
+		s := rbactestutil.Subject(id)
+		Expect(s.ID()).To(Equal(id))
+		Expect(s.Scope()).To(BeNil())
+		Expect(s.Is(id)).To(BeTrue())
 	})
 })

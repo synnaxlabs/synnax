@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -236,7 +237,7 @@ var _ = Describe("Retrieve", func() {
 			ctx freighter.Context,
 			next freighter.Next,
 		) (freighter.Context, error) {
-			ctx.Set("Subject", subject)
+			ctx.Set("Session", auth.Session{Subject: subject})
 			return next(ctx)
 		}))
 	})
