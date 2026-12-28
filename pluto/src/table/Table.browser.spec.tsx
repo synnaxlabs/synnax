@@ -9,6 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Portal } from "@synnaxlabs/lyra/portal";
+import { id } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,9 @@ import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -46,18 +49,20 @@ const Tab = ({ tableKey, selected }: TabProps): ReactElement => (
 
 describe("Table in a tab", () => {
   it("should draw the cells in view after its tab hides and shows", async () => {
-    // Canvas.useRegion measures against the lower2d canvas and bails without it.
-    const canvas = document.createElement("div");
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
     const recorder = canvasTest.record();
     const wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+      additionalRegistry: {
+        ...aetherTable.REGISTRY,
+        ...value.REGISTRY,
+        ...bandStrip.REGISTRY,
+        ...setpoint.REGISTRY,
+      },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
+      controlled: true,
     });
-    const project = await client.projects.create({ name: "tab" });
+    const project = await client.projects.create({ name: `tab ${id.create()}` });
     const { key } = await client.tables.create({
       project: project.key,
       name: "tab_table",
@@ -67,7 +72,7 @@ describe("Table in a tab", () => {
           size: 36,
           cells: Array.from({ length: COLUMN_COUNT }, (_, i) => ({
             key: `c${i}`,
-            config: { variant: "value" as const, level: "h5" as const },
+            config: { variant: "readout" as const, level: "h5" as const },
           })),
         },
       ],
@@ -106,6 +111,5 @@ describe("Table in a tab", () => {
     await expect.poll(() => drawnXs().length).toBeGreaterThan(0);
     // The canvas must draw at the offset that the page shows.
     expect(drawnXs()[0]).toBe(-scroller.scrollLeft);
-    canvas.remove();
   });
 });
