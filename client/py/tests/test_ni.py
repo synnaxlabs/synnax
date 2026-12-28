@@ -569,7 +569,7 @@ class TestNITask:
         assert_parsed(config, [channel])
 
     def test_parse_digital_read_task(self) -> None:
-        data = {
+        data: dict[str, Any] = {
             "channels": [
                 {
                     "key": "5DSZbDQy6a4",
@@ -585,10 +585,11 @@ class TestNITask:
             "data_saving_disabled": False,
             "auto_start": False,
         }
-        sy.ni.DigitalReadConfig.model_validate(data)
+        config = sy.ni.DigitalReadConfig.model_validate(data)
+        assert_parsed(config, data["channels"])
 
     def test_parse_digital_write_task(self) -> None:
-        data = {
+        data: dict[str, Any] = {
             "state_rate": 10,
             "channels": [
                 {
@@ -604,7 +605,8 @@ class TestNITask:
             "data_saving_disabled": False,
             "auto_start": True,
         }
-        sy.ni.DigitalWriteConfig.model_validate(data)
+        config = sy.ni.DigitalWriteConfig.model_validate(data)
+        assert_parsed(config, data["channels"])
 
     def test_analog_read_config_rates(self) -> None:
         """Test that AnalogReadConfig coerces crude rates and applies defaults."""
