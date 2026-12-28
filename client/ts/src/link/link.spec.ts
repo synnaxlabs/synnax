@@ -15,6 +15,7 @@ import type { access } from "@/access";
 import type { auth } from "@/auth";
 import {
   AccessDeniedError,
+  InvalidTokenError,
   NotFoundError,
   type SynnaxParams,
   ValidationError,
@@ -198,6 +199,44 @@ describe("Link", () => {
       if (token == null) throw new Error("the client has no session");
       return token;
     };
+
+    it("should pass no call with the token of a person who logged out", async () => {
+      const token = await logIn();
+      const { person } = await open({
+        username: undefined,
+        password: undefined,
+        token,
+      });
+      const create = async (name: string): Promise<unknown> => {
+        const res = await fetch(
+          `http://${target.host}:${target.port}/api/v1/link/${key}/channel/create`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              channels: [{ name, data_type: "float64", virtual: true }],
+            }),
+          },
+        );
+        return await res.json();
+      };
+      const [before, after] = [uniqueName("before"), uniqueName("after")];
+      await expect(create(before)).resolves.toMatchObject({
+        channels: [{ name: before }],
+      });
+      const session = person.auth.session?.key;
+      if (session == null) throw new Error("the person has no session");
+      await client.auth.sessions.delete(session);
+      await expect(create(after)).resolves.toMatchObject({
+        type: InvalidTokenError.TYPE,
+      });
+      // The linked Core still holds the session of the person, and got no call.
+      await expect(client.channels.retrieve(after)).rejects.toThrow(NotFoundError);
+    });
+
     const persons: {
       login: string;
       resume: () => Promise<Partial<SynnaxParams>>;
