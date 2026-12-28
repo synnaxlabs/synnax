@@ -187,7 +187,7 @@ describe("Write", () => {
     [LabJack.Device.T8_MODEL, { lower: 0, upper: 10 }],
   ] as const)(
     "should start a new scale of a %s output at the volts of the port",
-    async (model, preScaled) => {
+    async (model, raw) => {
       const dev = await createLabJackDevice(client, { model });
       const draft = await createDraft(
         client,
@@ -197,8 +197,8 @@ describe("Write", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
       await clickNewScale();
       const s = await awaitScaleOf(client, draft.key);
-      expect(s.inputUnit).toBe("V");
-      expect(s.curve).toMatchObject({ type: "map", preScaled });
+      expect(s.rawUnit).toBe("V");
+      expect(s.curve).toMatchObject({ type: "map", raw });
     },
   );
 

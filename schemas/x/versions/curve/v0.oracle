@@ -10,12 +10,12 @@
 import "schemas/x/versions/spatial/v0"
 
 Breakpoint struct {
-    pre_scaled float64 {
-        @doc value       "is the reading at the breakpoint."
+    raw    float64 {
+        @doc value       "is the raw reading at the breakpoint."
         @validate finite
     }
-    scaled     float64 {
-        @doc value       "is the value at the breakpoint."
+    scaled float64 {
+        @doc value       "is the scaled value at the breakpoint."
         @validate finite
     }
 
@@ -33,14 +33,14 @@ Type enum {
 }
 
 Coefficient = float64 {
-    @doc value       "is a finite factor of one power of the reading."
+    @doc value       "is a finite factor of one power of the raw reading."
     @validate finite
 }
 
 Curve union on type Type {
     linear {
         slope  float64 = 1 {
-            @doc value       "is the multiplier of the reading."
+            @doc value       "is the multiplier of the raw reading."
             @validate finite
         }
         offset float64 = 0 {
@@ -48,16 +48,16 @@ Curve union on type Type {
             @validate finite
         }
 
-        @doc value "turns a reading into a value with a slope and an offset."
+        @doc value "turns a raw reading into a scaled value with a slope and an offset."
     }
     map {
-        pre_scaled spatial.ClosedBounds = { lower = 0, upper = 1 } {
-            @doc value "is the pair of readings, which must differ."
+        raw    spatial.ClosedBounds = { lower = 0, upper = 1 } {
+            @doc value "is the pair of raw readings, which must differ."
         }
-        scaled     spatial.Endpoints = { lower = 0, upper = 1 } {
+        scaled spatial.Endpoints = { lower = 0, upper = 1 } {
             @doc value """
-                is the pair of values, one for each reading. Its lower may be above its
-                upper, for a sensor whose value falls as its reading rises.
+                is the pair of scaled values, one for each raw reading. Its lower may be
+                above its upper, for a sensor whose value falls as its reading rises.
             """
         }
 
@@ -68,9 +68,9 @@ Curve union on type Type {
     table {
         breakpoints Breakpoint[] {
             @doc value           """
-                are the breakpoints, in increasing order of reading.
+                are the breakpoints, in increasing order of raw reading.
             """
-            @validate increasing pre_scaled
+            @validate increasing raw
             @validate min_length 2
         }
 
@@ -88,9 +88,9 @@ Curve union on type Type {
             @validate min_length 1
         }
 
-        @doc value "turns a reading into a value with a polynomial."
+        @doc value "turns a raw reading into a scaled value with a polynomial."
     }
 
-    @doc value  "turns the reading of an input into a value, such as volts into psi."
+    @doc value  "turns a raw reading into a scaled value, such as volts into psi."
     @go marshal
 }

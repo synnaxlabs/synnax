@@ -73,12 +73,9 @@ type Response struct {
 	// merges a response carries nothing. A response that a layer above the relay adds
 	// holds zero. It never leaves the Core.
 	Applied int `json:"-"`
-	// ahead holds the series of Frame that name a clock past the time series of the
-	// clock in Frame. The write tap sets it for each frame.
-	ahead []past
 	// owed holds the clocks whose time series in Frame a streamer keeps although no
-	// series of Frame names them. The delta sets it for each streamer.
+	// series of Frame names them. The relay sets it for each streamer.
 	owed channel.Keys
-	// accepted holds the channels of the streamer when it accepted the response.
+	// accepted holds the channels of the streamer when the relay buffered the response.
 	accepted *keySets
 }

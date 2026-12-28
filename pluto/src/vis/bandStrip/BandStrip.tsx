@@ -41,7 +41,7 @@ export interface BandStripProps
 
 /**
  * BandStrip shows where a value sits along the bands of a scale: a faint zone for each
- * band on the page, and a fill to the latest value on the canvas. It fills its parent.
+ * band on the page, and the latest value on the canvas. It fills its parent.
  */
 export const BandStrip = ({
   aetherKey,
@@ -66,13 +66,11 @@ export const BandStrip = ({
     select: (state) => state.offNominal,
   });
   useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);
-  const extent = bandStrip.extent(bands);
+  const zones = bandStrip.zones(bands);
   return (
     <div className={CSS.B("band-strip")} {...rest}>
-      {bands.map((band, i) => {
+      {zones.map(({ band, lower, upper }, i) => {
         const next = bands.at(i + 1);
-        const start = bandStrip.position(extent, band.threshold);
-        const end = next == null ? 1 : bandStrip.position(extent, next.threshold);
         const from = zoneColor(band.color);
         const to = scale.smooth && next != null ? zoneColor(next.color) : from;
         return (
@@ -80,8 +78,8 @@ export const BandStrip = ({
             key={band.key}
             className={CSS.BE("band-strip", "zone")}
             style={{
-              left: `${start * 100}%`,
-              width: `${(end - start) * 100}%`,
+              left: `${lower * 100}%`,
+              width: `${(upper - lower) * 100}%`,
               background: `linear-gradient(to right, ${from}, ${to})`,
             }}
           />
