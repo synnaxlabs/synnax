@@ -736,6 +736,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathRackDispatch,
 		),
+		// Racks alone write their logs, through gRPC.
+		RackWriteLog: noop.UnaryServer[rack.WriteLogRequest, struct{}]{},
+		RackRetrieveLog: unary[rack.RetrieveLogRequest, rack.RetrieveLogResponse](
+			router,
+			"/api/v1/rack/log/retrieve",
+		),
 
 		// TASK
 		TaskCreate: unary[task.CreateRequest, task.CreateResponse](

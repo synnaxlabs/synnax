@@ -162,6 +162,18 @@ TEST_F(RackConfigTest, Default) {
     ASSERT_NE(cfg.rack.name, "");
 }
 
+/// @brief it should send its log only as a standalone rack with an API key, the one
+/// login whose lines the Core takes.
+TEST_F(RackConfigTest, SendsLogOnlyAsAStandaloneRackWithAKey) {
+    auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_TRUE(cfg.sends_log());
+    cfg.rack.embedded = true;
+    ASSERT_FALSE(cfg.sends_log());
+    cfg.rack.embedded = false;
+    cfg.connection.api_key.clear();
+    ASSERT_FALSE(cfg.sends_log());
+}
+
 /// @brief it should renew the key that it enrolled, since it saved the key itself.
 TEST_F(RackConfigTest, RenewsEnrolledKey) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));

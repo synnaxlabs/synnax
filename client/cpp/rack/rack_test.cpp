@@ -16,6 +16,7 @@
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::rack {
@@ -294,5 +295,50 @@ TEST(RackTests, testDispatchRefusesInvalidUTF8) {
         client.racks.dispatch(1, {set({.path = {"name"}, .value = "\xFF"})}),
         x::errors::VALIDATION
     );
+}
+
+/// @brief it should refuse log lines from a client that is not a rack.
+TEST(RackTests, testWriteLogRefusesUser) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.racks.write_log({{
+            .time = x::telem::Timestamp::now(),
+            .level = installation::LOG_LEVEL_INFO,
+            .message = "hello",
+        }}),
+        auth::ERR_ACCESS_DENIED
+    );
+}
+
+/// @brief it should add log lines to the log of the rack that the client is logged in
+/// as.
+TEST(RackTests, testWriteLogAsRack) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("logging rack"));
+    const auto key = ASSERT_NIL_P(
+        client.api_keys.create("logging key", resource_id(rack.key))
+    );
+    auto cfg = test_client_config();
+    cfg.username.clear();
+    cfg.password.clear();
+    cfg.api_key = key.token;
+    ASSERT_NIL(
+        synnax::Synnax(cfg).racks.write_log({{
+            .time = x::telem::Timestamp(x::telem::SECOND),
+            .level = installation::LOG_LEVEL_WARN,
+            .logger = "ethercat",
+            .message = "slow bus",
+        }})
+    );
+    const auto res = ASSERT_NIL_P(
+        post_api("/rack/log/retrieve", x::json::json{{"key", rack.key}})
+    );
+    const auto &entries = res.at("entries");
+    ASSERT_EQ(entries.size(), 1);
+    ASSERT_EQ(entries[0].at("time"), "1000000000");
+    ASSERT_EQ(entries[0].at("level"), "warn");
+    ASSERT_EQ(entries[0].at("logger"), "ethercat");
+    ASSERT_EQ(entries[0].at("message"), "slow bus");
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
 }
 }

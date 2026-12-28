@@ -102,5 +102,27 @@ describe("rack", () => {
         AccessDeniedError.matches,
       );
     });
+
+    it("should deny the log of a rack to a caller who may only read the rack", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [rack.resourceID(0)],
+        actions: ["retrieve"],
+      });
+      const { key } = await client.racks.create({ name: "test" });
+      await expect(userClient.racks.retrieveLog(key)).rejects.toSatisfy(
+        AccessDeniedError.matches,
+      );
+    });
+
+    it("should allow the log of a rack to a caller who may update the rack", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [rack.resourceID(0)],
+        actions: ["update"],
+      });
+      const { key } = await client.racks.create({ name: "test" });
+      await expect(userClient.racks.retrieveLog(key)).resolves.toEqual([]);
+    });
   });
 });

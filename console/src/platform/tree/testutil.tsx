@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, group, rack, resource, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  type connection,
+  group,
+  rack,
+  resource,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -587,6 +594,8 @@ export interface RenderTreeContextMenuOptions extends Pick<
   "onCaughtError"
 > {
   client: Synnax;
+  /** The connection status that the Console reports. Defaults to no connection. */
+  status?: connection.Status;
   /** Resources backing the tree state. */
   resources: Tree.Resource[];
   /** The selected ids; defaults to every resource. */
@@ -621,6 +630,7 @@ export const renderTreeContextMenu = async (
   TreeContextMenu: Tree.ContextMenu,
   {
     client,
+    status,
     resources,
     selected,
     rootID,
@@ -647,7 +657,11 @@ export const renderTreeContextMenu = async (
     }),
     state: createState(resources, stateOverrides),
   };
-  const { wrapper } = await createConsoleWrapper({ client, store: resolvedStore });
+  const { wrapper } = await createConsoleWrapper({
+    client,
+    store: resolvedStore,
+    connectionStatus: status,
+  });
   await renderSuspended(
     <Tree.Provider items={items}>
       <Errors.SuspenseBoundary loading={null}>
