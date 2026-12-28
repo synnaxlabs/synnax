@@ -82,7 +82,7 @@ var _ = Describe("A file that another program holds for a moment", func() {
 		ctx SpecContext,
 	) {
 		db, closeDB := breakOpen(ctx, root)
-		switchLog(ctx, db, root, GenerateChannelKey(), minLogFileSize)
+		switchLog(ctx, db, root, GenerateChannelKey())
 		closeDB()
 		// A crash during the write of a head leaves its first sector zero.
 		head := checkpoint.Name(2)
