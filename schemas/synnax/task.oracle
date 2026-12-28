@@ -91,7 +91,7 @@ Tare struct {
 }
 
 ChannelSlot struct {
-    path       string[]        {
+    path       string[]         {
         @doc value """
             is the path of the slot in the task, in the form of the path of a set
             action: a segment into a list names the key of the entry. The path of a
@@ -116,11 +116,11 @@ Task struct<
     Config extends record = record,
     StatusData? = record
 > {
-    key         Key = create {
+    key           Key = create {
         @doc value "is the unique identifier for this task."
         @key
     }
-    rack        rack.Key?           {
+    rack          rack.Key?           {
         @doc value     """
             is the key of the rack this task deploys to. Absent for a draft that has not
             been assigned a rack; required to start.
@@ -129,7 +129,7 @@ Task struct<
         @ref kind      place
         @ref on_delete cascade
     }
-    name        string              {
+    name          string              {
         @doc value         "is a human-readable name for the task."
         @index exempt      internal type "arc"
         @index sibling     project
@@ -138,41 +138,41 @@ Task struct<
         @search
         @validate required
     }
-    type        Type                {
+    type          Type                {
         @doc value """
             is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
         """
         @search
     }
-    config      Config              {
+    config        Config              {
         @doc value """
             is task-specific configuration stored as JSON. Structure varies by task
             type.
         """
     }
-    config_hash string = "" {
+    config_hash   string = "" {
         @doc value """
             is the Core-assigned hash of config, rewritten on every write and ignored on
             writes from clients. Compare against a status's config_hash to detect drift.
         """
     }
-    tares       Tare[] = [] {
+    tares         Tare[] = [] {
         @doc value """
             are the tares of the channels that the task writes, at most one for each.
             Only the tare commands of the task change them: a create stores none, and
             the Core refuses an action that sets them.
         """
     }
-    internal    bool = false {
+    internal      bool = false {
         @doc value "is true if this is an internal system task."
     }
-    status      Status<StatusData>? {
+    status        Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
         @include
     }
-    project     project.Key?        {
+    project       project.Key?        {
         @cpp omit
         @doc value     """
             is the project that holds the task. Absent when the task is global.
@@ -183,7 +183,7 @@ Task struct<
         @ref on_delete cascade
         @ref owner
     }
-    channel_group group.Key?        {
+    channel_group group.Key?          {
         @cpp omit
         @doc value     """
             is the group that takes the channels a deploy creates for the task. Without
@@ -196,7 +196,7 @@ Task struct<
         @ref kind      use
         @ref on_delete detach
     }
-    channel_slots ChannelSlot[]?    {
+    channel_slots ChannelSlot[]?      {
         @cpp omit
         @doc value  """
             are the places in the config that hold a channel, in deploy order. Only a
