@@ -96,8 +96,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			mustCommit(ctx, clock)
 		}
 	}
-	// liveClock opens a writer of the clock at second, and returns it with its
-	// stampWith.
+	// liveClock opens a writer of the clock at second, and returns it with a function
+	// that writes and commits stamps at seconds.
 	liveClock := func(
 		ctx context.Context,
 		second telem.TimeStamp,
@@ -148,15 +148,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
 	}
-	// notDurable matches the error for stamps of the clock, from the second from to the
-	// second to, that no sync made durable.
+	// notDurable matches the error for stamps of the clock that no sync made durable.
+	// from and to are the seconds of the first and the last one.
 	notDurable := func(from, to telem.TimeStamp) types.GomegaMatcher {
-		return MatchError(ContainSubstring(fmt.Sprintf(
+		return MatchError(ContainSubstring(
 			"clock %d has not made the stamps from %d to %d durable",
 			idx,
 			from*telem.SecondTS,
 			to*telem.SecondTS,
-		)))
+		))
 	}
 	// noStamp matches the refusal of a write whose last n samples of data have no stamp
 	// after the second at.
@@ -350,8 +350,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}),
 	)
 
-	It("Should store a write that reaches the next stretch of the clock as one series "+
-		"for each stretch", func(ctx SpecContext) {
+	It("Should stream and store a write that reaches the next stretch of the clock as "+
+		"one series for each stretch", func(ctx SpecContext) {
 		writeClock(ctx, 10, 11, 12)
 		writeClock(ctx, 20, 21)
 		stretches := read(ctx, idx)
@@ -1048,18 +1048,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(read(ctx, data)).To(BeEmpty())
 		},
 	)
-	// openClock opens a writer of the clock from 10 seconds, and commits its stamps at
-	// 10 and 11 seconds with no sync.
-	openClock := func(ctx context.Context) *cesium.Writer {
-		GinkgoHelper()
-		clock, stamp := liveClock(ctx, 10)
-		stamp(10, 11)
-		return clock
-	}
 
 	It("Should wait at a sync until the stamps are durable, and end at its context "+
 		"with the data still visible", func(ctx SpecContext) {
-		clock := openClock(ctx)
+		clock, stamp := liveClock(ctx, 10)
+		stamp(10, 11)
 		w := openData(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -1090,7 +1083,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			}, &failing, syscall.EIO)
 			reopen(ctx)
 			failing.Store(true)
-			clock := openClock(ctx)
+			clock, stamp := liveClock(ctx, 10)
+			stamp(10, 11)
 			w := openData(ctx, 10*telem.SecondTS)
 			mustWrite(ctx, w, values(1, 2))
 			mustCommit(ctx, w)
@@ -1321,7 +1315,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		func(
 			ctx SpecContext,
 		) {
-			clock := openClock(ctx)
+			clock, stamp := liveClock(ctx, 10)
+			stamp(10, 11)
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2), nil))
 			MustSucceed2(w.Commit(ctx, nil))

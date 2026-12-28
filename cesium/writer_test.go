@@ -452,28 +452,37 @@ var _ = Describe("Writer Behavior", func() {
 								},
 							)
 						})
-						// frame is a frame of v for d1 and d2, and of stamps for idx
-						// when it has any.
-						frame := func(stamps []telem.TimeStamp, v ...int64) cesium.Frame {
+						// values is a frame of v for d1 and d2.
+						values := func(v ...int64) cesium.Frame {
 							floats := make([]float32, len(v))
 							for i, x := range v {
 								floats[i] = float32(x)
 							}
-							fr := telem.MultiFrame(
+							return telem.MultiFrame(
 								[]cesium.ChannelKey{d1, d2},
 								[]telem.Series{
 									telem.NewSeriesV(v...),
 									telem.NewSeriesV(floats...),
 								},
 							)
-							if len(stamps) > 0 {
-								fr = fr.Append(idx, telem.NewSeriesV(stamps...))
+						}
+						// stampedFrom is values(v...) with a stamp of idx for each
+						// sample, one
+						// second apart from second.
+						stampedFrom := func(second int, v ...int64) cesium.Frame {
+							stamps := make([]telem.TimeStamp, len(v))
+							for i := range v {
+								stamps[i] = telem.TimeStamp(second + i)
 							}
-							return fr
+							return values(
+								v...).Append(idx, telem.NewSeriesSecondsTSV(stamps...))
 						}
 						// stamp writes a session of idx alone, and returns the
 						// alignment of its start.
-						stamp := func(ctx context.Context, seconds ...telem.TimeStamp) telem.Alignment {
+						stamp := func(
+							ctx context.Context,
+							seconds ...telem.TimeStamp,
+						) telem.Alignment {
 							GinkgoHelper()
 							w := openFrom(ctx, db, idx, int(seconds[0]), chs, idx)
 							fr := mustWrite(
@@ -490,53 +499,16 @@ var _ = Describe("Writer Behavior", func() {
 						}
 
 						DescribeTable(
-							"Should stream each series of a data-only write with the alignment "+
-								"that a read returns",
-							func(ctx SpecContext, stretches ...[]telem.TimeStamp) {
-								for _, seconds := range stretches {
-									stamp(ctx, seconds...)
-								}
-								w := openFrom(ctx, db, idx, 10, chs, d1)
-								streamed := mustWrite(
-									ctx,
-									w,
-									telem.UnaryFrame(
-										d1,
-										telem.NewSeriesV[int64](1, 2, 3, 4),
-									),
-								).Get(d1).Series
-								mustCommit(ctx, w)
-								Expect(w.Close(ctx)).To(Succeed())
-								stored := MustSucceed(
-									db.Read(ctx, telem.TimeRangeMax, d1),
-								).Get(d1).
-									Series
-								Expect(streamed).To(HaveLen(len(stretches)))
-								Expect(stored).To(HaveLen(len(stretches)))
-								for i, s := range stored {
-									Expect(streamed[i].Alignment).To(Equal(s.Alignment))
-									Expect(streamed[i].Len()).To(Equal(s.Len()))
-								}
-							},
-							Entry(
-								"within one stretch",
-								[]telem.TimeStamp{10, 11, 12, 13},
-							),
-							// A gap of 1.5 steps or more ends the stretch.
-							Entry(
-								"across two stretches",
-								[]telem.TimeStamp{10, 11}, []telem.TimeStamp{20, 21},
-							),
-						)
-
-						DescribeTable(
 							"Should stream every channel of a session of data alone at the "+
 								"alignment of its stamps, above the sessions before it and below the next one "+
 								"with the index",
 							func(ctx SpecContext, start telem.TimeStamp) {
 								// write returns the alignment that every channel of fr
 								// streams at.
-								write := func(w *cesium.Writer, fr cesium.Frame) telem.Alignment {
+								write := func(
+									w *cesium.Writer,
+									fr cesium.Frame,
+								) telem.Alignment {
 									GinkgoHelper()
 									written := mustWrite(ctx, w, fr)
 									at := written.Get(d1).Series[0].Alignment
@@ -548,17 +520,7 @@ var _ = Describe("Writer Behavior", func() {
 									return at
 								}
 								w := openFrom(ctx, db, idx, 10, chs, idx, d1, d2)
-								last := write(
-									w,
-									frame(
-										[]telem.TimeStamp{
-											10 * telem.SecondTS,
-											11 * telem.SecondTS,
-										},
-										1,
-										2,
-									),
-								)
+								last := write(w, stampedFrom(10, 1, 2))
 								mustCommit(ctx, w)
 								Expect(w.Close(ctx)).To(Succeed())
 								extended := stamp(
@@ -579,7 +541,7 @@ var _ = Describe("Writer Behavior", func() {
 										d1,
 										d2,
 									)
-									at := write(w, frame(nil, int64(i)))
+									at := write(w, values(int64(i)))
 									Expect(
 										at,
 									).To(Equal(extended.AddSamples(uint32(1 + i))))
@@ -588,17 +550,8 @@ var _ = Describe("Writer Behavior", func() {
 									Expect(w.Close(ctx)).To(Succeed())
 								}
 								w = openFrom(ctx, db, idx, 30, chs, idx, d1, d2)
-								Expect(write(
-									w,
-									frame(
-										[]telem.TimeStamp{
-											30 * telem.SecondTS,
-											31 * telem.SecondTS,
-										},
-										9,
-										10,
-									),
-								)).To(BeNumerically(">", last))
+								next := write(w, stampedFrom(30, 9, 10))
+								Expect(next).To(BeNumerically(">", last))
 								Expect(w.Close(ctx)).To(Succeed())
 							},
 							Entry(
@@ -618,43 +571,20 @@ var _ = Describe("Writer Behavior", func() {
 							) {
 								o := newAlignmentObserver()
 								rng := rand.New(rand.NewPCG(alignmentSeed, 0))
-								second := 10
+								at := 10
 								for range 8 {
-									w := openFrom(
-										ctx,
-										db,
-										idx,
-										second,
-										chs,
-										idx,
-										d1,
-										d2,
-									)
+									w := openFrom(ctx, db, idx, at, chs, idx, d1, d2)
 									for range rng.IntN(4) + 1 {
 										n := rng.IntN(5) + 1
-										stamps, v := make(
-											[]telem.TimeStamp,
-											n,
-										), make(
-											[]int64,
-											n,
-										)
-										for j := range n {
-											stamps[j] = telem.TimeStamp(
-												second,
-											) * telem.SecondTS
-											v[j] = int64(j)
-											second++
-										}
-										o.observe(
-											mustWrite(ctx, w, frame(stamps, v...)),
-										)
+										fr := stampedFrom(at, make([]int64, n)...)
+										o.observe(mustWrite(ctx, w, fr))
+										at += n
 									}
 									mustCommit(ctx, w)
 									Expect(w.Close(ctx)).To(Succeed())
 									// Leave a gap so the next session opens a fresh
 									// region.
-									second++
+									at++
 								}
 								Expect(o.paired).To(BeNumerically(">", 0),
 									"the observer never saw a multi-channel frame, so it asserted nothing")
@@ -665,21 +595,13 @@ var _ = Describe("Writer Behavior", func() {
 							"Should hold alignment while an index-less writer runs concurrently with the "+
 								"index",
 							func(ctx SpecContext) {
+								wIdx := openFrom(ctx, db, idx, 10, chs, idx, d1)
+								wData := openFrom(ctx, db, idx, 10, chs, d2)
 								const writes = 24
 								var (
 									o          = newAlignmentObserver()
 									idxFrames  = make([]cesium.Frame, writes)
 									dataFrames = make([]cesium.Frame, writes)
-									wIdx       = openFrom(
-										ctx,
-										db,
-										idx,
-										10,
-										chs,
-										idx,
-										d1,
-									)
-									wData = openFrom(ctx, db, idx, 10, chs, d2)
 									// stamped receives once for each commit of the
 									// index.
 									stamped = make(chan struct{}, writes)
@@ -733,16 +655,21 @@ var _ = Describe("Writer Behavior", func() {
 							},
 						)
 
-						// The framer, not Cesium, joins a second writer of a data
-						// channel to the first.
-						refused := func(ctx context.Context, cause types.GomegaMatcher, text string) {
+						// refused checks that a second writer of d1 at 13 seconds fails
+						// with cause and text. The framer, not Cesium, joins a second
+						// writer of a data channel
+						// to the first.
+						refused := func(ctx context.Context, cause error, text string) {
 							GinkgoHelper()
 							Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 								Types:    testutil.Types(chs...),
 								Channels: []cesium.ChannelKey{d1},
 								Clock:    idx,
 								Start:    13 * telem.SecondTS,
-							})).Error().To(SatisfyAll(cause, MatchError(ContainSubstring(text))))
+							})).Error().To(SatisfyAll(
+								MatchError(cause),
+								MatchError(ContainSubstring(text)),
+							))
 						}
 
 						It(
@@ -760,7 +687,7 @@ var _ = Describe("Writer Behavior", func() {
 								mustCommit(ctx, w)
 								refused(
 									ctx,
-									MatchError(validate.ErrValidation),
+									validate.ErrValidation,
 									"inside its stored data",
 								)
 								Expect(w.Close(ctx)).To(Succeed())
@@ -793,7 +720,7 @@ var _ = Describe("Writer Behavior", func() {
 								).To(Equal(12*telem.SecondTS + 1))
 								refused(
 									ctx,
-									MatchError(claim.ErrHeld),
+									claim.ErrHeld,
 									"reaches the claim of another writer",
 								)
 								Expect(wIdx.Close(ctx)).To(Succeed())
