@@ -46,7 +46,7 @@ describe("snapshot", () => {
     },
   );
 
-  it("should need an administrator for each change except a start without a hold", () => {
+  it("should need an administrator only for a change that lasts", () => {
     const start = { type: "start" } as const;
     expect(Core.needsAdministrator(start, pretendSnapshot("stopped"))).toBe(false);
     expect(Core.needsAdministrator(start, pretendSnapshot("crashed"))).toBe(false);
@@ -54,7 +54,6 @@ describe("snapshot", () => {
     expect(Core.needsAdministrator(start, pretendSnapshot("held"))).toBe(true);
     const changes: Core.Change[] = [
       { type: "stop" },
-      { type: "restart" },
       { type: "set_port", port: 9091 },
       { type: "set_console_updates", on: true },
       { type: "update", version: "0.64.0", whenIdle: true },
@@ -68,5 +67,7 @@ describe("snapshot", () => {
     ];
     for (const change of changes)
       expect(Core.needsAdministrator(change, pretendSnapshot())).toBe(true);
+    for (const type of ["restart", "log", "support_file"] as const)
+      expect(Core.needsAdministrator({ type }, pretendSnapshot())).toBe(false);
   });
 });

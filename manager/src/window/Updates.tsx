@@ -51,7 +51,6 @@ const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
             onClick={() => onAsk("resume_update")}
           >
             Update now
-            <Change.Lock />
           </Button.Button>
         )}
       </Line>
@@ -97,7 +96,6 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
     return (
       <Button.Button size="tiny" disabled={waiting} onClick={() => onAsk("go_back")}>
         Go back to {state?.goBack?.version}
-        <Change.Lock />
       </Button.Button>
     );
   return null;
@@ -166,7 +164,7 @@ const MoreMenu = ({ onAsk }: UpdatesProps): ReactElement => {
       {canUninstall && (
         <Menu.Item itemKey="uninstall" disabled={waiting}>
           <Icon.Delete />
-          Uninstall the Core…
+          Uninstall Core
         </Menu.Item>
       )}
     </Menu.Menu>

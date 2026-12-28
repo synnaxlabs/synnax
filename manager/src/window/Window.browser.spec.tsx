@@ -137,14 +137,16 @@ describe("Window", () => {
     },
   );
 
-  it("should show the lock beside a switch in the text color of the theme", async () => {
-    const { getByRole } = await renderWindow(pretendSnapshot("running"));
-    const lock = getByRole("checkbox", { name: "Allow updates from the Console" })
+  it("should show the shield beside a switch in the text color of the theme", async () => {
+    const { getByRole } = await renderWindow(pretendSnapshot("running"), {
+      platform: "windows",
+    });
+    const shield = getByRole("checkbox", { name: "Allow updates from the Console" })
       .element()
       .closest(".manager-window__line")
       ?.querySelector("[aria-label='Needs an administrator']");
-    if (lock == null) throw new Error("the line has no lock");
-    expect(getComputedStyle(lock).color).toBe(resolve("var(--pluto-gray-l10)"));
+    if (shield == null) throw new Error("the line has no shield");
+    expect(getComputedStyle(shield).color).toBe(resolve("var(--pluto-gray-l10)"));
   });
 
   it("should take the room for a failed update from the space around the mark", async () => {
@@ -322,12 +324,12 @@ describe("Window", () => {
       expect(await openMenu("running", "macos")).toEqual([
         "Check for updates",
         "Update from a file…",
-        "Uninstall the Core…",
+        "Uninstall Core",
       ]);
     });
 
     it("should be all of the menu for a Core that cannot update", async () => {
-      expect(await openMenu("held", "macos")).toEqual(["Uninstall the Core…"]);
+      expect(await openMenu("held", "macos")).toEqual(["Uninstall Core"]);
     });
 
     it("should leave it to the settings of Windows", async () => {
@@ -341,7 +343,7 @@ describe("Window", () => {
       const change = vi.fn();
       const { getByRole } = await renderWindow(pretendSnapshot("stopped"), { change });
       await getByRole("button", { name: "More" }).click();
-      await getByRole("menuitem", { name: "Uninstall the Core…" }).click();
+      await getByRole("menuitem", { name: "Uninstall Core" }).click();
       await expect
         .element(getByRole("heading", { name: "Uninstall the Core?" }))
         .toBeInTheDocument();
@@ -484,7 +486,7 @@ describe("Window", () => {
         },
       }),
     );
-    const show = getByRole("button", { name: "Show icon" }).element();
+    const show = getByRole("button", { name: "Add to Menu Bar" }).element();
     show.scrollIntoView();
     expect(isInView(show)).toBe(true);
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);

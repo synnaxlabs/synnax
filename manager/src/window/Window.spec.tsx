@@ -143,18 +143,23 @@ describe("Window", () => {
     });
 
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop", "Allow updates from the Console"]],
+      ["running", ["Allow updates from the Console"]],
       ["held", ["Start Core"]],
       ["stopped", []],
-      ["failed", ["Use another port"]],
-    ])("should mark what needs an administrator when it is %s", (condition, names) => {
-      renderWindow(pretendSnapshot(condition));
-      const locked = screen
+      ["failed", []],
+    ])("should mark what opens UAC when it is %s", (condition, names) => {
+      renderWindow(pretendSnapshot(condition), "windows");
+      const marked = screen
         .queryAllByLabelText("Needs an administrator")
-        .map((lock) =>
-          lock.closest("button, .manager-window__line")?.textContent.trim(),
+        .map((shield) =>
+          shield.closest("button, .manager-window__line")?.textContent.trim(),
         );
-      expect(locked).toEqual([...names, "Log", "Save support file"]);
+      expect(marked).toEqual(names);
+    });
+
+    it("should mark nothing on macOS", () => {
+      renderWindow(pretendSnapshot("held"));
+      expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
     });
 
     it("should show the start steps of a Core that cannot start", () => {
@@ -219,7 +224,7 @@ describe("Window", () => {
       const { showIcon } = renderWindow(
         pretendSnapshot("running", { snapshot: { iconHidden: true } }),
       );
-      fireEvent.click(button("Show icon"));
+      fireEvent.click(button("Add to Menu Bar"));
       expect(showIcon).toHaveBeenCalledOnce();
     });
 

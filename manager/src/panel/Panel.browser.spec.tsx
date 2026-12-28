@@ -52,22 +52,23 @@ describe("Panel", () => {
     expect(line.right).toBeLessThan(window.innerWidth);
   });
 
-  it("should keep the lock of an update that waits inside the panel", async () => {
+  it("should keep the shield of an update that waits inside the panel", async () => {
     const { getByRole, getByText } = await renderPanel(
       pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
       }),
+      { platform: "windows" },
     );
-    // The words at the end of another item end where this lock must end.
-    const { right } = getByText("Core keeps running").element().getBoundingClientRect();
-    const lock = getByRole("menuitem", { name: /^Cancel update/ })
+    const item = getByRole("menuitem", { name: /^Cancel update/ });
+    const shield = item
       .getByLabelText("Needs an administrator")
       .element()
       .getBoundingClientRect();
-    expect(lock.right).toBeCloseTo(right, 0);
-    expect(lock.width).toBeCloseTo(lock.height, 0);
+    const { right } = item.element().getBoundingClientRect();
+    expect(shield.right).toBeLessThan(right);
+    expect(shield.width).toBeCloseTo(shield.height, 0);
     const waiting = getByText("Waiting").element().getBoundingClientRect();
-    expect(lock.left).toBeGreaterThan(waiting.right);
+    expect(shield.left).toBeGreaterThan(waiting.right);
   });
 
   it("should show all of what to do about a full disk", async () => {

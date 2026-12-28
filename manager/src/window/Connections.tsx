@@ -41,7 +41,7 @@ const Setting = ({
   const core = Native.useCore();
   return (
     <Line label={label}>
-      {immediate && <Change.Lock />}
+      {immediate && <Change.Shield />}
       <Input.Switch
         size="tiny"
         aria-label={label}

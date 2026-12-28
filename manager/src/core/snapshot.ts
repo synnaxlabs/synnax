@@ -93,4 +93,15 @@ export const isWaiting = ({ request }: Snapshot): boolean =>
 export const needsAdministrator = (
   { type }: Change,
   { condition }: Snapshot,
-): boolean => type !== "start" || condition === "held";
+): boolean => {
+  switch (type) {
+    case "restart":
+    case "log":
+    case "support_file":
+      return false;
+    case "start":
+      return condition === "held";
+    default:
+      return true;
+  }
+};

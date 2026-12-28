@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/change/Lock.css";
-
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { ReactElement } from "react";
 
-import { CSS } from "@/css";
+import { Native } from "@/native";
 
-/** Marks an action that the system asks an administrator to allow. */
-export const Lock = (): ReactElement => (
-  <Icon.Lock aria-label="Needs an administrator" className={CSS.BE("change", "lock")} />
-);
+/**
+ * Marks a control that opens the question of Windows for an administrator, as Windows
+ * asks of each program. macOS has no such mark.
+ */
+export const Shield = (): ReactElement | null => {
+  const { platform } = Native.useBridge();
+  if (platform !== "windows") return null;
+  return <Icon.Access aria-label="Needs an administrator" />;
+};

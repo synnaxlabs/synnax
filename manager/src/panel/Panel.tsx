@@ -279,7 +279,7 @@ export const Panel = (): ReactElement => {
                   <Text.Text el="span" level="small" color={9}>
                     Waiting
                   </Text.Text>
-                  <Change.Lock />
+                  <Change.Shield />
                 </span>
               </Menu.Item>
             ) : (
@@ -291,7 +291,7 @@ export const Panel = (): ReactElement => {
                   onClick={() => openWindow("update")}
                 >
                   <Icon.Download />
-                  Update to {latest}…
+                  Update to {latest}
                 </Menu.Item>
               )
             )}
@@ -302,10 +302,7 @@ export const Panel = (): ReactElement => {
               onClick={() => openWindow("restart")}
             >
               <Icon.Refresh />
-              Restart Core…
-              <span className={CSS.BE("panel", "end")}>
-                <Change.Lock />
-              </span>
+              Restart Core
             </Menu.Item>
             <Menu.Item
               itemKey="stop"
@@ -314,10 +311,7 @@ export const Panel = (): ReactElement => {
               onClick={() => openWindow("stop")}
             >
               <Icon.Stop />
-              Stop Core…
-              <span className={CSS.BE("panel", "end")}>
-                <Change.Lock />
-              </span>
+              Stop Core
             </Menu.Item>
           </>
         )}
@@ -337,17 +331,7 @@ export const Panel = (): ReactElement => {
         </Menu.Item>
         <Menu.Item itemKey="hide" onClick={hideIcon}>
           <Icon.Hidden />
-          Hide this icon
-          {running && (
-            <Text.Text
-              el="span"
-              level="small"
-              color={9}
-              className={CSS.BE("panel", "end")}
-            >
-              Core keeps running
-            </Text.Text>
-          )}
+          {platform === "windows" ? "Remove from system tray" : "Remove from Menu Bar"}
         </Menu.Item>
       </Menu.Menu>
     </div>

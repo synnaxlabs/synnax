@@ -93,7 +93,6 @@ const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
           <Button.Button disabled={waiting} onClick={() => onAsk("restart")}>
             <Icon.Refresh />
             Restart
-            <Change.Lock />
           </Button.Button>
           <Button.Button
             status="error"
@@ -102,7 +101,6 @@ const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
           >
             <Icon.Stop />
             Stop
-            <Change.Lock />
           </Button.Button>
           {openButton}
         </>
@@ -125,7 +123,6 @@ const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
           {Core.canAsk("port", core) && (
             <Button.Button disabled={waiting} onClick={() => onAsk("port")}>
               Use another port
-              <Change.Lock />
             </Button.Button>
           )}
           <Change.Button change={{ type: "start" }} variant="filled">
@@ -231,7 +228,11 @@ const Facts = ({ onAsk }: HomeProps): ReactElement | null => {
 };
 
 const Notes = (): ReactElement | null => {
-  const { showIcon } = Native.useBridge();
+  const { platform, showIcon } = Native.useBridge();
+  const [place, add] =
+    platform === "windows"
+      ? ["system tray", "Add to system tray"]
+      : ["menu bar", "Add to Menu Bar"];
   const { fileVault, iconHidden } = Native.useCore();
   if (!fileVault && !iconHidden) return null;
   return (
@@ -243,9 +244,9 @@ const Notes = (): ReactElement | null => {
         </Text.Text>
       )}
       {iconHidden && (
-        <Line label="The icon of this tool is hidden.">
+        <Line label={`This tool is not in the ${place}.`}>
           <Button.Button size="tiny" onClick={showIcon}>
-            Show icon
+            {add}
           </Button.Button>
         </Line>
       )}
