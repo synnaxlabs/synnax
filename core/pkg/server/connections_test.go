@@ -38,19 +38,24 @@ import (
 // carriedConn is a connection that another one carries.
 type carriedConn struct {
 	net.Conn
-	carrier net.Conn
+	carrier  net.Conn
+	closeErr error
 }
 
 func (c carriedConn) NetConn() net.Conn { return c.carrier }
 
+func (c carriedConn) Close() error { return errors.Combine(c.closeErr, c.Conn.Close()) }
+
 // connections is a listener of the connections that a spec dials through it.
 type connections struct {
 	carrier net.Conn
-	given   chan net.Conn
-	done    chan struct{}
-	mu      sync.Mutex
-	open    []net.Conn
-	once    sync.Once
+	// closeErr is what Close of each connection dialed from now on returns.
+	closeErr error
+	given    chan net.Conn
+	done     chan struct{}
+	mu       sync.Mutex
+	open     []net.Conn
+	once     sync.Once
 }
 
 func newConnections(carrier net.Conn) *connections {
@@ -79,7 +84,7 @@ func (c *connections) dial(ctx context.Context) (net.Conn, error) {
 	c.open = append(c.open, far)
 	c.mu.Unlock()
 	select {
-	case c.given <- carriedConn{Conn: far, carrier: c.carrier}:
+	case c.given <- carriedConn{Conn: far, carrier: c.carrier, closeErr: c.closeErr}:
 		return near, nil
 	case <-c.done:
 		return nil, net.ErrClosed
@@ -286,6 +291,41 @@ var _ = Describe("Connections", func() {
 		Expect(srv.Close()).To(Succeed())
 		Eventually(answers).Should(Receive(Equal("finished")))
 	})
+
+	It("Should close each late connection when the close of one fails", func(
+		ctx SpecContext,
+	) {
+		entered, stopping := make(chan struct{}), make(chan struct{})
+		finish := make(chan struct{})
+		router.NewRawServer("/api/raw").BindHandler(
+			func(_ http.ResponseWriter, r *http.Request) error {
+				close(entered)
+				<-r.Context().Done()
+				close(stopping)
+				<-finish
+				return nil
+			},
+		)
+		lis := newConnections(carrierTLS())
+		srv := open(lis, &tls.Config{})
+		inFlight := MustSucceed(lis.dial(ctx))
+		DeferCleanup(inFlight.Close)
+		MustSucceed(io.WriteString(inFlight, "GET /api/raw HTTP/1.1\r\nHost: core\r\n"+
+			"Authorization: Bearer key\r\n\r\n"))
+		Eventually(entered).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() { closed <- srv.Close() }()
+		Eventually(stopping).Should(BeClosed())
+
+		lis.closeErr = errors.New("the close failed")
+		for range 2 {
+			late := MustSucceed(lis.dial(ctx))
+			DeferCleanup(late.Close)
+			Expect(late.Read(make([]byte, 1))).Error().To(MatchError(io.EOF))
+		}
+		close(finish)
+		Eventually(closed).Should(Receive(Succeed()))
+	}, SpecTimeout(20*time.Second))
 
 	It("Should end every connection when the Server closes", func(ctx SpecContext) {
 		entered := make(chan struct{})

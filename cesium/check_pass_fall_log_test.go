@@ -1094,8 +1094,8 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		Eventually(changes).Should(Receive(&first))
 		Eventually(changes).Should(Receive(&second))
 		Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-			historyChange(1, start, end),
-			historyChange(2, start, end),
+			historyChange(cesium.HistoryLost, 1, start, end),
+			historyChange(cesium.HistoryLost, 2, start, end),
 		))
 	})
 })

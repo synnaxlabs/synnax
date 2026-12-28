@@ -504,10 +504,11 @@ func (c *cutter) addKeys(
 				return nil, nil, err
 			}
 			if len(ts) > n {
-				deleted = append(
-					deleted,
-					store.HistoryChange{Key: key, TimeRange: ends.TimeRange},
-				)
+				deleted = append(deleted, store.HistoryChange{
+					Key:       key,
+					TimeRange: ends.TimeRange,
+					Kind:      store.HistoryDeleted,
+				})
 			}
 		}
 	}

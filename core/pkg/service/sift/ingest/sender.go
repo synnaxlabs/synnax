@@ -137,7 +137,7 @@ func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
 		return err
 	}
 	s.idle = cp.idle
-	s.engine.cfg.Fills.confirm(cp.filled)
+	s.engine.cfg.Fills.Confirm(cp.filled)
 	through := s.through()
 	if !cp.always && len(cp.filled) == 0 && s.pending == 0 &&
 		maps.Equal(s.sent, s.confirmed) && through == s.reported {

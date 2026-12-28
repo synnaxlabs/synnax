@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -254,6 +255,18 @@ func (s *slowReader) Write(p []byte) (int, error) {
 		s.taken = 0
 		time.Sleep(s.pause)
 	}
+	return len(p), nil
+}
+
+// stoppedReader takes what a client reads that stops after its first read until the
+// function returns.
+type stoppedReader struct {
+	until func()
+	once  sync.Once
+}
+
+func (s *stoppedReader) Write(p []byte) (int, error) {
+	s.once.Do(s.until)
 	return len(p), nil
 }
 
@@ -992,12 +1005,14 @@ var _ = Describe("Unary", func() {
 
 		Describe("Write deadline", func() {
 			const deadline = 300 * time.Millisecond
-			// stream serves a route whose encoder is encode and returns its answer.
+			// stream serves a route whose encoder is encode, and copies the body of its
+			// answer to client.
 			stream := func(
 				ctx context.Context,
 				http2 bool,
 				encode func(w io.Writer) error,
-			) *http.Response {
+				client io.Writer,
+			) (int64, error) {
 				GinkgoHelper()
 				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:                errorCodec(),
@@ -1018,35 +1033,39 @@ var _ = Describe("Unary", func() {
 					ctx, http.MethodPost, srv.URL+"/export", strings.NewReader("1"),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(srv.Client().Do(req))
-				DeferCleanup(res.Body.Close)
+				res, err := srv.Client().Do(req)
+				if err != nil {
+					return 0, err
+				}
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				return res
+				n, err := io.Copy(client, res.Body)
+				if err = errors.Combine(err, res.Body.Close()); err != nil {
+					return 0, err
+				}
+				return n, nil
 			}
 			block := bytes.Repeat([]byte("a"), 1<<20)
 
 			DescribeTable("should end the encoder of a client that stops reading",
 				func(ctx SpecContext, http2 bool) {
 					ended := make(chan error, 1)
-					res := stream(ctx, http2, func(w io.Writer) error {
+					encode := func(w io.Writer) error {
 						for {
 							if _, err := w.Write(block); err != nil {
 								ended <- err
 								return err
 							}
 						}
-					})
-					// Without a deadline, the write waits for ever.
-					Eventually(ended).WithTimeout(20 * time.Second).
-						Should(Receive(MatchError(Or(
-							ContainSubstring("timeout"),
-							ContainSubstring("stream closed"),
-						))))
-					drain := func() error {
-						_, err := io.Copy(io.Discard, res.Body)
-						return err
 					}
-					Expect(drain()).To(Or(
+					client := &stoppedReader{until: func() {
+						// Without a deadline, the write waits for ever.
+						Eventually(ended).WithTimeout(20 * time.Second).
+							Should(Receive(MatchError(Or(
+								ContainSubstring("timeout"),
+								ContainSubstring("stream closed"),
+							))))
+					}}
+					Expect(stream(ctx, http2, encode, client)).Error().To(Or(
 						MatchError(io.ErrUnexpectedEOF),
 						MatchError(ContainSubstring("INTERNAL_ERROR")),
 					))
@@ -1063,10 +1082,8 @@ var _ = Describe("Unary", func() {
 					pause time.Duration,
 					size int,
 				) {
-					res := stream(ctx, http2, encode)
-					Expect(io.Copy(&slowReader{pause: pause}, res.Body)).
+					Expect(stream(ctx, http2, encode, &slowReader{pause: pause})).
 						To(BeEquivalentTo(size))
-					Expect(io.Copy(io.Discard, res.Body)).To(BeZero())
 				},
 				Entry("of one block that a slow HTTP/1 client reads",
 					false, writeOnce(16<<20), deadline/10, 16<<20),

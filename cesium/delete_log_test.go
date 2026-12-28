@@ -474,7 +474,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(values(ctx, data)).To(Equal([]int64{10, 11, 15, 16}))
 		Expect(values(ctx, idx)).To(Equal([]int64{10, 11, 12, 13, 14, 15, 16}))
 		Expect(changes).To(Equal([]cesium.HistoryChange{
-			{Key: data, TimeRange: span(12, 15)},
+			{Key: data, TimeRange: span(12, 15), Kind: cesium.HistoryDeleted},
 		}))
 	})
 
@@ -483,8 +483,16 @@ var _ = Describe("Delete on the pointer log", func() {
 			write(ctx, 10, 11, 12, 13, 14)
 			Expect(db.DeleteTimeRange(ctx, keys, nil, span(11, 13))).To(Succeed())
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: data, TimeRange: span(11, 13)},
-				cesium.HistoryChange{Key: idx, TimeRange: span(11, 13)},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: span(11, 13),
+					Kind:      cesium.HistoryDeleted,
+				},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: span(11, 13),
+					Kind:      cesium.HistoryDeleted,
+				},
 			))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
