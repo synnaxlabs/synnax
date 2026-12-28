@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -103,9 +102,8 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock. It
-	// also writes the clock from its first write that holds a series of the clock, and
-	// each later write must hold one.
+	// channels without their clock writes against the stored stamps of the clock, and
+	// refuses a frame that holds a series of the clock.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
@@ -275,7 +273,7 @@ func (ws *Writers) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	groups, err := ws.openLogWriters(ctx, cfg)
+	groups, err := ws.openWriters(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -283,13 +281,10 @@ func (ws *Writers) OpenWriter(
 		lock:       groups[0].lock,
 		order:      ws.opened.Add(1),
 		autoCommit: *cfg.EnableAutoCommit,
-		guard:      ws.Guard,
+		skips:      groups[0].skips,
 		groups:     groups,
 		due:        groups[0].due,
 		writers:    ws,
-	}
-	if invariants.Enabled {
-		w.guarded = w.callSkip
 	}
 	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err

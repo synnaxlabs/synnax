@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 
 #include "driver/codec/json.h"
+#include "driver/common/input.h"
 
 namespace synnax {
 class Synnax;
@@ -49,6 +50,25 @@ struct Resources {
                                            : synnax::channel::Channel{.key = key}
             );
         }
+        return out;
+    }
+
+    /// @returns the channel, the scale, and the raw readings of each binding of
+    /// entries, in binding order. Skips a binding whose channel channels does not hold.
+    /// @tparam Entry holds the messages that it reads in messages.
+    template<typename Entry>
+    [[nodiscard]] std::vector<common::Input>
+    inputs_of(const std::vector<Entry> &entries) const {
+        std::vector<common::Input> out;
+        out.reserve(this->channels.size());
+        for (const auto &entry: entries)
+            for (const auto &rm: entry.messages)
+                for (const auto &b: rm.bindings)
+                    if (const auto it = this->channels.find(b.channel);
+                        it != this->channels.end())
+                        out.push_back(
+                            {.ch = it->second, .scale = b.scale, .raw = b.raw}
+                        );
         return out;
     }
 };

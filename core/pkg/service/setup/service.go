@@ -38,10 +38,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Password *password.Service
-	// Username is the username of the root user.
+	// Username is the username of the root user. It is empty when a person cannot set
+	// the password of the root user, which leaves nothing to set up.
 	//
-	// [OPTIONAL] - Empty when a person cannot set the password of the root user, which
-	// leaves nothing to set up.
+	// [OPTIONAL]
 	Username string
 	// PasswordFile is the file that got the password that the Core made.
 	//

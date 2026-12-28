@@ -11,6 +11,7 @@ import { box, scale } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import { aetherTest } from "@/aether/testutil";
 import { CSS } from "@/css";
 import { render } from "@/vis/render";
 
@@ -28,11 +29,6 @@ const CANVASES: render.CanvasVariant[] = ["lower2d", "gl", "upper2d"];
 interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
-
-const descendants = (c: aether.Component): aether.Component[] =>
-  c instanceof aether.Composite
-    ? c.children.flatMap((child) => [child, ...descendants(child)])
-    : [];
 
 /** Thin Composite that injects a `render.Context`-shaped value into the parent context
  * under the key consumed by `render.Context.use`, and a pointer as the canvas does.
@@ -70,9 +66,10 @@ export class RenderProvider extends aether.Composite<
   }
 
   private drawElements(): void {
-    const elements = descendants(this).filter((c) =>
-      render.isElement<LayoutContext, aether.Component>(c),
-    );
+    const elements = aetherTest
+      .flatten(this)
+      .slice(1)
+      .filter((c) => render.isElement<LayoutContext, aether.Component>(c));
     const passes = [...new Set(elements.flatMap((el) => el.passes))];
     const { context } = this.state;
     const ctx: LayoutContext = {

@@ -11,11 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid, xy } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type {
-  ClipboardEvent as ReactClipboardEvent,
-  FC,
-  PropsWithChildren,
-} from "react";
+import type { ClipboardEvent, FC, PropsWithChildren } from "react";
 import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Schematic } from "@/schematic";
@@ -36,13 +32,11 @@ const createDataTransfer = (initial: Record<string, string> = {}): DataTransfer 
   } as unknown as DataTransfer;
 };
 
-const createClipboardEvent = (
-  data: DataTransfer,
-): ReactClipboardEvent<HTMLDivElement> =>
+const createClipboardEvent = (data: DataTransfer): ClipboardEvent<HTMLDivElement> =>
   ({
     clipboardData: data,
     preventDefault: vi.fn(),
-  }) as unknown as ReactClipboardEvent<HTMLDivElement>;
+  }) as unknown as ClipboardEvent<HTMLDivElement>;
 
 const MIME = "web application/synnax-schematic+json";
 
@@ -128,7 +122,7 @@ const renderClipboard = async (
 
 const cut = async (
   clipboard: Copy.UseClipboardReturn,
-): Promise<{ data: DataTransfer; event: ReactClipboardEvent<HTMLDivElement> }> => {
+): Promise<{ data: DataTransfer; event: ClipboardEvent<HTMLDivElement> }> => {
   const data = createDataTransfer();
   const event = createClipboardEvent(data);
   await act(async () => {

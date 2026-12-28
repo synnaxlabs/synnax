@@ -11,8 +11,6 @@ package git
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -56,18 +54,25 @@ type Reader struct {
 // Head returns the hash of the commit at the head of branch. It returns an error
 // wrapping query.ErrNotFound when the repository has no such branch.
 func (r Reader) Head(ctx context.Context, branch string) (Hash, error) {
-	name := plumbing.NewBranchReferenceName(branch).String()
+	hash, err := r.ref(ctx, plumbing.NewBranchReferenceName(branch).String())
+	if err == nil && hash == "" {
+		err = errors.Wrapf(query.ErrNotFound, "no branch has the name %q", branch)
+	}
+	return hash, err
+}
+
+// ref returns the hash that the ref with name holds, or none when there is no such ref.
+func (r Reader) ref(ctx context.Context, name string) (Hash, error) {
 	var stored Ref
 	entry := &stored
-	if err := r.refs.NewRetrieve().
+	err := r.refs.NewRetrieve().
 		Where(gorp.MatchKeys[string, *Ref](name)).
 		Entry(&entry).
-		Exec(ctx, r.snap); errors.Is(err, query.ErrNotFound) {
-		return "", errors.Wrapf(query.ErrNotFound, "no branch has the name %q", branch)
-	} else if err != nil {
-		return "", err
+		Exec(ctx, r.snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return "", nil
 	}
-	return entry.Hash, nil
+	return entry.Hash, err
 }
 
 // Retrieve returns the commit with hash. It returns an error wrapping query.ErrNotFound
@@ -101,35 +106,78 @@ func (r Reader) Files(
 	hash Hash,
 	folder string,
 ) (map[string]string, error) {
-	if folder != "" {
-		if err := checkPath("folder", folder); err != nil {
-			return nil, err
-		}
-	}
-	c, err := r.commit(ctx, hash)
+	s, files := r.store(ctx), make(map[string]string)
+	at, err := r.findFolder(ctx, hash, folder)
 	if err != nil {
 		return nil, err
 	}
-	s, files, at := r.store(ctx), make(map[string]string), c.TreeHash
-	if folder != "" {
-		for name := range strings.SplitSeq(folder, "/") {
-			tree, err := s.tree(at)
-			if err != nil {
-				return nil, err
-			}
-			i := slices.IndexFunc(tree.Entries, func(e object.TreeEntry) bool {
-				return e.Name == name && e.Mode == filemode.Dir
-			})
-			if i < 0 {
-				return files, nil
-			}
-			at = tree.Entries[i].Hash
-		}
+	if at.IsZero() {
+		return files, nil
 	}
 	if err = s.readFolder(files, at, folder); err != nil {
 		return nil, err
 	}
 	return files, nil
+}
+
+// ChildFiles returns the content of the file with name in each folder that is directly
+// in folder, by the name of the folder that holds the file. An empty folder names the
+// root. The result leaves out a folder with no such file, and is empty when the commit
+// does not have folder. ChildFiles returns the errors of Files.
+func (r Reader) ChildFiles(
+	ctx context.Context,
+	hash Hash,
+	folder, name string,
+) (map[string]string, error) {
+	s, files := r.store(ctx), make(map[string]string)
+	at, err := r.findFolder(ctx, hash, folder)
+	if err != nil {
+		return nil, err
+	}
+	if at.IsZero() {
+		return files, nil
+	}
+	parent, err := s.tree(at)
+	if err != nil {
+		return nil, err
+	}
+	for _, child := range parent.Entries {
+		if child.Mode != filemode.Dir {
+			continue
+		}
+		tree, err := s.tree(child.Hash)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range tree.Entries {
+			if e.Name != name || !isRegular(e.Mode) {
+				continue
+			}
+			if files[child.Name], err = s.readFile(e.Hash); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return files, nil
+}
+
+// findFolder returns the hash of folder as the commit with hash holds it, or no hash
+// when the commit has no such folder. An empty folder names the root.
+func (r Reader) findFolder(
+	ctx context.Context,
+	hash Hash,
+	folder string,
+) (plumbing.Hash, error) {
+	if folder != "" {
+		if err := checkPath("folder", folder); err != nil {
+			return plumbing.ZeroHash, err
+		}
+	}
+	c, err := r.commit(ctx, hash)
+	if err != nil {
+		return plumbing.ZeroHash, err
+	}
+	return findFolder(r.store(ctx).tree, c.TreeHash, folder)
 }
 
 func (r Reader) store(ctx context.Context) store {

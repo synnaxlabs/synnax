@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/opcua_server/v0"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v2"
 
 BaseChannel = v2.BaseChannel
@@ -22,6 +23,15 @@ ReadChannel struct extends BaseChannel {
             is the path to a member of the node's structure value. Names join with '.',
             and '&' escapes the next character. Empty reads the whole value.
         """
+    }
+    scale   scale.Key?         {
+        @doc value """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+    }
+    raw     scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 
     @doc value  "is a single OPC UA node the task reads from."

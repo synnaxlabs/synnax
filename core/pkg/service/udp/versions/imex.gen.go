@@ -34,6 +34,8 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 		{Path: "device", Type: "udp_socket"},
 		{Path: "entries.*.icd", Type: "icd"},
 		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
 		{
 			Path:     "entries.*.start_request.bindings.*.channel",
 			Type:     "channel",

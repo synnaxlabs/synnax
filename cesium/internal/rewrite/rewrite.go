@@ -63,8 +63,6 @@ type Compactor struct {
 	rd       *segment.Reader
 	buf      []byte
 	job      rewrite
-	step     func()
-	stepped  chan error
 }
 
 // rewrite is the copy of an old segment into a new one.
@@ -97,16 +95,14 @@ func NewCompactor(
 ) *Compactor {
 	c := &Compactor{
 		e:        e,
-		reads:    NewPacer(e.Clock, reads, nil),
-		files:    NewPacer(e.Clock, files, nil),
+		reads:    NewPacer(e.Clock, reads),
+		files:    NewPacer(e.Clock, files),
 		failed:   set.New[uint64](),
 		unopened: set.New[uint64](),
 		rd:       segment.NewReader(nil),
 		buf:      make([]byte, rewriteChunk),
-		stepped:  make(chan error, 1),
 	}
 	c.olds.room, c.olds.threshold = room, threshold
-	c.step = func() { c.stepped <- c.copyChunk() }
 	return c
 }
 
@@ -544,8 +540,7 @@ func (c *Compactor) readLive(ctx context.Context, sink func([]byte) error) error
 	c.job.sink, c.job.ptr, c.job.done, c.job.out = sink, 0, 0, 0
 	for c.job.ptr < len(c.job.ptrs) {
 		read := c.job.read
-		c.e.Exec(c.step)
-		if err := <-c.stepped; err != nil {
+		if err := c.e.ExecWait(c.copyChunk); err != nil {
 			return err
 		}
 		if err := c.reads.Pace(ctx, c.job.read-read); err != nil {
@@ -623,12 +618,11 @@ func wholeSamples(b []byte) int {
 // holdsSegment reports whether the state holds segment id of key. After a register, the
 // file of a segment that the state holds stays until the unregister.
 func holdsSegment(e *store.Engine, key channel.Key, id uint64) bool {
-	chs := []*state.Channel{nil}
-	e.State.Load([]uint32{key}, chs)
-	if chs[0] == nil {
+	ch := e.LoadChannel(key)
+	if ch == nil {
 		return false
 	}
-	for seg := range chs[0].All() {
+	for seg := range ch.All() {
 		if seg.ID == id {
 			return true
 		}

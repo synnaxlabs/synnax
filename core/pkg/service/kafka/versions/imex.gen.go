@@ -62,6 +62,8 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 		{Path: "device", Type: "kafka_cluster"},
 		{Path: "topics.*.records.*.icd", Type: "icd"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "topics.*.records.*.messages.*.bindings.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
