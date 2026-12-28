@@ -252,6 +252,7 @@ func tagOf(i int, e SparkplugReadEntry) read.Tag {
 		Path:    []string{"entries", strconv.Itoa(i)},
 		Channel: e.Channel,
 		Scale:   e.Scale,
+		Raw:     e.Raw,
 	}
 }
 

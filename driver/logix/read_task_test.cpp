@@ -285,7 +285,8 @@ TEST_F(LogixReadTest, FillsNaN) {
     EXPECT_FALSE(res.warning.empty());
 }
 
-/// @brief it should read a scaled tag as float64 and give its curve to the task, and
+/// @brief it should read a scaled tag as float64 and give its curve and the channel of
+/// its raw readings to the task, and
 /// write NaN for a bad value only when the channel itself holds floats.
 TEST_F(LogixReadTest, ReadsScaledTags) {
     this->controller.set<std::int32_t>("Count", 300);
@@ -300,9 +301,12 @@ TEST_F(LogixReadTest, ReadsScaledTags) {
     this->bind("Missing", whole);
     for (auto &ch: this->config["channels"])
         ch["scale"] = scale.key.to_string();
+    const auto raw = create_virtual_channel(*this->client);
+    this->config["channels"][0]["raw"] = {{"channel", raw.key}};
     const auto source = this->start_source();
     for (const auto &input: source->inputs())
         EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
     x::telem::Frame fr;
     ASSERT_NIL(source->read(this->breaker, fr).error);
     EXPECT_EQ(fr.at<double>(narrow.key, 0), 300);

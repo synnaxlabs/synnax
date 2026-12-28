@@ -141,7 +141,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         for (size_t i = 0; i < this->channels.size(); i++) {
             const auto &ch = *this->channels[i];
             const auto &input = this->inputs.emplace_back(
-                common::Input{.ch = std::move(synnax_channels[i]), .scale = ch.scale}
+                common::Input{
+                    .ch = std::move(synnax_channels[i]),
+                    .scale = ch.scale,
+                    .raw = ch.raw,
+                }
             );
             if (!ch.calibration || input.scale) continue;
             const auto &dt = input.ch.data_type;
@@ -153,7 +157,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                     "float channel."
             );
         }
-        if (const auto err = common::bind_curves(client->scales, this->inputs))
+        if (const auto err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
             cfg.field_err("channels", err.data());
     }
 

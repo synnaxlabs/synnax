@@ -15,12 +15,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
-// Points returns at for each channel that a task writes the fields of messages to.
+// Points returns at for each channel that a task writes the fields of messages, or
+// their raw readings, to.
 func Points(at config.Point, messages ...icd.ReadMessage) []config.Point {
 	return lo.FlatMap(messages, func(m icd.ReadMessage, _ int) []config.Point {
-		return lo.Map(m.Bindings, func(b icd.ReadBinding, _ int) config.Point {
-			at.Channel = b.Channel
-			return at
+		return lo.FlatMap(m.Bindings, func(b icd.ReadBinding, _ int) []config.Point {
+			return config.InputPoints(b.Channel, b.Raw, at)
 		})
 	})
 }

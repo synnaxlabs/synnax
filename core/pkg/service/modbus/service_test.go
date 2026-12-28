@@ -869,6 +869,28 @@ var _ = Describe("Service", func() {
 				"Holding register 5, bit 3",
 			),
 		)
+
+		DescribeTable("Should return the address of the raw readings of a register",
+			func(ctx SpecContext, registerType, address string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"key":     "a",
+						"type":    registerType,
+						"address": 5,
+						"channel": channels[0],
+						"raw":     map[string]any{"channel": channels[1]},
+					}},
+				}))
+				id := server.ResourceID(srv)
+				Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: address},
+					{Channel: channels[1], Device: id, Address: address},
+				}))
+			},
+			Entry("holding register", "holding_register", "Holding register 5"),
+			Entry("input register", "input_register", "Input register 5"),
+		)
 	})
 })
 

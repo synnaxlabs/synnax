@@ -568,7 +568,10 @@ export const use = <
         const value = ctx.get(bindings).value;
         const binding = value.find(({ field: key }) => key === field.key);
         if (binding != null)
-          ctx.set(bindings, [...value, { ...binding, field: copy.key, channel: 0 }]);
+          ctx.set(bindings, [
+            ...value,
+            { ...Task.unbindRead(binding), field: copy.key },
+          ]);
         keys.push(fieldKey(source, message, copy.key));
       }
     });
@@ -592,7 +595,7 @@ export const use = <
         );
         const messages = ctx.get(pathOf(source).messages).value.map((m) => ({
           ...m,
-          bindings: m.bindings.map((b) => ({ ...b, channel: 0 })),
+          bindings: m.bindings.map(Task.unbindRead),
         }));
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });

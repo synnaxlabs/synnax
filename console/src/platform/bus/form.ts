@@ -54,6 +54,8 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
     holder: Holder,
     task: task.Key,
   ) => Promise<void>;
+  /** Returns the inputs of a config, for a task that reads. */
+  inputs?: Task.WrapFormParams<ReturnType<typeof createSchemas<string, C>>>["inputs"];
   /** Returns the tooltip of Redeploy. Runs under the form. */
   useRedeployTooltip: () => string | undefined;
 }
@@ -67,6 +69,7 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
   schemas,
   Content,
   configure,
+  inputs,
   useRedeployTooltip,
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
@@ -96,6 +99,7 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
     onConfigure,
+    inputs,
     useRedeployTooltip,
   });
 };
