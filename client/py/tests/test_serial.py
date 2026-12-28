@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import threading
+from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
@@ -57,24 +58,30 @@ class TestSerialPort:
         assert sy.serial.port.resource_id(uuid4()).type == "serial_port"
 
 
-def _create_scan_task(client: sy.Synnax, rack: sy.Rack) -> sy.Task:
-    """Creates the serial scan task of rack, as its Driver does."""
-    return client.tasks.create(
-        sy.Task(name="Serial Scanner", type="serial_scan", rack=rack.key, internal=True)
+@pytest.fixture
+def scan_task(client: sy.Synnax, silent_rack: sy.Rack) -> Iterator[sy.Task]:
+    """The serial scan task of a rack, as its Driver creates it."""
+    scan = client.tasks.create(
+        sy.Task(
+            name="Serial Scanner",
+            type="serial_scan",
+            rack=silent_rack.key,
+            internal=True,
+        )
     )
+    yield scan
+    client.tasks.delete(scan.key)
 
 
 def _scan_driver(
     client: sy.Synnax,
-    rack: sy.Rack,
+    scan: sy.Task,
     variant: sy.status.Variant,
     message: str,
     description: str = "",
     data: dict[str, JsonValue] | None = None,
 ) -> Driver:
-    """Creates the serial scan task of rack, and answers its next command with a
-    status."""
-    scan = _create_scan_task(client, rack)
+    """Answers the next command of the scan task with a status."""
 
     def answer(ready: threading.Event) -> None:
         cmd = read_command(client, ready)
@@ -89,11 +96,13 @@ def _scan_driver(
 class TestListPorts:
     """Tests for the listing of the serial ports that a Driver finds."""
 
-    def test_ports(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_ports(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should list the ports that the Driver finds."""
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_SUCCESS,
             "Listed serial ports",
             data={
@@ -103,44 +112,49 @@ class TestListPorts:
                 ]
             },
         )
-        assert client.serial.list_ports(rack.key) == [
+        assert client.serial.list_ports(silent_rack.key) == [
             sy.serial.ListedPort(path="/dev/ttyS0"),
             sy.serial.ListedPort(path="/dev/ttyUSB0", description="FT232R USB UART"),
         ]
         driver.join()
 
-    def test_no_ports(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_no_ports(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should list no ports when the Driver finds none."""
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_SUCCESS,
             "Listed serial ports",
             data={"ports": []},
         )
-        assert client.serial.list_ports(rack.key) == []
+        assert client.serial.list_ports(silent_rack.key) == []
         driver.join()
 
-    def test_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_failure(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should raise the reason when the Driver cannot list its ports."""
         reason = "failed to read /sys: Permission denied"
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_ERROR,
             "Failed to list serial ports",
             reason,
         )
         with pytest.raises(RuntimeError) as err:
-            client.serial.list_ports(rack.key)
+            client.serial.list_ports(silent_rack.key)
         assert str(err.value) == f"Failed to list serial ports: {reason}"
         driver.join()
 
-    def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_timeout(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should raise when no Driver answers within the timeout."""
-        _create_scan_task(client, rack)
         with pytest.raises(TimeoutError, match="acknowledge list_ports command"):
-            client.serial.list_ports(rack.key, timeout=0.1)
+            client.serial.list_ports(silent_rack.key, timeout=0.1)
 
     def test_no_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise when the rack has no serial scan task."""

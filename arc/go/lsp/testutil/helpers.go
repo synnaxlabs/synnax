@@ -20,7 +20,9 @@ import (
 	"github.com/synnaxlabs/arc/lsp"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/testutil"
 	xutil "github.com/synnaxlabs/x/testutil"
@@ -71,6 +73,28 @@ func SetupTestServerWithClient(
 	client := &testutil.MockClient{}
 	server.SetClient(client)
 	return server, docURI, client
+}
+
+// Channel builds a channel symbol with the given ID, name, and data type.
+func Channel(id int, name string, t types.Type) symbol.Symbol {
+	return symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindChannel,
+		Type: types.Chan(t),
+		ID:   id,
+	}
+}
+
+// SetupChannelServer is SetupTestServerWithClient with an STL-populated root that
+// resolves channels.
+func SetupChannelServer(
+	channels ...symbol.Symbol,
+) (*lsp.Server, uri.URI, *testutil.MockClient) {
+	ginkgo.GinkgoHelper()
+	resolver := symboltestutil.StaticResolver(channels)
+	return SetupTestServerWithClient(lsp.Config{NewRoot: func() *symbol.Symbol {
+		return symbol.NewRoot(resolver, stl.NewSymbols())
+	}})
 }
 
 func withDefaultNewRoot(cfgs []lsp.Config) []lsp.Config {

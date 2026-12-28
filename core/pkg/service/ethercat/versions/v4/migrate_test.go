@@ -77,7 +77,7 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, Index: 0x6000, Scale: none,
 			}},
 			v4.ReadChannel{Variant: v4.EntryReadChannel{
-				BaseReadChannel: typedReadBase, Index: 0x6000, Scale: none,
+				BaseReadChannel: typedReadBase, Index: 0x6000,
 			}},
 		),
 		Entry("a data type as itself",
@@ -87,7 +87,6 @@ var _ = Describe("Migrate", func() {
 			v4.ReadChannel{Variant: v4.EntryReadChannel{
 				BaseReadChannel: typedReadBase,
 				DataType:        new(telem.Int16T),
-				Scale:           none,
 			}},
 		),
 		Entry("an unresolved channel unchanged",
@@ -205,7 +204,6 @@ var _ = Describe("Migrate", func() {
 			{Variant: v4.EntryReadChannel{
 				BaseReadChannel: typedReadBase,
 				DataType:        new(telem.Int16T),
-				Scale:           none,
 			}},
 			{Variant: v4.UnresolvedReadChannel{
 				BaseReadChannel: typedReadBase, PDO: "Value",

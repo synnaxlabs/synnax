@@ -31,7 +31,9 @@ type FrameOmitted =
   | "itemHeight"
   | "overscan"
   | "onFetchMore"
-  | "selectedFirst";
+  | "selectedFirst"
+  | "pinned"
+  | "cursor";
 
 interface BaseSimpleProps
   extends
@@ -113,6 +115,7 @@ export const Simple = <K extends record.Key>({
   autoSelectOnNone,
   initialHover,
   keysActive,
+  moveX,
   closeDialogOnSelect,
   onReselect,
   children,
@@ -145,6 +148,7 @@ export const Simple = <K extends record.Key>({
     autoSelectOnNone,
     initialHover,
     keysActive,
+    moveX,
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (

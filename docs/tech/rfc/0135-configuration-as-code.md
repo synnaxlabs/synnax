@@ -505,9 +505,16 @@ off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 
-A person attaches the commit of every unit to a range. At attach, the Core warns when a
-deployed task or Arc program differs from its commit. It also warns for each unit that
-has no stored commit, or whose records differ from it, as they do before a push.
+A person attaches the commit of every unit to a range. The range stores the time of the
+attach and, for each unit, its project, its commit, and its folder from the root of the
+repository, since the tree can move later. On a Core that follows no repository, the
+folder starts at the root of the tree. A second attach replaces the first, and an attach
+fails when no unit has a commit. The range keeps the commit of a project that is deleted
+later. A reader sees only the commits of projects that they can retrieve.
+
+At attach, the Core warns when a deployed task or Arc program differs from its commit.
+It also warns for each unit that has no stored commit, or whose records differ from it,
+as they do before a push.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -558,6 +565,14 @@ Milestone 2 adds a Git repository to the Core.
   checked. So two teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
+- **Behind**: After its start, a fetch, or an apply, the Core compares the files of each
+  unit at its stored commit with the followed branch. A hidden file and a file that is
+  not JSON, such as a README, do not count at the top of a unit, because an apply passes
+  over them. The number it shows is the changes that the branch got since it last held
+  those files. A merge is one change, as a squash is. A plain count of the commits after
+  the stored one is wrong when a squash replaced that commit, or when somebody took a
+  change back. A unit whose files the branch never held shows that instead of a number.
+  The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
   follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
@@ -628,8 +643,8 @@ a tree from the last stable release, and single files that v0.62 exported.
 | 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                                        | 18                           |
 | 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                                              | 12, 13, 14, 15               |
 | 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                                       | 18                           |
-| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                                               | 22                           |
-| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 23    | Connect the Core to a Git host with a scoped credential   | `schemas/synnax`, `core/pkg/service/git/remote`, `core/pkg/api/git/remote`, `client/ts`, `client/py`                                                                                           | 22                           |
+| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |

@@ -49,13 +49,8 @@ func analogReadPoints(c *AnalogReadConfig) []config.Point {
 
 func analogWritePoints(c *AnalogWriteConfig) []config.Point {
 	return lo.FlatMap(c.Channels, func(ch AOChannel, _ int) []config.Point {
-		var commanded CommandedAOChannel
-		switch v := ch.Variant.(type) {
-		case AOCurrentChannel:
-			commanded = v.CommandedAOChannel
-		case AOVoltageChannel:
-			commanded = v.CommandedAOChannel
-		default:
+		commanded, ok := commandedOf(ch)
+		if !ok {
 			return nil
 		}
 		base := ch.Base()

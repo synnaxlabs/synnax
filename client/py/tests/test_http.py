@@ -285,7 +285,10 @@ class TestHTTPReadTask:
             ],
         )
         created = task_targets.create(task, "test-http-read-task")
-        sy.http.ReadTask(created)
+        retrieved = sy.http.ReadTask(client.tasks.retrieve(created.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_configure_binds_the_pointers_on_the_server(
         self, client: sy.Synnax, http_server: sy.http.server.Key
@@ -519,6 +522,7 @@ class TestHTTPWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -531,7 +535,10 @@ class TestHTTPWriteTask:
             ],
         )
         created = task_targets.create(task, "test-http-write-task")
-        sy.http.WriteTask(created)
+        retrieved = sy.http.WriteTask(client.tasks.retrieve(created.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self,

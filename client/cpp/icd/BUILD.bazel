@@ -27,6 +27,7 @@ cc_library(
         "//client/cpp/enumeration",
         "//client/cpp/errors",
         "//client/cpp/resource",
+        "//client/cpp/scale",
         "//core/pkg/api/icd:icd_grpc",
         "//core/pkg/service/icd:icd_grpc",
         "//freighter/cpp:freighter",
