@@ -486,12 +486,15 @@ type writerFunc func(p []byte) (int, error)
 // Write implements io.Writer.
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-func beConnected() OmegaMatcher {
+func beConnected() OmegaMatcher { return beConnectedTo(version.Get()) }
+
+// beConnectedTo matches the status of a link to a Core that runs release.
+func beConnectedTo(release string) OmegaMatcher {
 	return SatisfyAll(
 		HaveField("Variant", status.VariantSuccess),
 		HaveField("Message", "Connected"),
 		HaveField("Details.State", link.StateConnected),
-		HaveField("Details.Version", HaveValue(Equal(version.Get()))),
+		HaveField("Details.Version", HaveValue(Equal(release))),
 	)
 }
 
@@ -600,11 +603,13 @@ var _ = Describe("Connections", func() {
 		})
 
 		It("Should accept another patch of its release", func(ctx SpecContext) {
-			release := strings.SplitN(version.Get(), ".", 3)
-			a.version.Store(new(release[0] + "." + release[1] + ".99"))
+			parts := strings.SplitN(version.Get(), ".", 3)
+			release := parts[0] + "." + parts[1] + ".99"
+			a.version.Store(new(release))
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(beConnectedTo(release))
 		})
 
 		It("Should say why the other Core refused", func(ctx SpecContext) {
