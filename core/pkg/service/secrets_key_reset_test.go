@@ -15,7 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -25,8 +28,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -34,6 +40,7 @@ import (
 var _ = Describe("Secrets key reset", func() {
 	var (
 		n      testutil.Node
+		store  *hookkv.DB
 		oldKey = secret.EncryptionKey{1}
 		newKey = secret.EncryptionKey{2}
 		root   = auth.Credentials{Username: "root", Password: "seldon"}
@@ -111,7 +118,23 @@ var _ = Describe("Secrets key reset", func() {
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		n = testutil.NewNode(ctx)
+		store = DeferClose(hookkv.New())
+		db := gorp.Wrap(store)
+		StartRun(db.Run)
+		clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { panic(err) },
+		}))
+		ts := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		})).TS
+		ts.SetRecordedClocks(nil)
+		n = testutil.NewNode(ctx, distribution.LayerConfig{
+			Storage: &storage.Layer{KV: store, TS: ts, Gorp: db},
+		})
+		clocks.Bind(n.Channel)
 		l := MustSucceed(openLayer(ctx, oldKey, false, root))
 		var rootUser user.User
 		Expect(l.User.NewRetrieve().
@@ -258,6 +281,29 @@ var _ = Describe("Secrets key reset", func() {
 		l := MustOpenContext(openLayer(ctx, newKey, true, newRoot))
 		expectReset(ctx, l)
 	})
+
+	DescribeTable("Should finish on the next start when the store fails",
+		func(ctx SpecContext, op hookkv.Op, key string) {
+			errStore := errors.New("disk failure")
+			remove := store.FailOp(op, []byte(key), errStore)
+			Expect(openLayer(ctx, newKey, true, newRoot)).Error().
+				To(MatchError(errStore))
+			remove()
+			l := MustOpenContext(openLayer(ctx, newKey, true, newRoot))
+			expectReset(ctx, l)
+		},
+		Entry("before the reset starts", hookkv.OpGet, "sy_password_data_key"),
+		Entry(
+			"before the reset is pending",
+			hookkv.OpSet,
+			"sy_secrets_key_reset_pending",
+		),
+		Entry(
+			"when the reset finishes",
+			hookkv.OpDelete,
+			"sy_secrets_key_reset_pending",
+		),
+	)
 
 	It("Should reset nothing and warn when the key opens the data", func(
 		ctx SpecContext,
