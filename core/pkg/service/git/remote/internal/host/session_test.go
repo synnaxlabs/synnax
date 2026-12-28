@@ -367,10 +367,11 @@ var _ = Describe("Session", func() {
 			func(ctx SpecContext, sent string) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 				private, public := testutil.NewKeyPair()
-				s := repository.ServeSSH(public, func(c ssh.Channel) {
+				s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
 					MustSucceed(
 						io.WriteString(c, strings.ReplaceAll(sent, "HASH", hash)),
 					)
+					return true
 				})
 				session, err := host.OpenSSH(ctx, s.Repository(),
 					host.Key{Private: private, Host: s.HostKey},

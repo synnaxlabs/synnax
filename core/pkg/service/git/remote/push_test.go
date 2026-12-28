@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/crypto/ssh"
 )
 
 // isPush reports whether r sends commits, and not only asks for the branches.
@@ -56,15 +57,18 @@ done`
 		first git.Hash
 		// taken are the pushes that were recorded.
 		taken []remote.Taken
-		// before and after can change what happens around a request to the host.
-		before, after func(*http.Request)
-		author        = git.Author{Name: "Ana Ruiz", Email: "ana@synnax.local"}
+		// before can change what happens before a request to the host.
+		before func(*http.Request)
+		// afterPush happens once, after the host took a push and before it answers.
+		afterPush atomic.Pointer[func()]
+		author    = git.Author{Name: "Ana Ruiz", Email: "ana@synnax.local"}
 	)
 	BeforeEach(func(ctx SpecContext) {
 		e = openEnv(ctx)
 		repository = testutil.NewRepository()
 		taken = nil
-		before, after = func(*http.Request) {}, func(*http.Request) {}
+		before = func(*http.Request) {}
+		afterPush.Store(nil)
 	})
 
 	serve := func() testutil.HTTPS {
@@ -74,10 +78,16 @@ done`
 				defer GinkgoRecover()
 				before(r)
 				next.ServeHTTP(w, r)
-				after(r)
+				if !isPush(r) {
+					return
+				}
+				if f := afterPush.Swap(nil); f != nil {
+					(*f)()
+				}
 			})
 		})
 	}
+	onPushed := func(f func()) { afterPush.Store(&f) }
 	push := func(ctx context.Context) (remote.Push, error) {
 		return e.svc.Push(ctx, author, func(
 			_ context.Context, _ gorp.Tx, t remote.Taken,
@@ -121,14 +131,23 @@ done`
 		return r
 	}
 
-	viaSSH := func(ctx context.Context) remote.Remote {
+	// viaSSHWith uses a server with answer, which is that of
+	// testutil.Repository.ServeSSH.
+	viaSSHWith := func(
+		ctx context.Context,
+		answer func(command string, c ssh.Channel) bool,
+	) remote.Remote {
 		GinkgoHelper()
 		private, public := testutil.NewKeyPair()
-		s := repository.ServeSSH(public, nil)
+		s := repository.ServeSSH(public, answer)
 		return newRemote(s.Repository(), remote.SSHAuth{
 			PrivateKey: e.secret(ctx, string(private)),
 			HostKey:    s.HostKey,
 		})
+	}
+	viaSSH := func(ctx context.Context) remote.Remote {
+		GinkgoHelper()
+		return viaSSHWith(ctx, nil)
 	}
 
 	DescribeTable("Should push the commits of the Core",
@@ -404,22 +423,12 @@ done`
 	})
 
 	Describe("After the host took the push", func() {
-		// onPush calls f once, after the host took the push and before it answers.
-		onPush := func(f func()) {
-			after = func(r *http.Request) {
-				if isPush(r) {
-					after = func(*http.Request) {}
-					f()
-				}
-			}
-		}
-
 		It("Should go on when a fetch finds it first", func(ctx SpecContext) {
 			start(ctx)
 			StartRun(e.svc.Run)
 			theirs := repository.Commit(map[string]string{"channels.json": "[2]"})
 			commit(ctx, map[string]string{"projects/rig/a.json": "1"})
-			onPush(func() {
+			onPushed(func() {
 				e.tick()
 				e.tick()
 				Expect(followed(ctx)).To(Equal(onHost("main")))
@@ -439,7 +448,7 @@ done`
 			start(ctx)
 			mine := commit(ctx, map[string]string{"channels.json": "[1]"})
 			var next git.Hash
-			onPush(func() {
+			onPushed(func() {
 				next = commit(ctx, map[string]string{"channels.json": "[2]"})
 			})
 			Expect(push(ctx)).
@@ -454,7 +463,7 @@ done`
 			func(ctx SpecContext, change func(context.Context, remote.Key) error) {
 				r := start(ctx)
 				mine := commit(ctx, map[string]string{"channels.json": "[1]"})
-				onPush(func() { Expect(change(ctx, r.Key)).To(Succeed()) })
+				onPushed(func() { Expect(change(ctx, r.Key)).To(Succeed()) })
 				Expect(push(ctx)).Error().To(MatchError(ContainSubstring(
 					"the settings of the Git remote changed during the push",
 				)))
@@ -598,10 +607,17 @@ done`
 				})
 			}, "a GitLab token with the scope `write_repository`"),
 			Entry("an SSH key", func(ctx context.Context) remote.Remote {
-				// This makes Git end the command of a push with no answer, as a host
-				// does for a key that may only read.
-				repository.Git(nil, "config", "receive.unpackLimit", "none")
-				return viaSSH(ctx)
+				return viaSSHWith(ctx, func(command string, c ssh.Channel) bool {
+					if !strings.HasPrefix(command, "git-receive-pack ") {
+						return false
+					}
+					defer GinkgoRecover()
+					MustSucceed(io.WriteString(
+						c.Stderr(), "ERROR: The key is marked as read only.\n",
+					))
+					Expect(c.Close()).To(Succeed())
+					return true
+				})
 			}, "an SSH key with write access"),
 		)
 	})

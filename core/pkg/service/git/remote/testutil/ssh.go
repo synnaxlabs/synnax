@@ -56,8 +56,12 @@ func (s SSH) Repository() *url.URL {
 }
 
 // ServeSSH serves r until the spec ends to a client with the public key client. answer
-// replaces git and answers the command of the client, or is nil.
-func (r Repository) ServeSSH(client string, answer func(ssh.Channel)) SSH {
+// gets each command before Git does. It returns whether it answered in place of Git. A
+// nil answer leaves each command to Git.
+func (r Repository) ServeSSH(
+	client string,
+	answer func(command string, c ssh.Channel) bool,
+) SSH {
 	ginkgo.GinkgoHelper()
 	allowed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(client))
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
@@ -97,7 +101,7 @@ func (r Repository) ServeSSH(client string, answer func(ssh.Channel)) SSH {
 func (r Repository) serveSSH(
 	c net.Conn,
 	cfg *ssh.ServerConfig,
-	answer func(ssh.Channel),
+	answer func(command string, c ssh.Channel) bool,
 ) {
 	conn, channels, requests, err := ssh.NewServerConn(c, cfg)
 	if err != nil {
@@ -115,11 +119,11 @@ func (r Repository) serveSSH(
 			if req.Type != "exec" || req.Reply(true, nil) != nil {
 				continue
 			}
-			if answer != nil {
-				answer(channel)
+			command := string(req.Payload[4:])
+			if answer != nil && answer(command, channel) {
 				continue
 			}
-			status := r.serveCommand(channel, string(req.Payload[4:]))
+			status := r.serveCommand(channel, command)
 			if _, err := channel.SendRequest("exit-status", false, status); err != nil {
 				break
 			}

@@ -318,12 +318,13 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 	Describe("OpenSSHPush", func() {
 		It("Should give the words of a host that takes no push", func(ctx SpecContext) {
 			private, public := testutil.NewKeyPair()
-			s := repository.ServeSSH(public, func(c ssh.Channel) {
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
 				defer GinkgoRecover()
 				MustSucceed(io.WriteString(
 					c.Stderr(), "ERROR: The key is marked as read only.\n",
 				))
 				Expect(c.Close()).To(Succeed())
+				return true
 			})
 			Expect(host.OpenSSHPush(ctx, s.Repository(),
 				host.Key{Private: private, Host: s.HostKey}, patient,
