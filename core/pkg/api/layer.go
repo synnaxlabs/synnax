@@ -39,7 +39,6 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
-	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
@@ -74,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
@@ -91,8 +91,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
-	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -305,16 +305,16 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
-	// CLEANUP RULE
-	CleanupRuleCreate   freighter.UnaryServer[cleanup.CreateRequest, cleanup.CreateResponse]
-	CleanupRuleRetrieve freighter.UnaryServer[cleanup.RetrieveRequest, cleanup.RetrieveResponse]
-	CleanupRuleDelete   freighter.UnaryServer[cleanup.DeleteRequest, struct{}]
-	// CleanupRuleDispatch applies path actions to a cleanup rule.
-	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, struct{}]
-	// CleanupRulePreview returns what a cleanup rule would delete.
-	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
-	// CleanupRuleApplied returns the cleanup rules that apply to channels.
-	CleanupRuleApplied freighter.UnaryServer[cleanup.AppliedRequest, cleanup.AppliedResponse]
+	// RETENTION RULE
+	RetentionRuleCreate   freighter.UnaryServer[retention.CreateRequest, retention.CreateResponse]
+	RetentionRuleRetrieve freighter.UnaryServer[retention.RetrieveRequest, retention.RetrieveResponse]
+	RetentionRuleDelete   freighter.UnaryServer[retention.DeleteRequest, struct{}]
+	// RetentionRuleDispatch applies path actions to a retention rule.
+	RetentionRuleDispatch freighter.UnaryServer[retention.DispatchRequest, struct{}]
+	// RetentionRulePreview returns what a retention rule would delete.
+	RetentionRulePreview freighter.UnaryServer[retention.PreviewRequest, svcretention.Preview]
+	// RetentionRuleApplied returns the retention rules that apply to channels.
+	RetentionRuleApplied freighter.UnaryServer[retention.AppliedRequest, retention.AppliedResponse]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -661,7 +661,7 @@ type Layer struct {
 	Table           *table.Service
 	Panel           *panel.Service
 	Label           *label.Service
-	Cleanup         *cleanup.Service
+	Retention       *retention.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
@@ -926,13 +926,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
 
-		// CLEANUP RULE
-		t.CleanupRuleCreate,
-		t.CleanupRuleRetrieve,
-		t.CleanupRuleDelete,
-		t.CleanupRuleDispatch,
-		t.CleanupRulePreview,
-		t.CleanupRuleApplied,
+		// RETENTION RULE
+		t.RetentionRuleCreate,
+		t.RetentionRuleRetrieve,
+		t.RetentionRuleDelete,
+		t.RetentionRuleDispatch,
+		t.RetentionRulePreview,
+		t.RetentionRuleApplied,
 
 		// CALCULATION
 		t.CalculationCreate,
@@ -1403,13 +1403,18 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
-	// CLEANUP RULE
-	bind.Create(l.binder, t.CleanupRuleCreate, l.Cleanup.Create, l.Cleanup.Replay())
-	bind.Retrieve(l.binder, t.CleanupRuleRetrieve, l.Cleanup.Retrieve)
-	t.CleanupRuleDelete.BindHandler(bind.Write(l.binder, l.Cleanup.Delete))
-	t.CleanupRuleDispatch.BindHandler(bind.Write(l.binder, l.Cleanup.Dispatch))
-	t.CleanupRulePreview.BindHandler(l.Cleanup.Preview)
-	bind.Retrieve(l.binder, t.CleanupRuleApplied, l.Cleanup.Applied)
+	// RETENTION RULE
+	bind.Create(
+		l.binder,
+		t.RetentionRuleCreate,
+		l.Retention.Create,
+		l.Retention.Replay(),
+	)
+	bind.Retrieve(l.binder, t.RetentionRuleRetrieve, l.Retention.Retrieve)
+	t.RetentionRuleDelete.BindHandler(bind.Write(l.binder, l.Retention.Delete))
+	t.RetentionRuleDispatch.BindHandler(bind.Write(l.binder, l.Retention.Dispatch))
+	t.RetentionRulePreview.BindHandler(l.Retention.Preview)
+	bind.Retrieve(l.binder, t.RetentionRuleApplied, l.Retention.Applied)
 
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
@@ -1968,11 +1973,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if l.Cleanup, err = cleanup.NewService(cleanup.ServiceConfig{
-		Cleanup: cfg.Service.Cleanup,
-		Runtime: cfg.Service.CleanupRuntime,
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
+	if l.Retention, err = retention.NewService(retention.ServiceConfig{
+		Retention: cfg.Service.Retention,
+		Runtime:   cfg.Service.RetentionRuntime,
+		DB:        cfg.Distribution.DB,
+		RBAC:      cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

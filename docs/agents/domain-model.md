@@ -69,7 +69,7 @@ place a new fact, or review such a design. The principles behind it are in
       the channels and the actuation of a button, is written once, in `vis`. Each view
       extends it with only its own layout and style.
   - Standing rules, which a person sets once and the Core then applies on its own, such
-    as a cleanup rule:
+    as a retention rule:
     - Each kind has its own record type and service. No general policy record or engine
       goes over them. In code, `policy` means the access policy only.
     - A kind has up to three parts, each with one writer. The rule holds only what a

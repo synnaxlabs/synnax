@@ -146,8 +146,8 @@ Type enum {
     git_remote       = "git_remote" {
         @doc value "identifies the Git repository that the Core reads."
     }
-    cleanup_rule     = "cleanup_rule" {
-        @doc value "identifies a cleanup rule."
+    retention_rule     = "retention_rule" {
+        @doc value "identifies a retention rule."
     }
 
     @doc value           "is the type of the resource."
