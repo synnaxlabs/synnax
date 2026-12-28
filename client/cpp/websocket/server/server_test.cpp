@@ -64,7 +64,7 @@ TEST(Server, AppliesDefaults) {
 /// @brief it should round trip a server through JSON.
 TEST(Server, RoundTrips) {
     const auto s = feed_server();
-    const auto parsed = x::testutil::expect_json_round_trip(s);
+    x::testutil::expect_json_round_trip(s);
 }
 
 /// @brief it should round trip a set action through JSON.

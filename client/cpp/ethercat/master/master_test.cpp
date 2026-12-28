@@ -66,7 +66,7 @@ TEST(Master, RoundTrips) {
 TEST(Where, RoundTrips) {
     const auto key = x::uuid::create();
     Where where{.key = key, .interface = "eth0"};
-    const auto parsed = x::testutil::expect_json_round_trip(where);
+    x::testutil::expect_json_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request through JSON.

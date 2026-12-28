@@ -153,7 +153,7 @@ TEST(Slave, RequiresWriteBindingCommand) {
 TEST(Where, RoundTrips) {
     const auto m = x::uuid::create();
     Where where{.serial = 1001, .master = m};
-    const auto parsed = x::testutil::expect_json_round_trip(where);
+    x::testutil::expect_json_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request through JSON.
