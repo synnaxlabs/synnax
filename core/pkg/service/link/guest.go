@@ -52,14 +52,16 @@ type guest struct {
 type guests struct {
 	sync.Mutex
 	bySession map[auth.SessionKey]*guest
+	// ended is true once the link has ended. The other Core then ends each session
+	// after its own idle timeout.
+	ended bool
 }
 
 // enterAsGuest returns a session on the other Core of p that can do what session can do
 // here to each record of a type. The caller must leave it with leaveAsGuest.
 //
 // An open stream keeps the session that it began with, as on one Core. A call that
-// comes
-// after a change of the role gets a new one.
+// comes after a change of the role gets a new one.
 func (s *Service) enterAsGuest(
 	ctx context.Context,
 	p *peer,
@@ -90,8 +92,7 @@ func (s *Service) enterAsGuest(
 		}
 		if err == nil && isStream && !isNew {
 			// A stream carries the refusal of its token as bytes that this Core does
-			// not
-			// read.
+			// not read.
 			err = s.checkGuest(ctx, p, g)
 			if isRefusedToken(err) {
 				p.guests.drop(session.Key, g)
@@ -108,8 +109,7 @@ func (s *Service) enterAsGuest(
 }
 
 // leaveAsGuest ends one use of g. ctx is the context of the call, which says whether
-// the
-// session here ended.
+// the session here ended.
 func (s *Service) leaveAsGuest(
 	ctx context.Context,
 	p *peer,
@@ -173,7 +173,7 @@ func (gs *guests) leave(g *guest, wait func() xtime.Timer) bool {
 	gs.Lock()
 	defer gs.Unlock()
 	g.uses--
-	if g.uses > 0 {
+	if g.uses > 0 || gs.ended {
 		return false
 	}
 	if g.dropped {
@@ -181,6 +181,19 @@ func (gs *guests) leave(g *guest, wait func() xtime.Timer) bool {
 	}
 	g.idle = wait()
 	return false
+}
+
+// end stops the timer of each session, because no call can use one of them again.
+func (gs *guests) end() {
+	gs.Lock()
+	defer gs.Unlock()
+	gs.ended = true
+	for _, g := range gs.bySession {
+		if g.idle != nil {
+			g.idle.Stop()
+			g.idle = nil
+		}
+	}
 }
 
 // dropIdle drops g and returns true, unless a call uses it again.

@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -193,7 +194,13 @@ func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
 }
 
 func (c *runningCore) refuse(w http.ResponseWriter, err error) {
-	codec := errors.NewCodec(validate.ErrorProvider(), auth.ErrorProvider())
+	codec := errors.NewCodec(
+		link.ErrorProvider(),
+		validate.ErrorProvider(),
+		auth.ErrorProvider(),
+		query.ErrorProvider(),
+		freighter.ErrorProvider(),
+	)
 	c.respond(w, http.StatusBadRequest, codec.Encode(err, false))
 }
 

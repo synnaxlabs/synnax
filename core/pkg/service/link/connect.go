@@ -127,6 +127,7 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 			continue
 		}
 		p.cancel()
+		p.guests.end()
 		if p.done != nil {
 			ending[key] = p.done
 		}
