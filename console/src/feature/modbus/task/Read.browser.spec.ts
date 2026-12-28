@@ -189,6 +189,42 @@ describe("Read", () => {
     await expectRawChannel(client, input);
   });
 
+  it("should save the raw readings of a copy to a channel of its own", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("tank");
+    const [ch, raw] = await client.channels.create(
+      [name, `${name}_raw`].map((n) => ({
+        name: n,
+        dataType: "float64",
+        virtual: true,
+      })),
+    );
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        Modbus.Task.READ_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          channel: ch.key,
+          raw: { channel: raw.key },
+        }),
+      ],
+    });
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Modbus.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { channel: ch.key, raw: { channel: raw.key } },
+        { address: 1, channel: 0, raw: { channel: 0 } },
+      ]);
+    });
+  });
+
   it("should show the whole scale when it opens from the end of a wide list", async () => {
     const dev = await createModbusServer(client);
     const { holding_register: register } = Modbus.Task.READ_CHANNEL_SCHEMAS;

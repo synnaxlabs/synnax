@@ -3587,23 +3587,35 @@ describe("MQTT read form", () => {
   });
 
   describe("duplicate", () => {
-    /** Creates a topic that reads temperature into a channel, and not pressure. */
+    /** What a copy of a field that saves its raw readings writes before a deploy. */
+    const UNBOUND = { channel: 0, raw: { channel: 0 } };
+
+    /**
+     * Creates a topic that reads temperature, with its raw readings, into channels, and
+     * not pressure. bound is the binding of temperature.
+     */
     const createBoundEntry = async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        virtual: true,
-      });
+      const name = uniqueName("temperature");
+      const [ch, raw] = await client.channels.create(
+        [name, `${name}_raw`].map((n) => ({
+          name: n,
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        })),
+      );
       const temperature = createField("temperature", "float");
       const entry = await createEntry({
         fields: [temperature, createField("pressure", "float")],
         bound: { [temperature.key]: ch.key },
       });
-      return { ch, temperature, entry };
+      const [message] = entry.messages;
+      const bound = { ...message.bindings[0], raw: { channel: raw.key } };
+      message.bindings = [bound];
+      return { temperature, entry, bound };
     };
 
     it("should copy a field after it and read the copy into a new channel", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const { draft, dev } = await renderRead({ entries: [entry] });
       fireEvent.contextMenu(
         await screen.findByRole("treeitem", { name: /^temperature/ }),
@@ -3622,8 +3634,8 @@ describe("MQTT read form", () => {
       expect(copy.key).not.toBe(temperature.key);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: ch.key },
-          { field: copy.key, channel: 0 },
+          bound,
+          { field: copy.key, ...UNBOUND },
         ]),
       );
       await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
@@ -3631,7 +3643,7 @@ describe("MQTT read form", () => {
     });
 
     it("should copy a field once for each topic that reads its message", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const kiln = mqtt.plainReadEntryZ.parse({
         ...entry,
         key: uuid.create(),
@@ -3668,10 +3680,7 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [
-            { field: temperature.key, channel: ch.key },
-            { field: copy.key, channel: 0 },
-          ],
+          [bound, { field: copy.key, ...UNBOUND }],
           [
             { field: temperature.key, channel: 0 },
             { field: copy.key, channel: 0 },
@@ -3681,7 +3690,7 @@ describe("MQTT read form", () => {
     });
 
     it("should read the copy only in the topic of the chosen field", async () => {
-      const { ch, temperature, entry } = await createBoundEntry();
+      const { temperature, entry, bound } = await createBoundEntry();
       const kiln = mqtt.plainReadEntryZ.parse({
         ...entry,
         key: uuid.create(),
@@ -3710,10 +3719,7 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [
-            { field: temperature.key, channel: ch.key },
-            { field: copy.key, channel: 0 },
-          ],
+          [bound, { field: copy.key, ...UNBOUND }],
           [{ field: temperature.key, channel: 0 }],
         ]),
       );
@@ -3738,7 +3744,7 @@ describe("MQTT read form", () => {
         messages: [
           {
             ...original.messages[0],
-            bindings: [{ field: temperature.key, channel: 0 }],
+            bindings: [{ field: temperature.key, ...UNBOUND }],
           },
         ],
       });

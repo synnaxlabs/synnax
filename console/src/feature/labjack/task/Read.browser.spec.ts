@@ -559,6 +559,34 @@ describe("Read ports", () => {
     );
   });
 
+  it("should save the raw readings of a copy to a channel of its own", async () => {
+    const name = uniqueName("tank");
+    const [ch, raw] = await client.channels.create(
+      [name, `${name}_raw`].map((n) => ({
+        name: n,
+        dataType: "float32",
+        virtual: true,
+      })),
+    );
+    const source = {
+      ...createAnalogReadChannel("AIN0"),
+      channel: ch.key,
+      raw: { channel: raw.key },
+    };
+    const { draft } = await renderWith([source]);
+    fireEvent.click(await screen.findByText("Add channel"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { channel: ch.key, raw: { channel: raw.key } },
+        { port: "AIN1", channel: 0, raw: { channel: 0 } },
+      ]);
+    });
+  });
+
   it("should move a channel to the lowest free port of its new type", async () => {
     const { draft } = await renderWith([
       createAnalogReadChannel("AIN0"),
