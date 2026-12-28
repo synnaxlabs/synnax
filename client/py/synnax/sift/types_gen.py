@@ -16,6 +16,7 @@ from typing import Annotated, override as _override
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, label, ranger, secret, task
+from synnax.framer import late
 from synnax.sift import environment
 from x import telem
 
@@ -76,19 +77,6 @@ class Position(BaseModel):
     time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
-class Fill(BaseModel):
-    """Is a span of data that was stored behind the position of a stream, and that Sift
-    has not confirmed.
-
-    Attributes:
-        channel: Is the channel whose data arrived late.
-        time_range: Is the span of the late data.
-    """
-
-    channel: channel_.Key = Field(ge=0, le=4294967295)
-    time_range: telem.TimeRange
-
-
 class UploadDetails(BaseModel):
     """Is the state of an upload to Sift, held in the details of its status.
 
@@ -133,4 +121,4 @@ class StreamDetails(BaseModel):
     runs_through: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
-    fills: list[Fill] = Field(default_factory=list)
+    fills: list[late.Fill] = Field(default_factory=list)

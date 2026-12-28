@@ -27,15 +27,6 @@ import (
 // waits for it, and the size of each save.
 const maxFills = 1000
 
-// Fill is a span of stored data that a stream still owes its destination and that no
-// position covers.
-type Fill struct {
-	// Channel is the data channel of the fill.
-	Channel channel.Key
-	// TimeRange holds every sample of the fill.
-	TimeRange telem.TimeRange
-}
-
 // Taken is a fill that a reader took to send.
 type Taken struct {
 	Fill
@@ -123,7 +114,8 @@ func (f *Fills) All() []Fill {
 
 // all is All. f.mu must be held.
 func (f *Fills) all() []Fill {
-	fills := slices.Clone(f.pending)
+	// An empty list is stored as one, never as null.
+	fills := append([]Fill{}, f.pending...)
 	for _, t := range f.taken {
 		fills, _ = f.insert(fills, t)
 	}

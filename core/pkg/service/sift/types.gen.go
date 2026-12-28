@@ -13,6 +13,7 @@ package sift
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
@@ -63,15 +64,6 @@ type UploadDetails struct {
 	Samples uint64 `json:"samples" msgpack:"samples"`
 }
 
-// Fill is a span of data that was stored behind the position of a stream, and that Sift
-// has not confirmed.
-type Fill struct {
-	// Channel is the channel whose data arrived late.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// TimeRange is the span of the late data.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
-}
-
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.
 type StreamDetails struct {
 	// Start is the time the task started to send from, so a range that ends at or
@@ -84,5 +76,5 @@ type StreamDetails struct {
 	RunsThrough telem.TimeStamp `json:"runs_through" msgpack:"runs_through"`
 	// Fills holds the late data that Sift has not confirmed. It is empty while no data
 	// arrives behind the positions.
-	Fills []Fill `json:"fills" msgpack:"fills"`
+	Fills []late.Fill `json:"fills" msgpack:"fills"`
 }

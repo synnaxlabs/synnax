@@ -13,6 +13,7 @@ import { telem, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { framerLate } from "@/framer/late";
 import { label } from "@/label";
 import { ranger } from "@/ranger";
 import { secret } from "@/secret";
@@ -60,20 +61,6 @@ export interface PositionZ extends PositionZSchema {}
 /** Position is how far a transfer to Sift has reached on one channel. */
 export const positionZ: PositionZ = positionZSchema;
 export interface Position extends z.infer<typeof positionZ> {}
-const fillZSchema = z.object({
-  /** channel is the channel whose data arrived late. */
-  channel: channel.keyZ,
-  /** timeRange is the span of the late data. */
-  timeRange: telem.timeRangeZ,
-});
-type FillZSchema = typeof fillZSchema;
-export interface FillZ extends FillZSchema {}
-/**
- * Fill is a span of data that was stored behind the position of a stream, and that Sift
- * has not confirmed.
- */
-export const fillZ: FillZ = fillZSchema;
-export interface Fill extends z.infer<typeof fillZ> {}
 const uploadDetailsZSchema = z.object({
   /** device is the key of the Sift environment the upload sends to. */
   device: siftEnvironment.keyZ,
@@ -120,7 +107,7 @@ const streamDetailsZSchema = z.object({
    * fills holds the late data that Sift has not confirmed. It is empty while no data
    * arrives behind the positions.
    */
-  fills: fillZ.array().default(() => []),
+  fills: framerLate.fillZ.array().default(() => []),
 });
 type StreamDetailsZSchema = typeof streamDetailsZSchema;
 export interface StreamDetailsZ extends StreamDetailsZSchema {}

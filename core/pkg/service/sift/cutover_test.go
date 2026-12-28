@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -608,7 +609,7 @@ var _ = Describe("PositionMigration", func() {
 					{Channel: c.Key(), Time: 1798010778106804010},
 				},
 				RunsThrough: 1798010778092433000,
-				Fills:       []sift.Fill{},
+				Fills:       []late.Fill{},
 			}))
 		},
 	)

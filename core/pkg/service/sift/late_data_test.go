@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -144,7 +145,7 @@ var _ = Describe("Late data", func() {
 		return s, err
 	}
 
-	fillsOf := func(ctx context.Context) ([]sift.Fill, error) {
+	fillsOf := func(ctx context.Context) ([]late.Fill, error) {
 		s, err := progressOf(ctx)
 		return s.Details.Fills, err
 	}
@@ -162,8 +163,8 @@ var _ = Describe("Late data", func() {
 	}
 
 	// lateFill is the fill of the late samples at 5, 6, and 7 ms.
-	lateFill := func() sift.Fill {
-		return sift.Fill{Channel: ch.Key(), TimeRange: at(5).Range(at(7) + 1)}
+	lateFill := func() late.Fill {
+		return late.Fill{Channel: ch.Key(), TimeRange: at(5).Range(at(7) + 1)}
 	}
 
 	BeforeEach(func(ctx SpecContext) {

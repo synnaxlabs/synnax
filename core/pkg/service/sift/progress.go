@@ -88,7 +88,7 @@ func (r *progressRegistry) load(ctx context.Context, t task.Task) error {
 		return err
 	}
 	p := r.track(t.Key, cfg.Channels)
-	p.fills.Start(s.Details.Start, fromFills(s.Details.Fills)...)
+	p.fills.Start(s.Details.Start, s.Details.Fills...)
 	return nil
 }
 
@@ -192,7 +192,7 @@ func (p *progress) open(
 	case err != nil:
 		return nil, err
 	case !p.fills.Started():
-		p.fills.Start(s.Details.Start, fromFills(s.Details.Fills)...)
+		p.fills.Start(s.Details.Start, s.Details.Fills...)
 	}
 	p.status = s
 	return &taskProgress{progress: p, task: t, asset: asset}, nil
@@ -215,7 +215,7 @@ func (p *progress) saveFills(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		s.Details.Fills = toFills(p.fills.All())
+		s.Details.Fills = p.fills.All()
 		return p.cfg.Status.NewWriter(tx).Set(ctx, &s)
 	}); err != nil {
 		p.unsaved.Store(true)
@@ -294,7 +294,7 @@ func (p *taskProgress) setRunsThrough(ctx context.Context, ts telem.TimeStamp) {
 func (p *taskProgress) write(ctx context.Context) {
 	// A notice during the write sets unsaved again.
 	p.unsaved.Store(false)
-	p.status.Details.Fills = toFills(p.fills.All())
+	p.status.Details.Fills = p.fills.All()
 	p.status.Message = "Sent to Sift"
 	p.status.Description = fmt.Sprintf(
 		"Sent %s to asset %s since the task started.",
@@ -341,20 +341,4 @@ func retrieveProgress(
 		Where(status.MatchKeys[StreamDetails](ProgressKey(key))).
 		Entry(s).
 		Exec(ctx, snap)
-}
-
-func toFills(fills []late.Fill) []Fill {
-	stored := make([]Fill, len(fills))
-	for i, f := range fills {
-		stored[i] = Fill{Channel: f.Channel, TimeRange: f.TimeRange}
-	}
-	return stored
-}
-
-func fromFills(stored []Fill) []late.Fill {
-	fills := make([]late.Fill, len(stored))
-	for i, f := range stored {
-		fills[i] = late.Fill{Channel: f.Channel, TimeRange: f.TimeRange}
-	}
-	return fills
 }
