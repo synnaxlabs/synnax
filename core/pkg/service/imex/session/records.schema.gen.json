@@ -1013,19 +1013,19 @@
       "description": "Breakpoint is one point of a table curve.",
       "type": "object",
       "properties": {
-        "pre_scaled": {
-          "description": "pre_scaled is the reading at the breakpoint.",
+        "raw": {
+          "description": "raw is the raw reading at the breakpoint.",
           "type": "number"
         },
         "scaled": {
-          "description": "scaled is the value at the breakpoint.",
+          "description": "scaled is the scaled value at the breakpoint.",
           "type": "number"
         }
       },
       "additionalProperties": false
     },
     "curve.Curve": {
-      "description": "Curve turns the reading of an input into a value, such as volts into psi.",
+      "description": "Curve turns a raw reading into a scaled value, such as volts into psi.",
       "type": "object",
       "properties": {
         "type": {
@@ -1104,7 +1104,7 @@
       ]
     },
     "curve.Curve.linear": {
-      "description": "linear turns a reading into a value with a slope and an offset.",
+      "description": "linear turns a raw reading into a scaled value with a slope and an offset.",
       "type": "object",
       "properties": {
         "offset": {
@@ -1113,7 +1113,7 @@
           "default": 0
         },
         "slope": {
-          "description": "slope is the multiplier of the reading.",
+          "description": "slope is the multiplier of the raw reading.",
           "type": "number",
           "default": 1
         },
@@ -1130,13 +1130,13 @@
       "description": "map is the straight line through two points. The line goes on past both points.",
       "type": "object",
       "properties": {
-        "pre_scaled": {
+        "raw": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "pre_scaled is the pair of readings, which must differ."
+          "description": "raw is the pair of raw readings, which must differ."
         },
         "scaled": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "scaled is the pair of values, one for each reading. Its lower may be above its upper, for a sensor whose value falls as its reading rises."
+          "description": "scaled is the pair of scaled values, one for each raw reading. Its lower may be above its upper, for a sensor whose value falls as its reading rises."
         },
         "type": {
           "const": "map"
@@ -1148,7 +1148,7 @@
       "additionalProperties": false
     },
     "curve.Curve.polynomial": {
-      "description": "polynomial turns a reading into a value with a polynomial.",
+      "description": "polynomial turns a raw reading into a scaled value with a polynomial.",
       "type": "object",
       "properties": {
         "coeffs": {
@@ -1173,7 +1173,7 @@
       "type": "object",
       "properties": {
         "breakpoints": {
-          "description": "breakpoints are the breakpoints, in increasing order of reading.",
+          "description": "breakpoints are the breakpoints, in increasing order of raw reading.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/curve.Breakpoint"
@@ -1295,7 +1295,7 @@
           "default": false
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -1358,7 +1358,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -1858,7 +1858,7 @@
           }
         },
         "nan_fill_enabled": {
-          "description": "nan_fill_enabled is true when a float field that is missing or fails to convert is written as NaN. When false, the task skips every field that shares the endpoint and index channel with it.",
+          "description": "nan_fill_enabled is true when a float field that is missing or fails to convert is written as NaN. When false, the task skips every field of the response that writes a stored channel, or only the field when it writes a virtual channel. Fields that different multiplexor values select skip separately.",
           "type": "boolean",
           "default": false
         },
@@ -5263,7 +5263,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -5322,7 +5322,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -5361,7 +5361,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8377,7 +8377,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8464,7 +8464,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8556,7 +8556,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8638,7 +8638,7 @@
           "default": "FullBridge"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8715,7 +8715,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8782,7 +8782,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8854,7 +8854,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8926,7 +8926,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9013,7 +9013,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9080,7 +9080,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9158,7 +9158,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9230,7 +9230,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9317,7 +9317,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9414,7 +9414,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9480,7 +9480,7 @@
           "default": 0
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9572,7 +9572,7 @@
           "default": 0
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9654,7 +9654,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9725,7 +9725,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9812,7 +9812,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9874,7 +9874,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9941,7 +9941,7 @@
           "default": "FullBridge"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10589,7 +10589,7 @@
           "default": "Rising"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10656,7 +10656,7 @@
           "default": "Rising"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10726,7 +10726,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10820,7 +10820,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10914,7 +10914,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11019,7 +11019,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11122,7 +11122,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11194,7 +11194,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11261,7 +11261,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11343,7 +11343,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11427,7 +11427,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11739,7 +11739,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -12694,7 +12694,7 @@
       ]
     },
     "policy.Policy": {
-      "description": "Policy is an access control policy that defines which actions are permitted on which resources. Each policy belongs to one role, and a subject holds the policies of each role in its roles.",
+      "description": "Policy is an access control policy that defines which actions are permitted on which resources. Each policy belongs to one role, and a subject holds the policies of its role.",
       "type": "object",
       "properties": {
         "actions": {
@@ -12808,7 +12808,7 @@
         "commit",
         "scale",
         "git_remote",
-        "cleanup_rule"
+        "retention_rule"
       ]
     },
     "role.Role": {
@@ -12877,11 +12877,11 @@
       "additionalProperties": false
     },
     "scale.RawReadings": {
-      "description": "RawReadings says where a task saves the readings of an input, before the scale and the tare.",
+      "description": "RawReadings says where a task saves the raw readings of an input, before the scale and the tare.",
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the channel that the readings are written to. Zero until it exists.",
+          "description": "channel is the channel that the raw readings are written to. Zero until it exists.",
           "type": [
             "string",
             "integer"
@@ -12891,7 +12891,7 @@
       "additionalProperties": false
     },
     "scale.Scale": {
-      "description": "Scale turns the reading of a sensor into a value in its engineering unit. An input holds its key, so one scale serves each input that reads the sensor. It also records the calibration of the sensor.",
+      "description": "Scale turns the raw reading of a sensor into a scaled value in its engineering unit. An input holds its key, so one scale serves each input that reads the sensor. It also records the calibration of the sensor.",
       "type": "object",
       "properties": {
         "calibrated": {
@@ -12903,7 +12903,7 @@
         },
         "curve": {
           "$ref": "#/$defs/curve.Curve",
-          "description": "curve turns a reading into a value."
+          "description": "curve turns a raw reading into a scaled value."
         },
         "due": {
           "description": "due is midnight UTC of the day when the next calibration is due.",
@@ -12912,18 +12912,18 @@
             "integer"
           ]
         },
-        "input_unit": {
-          "description": "input_unit is the unit of the readings that the scale takes, such as V.",
-          "type": "string",
-          "default": ""
-        },
         "name": {
           "description": "name is the name of the scale.",
           "type": "string",
           "minLength": 1
         },
-        "output_unit": {
-          "description": "output_unit is the unit of the values that the scale gives, such as psi.",
+        "raw_unit": {
+          "description": "raw_unit is the unit of the raw readings that the scale takes, such as V.",
+          "type": "string",
+          "default": ""
+        },
+        "scaled_unit": {
+          "description": "scaled_unit is the unit of the scaled values that the scale gives, such as psi.",
           "type": "string",
           "default": ""
         },
