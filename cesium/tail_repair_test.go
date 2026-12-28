@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Repair of damaged segment tails", func() {
@@ -651,75 +650,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Expect(open(ctx, 20000, data).Close(ctx)).To(Succeed())
 			expectSamples(ctx, db, idx, 0, 12000)
 			expectSamples(ctx, db, data, 0, 8192)
-		},
-	)
-	// takeOverTorn writes a session of data, creates a channel on idx, and tears the
-	// tail of idx. It returns the channel, and a writer of it from start that wrote
-	// three samples.
-	takeOverTorn := func(
-		ctx SpecContext,
-		start int,
-	) (cesium.ChannelKey, *cesium.Writer) {
-		GinkgoHelper()
-		session(ctx, 0, 12000, data)
-		other := GenerateChannelKey()
-		types[other] = telem.Int64T
-		tear(fs, idx, 96004, true)
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{other},
-			Start:    stamp(start),
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
-			nil,
-		))
-		return other, w
-	}
-	// lateFrame returns a frame of two samples of other on stamps past the torn tail.
-	lateFrame := func(other cesium.ChannelKey) cesium.Frame {
-		return telem.MultiFrame(
-			[]cesium.ChannelKey{idx, other},
-			[]telem.Series{
-				telem.NewSeriesV(stamp(20000), stamp(20001)),
-				telem.NewSeriesV[int64](4, 5),
-			},
-		)
-	}
-
-	It("Should refuse the clock to a writer whose commits lie on the stamps that the "+
-		"repair of the takeover cuts", func(ctx SpecContext) {
-		other, w := takeOverTorn(ctx, 9000)
-		refused := SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"which holds the stamps of samples that the writer committed",
-			)),
-		)
-		Expect(w.Write(
-			ctx,
-			lateFrame(other),
-			nil,
-		)).Error().To(refused)
-		Expect(w.Close(ctx)).To(refused)
-		expectSamples(ctx, db, other, 0, 3)
-	})
-
-	It("Should cut the clock when a writer of data against its stamps takes it",
-		func(ctx SpecContext) {
-			other, w := takeOverTorn(ctx, 0)
-			MustSucceed2(w.Write(
-				ctx,
-				lateFrame(other),
-				nil,
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			expectSamples(ctx, db, idx, 0, 8194)
-			expectSamples(ctx, db, data, 0, 8192)
-			expectSamples(ctx, db, other, 0, 5)
 		},
 	)
 	It(

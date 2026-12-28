@@ -84,15 +84,20 @@ type CoreConfig struct {
 	Installation *installation.Service
 	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                   *bool
-	weakPasswordHashes     *bool
-	debug                  *bool
-	autoCert               *bool
-	memBacked              *bool
-	noDriver               *bool
-	updateBackupDisabled   *bool
+	fips                 *bool
+	weakPasswordHashes   *bool
+	debug                *bool
+	autoCert             *bool
+	memBacked            *bool
+	noDriver             *bool
+	updateBackupDisabled *bool
+	readsChecked         *bool
+	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
+	// encrypted.
 	secretsKeyResetAllowed bool
-	readsChecked           *bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.

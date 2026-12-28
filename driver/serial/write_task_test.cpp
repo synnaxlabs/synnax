@@ -224,7 +224,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             this->acquire(this->props()),
             ASSERT_NIL_P(claims.claim("device", t)),
             std::move(receiver),
-            std::vector{ch},
+            std::vector{common::Input{.ch = ch}},
             true
         ),
         writes

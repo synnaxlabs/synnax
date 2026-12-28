@@ -22,6 +22,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
+	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
 	grpcranger "github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/patch"
@@ -223,5 +224,33 @@ var _ = Describe("Dispatch to a range", func() {
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.TimeRange.End).To(Equal(telem.TimeStamp(1700000000000000123)))
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created range with a bad key", func(ctx SpecContext) {
+		transport.RangeCreate.BindHandler(func(
+			context.Context,
+			ranger.CreateRequest,
+		) (ranger.CreateResponse, error) {
+			return ranger.CreateResponse{}, nil
+		})
+		Expect(grpcranger.NewRangeCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcranger.CreateRequest{Ranges: []*rangerpb.Range{{Key: "bad"}}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["ranges"`)))
+	})
+
+	It("Should reject a dispatch with a bad key", func(ctx SpecContext) {
+		transport.RangeDispatch.BindHandler(func(
+			context.Context,
+			ranger.DispatchRequest,
+		) (ranger.DispatchResponse, error) {
+			return ranger.DispatchResponse{}, nil
+		})
+		Expect(grpcranger.NewRangeDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcranger.DispatchRequest{Key: "bad"},
+		)).Error().To(MatchError(ContainSubstring(`"path":["key"`)))
 	})
 })

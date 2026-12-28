@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd, Synnax } from "@synnaxlabs/client";
+import type { icd, scale, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, unique } from "@synnaxlabs/x";
 
@@ -147,9 +147,17 @@ export const fillsOnRead = (field: icd.JSONField): boolean => {
 export const givesTime = (field?: Field): boolean =>
   field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
-/** @returns the data types that a channel of field cannot take. */
-export const hiddenDataTypes = (field: Field): DataType[] =>
-  DataType.ALL.filter((dt) => !converts(field, dt.toString()));
+/** @returns the data types that a channel of field, read through a scale, refuses. */
+export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
+  DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
+
+/** @returns the scale of each binding of sources that has one. */
+export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>
+  sources.flatMap(({ messages }) =>
+    messages.flatMap(({ bindings }) =>
+      bindings.flatMap((b) => (b.scale == null ? [] : [b.scale])),
+    ),
+  );
 
 /**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The

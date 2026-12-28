@@ -32,10 +32,15 @@ import {
   type PDOType,
   READ_CHANNEL_SCHEMAS,
   type ReadChannel,
+  readChannelName,
+  type ReadSchemas,
   WRITE_CHANNEL_SCHEMAS,
   type WriteChannel,
 } from "@/feature/ethercat/task/types";
-import { Task } from "@/platform/task";
+import { Scale } from "@/platform/scale";
+import type { Task } from "@/platform/task";
+
+const readPath = deep.path<Task.Values<ReadSchemas>>();
 
 const SelectDataType = (props: Telem.SelectDataTypeProps) => (
   <Telem.SelectDataType {...props} hideVariableDensity />
@@ -106,6 +111,27 @@ const useRecalibrate = (
   };
 };
 
+/** The scale of the entry that the read channel at path has picked. */
+const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
+  const ch = PForm.useFieldValue(path);
+  const channels = PForm.useFieldValue(readPath.config.channels);
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
+  if (!hasEntry(ch)) return null;
+  const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
+  return (
+    <Scale.Section
+      path={deep.variant(path, "type", "entry").scale}
+      channel={ch.channel}
+      defaultName={
+        named
+          ? readChannelName(slave, { ...ch, scale: undefined }, new Map())
+          : getPortLabel(ch)
+      }
+      scales={Scale.keysOf(channels)}
+    />
+  );
+};
+
 export const ReadChannelDetails: FC<Task.Views.DetailsProps<ReadChannel>> = ({
   path,
 }) => {
@@ -118,9 +144,7 @@ export const ReadChannelDetails: FC<Task.Views.DetailsProps<ReadChannel>> = ({
       onDeviceChange={recalibrate}
     >
       <ChannelSettings path={deep.variant(path, "type", "entry")} />
-      <PForm.Section title="Scale">
-        <Task.ScaleForm path={deep.variant(path, "type", "entry").scale} />
-      </PForm.Section>
+      <Scaling path={path} />
     </ChannelDetails>
   );
 };
