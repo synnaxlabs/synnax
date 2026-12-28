@@ -871,6 +871,31 @@ describe("task/Toolbar", () => {
       }
     });
 
+    it("starts only the stopped tasks of a selection", async () => {
+      const running = await createDigitalWrite(0);
+      const stopped = await createDigitalWrite(0);
+      const other = await createDigitalWrite(0);
+      await setRunning(running, true, true);
+      await setRunning(stopped, false);
+      const openStreamer = async () => {
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        return streamer;
+      };
+      const [streamer, runningStreamer] = [await openStreamer(), await openStreamer()];
+      await renderToolbar();
+      await selectRows(running.name, stopped.name);
+      await openContextMenuUntil(stopped.name, "Start");
+      expect(screen.getByText("Redeploy")).toBeTruthy();
+      fireEvent.click(screen.getByText("Start"));
+      await awaitCommand(streamer, stopped.key, "start");
+      // A later deploy of another task gives a wrong start the time to go out.
+      fireEvent.click(screen.getByRole("button", { name: `Start ${other.name}` }));
+      await awaitCommand(streamer, other.key, "start");
+      await client.tasks.executeCommand({ task: running.key, type: "stop" });
+      expect((await awaitCommand(runningStreamer, running.key)).type).toBe("stop");
+    });
+
     it("says that a task still runs when its redeploy fails", async () => {
       const t = await createLabJackRead();
       await setRunning(t, true, true);
