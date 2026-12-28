@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -617,7 +618,7 @@ var _ = Describe("The changes of the Core", func() {
 			},
 		)
 
-		It("Should make a tree that an apply takes from one file of a move", func(
+		It("Should keep a moved channel in its old file without that path", func(
 			ctx SpecContext,
 		) {
 			sensors := group.Group{
@@ -647,7 +648,11 @@ var _ = Describe("The changes of the Core", func() {
 					moved.ResourceID(),
 				),
 			}))
-			plan(ctx, commit(ctx, folder+"/channels/sensors/channels.json"))
+			half := plan(ctx, commit(ctx, folder+"/channels/sensors/channels.json"))
+			Expect(half.Lines).To(HaveExactElements(SatisfyAll(
+				HaveField("Path", "channels/channels.json#feed_pt"),
+				HaveField("Change", impact.UnitChangeCreate),
+			)))
 			Expect(plan(ctx, commit(ctx)).Lines).To(BeEmpty())
 		})
 

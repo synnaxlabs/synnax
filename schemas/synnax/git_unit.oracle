@@ -71,7 +71,7 @@ ChangeKind enum {
         @doc value "means that the file in Git holds other values of the records."
     }
     removed = "removed" {
-        @doc value "means that the Core no longer has a record that the file holds."
+        @doc value "means that the Core has none of the records that the file holds."
     }
 
     @doc value "is how a file of the Core differs from Git."

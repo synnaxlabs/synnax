@@ -171,7 +171,7 @@ func (s *Service) compareUnit(
 	p *project.Project,
 	allowed func(resource.ID) bool,
 ) (comparison, error) {
-	files, hidden, err := s.export(ctx, snap, p, allowed)
+	files, hidden, err := s.cfg.Applier.ExportLinked(ctx, snap, unitsOf(p), allowed)
 	if err != nil {
 		return comparison{}, err
 	}
@@ -208,7 +208,7 @@ func (s *Service) compareUnit(
 	}
 	for _, f := range now {
 		paths := pathsOf(f, c.folder)
-		if f.Equal || !since.Contains(identify(f)) && !in.isUnpushed(paths) {
+		if f.Equal || !since.Contains(identify(f)) && !in.awaitsPush(paths) {
 			continue
 		}
 		l := line{Compared: f, change: FileChange{
@@ -223,49 +223,12 @@ func (s *Service) compareUnit(
 	return c, nil
 }
 
-// export returns the files of the project p, or of the Global tier when p is nil, with
-// every link. hidden are the paths of the files with a link to a record that allowed
-// refuses, or to one in a folder that it refuses.
-func (s *Service) export(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	p *project.Project,
-	allowed func(resource.ID) bool,
-) (files []session.TreeFile, hidden set.Set[string], err error) {
-	units := session.Units{Global: true}
-	if p != nil {
-		units = session.Units{Projects: []project.Key{p.Key}}
+// unitsOf names the project p, or the Global tier when p is nil.
+func unitsOf(p *project.Project) session.Units {
+	if p == nil {
+		return session.Units{Global: true}
 	}
-	refuses := false
-	if files, _, err = s.cfg.Applier.Export(ctx, snap, units, func(
-		id resource.ID,
-	) bool {
-		ok := allowed(id)
-		refuses = refuses || !ok
-		return ok
-	}); err != nil || !refuses {
-		return files, nil, err
-	}
-	// A file without a link would differ from the branch when the Core changed nothing.
-	shown := files
-	if files, _, err = s.cfg.Applier.Export(ctx, snap, units, nil); err != nil {
-		return nil, nil, err
-	}
-	hidden = make(set.Set[string])
-	for i, f := range files {
-		all, err := f.Content()
-		if err != nil {
-			return nil, nil, err
-		}
-		seen, err := shown[i].Content()
-		if err != nil {
-			return nil, nil, err
-		}
-		if seen != all {
-			hidden.Add(f.Path)
-		}
-	}
-	return files, hidden, nil
+	return session.Units{Projects: []project.Key{p.Key}}
 }
 
 // identify returns text that is equal for one file of the Core, or for one file that

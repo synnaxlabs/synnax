@@ -88,6 +88,45 @@ func (a *Applier) Export(
 	}), nil
 }
 
+// ExportLinked is Export with every link, also with one to a record that readable
+// refuses or to one in a folder that it refuses. hidden are the paths of the files with
+// such a link, so the caller checks these too.
+func (a *Applier) ExportLinked(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	units Units,
+	readable func(resource.ID) bool,
+) (files []TreeFile, hidden set.Set[string], err error) {
+	refused := false
+	limited, _, err := a.Export(ctx, snap, units, func(id resource.ID) bool {
+		ok := readable == nil || readable(id)
+		refused = refused || !ok
+		return ok
+	})
+	if err != nil || !refused {
+		return limited, nil, err
+	}
+	if files, _, err = a.Export(ctx, snap, units, nil); err != nil {
+		return nil, nil, err
+	}
+	hidden = make(set.Set[string])
+	// Both exports have the same files, because only the links depend on readable.
+	for i, f := range files {
+		linked, err := f.Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		content, err := limited[i].Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		if content != linked {
+			hidden.Add(f.Path)
+		}
+	}
+	return files, hidden, nil
+}
+
 // unit returns the files of the records of types in owner, a project or the zero ID for
 // the global records, and the file with the header of the unit. It adds each record and
 // folder that they show to shown.

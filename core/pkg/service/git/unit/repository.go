@@ -54,8 +54,7 @@ func (t tree) in(folder string) tree {
 }
 
 // emptied returns the path of the name file of each folder that holds no other file
-// once
-// t has files and lacks removed. Some folders have no name file.
+// once t has files and lacks removed. Some folders have no name file.
 func (t tree) emptied(files tree, removed []string) []string {
 	kept := make(set.Set[string])
 	keep := func(p string) {
@@ -260,9 +259,9 @@ func (r *repository) versionsOf(
 	}, err
 }
 
-// isUnpushed reports whether a commit of the Core that the remote does not have changed
+// awaitsPush reports whether a commit of the Core that the remote does not have changed
 // one of paths.
-func (v versions) isUnpushed(paths []string) bool {
+func (v versions) awaitsPush(paths []string) bool {
 	return slices.ContainsFunc(paths, func(p string) bool {
 		return v.own.differs(v.base, p)
 	})

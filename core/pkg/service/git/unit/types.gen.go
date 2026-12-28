@@ -227,7 +227,8 @@ const (
 	ChangeKindAdded ChangeKind = "added"
 	// ChangeKindChanged means that the file in Git holds other values of the records.
 	ChangeKindChanged ChangeKind = "changed"
-	// ChangeKindRemoved means that the Core no longer has a record that the file holds.
+	// ChangeKindRemoved means that the Core has none of the records that the file
+	// holds.
 	ChangeKindRemoved ChangeKind = "removed"
 )
 
