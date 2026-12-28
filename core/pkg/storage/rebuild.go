@@ -43,9 +43,11 @@ const (
 )
 
 // rebuiltKey is the key that the first start after a Rebuild sets in the key-value
-// store and that TakeRebuilt deletes. It is in the store, not only in rebuiltFile,
-// because the undo of a failed first start puts back the store from before the update,
-// and the next start must find the key.
+// store and that TakeRebuilt deletes. rebuiltFile alone is not enough, because an undo
+// can put back the store from before the first start, with the auto start of each task
+// on. That is the undo of a first start that failed, and also `synnax update undo` long
+// after one that worked, when the file is gone. The key is in the store before the
+// backup of the update, so each undo brings it back.
 var rebuiltKey = []byte("core.rebuilt")
 
 // errRebuilding refuses data that a Rebuild did not finish. No Core opened it.
