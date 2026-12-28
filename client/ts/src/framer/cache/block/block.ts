@@ -85,6 +85,18 @@ export const derive = (
   });
 
 /**
+ * @returns the series with the time range of its stamps: from the first to just after
+ * the last.
+ */
+export const withStamps = (s: Series, stamps: Series): Series =>
+  derive(s, {
+    timeRange: new TimeRange(
+      BigInt(stamps.data[0]),
+      BigInt(stamps.data[stamps.length - 1]) + 1n,
+    ),
+  });
+
+/**
  * @returns the position of the first sample of the timestamp series at or after t,
  * searching from lo.
  */
@@ -225,7 +237,8 @@ const insertInto = (list: Series[], series: Series): Series[] => {
  * alignment, and each clock and number has an alignment space of its own. Fetched
  * series cover the block from its start. While a join writes the stream into the block,
  * the stream's buffer holds the samples after them. The block of a clock's channel also
- * holds stamps of the clock that came with other channels' samples.
+ * holds stamps of the clock that came with other channels' samples, or that stayed when
+ * its own samples expired.
  */
 export class Raw implements Block {
   readonly range: TimeRange;
@@ -241,8 +254,8 @@ export class Raw implements Block {
   // known holds the clocks the block holds a series of or covered a span of.
   private readonly known = new Set<number>();
   // stamps holds stamps of the block's channel, as a clock, that came with the samples
-  // of other channels. They tell those samples' times, and are not samples of the
-  // channel, so they claim no coverage.
+  // of other channels, or that stayed when the block's own samples expired. They tell
+  // the times of other channels' samples, and claim no coverage.
   private stamps: Series[] = [];
   private stampBytes = 0;
   private _buffer: dynamic.Dynamic | null = null;
@@ -498,10 +511,7 @@ export class Raw implements Block {
   addStamps(stamps: Series): void {
     if (stamps.length === 0) return;
     // A slice of a read's stamps keeps the time range of the whole read.
-    const { data } = stamps;
-    stamps = derive(stamps, {
-      timeRange: new TimeRange(BigInt(data[0]), BigInt(data[data.length - 1]) + 1n),
-    });
+    stamps = withStamps(stamps, stamps);
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
     const held = (s: Series): boolean => holds(s, stamps);
