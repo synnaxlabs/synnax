@@ -24,38 +24,39 @@ interface InputChannel extends Task.Channel {
 }
 
 export interface InputScalingProps<C extends InputChannel> {
-  /** The input. */
-  channel: C;
+  /** The path of the input. */
+  path: deep.Target<C>;
   /** The path of the input's scale. */
-  path: deep.Target<scale.Key | undefined>;
+  scalePath: deep.Target<scale.Key | undefined>;
   /** The path of the task's channels. */
   channelsPath: deep.Target<C[]>;
   device?: Device.View;
   kind: PortKind<C>;
-  /** The symbol of the unit that the input reads in. */
-  unit?: string;
-  /** The readings that the input expects. */
-  range?: closedBounds.ClosedBounds;
+  /** @returns the symbol of the unit that the input reads in. */
+  unitOf: (channel: C) => string | undefined;
+  /** @returns the readings that the input expects. */
+  rangeOf: (channel: C) => closedBounds.ClosedBounds | undefined;
 }
 
 /** The Scaling section of an analog or counter input. */
 export const InputScaling = <C extends InputChannel>({
-  channel,
   path,
+  scalePath,
   channelsPath,
   device,
   kind,
-  unit,
-  range,
+  unitOf,
+  rangeOf,
 }: InputScalingProps<C>): ReactElement => {
+  const channel = Form.useFieldValue(path);
   const scales = Scale.keysOf(Form.useFieldValue(channelsPath));
   return (
     <Scale.Section
-      path={path}
+      path={scalePath}
       channel={channel.channel}
       defaultName={device == null ? channel.name : kind.name(channel, device)}
-      unit={unit}
-      range={range}
+      unit={unitOf(channel)}
+      range={rangeOf(channel)}
       scales={scales}
     />
   );

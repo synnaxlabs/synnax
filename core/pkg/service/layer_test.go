@@ -2029,6 +2029,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
+		Entry("GitRemote", resource.TypeGitRemote),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("KafkaCluster", resource.TypeKafkaCluster),

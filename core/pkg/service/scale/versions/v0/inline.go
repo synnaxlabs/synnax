@@ -29,8 +29,7 @@ import (
 )
 
 // NewInline returns old, the scale that a task config held for its channel with the
-// given
-// key. It returns false when old applies no scaling.
+// given key. It returns false when old applies no scaling.
 func NewInline(channel string, old task.Scale) (Inline, bool) {
 	if old.Variant == nil {
 		return Inline{}, false
