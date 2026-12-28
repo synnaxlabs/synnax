@@ -51,3 +51,31 @@ var _ = Describe("IsLocal", func() {
 		Entry("that is no address", netip.Addr{}),
 	)
 })
+
+var _ = Describe("InterfaceAddresses", func() {
+	It("Should give each address of the interface that has the address", func() {
+		for _, i := range MustSucceed(stdnet.Interfaces()) {
+			var own []netip.Addr
+			for _, a := range MustSucceed(i.Addrs()) {
+				network, ok := a.(*stdnet.IPNet)
+				Expect(ok).To(BeTrue())
+				own = append(own, MustBeOK(netip.AddrFromSlice(network.IP)).Unmap())
+			}
+			for _, ip := range own {
+				Expect(net.InterfaceAddresses(ip.WithZone(i.Name))).
+					To(ContainElements(own), ip.String())
+				By("Ignoring the form of an IPv4 address")
+				Expect(net.InterfaceAddresses(netip.AddrFrom16(ip.As16()))).
+					To(ContainElements(own), ip.String())
+			}
+		}
+	})
+
+	It("Should give nothing for the zone of another interface", func() {
+		Expect(net.InterfaceAddresses(netip.MustParseAddr("::1%none"))).To(BeEmpty())
+	})
+
+	It("Should give nothing for an address of another computer", func() {
+		Expect(net.InterfaceAddresses(netip.MustParseAddr("192.0.2.1"))).To(BeEmpty())
+	})
+})

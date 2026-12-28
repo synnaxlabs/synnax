@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
@@ -54,6 +55,19 @@ type Listener struct {
 	// address of the peer decides, never what the client sends. Every other connection
 	// needs TLS. It changes nothing in insecure mode.
 	PlainLoopback bool
+	// Networks limits the Listener to the clients on some networks. The Server closes a
+	// connection before it reads from it, unless it comes from this computer, or came
+	// to a network interface with an address in one of Networks. When empty, every
+	// client can connect.
+	Networks []netip.Prefix
+}
+
+// limit returns bound, or a listener that accepts only the clients on Networks.
+func (l Listener) limit(ins alamos.Instrumentation, bound net.Listener) net.Listener {
+	if len(l.Networks) == 0 {
+		return bound
+	}
+	return &networkListener{Listener: bound, ins: ins, networks: l.Networks}
 }
 
 const (
@@ -338,7 +352,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 	sCtx.Go(func(context.Context) error {
-		mux := newMux(lis)
+		mux := newMux(l.limit(s.Instrumentation, lis))
 		if *s.Security.Insecure {
 			return s.serveInsecure(sCtx, l, mux)
 		}

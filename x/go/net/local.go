@@ -13,6 +13,7 @@ import (
 	stdnet "net"
 	"net/netip"
 	"slices"
+	"strconv"
 )
 
 // IsLocal reports whether ip is an address of this computer: a loopback address, or an
@@ -29,4 +30,38 @@ func IsLocal(ip netip.Addr) (bool, error) {
 		network, ok := a.(*stdnet.IPNet)
 		return ok && network.IP.Equal(ip.AsSlice())
 	}), nil
+}
+
+// InterfaceAddresses returns every address of the network interface of this computer
+// that has the address ip, and none when no interface has it. The zone of an IPv6
+// address picks one of several interfaces with the same address.
+func InterfaceAddresses(ip netip.Addr) ([]netip.Addr, error) {
+	interfaces, err := stdnet.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	zone := ip.Zone()
+	ip = ip.Unmap().WithZone("")
+	var found []netip.Addr
+	for _, i := range interfaces {
+		if zone != "" && zone != i.Name && zone != strconv.Itoa(i.Index) {
+			continue
+		}
+		networks, err := i.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		own := make([]netip.Addr, 0, len(networks))
+		for _, a := range networks {
+			if network, ok := a.(*stdnet.IPNet); ok {
+				if address, ok := netip.AddrFromSlice(network.IP); ok {
+					own = append(own, address.Unmap())
+				}
+			}
+		}
+		if slices.Contains(own, ip) {
+			found = append(found, own...)
+		}
+	}
+	return found, nil
 }
