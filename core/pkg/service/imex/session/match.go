@@ -37,8 +37,9 @@ type unitRecord struct {
 	// id is the stored record, for a record of the Core, and partID the stored part of
 	// one that has a part.
 	id, partID resource.ID
-	// path is the path of the record from the folder of its unit. That of a record in
-	// a list is the path of the file, "#", and the name of the record.
+	// filePath is the path of the file of the record from the folder of its unit.
+	filePath string
+	// path is filePath, and for a record in a list also "#" and the name of the record.
 	path string
 	// content is the canonical form of the record without its name and folder.
 	content string
@@ -57,7 +58,8 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 			return nil, rec.at(err)
 		}
 	}
-	r.path = strings.TrimPrefix(strings.TrimPrefix(rec.file, unit.folder), "/")
+	r.filePath = strings.TrimPrefix(strings.TrimPrefix(rec.file, unit.folder), "/")
+	r.path = r.filePath
 	if rec.entry != nil {
 		r.path += "#" + rec.env.Name
 	}
@@ -141,12 +143,6 @@ func sameItem(a, b jsontext.Value) bool {
 	return maps.EqualFunc(x, y, sameValue)
 }
 
-// filePath returns the path of the file of r from the folder of its unit.
-func (r *unitRecord) filePath() string {
-	p, _, _ := strings.Cut(r.path, "#")
-	return p
-}
-
 // folderScope returns the type that tells apart the folders of records of type t, or
 // the zero type when no folder holds one. All views share their folders, and a
 // calculation is in the folder of its channel.
@@ -181,7 +177,7 @@ type unitFolder struct {
 func foldersOf(recs []*unitRecord) map[string]*unitFolder {
 	folders := make(map[string]*unitFolder)
 	for _, r := range recs {
-		dir := path.Dir(r.filePath())
+		dir := path.Dir(r.filePath)
 		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
 			scope := folderScope(r.typ)
 			key := folderKey(scope, r.folders[:n])
@@ -378,7 +374,7 @@ func (m *matcher) renameKeyOf(
 	r *unitRecord,
 	moved map[string]string,
 ) (renameKey, error) {
-	key := renameKey{typ: r.typ, file: r.filePath()}
+	key := renameKey{typ: r.typ, file: r.filePath}
 	if r.entry == nil {
 		return key, nil
 	}
