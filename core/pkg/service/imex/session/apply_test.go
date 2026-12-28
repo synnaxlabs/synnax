@@ -1414,7 +1414,12 @@ var _ = Describe("Applier", func() {
 				named(ctx, "pt_1_double"),
 				func(ch channel.Channel) bool { return ch.Key() != double.Key() },
 			))
-			Expect(fresh.Project).To(HaveValue(Equal(*res.Project)))
+			var stand4 project.Project
+			Expect(c.Project.NewRetrieve().
+				Where(project.MatchNames("Stand 4")).
+				Entry(&stand4).
+				Exec(ctx, c.db)).To(Succeed())
+			Expect(fresh.Project).To(HaveValue(Equal(stand4.Key)))
 			Expect(calculations(ctx)).To(HaveKeyWithValue(
 				fresh.Key(), "return feed.pt_1 * 2",
 			))
