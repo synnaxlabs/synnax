@@ -340,10 +340,10 @@ export waiter := starter(` + argument + `)
 			)
 			_, diag := text.Analyze(
 				ctx,
-				parse("import pumps\nfunc g() u8 { return pumps.trog }"),
+				parse("import pumps\nfunc g() u8 { return pumps.trip }"),
 				root,
 			)
-			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trog"), hint))
+			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trip"), hint))
 		},
 		Entry("with the similar channel on a root that shows channel names",
 			false,

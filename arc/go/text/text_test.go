@@ -5543,11 +5543,11 @@ time.wait(duration=500ms) -> output`
 				func mix() {a f64, b f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: doubler(): nosuch
+				    high: doubler(): missing
 				} -> mix()`
 					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(
-						ContainSubstring("does not have parameter 'nosuch'"),
+						ContainSubstring("does not have parameter 'missing'"),
 					)
 				},
 			)
