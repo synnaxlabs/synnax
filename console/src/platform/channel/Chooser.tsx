@@ -360,7 +360,7 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
       clearTerm();
     } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
-      set(keysOf(branch), all.picked !== "all");
+      set(keysOf(branch), true);
       inputRef.current?.select();
     }
   };

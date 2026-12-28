@@ -163,6 +163,18 @@ describe("useDeleteDataModal", () => {
     expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
   });
 
+  it("should ask for the size again when the user comes back to a time", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await findSizedDelete();
+    await choose("Between");
+    expect(isDisabled(findButton("Delete"))).toBe(true);
+    await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+    await choose("All time");
+    expect((await findSizedDelete()).textContent).toContain("Delete 176 B");
+  });
+
   it("should delete the data between two typed times", async () => {
     const { ch, at } = await createWritten();
     await open({ channels: [ch.key] });
@@ -471,6 +483,31 @@ describe("useDeleteDataModal", () => {
       expect(left).toEqual(left.map((_, i) => i + 1));
       // A new time from the middle would leave the samples of the first drag.
       expect(left.length).toBeLessThan(4);
+    });
+
+    it("should hold the view still while the user drags in a range", async () => {
+      const { ch, at, between } = await createWritten();
+      await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+      const range = await createTestRange(client, { timeRange: between(4, 6) });
+      await open({ channels: [ch.key], range: range.key });
+      // The bars stand for a second each once the view is the range, with 5 seconds on
+      // each side of it.
+      await screen.findByText("Saved data per second");
+      const { surface, at: over } = await findSurface();
+      fireEvent.pointerDown(surface, over(0.2));
+      for (const part of [0.3, 0.45, 0.6]) {
+        fireEvent.pointerMove(surface, over(part));
+        await findSizedDelete();
+      }
+      fireEvent.pointerUp(surface, over(0.6));
+      await pressDelete();
+      const left = await waitFor(async () => {
+        const samples = await samplesOf(ch);
+        expect(samples.length).toBeLessThan(11);
+        return samples;
+      });
+      expect(left).toEqual(expect.arrayContaining([8, 9, 10, 11]));
+      expect(left).not.toContain(4);
     });
 
     it("should choose the time of a bar on a click on it", async () => {

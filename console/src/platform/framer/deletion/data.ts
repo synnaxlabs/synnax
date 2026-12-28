@@ -175,7 +175,10 @@ export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
     async (signal) => {
-      if (key == null) return;
+      if (key == null) {
+        setState(undefined);
+        return;
+      }
       await sleep.sleep(SETTLE);
       if (signal.aborted) return;
       const next = await answer(key, load);

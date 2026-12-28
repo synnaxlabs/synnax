@@ -194,6 +194,9 @@ describe("Channel.Chooser", () => {
     await findCheck("Select 3 matches");
     fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     await expectChosen([pressure.channels[0], ...valve.channels]);
+    // A second press has nothing to add, and takes nothing out.
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    await expectChosen([pressure.channels[0], ...valve.channels]);
   });
 
   it("should find the names of a copied list, and name the ones that no channel has", async () => {

@@ -90,6 +90,8 @@ const pointIn = (
   return { x: clientX - left, y: clientY - top };
 };
 
+const keyOf = ({ start, end }: View): string => `${start} ${end}`;
+
 interface Drag {
   /** Where the press was. */
   x: number;
@@ -182,13 +184,19 @@ export const Timeline = ({
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
   // A short range is a hairline in months of data, so the view follows the picked one.
-  const homeKey = `${home.start} ${home.end}`;
+  const homeKey = keyOf(home);
   const lastHome = useRef(homeKey);
   useEffect(() => {
     if (lastHome.current === homeKey) return;
     lastHome.current = homeKey;
     zoomTo(home);
   });
+  // A time that the user sets here ends the pick. The view stays, so nothing moves
+  // under the pointer.
+  const change = (next: TimeRange, edge?: Edge): void => {
+    lastHome.current = keyOf(all);
+    onChange(next, edge);
+  };
 
   const wheelRef = useSyncedRef((e: WheelEvent) => {
     e.preventDefault();
@@ -260,7 +268,7 @@ export const Timeline = ({
     if (setsEnd && point.y >= layout.top) {
       drag.current = { x, anchor: TimeStamp.MIN, edge: "end", moved: true };
       setDragging(true);
-      onChange(new TimeRange(TimeStamp.MIN, timeOf(point)), "end");
+      change(new TimeRange(TimeStamp.MIN, timeOf(point)), "end");
       return;
     }
     const edge = handleAt(point);
@@ -284,7 +292,7 @@ export const Timeline = ({
     const time = timeOf(point);
     const { anchor, edge } = current;
     if (time.equals(anchor)) return;
-    onChange(new TimeRange(time, anchor).makeValid(), edge);
+    change(new TimeRange(time, anchor).makeValid(), edge);
   };
   const endDrag = (): void => {
     drag.current = null;
@@ -303,7 +311,7 @@ export const Timeline = ({
       return;
     }
     const bar = barAt(point);
-    if (bar != null && bar.size > 0) onChange(toTimeRange(bar));
+    if (bar != null && bar.size > 0) change(toTimeRange(bar));
   };
 
   const idle = pointer != null && !dragging;
