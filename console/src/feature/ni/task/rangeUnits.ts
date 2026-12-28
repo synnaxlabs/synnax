@@ -85,12 +85,6 @@ const CI_UNIT_SYMBOLS = {
   Radians: "rad",
 } as const satisfies Record<Extract<CIChannel, { units: unknown }>["units"], string>;
 
-// A custom scale sets the range in its scaled units, which are free text.
-const scaledUnits = (channel: AOChannel): RangeUnits | null =>
-  "customScale" in channel && channel.customScale.type !== "none"
-    ? { units: channel.customScale.scaledUnits }
-    : null;
-
 // Every fixed symbol but strain is a mathjs unit.
 const fixedUnits = (units: string | undefined): RangeUnits => ({
   units,
@@ -108,7 +102,7 @@ export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
 
 /** @returns the units of an analog output channel's range. */
 export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
-  scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
+  fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
 
 /**
  * @returns the symbol of the units a counter input channel reads in. Undefined for an
@@ -149,14 +143,9 @@ export const aiDeviceRanges = (
     ? []
     : deviceRanges(AI_DEVICE_RANGES[channel.type], hardware);
 
-/**
- * @returns the ranges of the device that an analog output channel's range can take, or
- * none when a custom scale puts the range in its scaled units.
- */
+/** @returns the ranges of the device that an analog output channel's range can take. */
 export const aoDeviceRanges = (
   channel: AOChannel,
   hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds[] =>
-  scaledUnits(channel) == null
-    ? deviceRanges(AO_DEVICE_RANGES[channel.type], hardware)
-    : [];
+  deviceRanges(AO_DEVICE_RANGES[channel.type], hardware);

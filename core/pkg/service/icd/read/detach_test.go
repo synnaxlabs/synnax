@@ -304,7 +304,7 @@ var _ = Describe("CheckStart", func() {
 				Expect(check(ctx, "K")).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(HavePrefix(
-						`field temp of message "Oven" reads in V, but its scale`,
+						`field temp of message "Oven" is in V, but its scale`,
 					)),
 				))
 			},

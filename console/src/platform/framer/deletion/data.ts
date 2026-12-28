@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
+import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import {
   errors,
@@ -47,7 +47,7 @@ export interface Source {
 const LIVE = TimeSpan.seconds(15);
 
 export const loadSource = async (
-  client: Client,
+  client: Synnax,
   channels: channel.Key[],
   now: TimeStamp,
 ): Promise<Source> => {
@@ -86,7 +86,7 @@ export interface Loss {
 }
 
 export const loadLoss = async (
-  client: Client,
+  client: Synnax,
   channels: channel.Key[],
   timeRange: TimeRange,
 ): Promise<Loss> => {
@@ -111,7 +111,7 @@ export interface Bars {
 
 /** Loads the bars of a view that is width pixels wide. */
 export const loadBars = async (
-  client: Client,
+  client: Synnax,
   channels: channel.Key[],
   view: View,
   width: number,

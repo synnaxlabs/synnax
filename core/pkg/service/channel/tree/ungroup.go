@@ -54,13 +54,14 @@ func (u ungrouping) next(c channel.Channel) channel.Channel {
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as Plan of a Move plans,
-// and each record that the heal moves is an entry with the effect retarget. Each Arc
-// and calculation whose text names a path below the folders is an entry with the effect
-// update_text. No entry offers a choice. A group that is not a channel folder fails
-// with a validation error, and so does a member whose new path is taken, unless allowed
-// refuses the holder of the path: the apply then refuses it. pass is what
-// PrepareUngroup prepared, or nil. Plan.Kept counts only the records that allowed
-// accepts, or each record when allowed is nil.
+// and each record that the heal moves is an entry with the effect retarget. The cleanup
+// rule of each folder is an entry with the effect delete. Each Arc and calculation
+// whose text names a path below the folders is an entry with the effect update_text. No
+// entry offers a choice. A group that is not a channel folder fails with a validation
+// error, and so does a member whose new path is taken, unless allowed refuses the
+// holder of the path: the apply then refuses it. pass is what PrepareUngroup prepared,
+// or nil. Plan.Kept counts only the records that allowed accepts, or each record when
+// allowed is nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -154,6 +155,10 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
+	rules, err := s.cleanupRules(ctx, snap, ids)
+	if err != nil {
+		return ungrouping{}, err
+	}
 	var members []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchGroups(slices.Collect(maps.Keys(u.moves))...)).
@@ -180,7 +185,7 @@ func (s *Service) planUngroup(
 		snap,
 		c,
 		pass,
-		slices.Concat(drops, u.heals.entries),
+		slices.Concat(drops, rules, u.heals.entries),
 		nil,
 	); err != nil {
 		return ungrouping{}, err

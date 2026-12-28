@@ -26,9 +26,7 @@ TEST(Port, RoundTrips) {
     p.line.baud_rate = 115200;
     p.line.parity = PARITY_EVEN_;
     p.line.stop_bits = STOP_BITS_TWO;
-    x::json::Parser parser(p.to_json());
-    const auto parsed = Port::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(p);
     ASSERT_EQ(parsed.key, p.key);
     ASSERT_EQ(parsed.path, "/dev/ttyUSB0");
     ASSERT_EQ(parsed.line.baud_rate, 115200);

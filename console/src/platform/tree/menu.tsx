@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, type Synnax as Client } from "@synnaxlabs/client";
+import { resource, type Synnax } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 import { useStore } from "react-redux";
@@ -67,7 +67,7 @@ const SelectionContextMenu = ({ menu: M, ...props }: SelectionContextMenuProps) 
 };
 
 export interface UseMenuProps {
-  client: Client;
+  client: Synnax;
   store: Store.Store;
   root: resource.ID;
   selected: string[];
@@ -111,8 +111,8 @@ export const useMenu = ({
     // them along. Flat search results show both at the same depth.
     const contained = store.getContained(keys);
     const outermost = keys.filter((key) => !contained.has(key));
-    const top = Base.getAllNodesOfMinDepth(
-      Base.filterShape(state.shape, (key) => outermost.includes(key)),
+    const top = Tree.getAllNodesOfMinDepth(
+      Tree.filterShape(state.shape, (key) => outermost.includes(key)),
     );
     const parents = unique.by(
       top.map((key) => store.getAncestors(key)[0]),

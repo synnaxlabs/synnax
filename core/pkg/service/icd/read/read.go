@@ -87,58 +87,19 @@ func (r Resolver) NewChecker(
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
-	c := Checker{
-		icds:    make(map[icd.Key]icd.ICD, len(icds)),
-		scaler:  new(scale.Scaler),
-		written: make(map[channel.Key]string),
-	}
-	maps.Copy(c.icds, icds)
-	var (
-		icdKeys     []icd.Key
-		channelKeys []channel.Key
-		scales      []scale.Key
-	)
-	for _, t := range tags {
-		if t.Channel != 0 {
-			channelKeys = append(channelKeys, t.Channel)
-		}
-		if t.Scale != nil {
-			scales = append(scales, *t.Scale)
-		}
-	}
-	for _, rd := range reads {
-		if _, ok := c.icds[rd.ICD]; !ok {
-			icdKeys = append(icdKeys, rd.ICD)
-		}
-		for _, m := range rd.Messages {
-			for _, b := range m.Bindings {
-				if b.Channel != 0 {
-					channelKeys = append(channelKeys, b.Channel)
-				}
-				if b.Scale != nil {
-					scales = append(scales, *b.Scale)
-				}
-			}
-		}
-	}
-	if len(icdKeys) > 0 {
-		found, err := r.icds.NewRetrieve().
-			Where(icd.MatchKeys(lo.Uniq(icdKeys)...)).
-			SkipMissingKeys().
-			ByKey(ctx, snap)
-		if err != nil {
-			return Checker{}, err
-		}
-		maps.Copy(c.icds, found)
-	}
+	n := namedBy(reads, tags)
+	c := Checker{scaler: new(scale.Scaler), written: make(map[channel.Key]string)}
 	var err error
-	if len(channelKeys) > 0 {
-		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
+	if c.icds, err = r.holdICDs(ctx, snap, n.icds, icds); err != nil {
+		return Checker{}, err
+	}
+	if len(n.channels) > 0 {
+		if c.channels, err = r.channels(ctx, snap, lo.Uniq(n.channels)); err != nil {
 			return Checker{}, err
 		}
 	}
-	if len(scales) > 0 {
-		c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, scales)
+	if len(n.scales) > 0 {
+		c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, n.scales)
 		if err != nil {
 			return Checker{}, err
 		}
@@ -155,6 +116,67 @@ func (r Resolver) NewChecker(
 		}),
 	)
 	return c, nil
+}
+
+// named holds the keys that reads and tags name, in order and with repeats.
+type named struct {
+	icds     []icd.Key
+	channels []channel.Key
+	scales   []scale.Key
+}
+
+// namedBy returns the keys that reads and tags name. It leaves out the channel of a
+// binding or a tag that has none yet.
+func namedBy(reads []Read, tags []Tag) named {
+	var n named
+	add := func(ch channel.Key, s *scale.Key) {
+		if ch != 0 {
+			n.channels = append(n.channels, ch)
+		}
+		if s != nil {
+			n.scales = append(n.scales, *s)
+		}
+	}
+	for _, t := range tags {
+		add(t.Channel, t.Scale)
+	}
+	for _, rd := range reads {
+		n.icds = append(n.icds, rd.ICD)
+		for _, rm := range rd.Messages {
+			for _, b := range rm.Bindings {
+				add(b.Channel, b.Scale)
+			}
+		}
+	}
+	return n
+}
+
+// holdICDs returns the ICDs of held, and each ICD of keys that held lacks, retrieved
+// through snap. It leaves out an ICD that does not exist.
+func (r Resolver) holdICDs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []icd.Key,
+	held map[icd.Key]icd.ICD,
+) (map[icd.Key]icd.ICD, error) {
+	icds := make(map[icd.Key]icd.ICD, len(held))
+	maps.Copy(icds, held)
+	missing := lo.Filter(lo.Uniq(keys), func(key icd.Key, _ int) bool {
+		_, ok := held[key]
+		return !ok
+	})
+	if len(missing) == 0 {
+		return icds, nil
+	}
+	found, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(missing...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(icds, found)
+	return icds, nil
 }
 
 // Hash writes to h the payload of each ICD message that reads read, and what each scale
@@ -212,17 +234,7 @@ func (r Resolver) HashChannels(
 	h *content.Hash,
 	reads []Read,
 ) error {
-	var keys []channel.Key
-	for _, rd := range reads {
-		for _, rm := range rd.Messages {
-			for _, b := range rm.Bindings {
-				if b.Channel != 0 {
-					keys = append(keys, b.Channel)
-				}
-			}
-		}
-	}
-	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, namedBy(reads, nil).channels)
 }
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, xy } from "@synnaxlabs/x";
-import type { InternalNode, NodeChange as RFNodeChange } from "@xyflow/react";
+import type { InternalNode, NodeChange } from "@xyflow/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Diagram } from "@/vis/diagram";
@@ -156,8 +156,8 @@ const dimensionsChange = (
   id: string,
   dimensions: { width: number; height: number } | null,
   resizing = false,
-): RFNodeChange =>
-  ({ type: "dimensions", id, dimensions, resizing }) as unknown as RFNodeChange;
+): NodeChange =>
+  ({ type: "dimensions", id, dimensions, resizing }) as unknown as NodeChange;
 
 describe("partitionNodeChanges", () => {
   it("should take the size that React Flow measured", () => {

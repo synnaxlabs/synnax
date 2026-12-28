@@ -12,6 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Access, Scale } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { LoadPoints } from "@/platform/scale/LoadPoints";
 import { Task } from "@/platform/task";
 
 export interface EditorProps {
@@ -40,7 +41,7 @@ export const Editor = ({ scale: key, autoFocus }: EditorProps): ReactElement => 
   });
   return (
     <Form.Form<typeof Scale.formSchema> {...form}>
-      <Scale.InlineFields autoFocus={autoFocus} />
+      <Scale.InlineFields autoFocus={autoFocus} tableActions={<LoadPoints />} />
     </Form.Form>
   );
 };

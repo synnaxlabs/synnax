@@ -25,6 +25,8 @@ const (
 	StagedAnalogScalesKVPrefix = "sy_ni_analog_read_staged_scales/"
 	// StagedCounterScalesKVPrefix is the prefix of the scales of counter read configs.
 	StagedCounterScalesKVPrefix = "sy_ni_counter_read_staged_scales/"
+	// StagedOutputScalesKVPrefix is the prefix of the scales of analog write configs.
+	StagedOutputScalesKVPrefix = "sy_ni_analog_write_staged_scales/"
 )
 
 // StageAnalogScalesMigration stages the scales of stored v3 analog read configs, which
@@ -43,39 +45,60 @@ var StageCounterScalesMigration = scale.NewStageMigration[v3.CounterReadConfig](
 	counterScales,
 )
 
+// StageOutputScalesMigration stages the scales of stored v3 analog write configs, which
+// AnalogWriteMigration drops. It must run before that migration.
+var StageOutputScalesMigration = scale.NewStageMigration[v3.AnalogWriteConfig](
+	"v63_ni_analog_write_stage_scales",
+	StagedOutputScalesKVPrefix,
+	outputScales,
+)
+
 func analogScales(old v3.AnalogReadConfig) *scale.InlineList {
-	return scalesOf(old.Channels, func(ch v3.AIChannel) any { return ch.Variant })
+	return scalesOf(old.Channels, func(ch v3.AIChannel) (channelScale, bool) {
+		return inputScaleOf(ch.Variant)
+	})
 }
 
 func counterScales(old v3.CounterReadConfig) *scale.InlineList {
-	return scalesOf(old.Channels, func(ch v3.CIChannel) any { return ch.Variant })
+	return scalesOf(old.Channels, func(ch v3.CIChannel) (channelScale, bool) {
+		return inputScaleOf(ch.Variant)
+	})
+}
+
+func outputScales(old v3.AnalogWriteConfig) *scale.InlineList {
+	return scalesOf(old.Channels, func(ch v3.AOChannel) (channelScale, bool) {
+		return outputScaleOf(ch.Variant)
+	})
 }
 
 // scalesOf returns the scales of channels, or nil when there are none.
-func scalesOf[C any](channels []C, variantOf func(C) any) *scale.InlineList {
+func scalesOf[C any](
+	channels []C,
+	scaleOf func(C) (channelScale, bool),
+) *scale.InlineList {
 	var l scale.InlineList
 	for _, ch := range channels {
-		if s, ok := inputScaleOf(variantOf(ch)); ok {
+		if s, ok := scaleOf(ch); ok {
 			l.Scales = append(l.Scales, s.Inline)
 		}
 	}
 	return l.OrNil()
 }
 
-// inputScale is the scale that a v3 input held.
-type inputScale struct {
+// channelScale is the scale that a v3 input or output held.
+type channelScale struct {
 	scale.Inline
-	// readings is the range of the input in the unit of its reading. It is not valid
-	// when no range of readings has the values of the old one.
+	// readings is the range of the channel in the unit of its port. It is not valid
+	// when no range has the values of the old one.
 	readings spatial.ClosedBounds
 }
 
 // inputScaleOf returns the scale of variant, a v3 analog or counter input, or false
 // when the input has none. The calibration of a bridge input and its custom scale
 // become one scale.
-func inputScaleOf(variant any) (inputScale, bool) {
+func inputScaleOf(variant any) (channelScale, bool) {
 	var (
-		s     inputScale
+		s     channelScale
 		steps []step
 	)
 	cal, calibrated := calibrationOf(variant)
@@ -95,7 +118,7 @@ func inputScaleOf(variant any) (inputScale, bool) {
 		steps = append(steps, conversion(cal.physicalUnits, cal.units))
 	}
 	if len(steps) == 0 {
-		return inputScale{}, false
+		return channelScale{}, false
 	}
 	s.Channel, _ = embedded[string](variant, "Key")
 	if limits, ok := embedded[v3.MinMaxVal](variant, "MinMaxVal"); ok {
@@ -105,9 +128,34 @@ func inputScaleOf(variant any) (inputScale, bool) {
 	return s, true
 }
 
-// customScale is the custom scale of a v3 input.
+// outputScaleOf returns the scale of variant, a v3 analog output, or false when the
+// output has none.
+func outputScaleOf(variant any) (channelScale, bool) {
+	custom, ok := customScaleOf(variant)
+	if !ok {
+		return channelScale{}, false
+	}
+	limits, _ := embedded[v3.MinMaxVal](variant, "MinMaxVal")
+	if custom.polynomial {
+		// DAQmx turned a command into volts or amperes with these coefficients alone,
+		// and nothing checked them against the forward ones.
+		custom.step = invertedStep(custom.step.reverse, limits)
+	}
+	steps := []step{custom.step}
+	s := channelScale{
+		InputUnit:  custom.input,
+		OutputUnit: custom.output,
+		readings:   readingsOf(steps, limits),
+	}
+	s.Channel, _ = embedded[string](variant, "Key")
+	s.Curve = compose(steps, s.readings)
+	return s, true
+}
+
+// customScale is the custom scale of a v3 input or output.
 type customScale struct {
 	step          step
+	polynomial    bool
 	input, output string
 }
 
@@ -142,28 +190,24 @@ func customScaleOf(variant any) (customScale, bool) {
 		}, true
 	case v3.PolynomialScale:
 		return customScale{
-			step:  newPolynomialStep(c.ForwardCoeffs, c.ReverseCoeffs),
-			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+			step:       newPolynomialStep(c.ForwardCoeffs, c.ReverseCoeffs),
+			polynomial: true,
+			input:      string(c.PreScaledUnits), output: c.ScaledUnits,
 		}, true
 	}
 	return customScale{}, false
 }
 
-// unscale returns migrated, the v4 form of old, with the units and the range of its
-// reading. In v3, a scale named the units of the reading again and DAQmx used those,
-// and the range was in scaled units. unscale returns migrated unchanged when old has no
-// scale.
-func unscale[V any](old any, migrated V) V {
-	s, ok := inputScaleOf(old)
-	if !ok {
-		return migrated
-	}
+// unscale returns migrated, the v4 form of a channel whose v3 form had the scale s,
+// with the units and the range of its port. In v3, a scale named the units of the port
+// again and DAQmx used those, and the range was in scaled units.
+func unscale[V any](s channelScale, migrated V) V {
 	ptr := reflect.New(reflect.TypeOf(migrated))
 	ptr.Elem().Set(reflect.ValueOf(migrated))
 	setUnits(ptr, s.InputUnit)
 	// The range of a duty cycle input is the frequency of its signal, which no scale
 	// changes.
-	if _, duty := old.(v3.CIDutyCycleChannel); !duty {
+	if _, duty := any(migrated).(CIDutyCycleChannel); !duty {
 		if r, ok := embeddedRange(ptr); ok {
 			if r.Range = s.readings; r.Range.Validate() != nil {
 				r.Range = wideRange(migrated)
@@ -187,8 +231,8 @@ func setUnits(ptr reflect.Value, name string) {
 	}
 }
 
-// wideRange returns a range that does not cut the signal of variant, a v4 input whose
-// range has no match in the unit of its reading, or a zero range for the default of its
+// wideRange returns a range that does not cut the signal of variant, a v4 channel whose
+// range has no match in the unit of its port, or a zero range for the default of its
 // type.
 func wideRange(variant any) spatial.ClosedBounds {
 	switch v := variant.(type) {

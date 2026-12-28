@@ -640,7 +640,7 @@ var _ = Describe("Cutover", func() {
 				Expect(stored(ctx)).To(HaveLen(1))
 				Expect(logs.FilterMessageSnippet("its scale was not finished").
 					FilterField(zap.String("task", "Stand")).
-					FilterField(zap.String("input", "open")).
+					FilterField(zap.String("key", "open")).
 					Len()).To(Equal(1))
 			},
 		)
