@@ -1,0 +1,529 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"maps"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// errClosed is why a Writer ended when the other Core gave no reason.
+var errClosed = errors.New("the other Core closed the writer")
+
+// Copy is the channel on another Core that gets the samples of a channel here.
+type Copy struct {
+	// Key is its key on the other Core.
+	Key channel.Key
+	// DataType is the data type of the samples of the channel here.
+	DataType telem.DataType
+	// Every keeps the samples whose alignment here is a multiple of it. It must be
+	// above zero.
+	Every uint32
+}
+
+// Config is the configuration of a Writer.
+type Config struct {
+	// Stream opens the stream route at path on the other Core, with messages that codec
+	// encodes.
+	//
+	// [REQUIRED]
+	Stream func(
+		ctx context.Context,
+		path string,
+		codec http.Codec,
+	) (freighter.ClientStream[Request, Response], error)
+	// Copies holds the copy of each channel here.
+	//
+	// [REQUIRED]
+	Copies map[channel.Key]Copy
+	// Groups holds each channel here once, with those that share its clock.
+	//
+	// [REQUIRED]
+	Groups []channel.Keys
+	// Name is the name that the other Core shows for the writer.
+	//
+	// [REQUIRED]
+	Name string
+	// Mode is whether the other Core also streams the samples.
+	//
+	// [REQUIRED]
+	Mode framer.WriterMode
+	// Errors decodes the errors of the other Core.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
+	// OnSkip gets the spans that can hold samples that the Writer left out: the time
+	// before a sample that does not follow the last one here, and the samples that are
+	// older than one that the Writer has handled.
+	//
+	// [REQUIRED]
+	OnSkip func([]late.Fill)
+	// OnStore gets the span of each channel that the other Core stores.
+	//
+	// [REQUIRED]
+	OnStore func([]late.Fill)
+	// OnRefuse gets the answer and the span of each channel when the other Core did not
+	// store samples or did not end a domain.
+	//
+	// [REQUIRED]
+	OnRefuse func(Response, []late.Fill)
+}
+
+// Writer writes samples of this Core to their copies on another Core. A domain there
+// ends wherever one ends here, and wherever the Writer left samples out: a gap inside a
+// domain there can never be filled. A Writer is not safe for concurrent use.
+type Writer struct {
+	cfg Config
+	// from holds, for each channel here, the time before which the Writer wrote every
+	// sample or gave its span to OnSkip.
+	from map[channel.Key]telem.TimeStamp
+	// next holds, for each clock here, the alignment that goes on with what the Writer
+	// wrote.
+	next   map[uint32]telem.Alignment
+	types  map[channel.Key]telem.DataType
+	groups []group
+	stream freighter.ClientStream[Request, Response]
+	// answers closes after the last answer. failed then holds what ended the stream.
+	answers chan Response
+	failed  error
+	// written holds the span of each channel that no commit covers.
+	written map[channel.Key]telem.TimeRange
+	// commits holds the spans of each commit, and endings the clocks of each end of a
+	// domain, that the other Core has not answered, oldest first.
+	commits []map[channel.Key]telem.TimeRange
+	endings []channel.Keys
+}
+
+// group is a set of channels here whose copies share a clock, so they also share Every.
+type group struct {
+	keys channel.Keys
+	// clock is the clock of the copies.
+	clock channel.Key
+	// ends is true when the domain of the copies ends before the next write.
+	ends bool
+}
+
+// Open opens a Writer that has handled every sample before the time of its channel in
+// from, which must hold each channel. ctx ends the Writer.
+func Open(
+	ctx context.Context,
+	cfg Config,
+	from map[channel.Key]telem.TimeStamp,
+) (*Writer, error) {
+	w := &Writer{
+		cfg:     cfg,
+		from:    maps.Clone(from),
+		next:    make(map[uint32]telem.Alignment),
+		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
+		written: make(map[channel.Key]telem.TimeRange),
+	}
+	for key, c := range cfg.Copies {
+		w.types[key] = c.DataType
+	}
+	if err := w.reopen(ctx, w.splitByEvery(cfg.Groups)); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// splitByEvery splits each of groups into those whose copies keep the same samples.
+func (w *Writer) splitByEvery(groups []channel.Keys) []channel.Keys {
+	split := make([]channel.Keys, 0, len(groups))
+	for _, keys := range groups {
+		for _, part := range lo.PartitionBy(keys, func(key channel.Key) uint32 {
+			return w.cfg.Copies[key].Every
+		}) {
+			split = append(split, part)
+		}
+	}
+	return split
+}
+
+// reopen opens the writer on the other Core with a time group for each of groups.
+func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
+	cfg := config{
+		ControlSubject: control.WriterSubject{Name: w.cfg.Name},
+		TimeGroups:     make([]channel.Keys, len(groups)),
+		DataTypes:      make(map[channel.Key]telem.DataType, len(w.cfg.Copies)),
+		Mode:           w.cfg.Mode,
+	}
+	var types []telem.DataType
+	for i, keys := range groups {
+		for _, key := range keys {
+			copied := w.cfg.Copies[key].Key
+			cfg.TimeGroups[i] = append(cfg.TimeGroups[i], copied)
+			cfg.DataTypes[copied] = w.types[key]
+			types = append(types, w.types[key])
+		}
+		cfg.Keys = append(cfg.Keys, cfg.TimeGroups[i]...)
+	}
+	stream, err := w.cfg.Stream(ctx, path, newCodec(cfg.Keys, types))
+	if err != nil {
+		return err
+	}
+	if err = stream.Send(Request{
+		Command: framer.WriterCommandOpen, Config: cfg,
+	}); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	opened, err := w.receive(stream)
+	if err != nil {
+		return err
+	}
+	if len(opened.Clocks) != len(groups) {
+		return errors.Newf(
+			"the other Core opened %d clocks for %d time groups",
+			len(opened.Clocks), len(groups),
+		)
+	}
+	// A writer with no start begins a domain with its first write.
+	w.groups = make([]group, len(groups))
+	for i, keys := range groups {
+		w.groups[i] = group{keys: keys, clock: opened.Clocks[i]}
+	}
+	w.stream, w.answers, w.failed = stream, make(chan Response, 16), nil
+	go w.listen(stream, w.answers)
+	return nil
+}
+
+func (w *Writer) receive(
+	stream freighter.ClientStream[Request, Response],
+) (Response, error) {
+	res, err := stream.Receive()
+	if err == nil {
+		err = w.cfg.Errors.Decode(res.Err)
+	}
+	return res, err
+}
+
+// piece holds the series of a frame that share a clock and their alignments.
+type piece struct {
+	clock  uint32
+	bounds telem.AlignmentBounds
+	stamps telem.Series
+	series map[channel.Key]telem.Series
+}
+
+// pieces returns the pieces of fr in the order of their alignments. It returns an error
+// when fr does not hold the stamps of a series.
+func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
+	var pieces []*piece
+	for i, key := range fr.RawKeys() {
+		s := fr.RawSeriesAt(i)
+		if _, copied := w.cfg.Copies[key]; !copied || s.Len() == 0 {
+			continue
+		}
+		bounds := s.AlignmentBounds()
+		p, ok := lo.Find(pieces, func(p *piece) bool {
+			return p.clock == s.Clock && p.bounds == bounds
+		})
+		if !ok {
+			stamps, held := stampsOf(fr, s)
+			if !held {
+				return nil, errors.Newf("a frame has no time for channel %s", key)
+			}
+			p = &piece{
+				clock:  s.Clock,
+				bounds: bounds,
+				stamps: stamps,
+				series: make(map[channel.Key]telem.Series),
+			}
+			pieces = append(pieces, p)
+		}
+		p.series[key] = s
+	}
+	slices.SortStableFunc(pieces, func(a, b *piece) int {
+		return cmp.Compare(a.timeRange().Start, b.timeRange().Start)
+	})
+	return pieces, nil
+}
+
+// stampsOf returns the time of each sample of s, a series of fr.
+func stampsOf(fr framer.Frame, s telem.Series) (telem.Series, bool) {
+	want := s.AlignmentBounds()
+	for _, stamps := range fr.Get(channel.Key(s.Clock)).Series {
+		held := stamps.AlignmentBounds()
+		if held.Lower > want.Lower || held.Upper < want.Upper {
+			continue
+		}
+		_, stamps = stamps.SplitAt(int64(want.Lower - held.Lower))
+		stamps, _ = stamps.SplitAt(s.Len())
+		return stamps, true
+	}
+	return telem.Series{}, false
+}
+
+func (p *piece) timeRange() telem.TimeRange {
+	return telem.TimeRange{
+		Start: p.stamps.ValueAt[telem.TimeStamp](0),
+		End:   p.stamps.ValueAt[telem.TimeStamp](int(p.stamps.Len())-1) + 1,
+	}
+}
+
+// Write writes the samples of fr.
+func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
+	pieces, err := w.pieces(fr)
+	if err != nil {
+		return err
+	}
+	for _, p := range pieces {
+		var skipped []late.Fill
+		tr := p.timeRange()
+		older := lo.SomeBy(lo.Keys(p.series), func(key channel.Key) bool {
+			return tr.Start < w.from[key]
+		})
+		if older {
+			for key := range p.series {
+				skipped = append(skipped, late.Fill{Channel: key, TimeRange: tr})
+			}
+			w.cfg.OnSkip(skipped)
+			continue
+		}
+		breaks := w.next[p.clock] != p.bounds.Lower
+		w.next[p.clock] = p.bounds.Upper
+		for key := range p.series {
+			if gap := w.from[key].Range(tr.Start); breaks && gap.Start < gap.End {
+				skipped = append(skipped, late.Fill{Channel: key, TimeRange: gap})
+			}
+			w.from[key] = tr.End
+		}
+		if len(skipped) > 0 {
+			w.cfg.OnSkip(skipped)
+		}
+		if err = w.writePiece(ctx, p, breaks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writePiece writes p. When breaks is true, it ends the domains of the copies first.
+func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
+	if err := w.fit(ctx, p); err != nil {
+		return err
+	}
+	var (
+		tr   = p.timeRange()
+		ends channel.Keys
+		fr   framer.Frame
+	)
+	for i := range w.groups {
+		g := &w.groups[i]
+		if _, held := p.series[g.keys[0]]; !held {
+			continue
+		}
+		g.ends = g.ends || breaks
+		every := w.cfg.Copies[g.keys[0]].Every
+		stamps := p.stamps.Downsample(every)
+		if stamps.Len() == 0 {
+			continue
+		}
+		if g.ends {
+			ends = append(ends, g.clock)
+			g.ends = false
+		}
+		fr = fr.Append(g.clock, stamps)
+		for _, key := range g.keys {
+			fr = fr.Append(w.cfg.Copies[key].Key, p.series[key].Downsample(every))
+		}
+	}
+	for key := range p.series {
+		span, ok := w.written[key]
+		if !ok {
+			span = tr
+		}
+		w.written[key] = span.Union(tr)
+	}
+	if fr.Empty() {
+		return nil
+	}
+	if len(ends) > 0 {
+		w.endings = append(w.endings, ends)
+		if err := w.stream.Send(Request{
+			Command: framer.WriterCommandEndDomain,
+			Config:  config{Keys: ends},
+		}); err != nil {
+			return err
+		}
+	}
+	return w.stream.Send(Request{Command: framer.WriterCommandWrite, frame: fr})
+}
+
+// fit opens the writer of w again when it cannot take p: when p holds some of the
+// channels of a time group, which it then splits, or a series of another data type.
+func (w *Writer) fit(ctx context.Context, p *piece) error {
+	fits := true
+	for key, s := range p.series {
+		if w.types[key] != s.DataType {
+			w.types[key], fits = s.DataType, false
+		}
+	}
+	groups := make([]channel.Keys, 0, len(w.groups))
+	for _, g := range w.groups {
+		held, rest := lo.FilterReject(g.keys, func(key channel.Key, _ int) bool {
+			_, ok := p.series[key]
+			return ok
+		})
+		for _, keys := range []channel.Keys{held, rest} {
+			if len(keys) > 0 {
+				groups = append(groups, keys)
+			}
+		}
+	}
+	if fits && len(groups) == len(w.groups) {
+		return nil
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return w.reopen(ctx, groups)
+}
+
+// Skip makes w handle each time of through as if a later sample of its channel came: it
+// gives the time from the last sample to OnSkip, and leaves out older samples.
+func (w *Writer) Skip(through map[channel.Key]telem.TimeStamp) {
+	var skipped []late.Fill
+	for _, key := range slices.Sorted(maps.Keys(through)) {
+		gap := w.from[key].Range(through[key])
+		if gap.Start >= gap.End {
+			continue
+		}
+		skipped = append(skipped, late.Fill{Channel: key, TimeRange: gap})
+		w.from[key] = gap.End
+	}
+	if len(skipped) > 0 {
+		w.cfg.OnSkip(skipped)
+	}
+}
+
+// Positions returns, for each channel here, the time before which w handled every
+// sample.
+func (w *Writer) Positions() map[channel.Key]telem.TimeStamp {
+	return maps.Clone(w.from)
+}
+
+// Answers returns the channel of the answers of the other Core. The caller must give
+// each one to Answer. It closes when the writer there ends, and Err then returns why. A
+// Write can replace it.
+func (w *Writer) Answers() <-chan Response { return w.answers }
+
+// Err returns what ended the writer on the other Core. Call it only after Answers
+// closed. A Write or a Commit then fails with io.EOF.
+func (w *Writer) Err() error {
+	if errors.Is(w.failed, io.EOF) {
+		return errClosed
+	}
+	return w.failed
+}
+
+// Commit asks the other Core to store what the Writer wrote. OnStore or OnRefuse gets
+// the outcome from Answer.
+func (w *Writer) Commit() error {
+	w.commits = append(w.commits, w.written)
+	w.written = make(map[channel.Key]telem.TimeRange)
+	return w.stream.Send(Request{Command: framer.WriterCommandCommit})
+}
+
+// listen gives the answers of stream to answers until the stream ends.
+func (w *Writer) listen(
+	stream freighter.ClientStream[Request, Response],
+	answers chan<- Response,
+) {
+	defer close(answers)
+	for {
+		res, err := w.receive(stream)
+		if err != nil {
+			w.failed = err
+			return
+		}
+		answers <- res
+	}
+}
+
+// Answer takes res, the next value of Answers.
+func (w *Writer) Answer(res Response) {
+	switch res.Command {
+	case framer.WriterCommandEndDomain:
+		clocks := w.endings[0]
+		w.endings = w.endings[1:]
+		if !res.Authorized {
+			// The copies kept their domains, so the next write tries again.
+			w.end(func(g group) bool { return slices.Contains(clocks, g.clock) })
+			w.cfg.OnRefuse(res, nil)
+		}
+	case framer.WriterCommandCommit:
+		spans := w.commits[0]
+		w.commits = w.commits[1:]
+		if res.Authorized && !res.Unsaved {
+			w.cfg.OnStore(fillsOf(spans))
+			return
+		}
+		w.end(func(g group) bool {
+			_, refused := spans[g.keys[0]]
+			return refused
+		})
+		w.cfg.OnRefuse(res, fillsOf(spans))
+	}
+}
+
+// end makes the next write end the domains of the groups for which ends returns true.
+func (w *Writer) end(ends func(group) bool) {
+	for i, g := range w.groups {
+		w.groups[i].ends = g.ends || ends(g)
+	}
+}
+
+// Close stores what the Writer wrote and waits until the writer closed. It returns what
+// ended the writer before that. The spans of Unanswered
+// went to no callback.
+func (w *Writer) Close() error {
+	err := w.Commit()
+	if err == nil {
+		err = w.stream.CloseSend()
+	}
+	for res := range w.answers {
+		w.Answer(res)
+	}
+	if errors.Is(w.failed, io.EOF) && len(w.Unanswered()) == 0 {
+		return errors.Skip(err, io.EOF)
+	}
+	return w.Err()
+}
+
+// Unanswered returns the span of each channel that the other Core has not said that it
+// stores.
+func (w *Writer) Unanswered() []late.Fill {
+	fills := fillsOf(w.written)
+	for _, spans := range w.commits {
+		fills = append(fills, fillsOf(spans)...)
+	}
+	return fills
+}
+
+func fillsOf(spans map[channel.Key]telem.TimeRange) []late.Fill {
+	fills := make([]late.Fill, 0, len(spans))
+	for _, key := range slices.Sorted(maps.Keys(spans)) {
+		fills = append(fills, late.Fill{Channel: key, TimeRange: spans[key]})
+	}
+	return fills
+}

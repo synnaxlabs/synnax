@@ -1,0 +1,215 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package engine
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// stopGrace is how long the last samples may take to reach the other Core once the
+// Engine stops.
+const stopGrace = 5 * time.Second
+
+// joinWithin is how soon after the last dropped sample of a channel a new drop joins
+// its late span, so that a slow line gives one span for each channel, not thousands.
+const joinWithin = 30 * telem.Second
+
+// liveSender sends the live samples of an Engine, and makes its deletes.
+type liveSender struct {
+	*Engine
+	frames *queue
+	writer *writer.Writer
+	// stored holds, for each channel, the end of what this Core stored at the last
+	// scan.
+	stored map[channel.Key]telem.TimeStamp
+	// dropped holds the last late span of each channel that a slow line left.
+	dropped map[channel.Key]telem.TimeRange
+}
+
+// run sends live samples until ctx ends or a call fails.
+func (s *liveSender) run(ctx context.Context) (err error) {
+	// The writer outlives ctx, so that a stop can store the last samples.
+	wCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(stopGrace, cancel) })
+	defer stop()
+	s.dropped = make(map[channel.Key]telem.TimeRange)
+	s.cfg.Deletes.restart()
+	if err = s.scan(ctx); err != nil {
+		return err
+	}
+	if err = s.open(wCtx, s.State().Positions); err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, s.close()) }()
+	s.skipStored()
+	return s.serve(ctx, wCtx)
+}
+
+// serve handles one event at a time until ctx ends or a call fails.
+func (s *liveSender) serve(ctx, wCtx context.Context) error {
+	commits := time.NewTicker(s.cfg.CommitInterval.Duration())
+	defer commits.Stop()
+	scans := time.NewTicker(s.cfg.ScanInterval.Duration())
+	defer scans.Stop()
+	for {
+		var err error
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case res, ok := <-s.writer.Answers():
+			if !ok {
+				return s.writer.Err()
+			}
+			s.writer.Answer(res)
+		case <-commits.C:
+			err = s.writer.Commit()
+		case <-scans.C:
+			// No sample waits for the line as long as a scan interval. So one from
+			// before the last scan that the writer does not know never streamed, or
+			// its writer stored it later.
+			s.skipStored()
+			err = s.scan(ctx)
+		case <-s.cfg.Deletes.added:
+			err = s.deleteThere(ctx, wCtx)
+		case <-s.frames.ready:
+			if fr, ok := s.frames.take(); ok {
+				err = s.writer.Write(wCtx, fr)
+			}
+		}
+		// The writer gives the reason once its answers close.
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+	}
+}
+
+// skipStored makes a late span of the time up to the last scan that the writer has not
+// handled. No drop joins such a span, which can hold years.
+func (s *liveSender) skipStored() {
+	dropped := s.dropped
+	s.dropped = make(map[channel.Key]telem.TimeRange)
+	s.writer.Skip(s.stored)
+	s.dropped = dropped
+}
+
+// scan reads the end of what this Core stores for each channel.
+func (s *liveSender) scan(ctx context.Context) error {
+	stored := make(map[channel.Key]telem.TimeStamp, len(s.keys))
+	for key, from := range s.State().Positions {
+		ranges, err := s.cfg.Channel.TimesWithData(
+			ctx, key, telem.TimeRange{Start: from, End: telem.TimeStampMax},
+		)
+		if err != nil {
+			return err
+		}
+		if len(ranges) > 0 {
+			stored[key] = ranges[len(ranges)-1].End
+		}
+	}
+	s.stored = stored
+	return nil
+}
+
+// open opens the writer, which has handled each sample before from.
+func (s *liveSender) open(
+	ctx context.Context,
+	from map[channel.Key]telem.TimeStamp,
+) error {
+	groups, err := s.cfg.Framer.LatestClockGroups(ctx, s.keys)
+	if err != nil {
+		return err
+	}
+	cfg := s.writerConfig(framer.WriterModePersistStream, groups)
+	cfg.OnSkip = s.onSkip
+	cfg.OnStore = s.onStore
+	s.writer, err = writer.Open(ctx, cfg, from)
+	return err
+}
+
+// close stores what the writer wrote, and keeps the rest as late spans.
+func (s *liveSender) close() error {
+	err := s.writer.Close()
+	s.owe(s.writer.Unanswered())
+	positions := s.writer.Positions()
+	s.update(func(st *State) { st.Positions = positions })
+	return err
+}
+
+// deleteThere makes the deletes on the other Core. A writer there keeps the newest
+// sample of its channels, so it closes the writer first, once that wrote the samples
+// from before the deletes.
+func (s *liveSender) deleteThere(ctx, wCtx context.Context) error {
+	for range s.frames.len() {
+		fr, ok := s.frames.take()
+		if !ok {
+			break
+		}
+		if err := s.writer.Write(wCtx, fr); err != nil {
+			return errors.Skip(err, io.EOF)
+		}
+	}
+	if err := s.close(); err != nil {
+		return err
+	}
+	err := s.makeDeletes(ctx)
+	return errors.Combine(err, s.open(wCtx, s.writer.Positions()))
+}
+
+func (s *liveSender) makeDeletes(ctx context.Context) error {
+	s.deleting.Store(true)
+	s.parts.Lock()
+	defer s.parts.Unlock()
+	s.deleting.Store(false)
+	for _, d := range s.cfg.Deletes.All() {
+		if copied, ok := s.cfg.Copies[d.Channel]; ok {
+			if err := s.cfg.Remote.DeleteTimeRange(
+				ctx, channel.Keys{copied.Key}, d.TimeRange,
+			); err != nil {
+				return err
+			}
+		}
+		s.cfg.Deletes.drop(1)
+	}
+	return nil
+}
+
+// onSkip keeps the spans that the writer left out.
+func (s *liveSender) onSkip(fills []late.Fill) {
+	for i, f := range fills {
+		last := s.dropped[f.Channel]
+		if gap := f.TimeRange.Start - last.End; gap >= 0 &&
+			telem.TimeSpan(gap) <= joinWithin {
+			fills[i].TimeRange.Start = last.Start
+		}
+		s.dropped[f.Channel] = fills[i].TimeRange
+	}
+	s.owe(fills)
+}
+
+func (s *liveSender) onStore(fills []late.Fill) {
+	s.update(func(st *State) {
+		if len(fills) > 0 {
+			st.Err = nil
+		}
+		for _, f := range fills {
+			st.Positions[f.Channel] = max(st.Positions[f.Channel], f.TimeRange.End)
+		}
+	})
+}

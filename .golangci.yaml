@@ -107,6 +107,15 @@ linters:
           deny:
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link"
               desc: a feature must not know of links, so take what it needs as an input
+        link-copy:
+          files:
+            - "$all"
+            - "!**/core/pkg/service/link/copy/**"
+          deny:
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+              desc: only the copy task sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+              desc: only the copy task sends copies
     errcheck:
       check-blank: true
     errchkjson:

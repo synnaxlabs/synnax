@@ -1,0 +1,316 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package engine
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ErrRefused is returned when the other Core refuses samples at a time for which it
+// says that it holds none.
+var ErrRefused = errors.New("the other Core refused samples that it does not hold")
+
+// Remote calls the other Core.
+type Remote interface {
+	// Stream opens the stream route at path, with messages that codec encodes.
+	Stream(
+		ctx context.Context,
+		path string,
+		codec http.Codec,
+	) (freighter.ClientStream[writer.Request, writer.Response], error)
+	// TimesWithData returns the parts of tr for which the other Core stores samples of
+	// its channel with key.
+	TimesWithData(
+		ctx context.Context, key channel.Key, tr telem.TimeRange,
+	) ([]telem.TimeRange, error)
+	// DeleteTimeRange deletes the samples in tr of the channels of the other Core with
+	// keys.
+	DeleteTimeRange(ctx context.Context, keys channel.Keys, tr telem.TimeRange) error
+}
+
+// Config is the configuration of an Engine.
+type Config struct {
+	alamos.Instrumentation
+	// Remote calls the other Core.
+	//
+	// [REQUIRED]
+	Remote Remote
+	// Framer reads the samples of this Core.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
+	// Channel tells which times of a channel this Core stores.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// Errors decodes the errors of the other Core.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
+	// Fills holds the late spans that the other Core does not have yet. It must be
+	// started and track the keys of Copies.
+	//
+	// [REQUIRED]
+	Fills *late.Fills
+	// Deletes holds the deletes that the other Core has not made yet.
+	//
+	// [REQUIRED]
+	Deletes *Deletes
+	// Copies holds the copy of each channel here.
+	//
+	// [REQUIRED]
+	Copies map[channel.Key]writer.Copy
+	// Positions holds, for each channel here, the time before which the other Core has
+	// each sample that Fills does not hold.
+	//
+	// [REQUIRED]
+	Positions map[channel.Key]telem.TimeStamp
+	// Name is the name that the other Core shows for the writers of the Engine.
+	//
+	// [REQUIRED]
+	Name string
+	// Retry is the wait after a failed attempt.
+	//
+	// [OPTIONAL]
+	Retry breaker.Config
+	// MaxLag is how long a live sample may wait for the line. Above it, only the newest
+	// ones go on, and the others become late spans.
+	//
+	// [OPTIONAL] - Defaults to 2 s.
+	MaxLag telem.TimeSpan
+	// CommitInterval is the time between two commits on the other Core.
+	//
+	// [OPTIONAL] - Defaults to 1 s.
+	CommitInterval telem.TimeSpan
+	// ScanInterval is the time between two searches for samples that this Core stored
+	// but did not stream. It must be above MaxLag.
+	//
+	// [OPTIONAL] - Defaults to 5 s.
+	ScanInterval telem.TimeSpan
+}
+
+var (
+	_ config.Config[Config] = Config{}
+	// DefaultConfig is the default configuration of an Engine.
+	DefaultConfig = Config{
+		MaxLag:         2 * telem.Second,
+		CommitInterval: telem.Second,
+		ScanInterval:   5 * telem.Second,
+		Retry: breaker.Config{
+			BaseInterval: 500 * time.Millisecond,
+			MaxInterval:  10 * time.Second,
+			Scale:        2,
+			MaxRetries:   breaker.InfiniteRetries,
+		},
+	}
+)
+
+// Override implements config.Config.
+func (c Config) Override(other Config) Config {
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.Remote = override.Nil(c.Remote, other.Remote)
+	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.Fills = override.Nil(c.Fills, other.Fills)
+	c.Deletes = override.Nil(c.Deletes, other.Deletes)
+	c.Copies = override.Nil(c.Copies, other.Copies)
+	c.Positions = override.Nil(c.Positions, other.Positions)
+	c.Name = override.String(c.Name, other.Name)
+	c.MaxLag = override.Numeric(c.MaxLag, other.MaxLag)
+	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
+	c.ScanInterval = override.Numeric(c.ScanInterval, other.ScanInterval)
+	c.Retry = c.Retry.Override(other.Retry)
+	return c
+}
+
+// Validate implements config.Config.
+func (c Config) Validate() error {
+	v := validate.New()
+	v.NotNil("remote", c.Remote)
+	v.NotNil("framer", c.Framer)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("errors", c.Errors)
+	v.NotNil("fills", c.Fills)
+	v.NotNil("deletes", c.Deletes)
+	v.Positive("copies", len(c.Copies))
+	v.NotEmptyString("name", c.Name)
+	for key, copied := range c.Copies {
+		v.Ternaryf("copies", copied.Every == 0, "channel %s keeps no sample", key)
+	}
+	v.Ternary(
+		"scan_interval", c.ScanInterval <= c.MaxLag, "must be above the longest lag",
+	)
+	return v.Error()
+}
+
+// State is what an Engine has done so far.
+type State struct {
+	// Positions is Config.Positions as of now.
+	Positions map[channel.Key]telem.TimeStamp
+	// Dropped is the last time at which the line was too slow for the live samples.
+	Dropped telem.TimeStamp
+	// Refused is the last time at which another writer had control of a copy.
+	Refused telem.TimeStamp
+	// Unsaved is the last time at which the disk of the other Core was full.
+	Unsaved telem.TimeStamp
+	// Err is why the last attempt failed. It is nil once an attempt stored samples.
+	Err error
+}
+
+// Engine copies samples to another Core.
+type Engine struct {
+	cfg  Config
+	keys channel.Keys
+	mu   sync.Mutex
+	// state is what State returns. mu guards it.
+	state State
+	// parts keeps a delete out of the time in which a part of a late span goes out,
+	// which could bring back what the delete removes.
+	parts sync.Mutex
+	// deleting is set while a delete waits for parts, which ends the part early.
+	deleting atomic.Bool
+}
+
+// New returns an Engine that copies nothing until Run.
+func New(cfgs ...Config) (*Engine, error) {
+	cfg, err := config.New(DefaultConfig, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{
+		cfg:   cfg,
+		keys:  slices.Sorted(maps.Keys(cfg.Copies)),
+		state: State{Positions: maps.Clone(cfg.Positions)},
+	}, nil
+}
+
+// State returns what the Engine has done so far. A caller that also saves Config.Fills
+// must read them after State, so that they hold each span before the positions.
+func (e *Engine) State() State {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.state
+	s.Positions = maps.Clone(s.Positions)
+	return s
+}
+
+func (e *Engine) update(fn func(s *State)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	fn(&e.state)
+}
+
+// Run copies samples until ctx ends, and starts again after each failure. It returns
+// ErrRefused when to start again cannot help.
+func (e *Engine) Run(ctx context.Context) error {
+	brk, err := breaker.NewBreaker(e.cfg.Retry)
+	if err != nil {
+		return err
+	}
+	for {
+		err := e.attempt(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, ErrRefused) {
+			return err
+		}
+		e.update(func(s *State) {
+			// An attempt that stored samples ended the failures before it.
+			if s.Err == nil {
+				brk.Reset()
+			}
+			s.Err = err
+		})
+		if !brk.Wait(ctx) {
+			return nil
+		}
+	}
+}
+
+// attempt copies samples until ctx ends or a call fails.
+func (e *Engine) attempt(ctx context.Context) error {
+	e.cfg.Fills.Restart()
+	sCtx, cancel := signal.WithCancel(
+		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
+	)
+	defer cancel()
+	frames := newQueue(e.cfg.MaxLag.Duration(), func() {
+		e.update(func(s *State) { s.Dropped = telem.Now() })
+	})
+	if err := e.openStreamer(sCtx, frames); err != nil {
+		cancel()
+		return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
+	}
+	sCtx.Go(func(ctx context.Context) error {
+		return (&liveSender{Engine: e, frames: frames}).run(ctx)
+	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("live"))
+	sCtx.Go(func(ctx context.Context) error {
+		s := &lateSender{Engine: e, frames: frames, window: telem.Second}
+		return s.run(ctx)
+	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("late"))
+	return sCtx.Wait()
+}
+
+// writerConfig returns the configuration of a writer of mode with groups.
+func (e *Engine) writerConfig(
+	mode framer.WriterMode,
+	groups []channel.Keys,
+) writer.Config {
+	return writer.Config{
+		Stream:   e.cfg.Remote.Stream,
+		Copies:   e.cfg.Copies,
+		Groups:   groups,
+		Name:     e.cfg.Name,
+		Mode:     mode,
+		Errors:   e.cfg.Errors,
+		OnRefuse: e.onRefuse,
+	}
+}
+
+// onRefuse keeps the spans that the other Core did not store.
+func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
+	e.owe(fills)
+	e.update(func(s *State) {
+		if res.Unsaved {
+			s.Unsaved = telem.Now()
+		} else {
+			s.Refused = telem.Now()
+		}
+	})
+}
+
+// owe adds fills to the late spans.
+func (e *Engine) owe(fills []late.Fill) {
+	for _, f := range fills {
+		e.cfg.Fills.Add(f)
+	}
+}

@@ -1,0 +1,368 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package engine
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+const (
+	// partTime is how long a part of the late spans should take. The other Core stores
+	// each part as a domain, so short parts would give it many.
+	partTime = time.Minute
+	// maxWindow is the longest part.
+	maxWindow = 100 * telem.Day
+	// maxGrowth is how much longer or shorter a part can be than the one before it.
+	maxGrowth = 8
+	// lateWait is the wait when there is nothing to send, or when the other Core did
+	// not take a part.
+	lateWait = 500 * time.Millisecond
+	// chunkSize is the most samples of each channel in one frame.
+	chunkSize = 1000
+)
+
+// span is a late span that a lateSender took.
+type span struct {
+	late.Taken
+	// ranges holds the times still to send, in time order. It is nil until load.
+	ranges []telem.TimeRange
+	// asked is set once the other Core said which times of the span it holds.
+	asked bool
+}
+
+// lateSender sends the late spans of an Engine, newest part first, while no live frame
+// waits.
+type lateSender struct {
+	*Engine
+	frames *queue
+	spans  []*span
+	// window is the length of the next part.
+	window telem.TimeSpan
+	// committed is the time of the last commit inside a part.
+	committed time.Time
+}
+
+// run sends late spans until ctx ends or a call fails.
+func (s *lateSender) run(ctx context.Context) error {
+	for {
+		if err := s.frames.wait(ctx); err != nil {
+			return err
+		}
+		s.take()
+		if err := s.load(ctx); err != nil {
+			return err
+		}
+		sent, err := s.sendPart(ctx)
+		if err != nil {
+			return err
+		}
+		if sent {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(lateWait):
+		}
+	}
+}
+
+// take takes the new late spans. One that holds an older one replaces it.
+func (s *lateSender) take() {
+	_, taken := s.cfg.Fills.Take(nil)
+	if len(taken) == 0 {
+		return
+	}
+	added := make(map[channel.Key][]telem.TimeRange, len(taken))
+	for _, t := range taken {
+		added[t.Channel] = append(added[t.Channel], t.TimeRange)
+	}
+	for _, sp := range s.spans {
+		if slices.ContainsFunc(added[sp.Channel], func(tr telem.TimeRange) bool {
+			return tr.ContainsRange(sp.TimeRange)
+		}) {
+			sp.ranges = []telem.TimeRange{}
+		}
+	}
+	s.confirm()
+	for _, t := range taken {
+		s.spans = append(s.spans, &span{Taken: t})
+	}
+}
+
+// load reads the times that this Core stores for each new span. The Engine makes a span
+// only of samples that this Core stored before, so nothing in it comes later.
+func (s *lateSender) load(ctx context.Context) error {
+	for _, sp := range s.spans {
+		if sp.ranges != nil {
+			continue
+		}
+		ranges, err := s.cfg.Channel.TimesWithData(ctx, sp.Channel, sp.TimeRange)
+		if err != nil {
+			return err
+		}
+		sp.ranges = within(ranges, sp.TimeRange)
+	}
+	s.confirm()
+	return nil
+}
+
+// within returns the parts of ranges in tr, and never nil.
+func within(ranges []telem.TimeRange, tr telem.TimeRange) []telem.TimeRange {
+	parts := []telem.TimeRange{}
+	for _, r := range ranges {
+		r.Start, r.End = max(r.Start, tr.Start), min(r.End, tr.End)
+		if r.Start < r.End {
+			parts = append(parts, r)
+		}
+	}
+	return parts
+}
+
+// confirm drops the times after the last one still to send of each span.
+func (s *lateSender) confirm() {
+	through := make(map[uint64]telem.TimeStamp)
+	s.spans = slices.DeleteFunc(s.spans, func(sp *span) bool {
+		if sp.ranges == nil {
+			return false
+		}
+		if len(sp.ranges) == 0 {
+			through[sp.Key] = sp.TimeRange.Start
+			return true
+		}
+		through[sp.Key] = sp.ranges[len(sp.ranges)-1].End
+		return false
+	})
+	s.cfg.Fills.ConfirmFrom(through)
+}
+
+// sendPart sends the newest part of the spans. It returns false when there is nothing
+// to send, or when the other Core did not take the part.
+func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
+	var end telem.TimeStamp
+	for _, sp := range s.spans {
+		if n := len(sp.ranges); n > 0 {
+			end = max(end, sp.ranges[n-1].End)
+		}
+	}
+	if end == 0 {
+		return false, nil
+	}
+	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window)), End: end}
+	// A read shares the samples of the channels with the same times.
+	reads := make(map[telem.TimeRange]channel.Keys)
+	for _, sp := range s.spans {
+		for _, r := range within(sp.ranges, part) {
+			reads[r] = append(reads[r], sp.Channel)
+		}
+	}
+	s.parts.Lock()
+	defer s.parts.Unlock()
+	start := time.Now()
+	whole, err := s.write(ctx, part, reads)
+	if errors.Is(err, cesium.ErrWriteConflict) {
+		return true, s.ask(ctx, part)
+	}
+	if err != nil {
+		return false, err
+	}
+	if !whole {
+		// Lose little time when the other Core still refuses the next part.
+		s.window = telem.Millisecond
+		s.confirm()
+		return false, nil
+	}
+	for _, sp := range s.spans {
+		if sp.ranges != nil {
+			sp.ranges = within(sp.ranges, telem.TimeRange{End: part.Start})
+		}
+	}
+	s.confirm()
+	growth := partTime.Seconds() / max(time.Since(start).Seconds(), 1e-3)
+	growth = min(max(growth, 1.0/maxGrowth), maxGrowth)
+	s.window = min(max(
+		telem.Millisecond, telem.TimeSpan(float64(s.window)*growth),
+	), maxWindow)
+	return true, nil
+}
+
+// write writes the samples of reads, which lie in part, with one writer, and takes what
+// the other Core stored out of the spans. It returns false when that is not all.
+func (s *lateSender) write(
+	ctx context.Context,
+	part telem.TimeRange,
+	reads map[telem.TimeRange]channel.Keys,
+) (whole bool, err error) {
+	from := make(map[channel.Key]telem.TimeStamp)
+	for _, keys := range reads {
+		for _, key := range keys {
+			from[key] = part.Start
+		}
+	}
+	keys := channel.Keys(slices.Sorted(maps.Keys(from)))
+	groups, err := s.cfg.Framer.ClockGroups(ctx, keys, part)
+	if err != nil {
+		return false, err
+	}
+	whole = true
+	cfg := s.writerConfig(framer.WriterModePersistOnly, groups)
+	// The time before a sample that does not follow the last one holds no samples.
+	cfg.OnSkip = func([]late.Fill) {}
+	cfg.OnStore = s.onStore
+	cfg.OnRefuse = func(res writer.Response, _ []late.Fill) {
+		whole = false
+		// The spans stay as they are, so there is nothing to add.
+		s.onRefuse(res, nil)
+	}
+	w, err := writer.Open(ctx, cfg, from)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if errors.Is(err, errDeleting) {
+			whole, err = false, nil
+		}
+		err = errors.Combine(errors.Skip(err, io.EOF), w.Close())
+	}()
+	for _, tr := range slices.SortedFunc(
+		maps.Keys(reads),
+		func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
+	) {
+		if err := s.read(ctx, w, reads[tr], tr); err != nil {
+			return false, err
+		}
+	}
+	return whole, nil
+}
+
+// onStore takes fills, which the other Core stores, out of the spans.
+func (s *lateSender) onStore(fills []late.Fill) {
+	stored := make(map[channel.Key]telem.TimeRange, len(fills))
+	for _, f := range fills {
+		stored[f.Channel] = f.TimeRange
+	}
+	for _, sp := range s.spans {
+		if tr, ok := stored[sp.Channel]; ok && sp.ranges != nil {
+			sp.ranges = without(sp.ranges, []telem.TimeRange{tr})
+		}
+	}
+}
+
+// errDeleting ends a part early when a delete waits.
+var errDeleting = errors.New("a delete waits for the part to end")
+
+// read writes the samples of keys in tr with w.
+func (s *lateSender) read(
+	ctx context.Context,
+	w *writer.Writer,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) (err error) {
+	it, err := s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys: keys, Bounds: tr, ChunkSize: chunkSize,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, it.Close()) }()
+	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
+		if err := s.frames.wait(ctx); err != nil {
+			return err
+		}
+		if s.deleting.Load() {
+			return errDeleting
+		}
+		if err := w.Write(ctx, it.Value()); err != nil {
+			return err
+		}
+		if err := s.maybeCommit(w); err != nil {
+			return err
+		}
+	}
+	return it.Error()
+}
+
+// maybeCommit commits w once a commit is due, and takes the answers so far.
+func (s *lateSender) maybeCommit(w *writer.Writer) error {
+	for {
+		select {
+		case res, ok := <-w.Answers():
+			if !ok {
+				return io.EOF
+			}
+			w.Answer(res)
+			continue
+		default:
+		}
+		break
+	}
+	if time.Since(s.committed) < s.cfg.CommitInterval.Duration() {
+		return nil
+	}
+	s.committed = time.Now()
+	return w.Commit()
+}
+
+// ask takes out of each span in part the times for which the other Core holds samples.
+// It returns ErrRefused when the other Core already said that for each of them.
+func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
+	asked := false
+	for _, sp := range s.spans {
+		if sp.asked || len(within(sp.ranges, part)) == 0 {
+			continue
+		}
+		held, err := s.cfg.Remote.TimesWithData(
+			ctx, s.cfg.Copies[sp.Channel].Key, sp.TimeRange,
+		)
+		if err != nil {
+			return err
+		}
+		sp.ranges, sp.asked, asked = without(sp.ranges, held), true, true
+	}
+	if !asked {
+		return ErrRefused
+	}
+	s.confirm()
+	return nil
+}
+
+// without returns the parts of ranges outside held. Both are in time order.
+func without(ranges, held []telem.TimeRange) []telem.TimeRange {
+	parts := []telem.TimeRange{}
+	for _, r := range ranges {
+		start := r.Start
+		for _, h := range held {
+			if h.End <= start || h.Start >= r.End {
+				continue
+			}
+			if h.Start > start {
+				parts = append(parts, telem.TimeRange{Start: start, End: h.Start})
+			}
+			start = h.End
+		}
+		if start < r.End {
+			parts = append(parts, telem.TimeRange{Start: start, End: r.End})
+		}
+	}
+	return parts
+}

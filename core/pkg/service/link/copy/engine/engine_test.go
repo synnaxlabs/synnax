@@ -1,0 +1,480 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package engine_test
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// remote calls other over its real routes, with faults that a spec sets.
+type remote struct {
+	mu sync.Mutex
+	// delay is how long each write waits for the line.
+	delay time.Duration
+	// loseCommits is how many streams end in place of the answer to a commit.
+	loseCommits int
+	// asked counts the questions for the times that other holds.
+	asked int
+}
+
+func (r *remote) Stream(
+	ctx context.Context,
+	path string,
+	codec http.Codec,
+) (freighter.ClientStream[writer.Request, writer.Response], error) {
+	s, err := other.Client.Stream[writer.Request, writer.Response](ctx, path, "", codec)
+	if err != nil {
+		return nil, err
+	}
+	return &stream{ClientStream: s, remote: r}, nil
+}
+
+func (r *remote) TimesWithData(
+	ctx context.Context,
+	key channel.Key,
+	tr telem.TimeRange,
+) ([]telem.TimeRange, error) {
+	r.mu.Lock()
+	r.asked++
+	r.mu.Unlock()
+	return other.Channel.TimesWithData(ctx, key, tr)
+}
+
+func (r *remote) DeleteTimeRange(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) error {
+	return other.Framer.NewDeleter().DeleteTimeRange(ctx, keys, tr)
+}
+
+func (r *remote) set(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fn()
+}
+
+type stream struct {
+	freighter.ClientStream[writer.Request, writer.Response]
+	remote *remote
+}
+
+var errCut = errors.New("the line was cut")
+
+func (s *stream) Send(req writer.Request) error {
+	s.remote.mu.Lock()
+	delay := s.remote.delay
+	s.remote.mu.Unlock()
+	if req.Command == svcframer.WriterCommandWrite && delay > 0 {
+		time.Sleep(delay)
+	}
+	return s.ClientStream.Send(req)
+}
+
+func (s *stream) Receive() (writer.Response, error) {
+	res, err := s.ClientStream.Receive()
+	if err != nil || res.Command != svcframer.WriterCommandCommit {
+		return res, err
+	}
+	s.remote.mu.Lock()
+	defer s.remote.mu.Unlock()
+	if s.remote.loseCommits > 0 {
+		s.remote.loseCommits--
+		return writer.Response{}, errCut
+	}
+	return res, nil
+}
+
+var _ = Describe("Engine", func() {
+	var (
+		keys, copies channel.Keys
+		line         *remote
+		fills        *late.Fills
+		deletes      *engine.Deletes
+		cfg          engine.Config
+	)
+	BeforeEach(func(ctx SpecContext) {
+		keys, copies = here.CreateChannels(ctx, 2), other.CreateChannels(ctx, 2)
+		line = &remote{}
+		fills, deletes = late.NewFills(), engine.NewDeletes()
+		fills.Track(keys)
+		fills.Start(0)
+		cfg = engine.Config{
+			Remote:  line,
+			Framer:  here.Framer,
+			Channel: here.Channel,
+			Errors:  other.Errors,
+			Fills:   fills,
+			Deletes: deletes,
+			Copies: map[channel.Key]writer.Copy{
+				keys[0]: {Key: copies[0], DataType: telem.Int64T, Every: 1},
+				keys[1]: {Key: copies[1], DataType: telem.Int64T, Every: 1},
+			},
+			Positions:      map[channel.Key]telem.TimeStamp{keys[0]: 0, keys[1]: 0},
+			Name:           "Copy of Core A",
+			Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
+			CommitInterval: 50 * telem.Millisecond,
+			MaxLag:         200 * telem.Millisecond,
+			ScanInterval:   400 * telem.Millisecond,
+		}
+		disconnect := here.Framer.OnHistoryChange(
+			func(_ context.Context, c svcframer.HistoryChange) {
+				switch c.Kind {
+				case svcframer.HistoryAdded:
+					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})
+				case svcframer.HistoryDeleted:
+					deletes.Add(engine.Delete{Channel: c.Key, TimeRange: c.TimeRange})
+				default:
+				}
+			},
+		)
+		DeferCleanup(func() { disconnect() })
+	})
+	// start starts an Engine that copies until stop, or the end of the spec.
+	start := func(ctx context.Context) (e *engine.Engine, stop func()) {
+		GinkgoHelper()
+		e = MustSucceed(engine.New(cfg))
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		done := make(chan error, 1)
+		go func() { done <- e.Run(runCtx) }()
+		stop = sync.OnceFunc(func() {
+			GinkgoHelper()
+			cancel()
+			Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		})
+		DeferCleanup(stop)
+		return e, stop
+	}
+	open := func(ctx context.Context, mode svcframer.WriterMode) *svcframer.Writer {
+		GinkgoHelper()
+		return MustSucceed(here.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			svcframer.WriterConfig{
+				Keys: keys, TimeGroups: []channel.Keys{keys}, Mode: mode,
+			},
+		))
+	}
+	// write writes the number of each second as its value, and stores it.
+	write := func(w *svcframer.Writer, seconds ...int64) {
+		GinkgoHelper()
+		values := telem.NewSeries(seconds)
+		fr := svcframer.Frame{}.Append(
+			w.Clocks()[0],
+			telem.NewSeriesSecondsTSV(lo.Map(
+				seconds,
+				func(s int64, _ int) telem.TimeStamp { return telem.TimeStamp(s) },
+			)...),
+		)
+		for _, key := range keys {
+			fr = fr.Append(key, values)
+		}
+		MustSucceed(w.Write(fr))
+		MustSucceed(w.Commit())
+	}
+	// store stores samples in a domain of their own.
+	store := func(ctx context.Context, mode svcframer.WriterMode, seconds ...int64) {
+		GinkgoHelper()
+		w := open(ctx, mode)
+		write(w, seconds...)
+		Expect(w.Close()).To(Succeed())
+	}
+	// arrive waits until other stores exactly values, and the Engine owes nothing.
+	arrive := func(ctx context.Context, values ...int64) {
+		GinkgoHelper()
+		Eventually(func(g Gomega) {
+			for _, key := range copies {
+				g.Expect(other.Stored(ctx, key)).To(Equal(values))
+			}
+			g.Expect(fills.All()).To(BeEmpty())
+		}).WithTimeout(20 * time.Second).Should(Succeed())
+	}
+
+	It("Should send what is stored before the start, then the live samples", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		store(ctx, svcframer.WriterModePersistStream, 16, 17)
+		start(ctx)
+		arrive(ctx, 10, 11, 12, 16, 17)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 20)
+		write(w, 21, 22)
+		arrive(ctx, 10, 11, 12, 16, 17, 20, 21, 22)
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should send samples from between two domains here that came live", func(
+		ctx SpecContext,
+	) {
+		start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		store(ctx, svcframer.WriterModePersistStream, 16, 17)
+		arrive(ctx, 10, 11, 12, 16, 17)
+		store(ctx, svcframer.WriterModePersistOnly, 13, 14, 15)
+		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 17)
+	})
+
+	It("Should send samples from between two domains here that came late", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		store(ctx, svcframer.WriterModePersistStream, 16, 17)
+		start(ctx)
+		arrive(ctx, 10, 11, 12, 16, 17)
+		store(ctx, svcframer.WriterModePersistOnly, 13, 14, 15)
+		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 17)
+	})
+
+	It("Should send samples that this Core stored at the end without a stream", func(
+		ctx SpecContext,
+	) {
+		start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10)
+		arrive(ctx, 10)
+		store(ctx, svcframer.WriterModePersistOnly, 11, 12)
+		arrive(ctx, 10, 11, 12)
+	})
+
+	It("Should fill a late span that ends at the last sample that ever comes", func(
+		ctx SpecContext,
+	) {
+		line.set(func() { line.delay = 150 * time.Millisecond })
+		e, _ := start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		var values []int64
+		for s := range int64(50) {
+			values = append(values, 10+s)
+			write(w, 10+s)
+			time.Sleep(10 * time.Millisecond)
+		}
+		Expect(w.Close()).To(Succeed())
+		Eventually(func() telem.TimeStamp { return e.State().Dropped }).
+			ShouldNot(BeZero())
+		line.set(func() { line.delay = 0 })
+		arrive(ctx, values...)
+	})
+
+	It("Should owe nothing once a delete removes the end of a late span", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
+		)).To(Succeed())
+		for _, key := range keys {
+			fills.Add(late.Fill{
+				Channel:   key,
+				TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+			})
+		}
+		start(ctx)
+		arrive(ctx, 10)
+	})
+
+	It("Should send only the samples that a writer without auto commit commits", func(
+		ctx SpecContext,
+	) {
+		start(ctx)
+		w := MustSucceed(here.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			svcframer.WriterConfig{
+				Keys:             keys,
+				TimeGroups:       []channel.Keys{keys},
+				EnableAutoCommit: new(false),
+			},
+		))
+		write(w, 10, 11)
+		arrive(ctx, 10, 11)
+		By("Writing samples that no commit covers")
+		stamps := telem.NewSeriesSecondsTSV(12, 13)
+		fr := svcframer.Frame{}.Append(w.Clocks()[0], stamps)
+		for _, key := range keys {
+			fr = fr.Append(key, telem.NewSeriesV[int64](12, 13))
+		}
+		Expect(MustSucceed(w.Write(fr))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		store(ctx, svcframer.WriterModePersistStream, 14)
+		arrive(ctx, 10, 11, 14)
+		By("Taking later samples at the times of the ones that were never stored")
+		store(ctx, svcframer.WriterModePersistOnly, 12)
+		arrive(ctx, 10, 11, 12, 14)
+	})
+
+	It("Should send no sample of a writer that only streams", func(ctx SpecContext) {
+		start(ctx)
+		w := open(ctx, svcframer.WriterModeStreamOnly)
+		fr := svcframer.Frame{}.Append(w.Clocks()[0], telem.NewSeriesSecondsTSV(10))
+		for _, key := range keys {
+			fr = fr.Append(key, telem.NewSeriesV[int64](10))
+		}
+		Expect(MustSucceed(w.Write(fr))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		store(ctx, svcframer.WriterModePersistStream, 11)
+		arrive(ctx, 11)
+	})
+
+	It("Should drop live samples on a slow line, and fill them later", func(
+		ctx SpecContext,
+	) {
+		line.set(func() { line.delay = 150 * time.Millisecond })
+		e, _ := start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		var values []int64
+		for s := range int64(100) {
+			values = append(values, 10+s)
+			write(w, 10+s)
+			time.Sleep(10 * time.Millisecond)
+		}
+		Eventually(func() telem.TimeStamp { return e.State().Dropped }).
+			ShouldNot(BeZero())
+		By("Keeping one late span for each channel")
+		Expect(len(fills.All())).To(BeNumerically("<=", len(keys)))
+		line.set(func() { line.delay = 0 })
+		write(w, 200)
+		arrive(ctx, append(values, 200)...)
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should send live values over a line with a long delay", func(ctx SpecContext) {
+		cfg.MaxLag = 2 * telem.Second
+		cfg.ScanInterval = 5 * telem.Second
+		line.set(func() { line.delay = 600 * time.Millisecond })
+		start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		// Two values a second come faster than this line takes them, so it must drop
+		// some. The newest one still arrives while they go on.
+		for s := range int64(12) {
+			write(w, 10+s)
+			time.Sleep(400 * time.Millisecond)
+		}
+		Eventually(func() int64 {
+			return lo.Max(other.Stored(ctx, copies[0]))
+		}).WithTimeout(4 * time.Second).Should(BeNumerically(">=", 20))
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should send nothing twice when a cut loses the answer to a commit", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		line.set(func() { line.loseCommits = 2 })
+		start(ctx)
+		arrive(ctx, 10, 11, 12)
+		Expect(line.asked).To(BeNumerically(">=", len(keys)))
+	})
+
+	It("Should send nothing again after a stop", func(ctx SpecContext) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		e, stop := start(ctx)
+		arrive(ctx, 10, 11)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 12)
+		arrive(ctx, 10, 11, 12)
+		stop()
+		write(w, 13)
+		cfg.Positions = e.State().Positions
+		start(ctx)
+		write(w, 14)
+		arrive(ctx, 10, 11, 12, 13, 14)
+		Expect(line.asked).To(BeZero())
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should make a delete of this Core beside its own live writer", func(
+		ctx SpecContext,
+	) {
+		start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 10, 11, 12)
+		arrive(ctx, 10, 11, 12)
+		Expect(w.Close()).To(Succeed())
+		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
+		)).To(Succeed())
+		arrive(ctx, 10)
+		Eventually(deletes.All).Should(BeEmpty())
+		store(ctx, svcframer.WriterModePersistStream, 21)
+		arrive(ctx, 10, 21)
+	})
+
+	It("Should make a delete from before the start", func(ctx SpecContext) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		e, stop := start(ctx)
+		arrive(ctx, 10, 11, 12)
+		stop()
+		cfg.Positions = e.State().Positions
+		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
+		)).To(Succeed())
+		Expect(deletes.All()).To(HaveLen(len(keys)))
+		start(ctx)
+		arrive(ctx, 10)
+	})
+
+	It("Should keep the samples that another writer there keeps out", func(
+		ctx SpecContext,
+	) {
+		e, _ := start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 10, 11)
+		arrive(ctx, 10, 11)
+		operator := MustSucceed(other.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			svcframer.WriterConfig{
+				Keys:           copies,
+				ControlSubject: control.Subject{Key: "operator", Name: "Operator"},
+				Authorities:    []control.Authority{255},
+			},
+		))
+		write(w, 12, 13)
+		Eventually(func() telem.TimeStamp { return e.State().Refused }).
+			ShouldNot(BeZero())
+		Expect(fills.All()).ToNot(BeEmpty())
+		Expect(operator.Close()).To(Succeed())
+		write(w, 14)
+		arrive(ctx, 10, 11, 12, 13, 14)
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should refuse a configuration without what it needs", func() {
+		Expect(engine.New(engine.Config{ScanInterval: telem.Second})).Error().To(
+			SatisfyAll(
+				MatchError(ContainSubstring("remote")),
+				MatchError(ContainSubstring("copies")),
+				MatchError(ContainSubstring("scan_interval")),
+			),
+		)
+	})
+
+	It("Should refuse a copy that keeps no sample", func() {
+		copied := cfg.Copies[keys[0]]
+		copied.Every = 0
+		cfg.Copies[keys[0]] = copied
+		Expect(engine.New(cfg)).Error().To(MatchError(ContainSubstring("copies")))
+	})
+})
