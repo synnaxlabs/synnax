@@ -54,7 +54,7 @@ protected:
         this->want.sha512 = ASSERT_NIL_P(sha512(path));
     }
 
-    x::errors::Error check() const {
+    [[nodiscard]] x::errors::Error check() const {
         return verify(this->keys, this->ed25519, this->mldsa, this->want);
     }
 };

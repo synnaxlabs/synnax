@@ -110,7 +110,10 @@ TEST_F(InstallBinaryTest, ChecksCopy) {
 TEST_F(InstallBinaryTest, RefusesPipe) {
     const auto src = this->dir / "src";
     ASSERT_EQ(mkfifo(src.c_str(), 0600), 0);
-    EXPECT_TRUE(install_binary(src, this->dir / "dst", getuid(), getgid()));
+    ASSERT_OCCURRED_AS(
+        install_binary(src, this->dir / "dst", getuid(), getgid()),
+        INSTALL_ERROR
+    );
     EXPECT_FALSE(fs::exists(this->dir / "dst"));
 }
 }

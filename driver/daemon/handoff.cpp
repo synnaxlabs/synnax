@@ -109,7 +109,7 @@ x::errors::Error
 install_checked(const Paths &paths, const update::Keys &keys, const std::string &name) {
     if (name.size() <= NAME_PREFIX.size() + NAME_SUFFIX.size() ||
         !name.starts_with(NAME_PREFIX) || !name.ends_with(NAME_SUFFIX) ||
-        name.find('/') != std::string::npos)
+        name.contains('/'))
         return x::errors::Error(
             INSTALL_ERROR,
             "the file is not a Driver release for this computer"

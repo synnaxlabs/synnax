@@ -199,7 +199,10 @@ void Updater::run() {
     };
     std::optional<Job> job;
     Check check = this->cfg.self;
-    for (; this->breaker.running(); this->wait(job ? job->limit : std::nullopt)) {
+    const auto limit = [&job] {
+        return job.and_then([](const Job &j) { return j.limit; });
+    };
+    for (; this->breaker.running(); this->wait(limit())) {
         if (job.has_value() && job->late()) {
             Failure failure{
                 .message = "Version " + job->version + " was not ready in time",
