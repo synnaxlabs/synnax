@@ -466,8 +466,8 @@ class TareMixin:
         stores the tare. The task must be running. The tare stays until you clear it,
         tare again, or deploy a change to how the task gets the values.
 
-        :param channels: The keys of the channels to tare. Defaults to every channel of
-            the task.
+        :param channels: The keys of the channels to tare. Defaults to every float
+            channel of the task, so name an integer channel to tare it.
         :param timeout: How long to wait for the answer of the Driver, which waits up
             to two minutes for each channel to get a value.
         :raises TimeoutError: If the Driver does not answer in time.

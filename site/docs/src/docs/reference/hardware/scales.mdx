@@ -234,8 +234,8 @@ they were.
 A tare makes the present value of an input read as zero, such as the weight of an empty
 tank. The task subtracts it from each value after the scale. An input with no scale can
 have a tare too. The task must be running. The Console tares only `float32` and
-`float64` channels. The clients also tare integer channels, and the task rounds each
-value to an integer.
+`float64` channels. The clients also tare an integer channel that you name, and the task
+rounds each value to an integer.
 
 <Client.Tabs>
   <Fragment slot="console">
@@ -250,8 +250,8 @@ To tare several channels, select them in the channel list, right-click, and sele
   </Fragment>
   <Fragment slot="python">
 
-Call `tare` with the keys of the channels, or with no keys for every channel of the
-task. `clear_tare` removes the tares:
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clear_tare` removes the tares of the channels, or with no keys every tare:
 
 ```python
 task.tare([tank_weight.key])
@@ -263,8 +263,8 @@ task.clear_tare([tank_weight.key])
   </Fragment>
   <Fragment slot="typescript">
 
-Call `tare` with the keys of the channels, or with no keys for every channel of the
-task. `clearTare` removes the tares:
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clearTare` removes the tares of the channels, or with no keys every tare:
 
 ```typescript
 await task.tare([tankWeight.key]);

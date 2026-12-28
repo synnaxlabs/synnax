@@ -277,6 +277,8 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   An upgrade that adds a setting to an input can do this too.
 - `clear_tare` removes entries, also while the task is stopped. A second tare replaces
   the first.
+- A tare that names no channel takes the float channels only, because a digital input
+  that is on would read as off. An integer channel must be named.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A
   schematic does not show it.
 - A deleted channel drops its entry (`on_delete detach`). A deploy drops the entry of a

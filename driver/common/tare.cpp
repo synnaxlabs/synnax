@@ -54,12 +54,16 @@ std::optional<double> finite_avg(const x::telem::Series &series) {
     return series.avg<double>();
 }
 
+bool is_float(const x::telem::DataType &dt) {
+    return dt == x::telem::FLOAT64_T || dt == x::telem::FLOAT32_T;
+}
+
 /// @brief subtracts offset from each sample of series. An integer sample becomes the
 /// closest value that its type holds, so an unsigned one does not wrap.
 /// @param series holds numbers.
 void subtract(x::telem::Series &series, const double offset) {
     const auto dt = series.data_type();
-    if (dt == x::telem::FLOAT64_T || dt == x::telem::FLOAT32_T) {
+    if (is_float(dt)) {
         series.sub_inplace(offset);
         return;
     }
@@ -96,7 +100,14 @@ Tare::Tare(
     ctx(std::move(ctx)), state(state), max_wait(max_wait) {
     for (const auto &in: inputs)
         if (in.ch.data_type.is_number())
-            this->channels.emplace(in.ch.key, Tareable{in.ch.name, hash(in)});
+            this->channels.emplace(
+                in.ch.key,
+                Tareable{
+                    .name = in.ch.name,
+                    .input = hash(in),
+                    .is_float = is_float(in.ch.data_type),
+                }
+            );
     this->load(this->state.task.tares);
 }
 
@@ -117,11 +128,6 @@ Tare::parse_keys(const x::json::json::object_t &args) const {
         std::vector<synnax::channel::Key>{}
     );
     if (parser.error()) return {{}, parser.error()};
-    if (keys.empty()) {
-        for (const auto &[key, _]: this->channels)
-            keys.push_back(key);
-        return {std::move(keys), x::errors::NIL};
-    }
     for (const auto &key: keys) {
         if (this->channels.contains(key)) continue;
         parser.field_err(
@@ -156,7 +162,16 @@ void Tare::push(Request req) {
 }
 
 void Tare::tare(const std::string &cmd_key, const x::json::json::object_t &args) {
-    const auto [keys, err] = this->parse_keys(args);
+    auto [keys, err] = this->parse_keys(args);
+    if (!err && keys.empty()) {
+        for (const auto &[key, ch]: this->channels)
+            if (ch.is_float) keys.push_back(key);
+        if (keys.empty())
+            err = x::errors::Error(
+                errors::CONFIGURATION_ERROR,
+                "The task has no float channels. Name each channel to tare."
+            );
+    }
     if (err) {
         this->state.answer(cmd_key, err, TARE_FAILURE);
         return;
@@ -184,11 +199,14 @@ void Tare::tare(const std::string &cmd_key, const x::json::json::object_t &args)
 }
 
 void Tare::clear(const std::string &cmd_key, const x::json::json::object_t &args) {
-    const auto [keys, err] = this->parse_keys(args);
+    auto [keys, err] = this->parse_keys(args);
     if (err) {
         this->state.answer(cmd_key, err, CLEAR_FAILURE);
         return;
     }
+    if (keys.empty())
+        for (const auto &[key, _]: this->channels)
+            keys.push_back(key);
     std::lock_guard lock(this->mu);
     // An earlier tare that is not stored yet must not come back after the clear.
     for (auto &req: this->requests)
