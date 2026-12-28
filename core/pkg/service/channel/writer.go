@@ -743,10 +743,9 @@ func (w Writer) allocateAndWrite(
 		}
 		toCreate[j] = channels[i]
 	}
-	limited := KeysFromChannels(lo.Filter(
-		toCreate,
-		func(ch Channel, _ int) bool { return opts.limited(ch) },
-	))
+	limited := lo.FilterMap(toCreate, func(ch Channel, _ int) (Key, bool) {
+		return ch.Key(), opts.limited(ch)
+	})
 	if err := w.svc.table.NewCreate().
 		Exclusive().
 		Entries(new(lo.ToSlicePtr(toCreate))).
