@@ -34,6 +34,9 @@
         /* The location shrinks first, to its telling part, and then the name fades. */
         .console-device-location {
             flex: 0 1000 auto;
+
+            /* The minimum width can be wider than the text. */
+            justify-content: flex-end;
             min-width: min(calc(var(--pluto-location-keep) * 1ch + 2rem), 55%);
             margin-left: auto;
             padding-left: 2rem;

@@ -696,6 +696,7 @@ describe("channels of a device", () => {
       const line = await findTreeRow(device.name);
       const rectOf = (): DOMRect =>
         within(line).getByText("LJM_ctUSB").getBoundingClientRect();
+      await within(line).findByText("LJM_ctUSB");
       const { right } = rectOf();
       await open(device.name);
       const count = await findCount(0, 39);
