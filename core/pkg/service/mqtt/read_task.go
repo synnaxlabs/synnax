@@ -272,8 +272,9 @@ type reader struct {
 	skips *driver.Skips
 	// batch holds the samples of the next Read.
 	batch batch
-	// sample is scratch space for the sample of a Sparkplug B metric.
-	sample []byte
+	// sample and raw are scratch space for the sample of a Sparkplug B metric, and for
+	// its raw reading.
+	sample, raw []byte
 	// degraded is the other data loss that the task currently warns about.
 	degraded struct {
 		err   error
@@ -630,9 +631,21 @@ func (r *reader) appendMetric(
 		return
 	}
 	r.sample = data
+	if t.raw != nil {
+		raw, err := sparkplug.AppendSample(r.raw[:0], t.raw.dataType, m.Value)
+		if err != nil {
+			r.degrade(now, errors.Wrapf(err, "rejected a raw reading of %s", t))
+			return
+		}
+		r.raw = raw
+	}
 	if m.Historical {
-		// The history keeps the sample until it writes it.
-		if err = r.history.add(now, t, m.Timestamp, bytes.Clone(data)); err != nil {
+		// The history keeps the samples until it writes them.
+		v := historicalValue{stamp: m.Timestamp, data: bytes.Clone(data)}
+		if t.raw != nil {
+			v.raw = bytes.Clone(r.raw)
+		}
+		if err = r.history.add(now, t, v); err != nil {
 			r.degrade(now, err)
 		}
 		return
@@ -641,6 +654,9 @@ func (r *reader) appendMetric(
 		return
 	}
 	b.append(t.channel, t.dataType, data)
+	if t.raw != nil {
+		b.append(t.raw.channel, t.raw.dataType, r.raw)
+	}
 }
 
 // appendTime puts the timestamp of m into the times of t in b. It returns false when it

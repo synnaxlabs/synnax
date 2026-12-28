@@ -310,6 +310,7 @@ server accepts in one request, the Driver splits each read into smaller requests
 | `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
 | `data_type` | `"float32"` | The data type of the channel that the Console creates.                                                |
 | `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
 | `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types

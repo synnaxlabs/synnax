@@ -42,7 +42,7 @@ const Form = createForm({
   side: READS,
   createChannel: createReadChannel,
   tareable: true,
-  getScalePath: (channel) => channel.scale,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
 });
 
 const useRedeployTooltip = () =>
@@ -55,5 +55,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "logix_read",
   onConfigure: async (client, config) => await configure(client, config, READS),
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

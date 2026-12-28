@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/curve/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -35,12 +36,14 @@ class RetrieveResponse;
 }
 
 namespace service::scale::pb {
+class RawReadings;
 class Scale;
 class Where;
 }
 
 namespace synnax::scale {
 
+struct RawReadings;
 struct Scale;
 struct Where;
 struct Cursor;
@@ -51,6 +54,23 @@ struct RetrieveRequest;
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
+
+/// @brief RawReadings says where a task saves the readings of an input, before the
+/// scale and the tare.
+struct RawReadings {
+    /// @brief channel is the channel that the readings are written to. Zero until it
+    /// exists.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+
+    static RawReadings parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::scale::pb::RawReadings;
+    [[nodiscard]] std::pair<::service::scale::pb::RawReadings, x::errors::Error>
+    to_proto() const;
+    static std::pair<RawReadings, x::errors::Error>
+    from_proto(const ::service::scale::pb::RawReadings &pb);
+};
 
 /// @brief Scale turns the reading of a sensor into a value in its engineering unit. An
 /// input holds its key, so one scale serves each input that reads the sensor. It also

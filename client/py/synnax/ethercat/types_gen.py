@@ -107,6 +107,7 @@ class EntryReadChannel(BaseReadChannel):
     data_type: telem.DataType | None = Field(default=None, min_length=1)
     calibrated: bool = False
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class UnresolvedReadChannel(BaseReadChannel):

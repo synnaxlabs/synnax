@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
@@ -37,13 +38,19 @@ func analogReadAddress(ch AIChannel) string {
 }
 
 func analogReadPoints(c *AnalogReadConfig) []config.Point {
-	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (config.Point, bool) {
-		return config.Point{
-			Channel:  aiField[channel.Key](ch, "Channel"),
-			Device:   deviceID(aiDevice(ch)),
-			Address:  analogReadAddress(ch),
-			Disabled: aiDisabled(ch),
-		}, ch.Variant != nil
+	return lo.FlatMap(c.Channels, func(ch AIChannel, _ int) []config.Point {
+		if ch.Variant == nil {
+			return nil
+		}
+		return config.InputPoints(
+			aiField[channel.Key](ch, "Channel"),
+			aiField[*scale.RawReadings](ch, "Raw"),
+			config.Point{
+				Device:   deviceID(aiDevice(ch)),
+				Address:  analogReadAddress(ch),
+				Disabled: aiDisabled(ch),
+			},
+		)
 	})
 }
 
@@ -67,17 +74,16 @@ func analogWritePoints(c *AnalogWriteConfig) []config.Point {
 }
 
 func counterReadPoints(c *CounterReadConfig) []config.Point {
-	return lo.FilterMap(c.Channels, func(ch CIChannel, _ int) (config.Point, bool) {
+	return lo.FlatMap(c.Channels, func(ch CIChannel, _ int) []config.Point {
 		if ch.Variant == nil {
-			return config.Point{}, false
+			return nil
 		}
 		base := ch.Base()
-		return config.Point{
-			Channel:  base.Channel,
+		return config.InputPoints(base.Channel, base.Raw, config.Point{
 			Device:   deviceID(base.Device),
 			Address:  fmt.Sprintf("ctr%d", base.Port),
 			Disabled: base.Disabled,
-		}, true
+		})
 	})
 }
 

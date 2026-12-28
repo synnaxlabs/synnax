@@ -466,9 +466,16 @@ type Scaled struct {
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
+// ScaledInput holds the scale of an input and where its readings are saved.
+type ScaledInput struct {
+	Scaled
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+}
+
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
-	Scaled
+	ScaledInput
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -781,6 +788,8 @@ type AITempBuiltinChannel struct {
 	// Scale is the key of the scale that turns the value of the port into the value of
 	// the channel, if any. An output uses it backwards.
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -1769,7 +1778,7 @@ type ZIndex = v3.ZIndex
 
 // BaseCIChannel carries the fields every NI counter input channel shares.
 type BaseCIChannel struct {
-	Scaled
+	ScaledInput
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
