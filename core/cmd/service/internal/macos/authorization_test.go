@@ -134,7 +134,6 @@ var _ = Describe("Authorization", func() {
 			"set networks 192.168.1.0/24",
 			"set networks fd00:1234::/64",
 			"set disk-reserve 2000",
-			"set disk-reserve default",
 			"set driver on",
 			"set driver off",
 			"set verbose on",

@@ -136,7 +136,6 @@ impl Watcher {
         app.manage(Self {
             inner: Mutex::new(Inner {
                 snapshot: Snapshot {
-                    host: service::host(),
                     icon_hidden,
                     file_vault: service::is_file_vault_on(),
                     ..Snapshot::new(Condition::Unknown)

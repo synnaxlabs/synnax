@@ -100,8 +100,6 @@ pub struct Request {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Snapshot {
-    /// The name of this computer.
-    pub host: String,
     pub condition: Condition,
     /// What the Core wrote last, as it wrote it. None when that no longer counts.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,7 +136,6 @@ impl Snapshot {
     /// Returns what the tool knows before it reads the state of the Core.
     pub fn new(condition: Condition) -> Self {
         Self {
-            host: String::new(),
             condition,
             state: None,
             hold: None,

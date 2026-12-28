@@ -17,6 +17,7 @@ import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Home } from "@/window/Home";
 import { Question } from "@/window/Question";
+import { Settings } from "@/window/Settings";
 import { TitleBar } from "@/window/TitleBar";
 
 /** The window of the tool. */
@@ -24,16 +25,21 @@ export const Window = (): ReactElement => {
   const bridge = Native.useBridge();
   const core = Native.useCore();
   const [question, setQuestion] = useState<Core.Question | null>(null);
+  // What the person changed on the page with the settings, or null while it is closed.
+  // It stays when the panel asks a question in the meantime.
+  const [edits, setEdits] = useState<Core.Settings | null>(null);
   useEffect(() => bridge.watchQuestion(setQuestion), [bridge]);
   // A question that lost its reason must not come back when the reason does.
   if (question != null && !Core.canAsk(question, core)) setQuestion(null);
   return (
     <Flex.Box y empty className={CSS.B("window")}>
       <TitleBar />
-      {question == null ? (
-        <Home onAsk={setQuestion} />
-      ) : (
+      {question != null ? (
         <Question key={question} question={question} close={() => setQuestion(null)} />
+      ) : edits != null ? (
+        <Settings edits={edits} onEdit={setEdits} close={() => setEdits(null)} />
+      ) : (
+        <Home onAsk={setQuestion} onSettings={() => setEdits({})} />
       )}
     </Flex.Box>
   );

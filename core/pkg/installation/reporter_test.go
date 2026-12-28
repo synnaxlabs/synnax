@@ -267,33 +267,54 @@ var _ = Describe("Reporter", func() {
 			Should(HaveField("ConsoleUpdates", BeFalse()))
 	}, SpecTimeout(time.Minute))
 
-	It("Should write the settings and the disk, also after the stop", func(
-		ctx SpecContext,
-	) {
-		r := open()
-		settings := installation.Settings{
-			Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
-			Driver:   true,
-		}
+	Describe("The settings and the disk", func() {
 		disk := installation.Disk{
 			Telemetry: 3 * telem.Gigabyte,
 			Free:      5 * telem.Gigabyte,
 			Total:     20 * telem.Gigabyte,
 			Reserve:   telem.Gigabyte,
 		}
-		r.Settings(settings)
-		r.Disk(disk)
-		clock.Advance(time.Second)
-		eventually(ctx, current).Should(And(
-			HaveField("Settings", HaveValue(Equal(settings))),
-			HaveField("Disk", HaveValue(Equal(disk))),
-		))
-		r.Close(cause)
-		Expect(read()).To(And(
-			HaveField("Settings", HaveValue(Equal(settings))),
-			HaveField("Disk", HaveValue(Equal(disk))),
-		))
-	}, SpecTimeout(time.Minute))
+
+		It("Should write the settings at once, and keep them after the stop", func() {
+			cfg.Settings = &installation.Settings{
+				Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
+				Driver:   true,
+			}
+			cfg.ConsoleUpdates = new(true)
+			r := open()
+			written := And(
+				HaveField("Settings", Equal(cfg.Settings)),
+				HaveField("ConsoleUpdates", BeTrue()),
+			)
+			Expect(read()).To(written)
+			r.Close(cause)
+			Expect(read()).To(written)
+		})
+
+		It("Should keep the use of the disk until the Core measures it again", func(
+			ctx SpecContext,
+		) {
+			r := open()
+			Expect(read().Disk).To(BeNil())
+			r.Disk(disk)
+			clock.Advance(time.Second)
+			eventually(ctx, current).
+				Should(HaveField("Disk", HaveValue(Equal(disk))))
+			r.Close(cause)
+			Expect(read().Disk).To(HaveValue(Equal(disk)))
+			open()
+			Expect(read().Disk).To(HaveValue(Equal(disk)))
+		}, SpecTimeout(time.Minute))
+
+		It("Should not keep the use of a disk that holds another folder", func() {
+			r := open()
+			r.Disk(disk)
+			r.Close(nil)
+			cfg.Data = filepath.Join(GinkgoT().TempDir(), "data")
+			open()
+			Expect(read().Disk).To(BeNil())
+		})
+	})
 
 	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
 		r := open()
@@ -451,7 +472,6 @@ var _ = Describe("Reporter", func() {
 		r.Activities(nil)
 		r.DiskFull(true)
 		r.ConsoleUpdates(true)
-		r.Settings(installation.Settings{})
 		r.Disk(installation.Disk{})
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)

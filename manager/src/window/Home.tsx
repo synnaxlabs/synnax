@@ -21,58 +21,48 @@ import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
-import { Connections } from "@/window/Connections";
-import { CopyValue } from "@/window/CopyValue";
-import { Group, Groups, Line } from "@/window/Group";
-import { Hero, Space } from "@/window/Hero";
+import { Card, Cards, Copy, Line, Message } from "@/window/Card";
+import { Certificate, CertificateWarning } from "@/window/Certificate";
+import { Data } from "@/window/Data";
+import { ErrorText } from "@/window/ErrorText";
+import { Hero } from "@/window/Hero";
+import { More } from "@/window/More";
+import { Notice } from "@/window/Notice";
 import { Recordings } from "@/window/Recordings";
 import { Setup } from "@/window/Setup";
-import { UpdateFailure, Updates } from "@/window/Updates";
+import { UpdateFailure, UpdateOffer } from "@/window/Updates";
 
 const Summary = (props: Status.SummaryProps): ReactElement => (
   <div className={CSS.BE("window", "summary")}>
-    <Status.Summary level="h5" {...props} />
+    <Status.Summary center {...props} />
   </div>
 );
 
-interface UptimeProps {
-  host: string;
-  started: TimeStamp;
-}
-
-const Uptime = ({ host, started }: UptimeProps): ReactElement => {
+const Uptime = ({ started }: { started: TimeStamp }): ReactElement => {
   const uptime = Telem.Text.useTimeSpanSince(started);
   return (
-    <Summary
-      variant="success"
-      message="Running"
-      description={`${host}, for ${uptime.toString("semantic")}`}
-    />
+    <Summary variant="success" message={`Running for ${uptime.toString("semantic")}`} />
   );
 };
 
 const State = (): ReactElement => {
   const core = Native.useCore();
-  const { host, condition, state } = core;
+  const { condition, state } = core;
   const healthy = !Core.isDiskFull(core) && !Core.isSetupLeft(core);
   if (condition === "running" && state != null && healthy)
-    return <Uptime host={host} started={state.started} />;
+    return <Uptime started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
-  return (
-    <Summary
-      variant={variant}
-      message={title}
-      description={detail.length > 0 ? detail : host}
-    />
-  );
+  return <Summary variant={variant} message={title} description={detail} />;
 };
 
 export interface HomeProps {
   /** Called when a button needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
+  /** Called when the person opens the settings. */
+  onSettings: () => void;
 }
 
-const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
+const Actions = ({ onAsk, onSettings }: HomeProps): ReactElement | null => {
   const { check, openConsole } = Native.useBridge();
   const core = Native.useCore();
   const waiting = Core.isWaiting(core);
@@ -95,8 +85,8 @@ const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
             Restart
           </Button.Button>
           <Button.Button
-            status="error"
             disabled={waiting}
+            className={CSS.BE("page", "stop")}
             onClick={() => onAsk("stop")}
           >
             <Icon.Stop />
@@ -120,9 +110,9 @@ const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
     case "failed":
       return (
         <>
-          {Core.canAsk("port", core) && (
-            <Button.Button disabled={waiting} onClick={() => onAsk("port")}>
-              Use another port
+          {core.state?.cause?.type === "port_in_use" && (
+            <Button.Button disabled={waiting} onClick={onSettings}>
+              Change port
             </Button.Button>
           )}
           <Change.Button change={{ type: "start" }} variant="filled">
@@ -152,181 +142,173 @@ const OUTCOMES: Record<Core.Check["outcome"], Status.Variant> = {
 };
 
 interface ChecksProps {
-  title?: string;
   checks: Core.Check[];
 }
 
-const Checks = ({ title, checks }: ChecksProps): ReactElement => (
-  <Group title={title}>
-    {checks.map(({ label, result, outcome }) => (
-      <Text.Text key={label} gap="medium" className={CSS.BE("window", "check")}>
-        <Status.Indicator variant={OUTCOMES[outcome]} />
-        <Text.Text el="span" color={outcome === "skipped" ? 8 : 10} grow>
-          {label}
-        </Text.Text>
-        {result != null && (
-          <Text.Text
-            el="span"
-            level="small"
-            status={outcome === "failed" ? "error" : undefined}
-            color={outcome === "failed" ? undefined : outcome === "skipped" ? 8 : 9}
-          >
-            {result}
+const Checks = ({ checks }: ChecksProps): ReactElement => (
+  <Card>
+    <div className={CSS.BE("page", "list")}>
+      {checks.map(({ label, result, outcome }) => (
+        <Text.Text key={label} gap="medium" className={CSS.BE("window", "check")}>
+          <Status.Indicator variant={OUTCOMES[outcome]} />
+          <Text.Text el="span" color={outcome === "skipped" ? 8 : 10} grow>
+            {label}
           </Text.Text>
-        )}
-      </Text.Text>
-    ))}
-  </Group>
+          {result != null && (
+            <Text.Text
+              el="span"
+              level="small"
+              status={outcome === "failed" ? "error" : undefined}
+              color={outcome === "failed" ? undefined : outcome === "skipped" ? 8 : 9}
+            >
+              {result}
+            </Text.Text>
+          )}
+        </Text.Text>
+      ))}
+    </div>
+  </Card>
 );
 
-interface ErrorTextProps {
-  children: string;
-}
-
-const ErrorText = ({ children }: ErrorTextProps): ReactElement => (
-  <Group>
-    <Line label="Error">
-      <Button.Copy
-        variant="text"
-        size="tiny"
-        textColor={8}
-        text={children}
-        tooltip="Copy error"
-      />
-    </Line>
-    <Text.Text
-      level="small"
-      variant="code"
-      color={10}
-      overflow="wrap"
-      className={CSS.BE("window", "error")}
-    >
-      {children}
-    </Text.Text>
-  </Group>
-);
-
-const Facts = ({ onAsk }: HomeProps): ReactElement | null => {
-  const { state } = Native.useCore();
-  if (state == null) return null;
-  const { addresses, data } = state;
+/** What a person needs to connect to the Core. */
+const Facts = (): ReactElement | null => {
+  const core = Native.useCore();
+  const { state, condition } = core;
+  const reachable = condition === "running" || condition === "unknown";
+  if (state == null || !reachable || state.addresses.length === 0) return null;
+  const authority = Core.readAuthority(core);
+  const local = state.addresses.every(({ loopback }) => loopback);
   return (
-    <Group>
-      {addresses.map(Core.formatAddress).map((address) => (
-        <Line key={address} label="Address">
-          <CopyValue name="address">{address}</CopyValue>
+    <Card>
+      {state.addresses.map(Core.formatAddress).map((address) => (
+        <Line
+          key={address}
+          label="Address"
+          tools={<Copy name="address" text={address} />}
+        >
+          {address}
         </Line>
       ))}
-      <Updates onAsk={onAsk} />
-      {data.length > 0 && (
-        <Line label="Data">
-          <CopyValue name="path">{data}</CopyValue>
+      {authority != null ? (
+        <Certificate fingerprint={authority.fingerprint} />
+      ) : (
+        <Line label={local ? "Connections from" : "Security"}>
+          {local ? "This computer only" : "None"}
         </Line>
       )}
-    </Group>
+    </Card>
+  );
+};
+
+/** Offers the rules that Windows Firewall lacks. Empty when it has them. */
+const Firewall = (): ReactElement | null => {
+  const { condition, state, firewallOpen } = Native.useCore();
+  const networks = state?.settings?.listener?.networks ?? "none";
+  if (condition !== "running" || firewallOpen !== false || networks === "none")
+    return null;
+  return (
+    <Notice
+      icon={<Icon.Warning />}
+      status="warning"
+      title="Windows Firewall may block others"
+      detail="It has no rule for the Core."
+    >
+      <Change.Button size="small" change={{ type: "set", networks }}>
+        Add rule
+      </Change.Button>
+    </Notice>
   );
 };
 
 const Notes = (): ReactElement | null => {
   const { platform, showIcon } = Native.useBridge();
-  const [place, add] =
-    platform === "windows"
-      ? ["system tray", "Add to system tray"]
-      : ["menu bar", "Add to Menu Bar"];
+  const tray = platform === "windows" ? "system tray" : "menu bar";
   const { fileVault, iconHidden } = Native.useCore();
   if (!fileVault && !iconHidden) return null;
   return (
-    <Group>
+    <Card>
       {fileVault && (
-        <Text.Text level="small" color={9} overflow="wrap">
+        <Message color={9}>
           FileVault is on, so after a power loss the Core starts only when someone
           unlocks this Mac.
-        </Text.Text>
+        </Message>
       )}
       {iconHidden && (
-        <Line label={`This tool is not in the ${place}.`}>
-          <Button.Button size="tiny" onClick={showIcon}>
-            {add}
+        <Line label={`This tool is not in the ${tray}.`}>
+          <Button.Button size="small" onClick={showIcon}>
+            {platform === "windows" ? "Add to system tray" : "Add to Menu Bar"}
           </Button.Button>
         </Line>
       )}
-    </Group>
+    </Card>
   );
 };
 
-// It stands below the groups that scroll, so a long error never hides it.
-const Help = (): ReactElement => (
-  <Group>
-    <Flex.Box x gap="small" justify="center">
-      <Change.Button change={{ type: "log" }} size="small">
-        <Icon.Log />
-        Log
-      </Change.Button>
-      <Change.Button change={{ type: "support_file" }} size="small">
-        <Icon.Export />
-        Save support file
-      </Change.Button>
-    </Flex.Box>
-  </Group>
+const Foot = ({ onAsk, onSettings }: HomeProps): ReactElement => (
+  <div className={CSS.BE("page", "foot")}>
+    <Button.Button variant="text" size="small" textColor={9} onClick={onSettings}>
+      <Icon.Settings />
+      Settings
+    </Button.Button>
+    <Change.Button change={{ type: "log" }} variant="text" size="small" textColor={9}>
+      <Icon.Log />
+      Log
+    </Change.Button>
+    <More onAsk={onAsk} />
+  </div>
 );
 
 /** The state of the Core, what to do now, and the facts behind it. */
-export const Home = ({ onAsk }: HomeProps): ReactElement => {
+export const Home = ({ onAsk, onSettings }: HomeProps): ReactElement => {
   const core = Native.useCore();
   const { condition, state, request, update } = core;
   const { error } = Core.describe(core);
   const setupLeft = Core.isSetupLeft(core);
+  const diskFull = Core.isDiskFull(core);
   return (
     <>
       <Hero>
         {/* A full disk is the first thing to read, and what follows needs the room. */}
-        {!Core.isDiskFull(core) && (
-          <>
-            <Logo.Mark className={CSS.BE("window", "mark")} />
-            <Space />
-          </>
-        )}
-        <State />
-        <Space />
+        {!diskFull && <Logo.Mark className={CSS.BE("window", "mark")} />}
+        <Flex.Box y align="center" gap="small" className={CSS.BE("page", "heading")}>
+          <Text.Text level="h4" weight={500} color={11}>
+            {Core.formatName(state)}
+          </Text.Text>
+          <State />
+        </Flex.Box>
         {setupLeft ? (
           <Setup />
         ) : (
-          <Flex.Box x gap="small" justify="center">
-            <Actions onAsk={onAsk} />
+          <Flex.Box x gap="medium" justify="center">
+            <Actions onAsk={onAsk} onSettings={onSettings} />
           </Flex.Box>
         )}
         {request?.error != null && (
-          <>
-            <Space />
-            <div className={CSS.BE("window", "summary")}>
-              <Change.Failure />
-            </div>
-          </>
+          <div className={CSS.BE("window", "summary")}>
+            <Change.Failure />
+          </div>
         )}
       </Hero>
-      <Groups>
+      <Cards>
+        <UpdateOffer onAsk={onAsk} />
+        <UpdateFailure />
         {condition === "updating" && update != null && (
           <Checks checks={Core.listUpdateSteps(update)} />
         )}
-        <UpdateFailure />
         {condition === "running" && state != null && !setupLeft && (
-          <Recordings activities={state.activities} diskFull={Core.isDiskFull(core)} />
+          <Recordings activities={state.activities} diskFull={diskFull} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
         {condition === "failed" && error == null && state != null && (
-          <Checks title="Checks" checks={Core.listChecks(state)} />
+          <Checks checks={Core.listChecks(state)} />
         )}
-        {condition === "failed" ? (
-          <Group>
-            <Updates onAsk={onAsk} />
-          </Group>
-        ) : (
-          condition !== "updating" && <Facts onAsk={onAsk} />
-        )}
-        {!setupLeft && <Connections onAsk={onAsk} />}
+        <Facts />
+        <CertificateWarning />
+        <Firewall />
+        {condition !== "updating" && error == null && <Data />}
         <Notes />
-      </Groups>
-      <Help />
+      </Cards>
+      <Foot onAsk={onAsk} onSettings={onSettings} />
     </>
   );
 };

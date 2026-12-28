@@ -480,11 +480,6 @@ fn user() -> Result<String, Refusal> {
     }
 }
 
-/// Returns the name of this computer.
-pub fn host() -> String {
-    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This computer".to_owned())
-}
-
 /// FileVault is a part of macOS.
 pub fn is_file_vault_on() -> bool {
     false

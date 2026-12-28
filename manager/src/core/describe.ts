@@ -239,3 +239,7 @@ export const describe = (snapshot: Snapshot): Description => {
     ...describeReason(snapshot),
   };
 };
+
+/** @returns the name of the Core with its version, once the Core wrote one. */
+export const formatName = (state: Snapshot["state"]): string =>
+  state == null ? "Synnax Core" : `Synnax Core ${state.version}`;

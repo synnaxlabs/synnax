@@ -103,20 +103,21 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 	// The state folder and the logs are in this folder, so it closes before they open.
 	start.RestrictConfigDir(ins, cfg.Path)
-	reporter, err := installation.OpenReporter(installation.ReporterConfig{
+	reporterCfg := installation.ReporterConfig{
 		Instrumentation: ins.Child("installation"),
 		Dir:             cfg.StateDir,
 		Version:         version.Get(),
 		Data:            data,
-	})
-	if err != nil {
-		ins.L.Warn("the Core reports no state", zap.Error(err))
+		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
 	}
-	reporter.ConsoleUpdates(installation.ConsoleUpdates(cfg.Path))
 	if settings, err := setting.Read(cfg.Path); err == nil {
-		reporter.Settings(settings)
+		reporterCfg.Settings = &settings
 	} else if configErr == nil {
 		ins.L.Warn("the Core reports no settings", zap.Error(err))
+	}
+	reporter, err := installation.OpenReporter(reporterCfg)
+	if err != nil {
+		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
 	if err = copies.Open(installation.CopiesConfig{
 		Dir:          cfg.StateDir,

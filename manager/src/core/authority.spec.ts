@@ -16,32 +16,7 @@ import { PRETEND_ENCRYPTED, PRETEND_SHARED, pretendSnapshot } from "@/native/tes
 const encrypted = pretendSnapshot("running", { state: PRETEND_ENCRYPTED });
 const shared = pretendSnapshot("running", { state: PRETEND_SHARED });
 
-describe("connections", () => {
-  describe("Core.readConnections", () => {
-    it.each([
-      ["an older install", pretendSnapshot(), false, true],
-      ["a new install", encrypted, true, false],
-      ["a new install that lets in others", shared, true, true],
-    ])("should read the settings of %s", (_, snapshot, isEncrypted, otherComputers) => {
-      expect(Core.readConnections(snapshot)).toEqual({
-        encrypted: isEncrypted,
-        otherComputers,
-      });
-    });
-
-    it("should read nothing of a Core that does not run", () => {
-      const crashed = pretendSnapshot("crashed", { state: PRETEND_SHARED });
-      expect(Core.readConnections(crashed)).toBeUndefined();
-    });
-
-    it("should leave several addresses to the config file", () => {
-      const [address] = PRETEND_SHARED.addresses ?? [];
-      const state = { addresses: [address, { ...address, port: 9091 }] };
-      const several = pretendSnapshot("running", { state });
-      expect(Core.readConnections(several)).toBeUndefined();
-    });
-  });
-
+describe("authority", () => {
   describe("Core.readAuthority", () => {
     it("should return it only when another computer needs it", () => {
       expect(Core.readAuthority(shared)).toEqual(PRETEND_SHARED.ca);

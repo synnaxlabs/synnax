@@ -7,74 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
-import { Native } from "@/native";
 import {
-  pretend,
   PRETEND_ENCRYPTED,
   PRETEND_GO_BACK,
   PRETEND_SHARED,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
-import { Window } from "@/window";
-
-const renderWindow = (
-  snapshot: Core.Snapshot,
-  platform?: Native.Bridge["platform"],
-) => {
-  let setCore: (snapshot: Core.Snapshot) => void = () => {};
-  let ask: (question: Core.Question) => void = () => {};
-  const spies = {
-    change: vi.fn(),
-    check: vi.fn(),
-    checkRelease: vi.fn(),
-    chooseFile: vi.fn(),
-    dismissUpdate: vi.fn(),
-    openConsole: vi.fn(),
-    saveCertificate: vi.fn(),
-    showIcon: vi.fn(),
-  };
-  const bridge = pretend(snapshot, {
-    ...spies,
-    ...(platform != null && { platform }),
-    watchCore: (onChange) => {
-      setCore = onChange;
-      onChange(snapshot);
-      return () => {};
-    },
-    watchQuestion: (onAsk) => {
-      ask = onAsk;
-      return () => {};
-    },
-  });
-  render(
-    <Native.Provider bridge={bridge}>
-      <Window />
-    </Native.Provider>,
-  );
-  return {
-    ...spies,
-    setCore: (next: Core.Snapshot) => act(() => setCore(next)),
-    ask: (question: Core.Question) => act(() => ask(question)),
-  };
-};
+import { renderWindow } from "@/window/testutil";
 
 const button = (name: string | RegExp): HTMLElement =>
   screen.getByRole("button", { name });
 
-// The buttons that copy a value have an icon and no words.
+// The buttons with only an icon have no words.
 const buttonNames = (): string[] =>
   screen
     .queryAllByRole("button")
     .map(({ textContent }) => textContent.trim())
     .filter((name) => name.length > 0);
 
-const MORE = "More";
+const DATA = "/Library/Application Support/synnax-core/data";
+const FOOT = ["Settings", "Log", "More"];
 
 describe("Window", () => {
   describe("state", () => {
@@ -86,37 +45,31 @@ describe("Window", () => {
       ["held", ["Start Core"]],
       ["stopped", ["Start Core"]],
       ["crashed", ["Start Core"]],
-      ["failed", ["Use another port", "Try again"]],
+      ["failed", ["Change port", "Try again"]],
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
-      expect(buttonNames()).toEqual([...names, "Log", "Save support file"]);
+      const folder = condition === "updating" ? [] : [DATA];
+      expect(buttonNames()).toEqual([...names, ...folder, ...FOOT]);
     });
 
-    it.each<[Core.Condition, boolean]>([
-      ["running", true],
-      ["starting", false],
-      ["stopping", false],
-      ["updating", false],
-      ["held", false],
-      ["stopped", true],
-      ["crashed", true],
-      ["failed", true],
-      ["unknown", false],
-    ])("should offer more ways to update when it is %s: %s", (condition, offers) => {
-      renderWindow(pretendSnapshot(condition), "windows");
-      expect(screen.queryByRole("button", { name: MORE }) != null).toBe(offers);
-    });
-
-    it("should show what records, the address, the version, and the data folder", () => {
-      renderWindow(pretendSnapshot());
-      expect(screen.getByText("test-cell-2, for 1d 3h")).toBeTruthy();
+    it("should show what records, the address, the version, and the data", () => {
+      const { showData } = renderWindow(pretendSnapshot());
+      expect(screen.getByText("Synnax Core 0.63.0")).toBeTruthy();
+      expect(screen.getByText("Running for 1d 3h")).toBeTruthy();
       expect(screen.getByText("Load cells")).toBeTruthy();
       expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
-      expect(screen.getByText("0.63.0")).toBeTruthy();
-      expect(
-        screen.getByText("/Library/Application Support/synnax-core/data"),
-      ).toBeTruthy();
+      expect(screen.getByText("48 GB of data")).toBeTruthy();
+      expect(screen.getByText("212 GB free")).toBeTruthy();
+      expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("58");
+      fireEvent.click(button(DATA));
+      expect(showData).toHaveBeenCalledOnce();
+    });
+
+    it("should show the data folder before the Core knows its size", () => {
+      renderWindow(pretendSnapshot("running", { state: { disk: undefined } }));
+      expect(button(DATA)).toBeTruthy();
+      expect(screen.queryByRole("meter")).toBeNull();
     });
 
     it("should say that a full disk saves nothing until it has room", () => {
@@ -128,22 +81,23 @@ describe("Window", () => {
         "The disk that holds /Library/Application Support/synnax-core/data is full.",
       );
       expect(screen.getAllByText("Not saved")).toHaveLength(3);
-      expect(screen.queryByText("Running")).toBeNull();
+      expect(screen.queryByText(/^Running/)).toBeNull();
       expect(buttonNames().slice(0, 3)).toEqual(["Restart", "Stop", "Open Console"]);
       setCore(pretendSnapshot());
-      expect(screen.getByText("Running")).toBeTruthy();
+      expect(screen.getByText(/^Running/)).toBeTruthy();
       expect(screen.queryByText(/^The disk that holds/)).toBeNull();
       expect(screen.queryByText("Not saved")).toBeNull();
     });
 
     it("should leave out a data folder that the Core does not know", () => {
       renderWindow(pretendSnapshot("running", { state: { data: "" } }));
-      expect(screen.getByText("Version")).toBeTruthy();
-      expect(screen.queryByText("Data")).toBeNull();
+      expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
+      expect(screen.queryByRole("meter")).toBeNull();
+      expect(screen.queryByRole("button", { name: DATA })).toBeNull();
     });
 
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Allow updates from the Console"]],
+      ["running", []],
       ["held", ["Start Core"]],
       ["stopped", []],
       ["failed", []],
@@ -151,9 +105,7 @@ describe("Window", () => {
       renderWindow(pretendSnapshot(condition), "windows");
       const marked = screen
         .queryAllByLabelText("Needs an administrator")
-        .map((shield) =>
-          shield.closest("button, .manager-window__line")?.textContent.trim(),
-        );
+        .map((shield) => shield.closest("button")?.textContent.trim());
       expect(marked).toEqual(names);
     });
 
@@ -175,7 +127,7 @@ describe("Window", () => {
         pretendSnapshot("failed", { state: { cause: { type: "other", message } } }),
       );
       expect(screen.getByText(message)).toBeTruthy();
-      expect(screen.queryByText("Use another port")).toBeNull();
+      expect(screen.queryByText("Change port")).toBeNull();
     });
 
     it("should say why the last change failed", () => {
@@ -198,13 +150,10 @@ describe("Window", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
-    it.each<[string, Core.Change]>([
-      ["Log", { type: "log" }],
-      ["Save support file", { type: "support_file" }],
-    ])("should ask for a copy on %s", (name, copy) => {
+    it("should ask for a copy of the log", () => {
       const { change } = renderWindow(pretendSnapshot("failed"));
-      fireEvent.click(button(new RegExp(`^${name}`)));
-      expect(change).toHaveBeenCalledExactlyOnceWith(copy);
+      fireEvent.click(button("Log"));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "log" });
     });
 
     it.each<[Core.Change, string]>([
@@ -300,126 +249,44 @@ describe("Window", () => {
       setCore(pretendSnapshot());
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
-
-    it("should offer the next port, and use the one that the person types", () => {
-      const { change } = renderWindow(pretendSnapshot("failed"));
-      fireEvent.click(button(/^Use another port/));
-      const input = screen.getByRole("textbox");
-      expect(document.activeElement).toBe(input);
-      expect(button(/^Use port 9091/)).toBeTruthy();
-      fireEvent.change(input, { target: { value: "9200" } });
-      fireEvent.blur(input);
-      fireEvent.click(button(/^Use port 9200/));
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "set_port", port: 9200 });
-    });
-
-    it("should not offer the port that the other program holds", () => {
-      const { change } = renderWindow(pretendSnapshot("failed"));
-      fireEvent.click(button(/^Use another port/));
-      const input = screen.getByRole("textbox");
-      fireEvent.change(input, { target: { value: "9090" } });
-      fireEvent.blur(input);
-      fireEvent.click(button(/^Use port 9090/));
-      expect(change).not.toHaveBeenCalled();
-    });
   });
 
   describe("connections", () => {
     const CODE = "XJ4B-NP4P-AHH6-UQKB";
-    const setting = (name: string): HTMLInputElement => screen.getByLabelText(name);
-    const ENCRYPT = "Encrypt connections";
-    const OTHERS = "Let other computers connect";
-    const UPDATES = "Allow updates from the Console";
 
-    it.each<[string, Core.Snapshot, boolean, boolean]>([
-      ["an older install", pretendSnapshot(), false, true],
+    it.each<[string, Core.Snapshot, string, string]>([
+      ["without TLS", pretendSnapshot(), "Security", "None"],
       [
-        "a new install",
+        "on this computer only",
         pretendSnapshot("running", { state: PRETEND_ENCRYPTED }),
-        true,
-        false,
+        "Connections from",
+        "This computer only",
       ],
-    ])("should show the settings of %s", (_, snapshot, encrypts, others) => {
+    ])("should say who can connect to a Core %s", (_, snapshot, label, value) => {
       renderWindow(snapshot);
-      expect(setting(ENCRYPT).checked).toBe(encrypts);
-      expect(setting(OTHERS).checked).toBe(others);
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText(value)).toBeTruthy();
     });
 
-    it.each<[string, string, string, Core.Change]>([
-      [
-        ENCRYPT,
-        "Stop encrypting connections?",
-        "Stop encrypting",
-        { type: "set_encryption", on: false },
-      ],
-      [
-        OTHERS,
-        "Let other computers connect?",
-        "Let them connect",
-        { type: "set_other_computers", on: true },
-      ],
-    ])("should change '%s' only after a question", (name, message, answer, change) => {
-      const state = { ...PRETEND_ENCRYPTED, activities: [] };
-      const { change: spy } = renderWindow(pretendSnapshot("running", { state }));
-      fireEvent.click(setting(name));
-      expect(screen.getByRole("alertdialog", { name: message })).toBeTruthy();
-      expect(spy).not.toHaveBeenCalled();
-      fireEvent.click(button(new RegExp(`^${answer}`)));
-      expect(spy).toHaveBeenCalledExactlyOnceWith(change);
-    });
-
-    it("should change updates from the Console with no question", () => {
-      const { change, setCore } = renderWindow(
-        pretendSnapshot("running", { state: PRETEND_ENCRYPTED }),
-      );
-      expect(setting(UPDATES).checked).toBe(false);
-      fireEvent.click(setting(UPDATES));
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(change).toHaveBeenCalledExactlyOnceWith({
-        type: "set_console_updates",
-        on: true,
-      });
-      const state = { ...PRETEND_ENCRYPTED, consoleUpdates: true };
-      setCore(pretendSnapshot("running", { state }));
-      expect(setting(UPDATES).checked).toBe(true);
-      expect(screen.queryByText(/only when connections are encrypted/)).toBeNull();
-      fireEvent.click(setting(UPDATES));
-      expect(change).toHaveBeenLastCalledWith({
-        type: "set_console_updates",
-        on: false,
-      });
-    });
-
-    it("should say that updates from the Console need encryption", () => {
-      renderWindow(pretendSnapshot("running", { state: { consoleUpdates: true } }));
-      expect(screen.getByText(/only when connections are encrypted/)).toBeTruthy();
-    });
-
-    it("should let the Console update a Core with several addresses", () => {
-      const { addresses = [] } = PRETEND_ENCRYPTED;
+    it("should show each address of the Core", () => {
+      const { addresses = [] } = PRETEND_SHARED;
       const more = addresses.map((address) => ({ ...address, port: 9091 }));
       const state = { addresses: [...addresses, ...more] };
       renderWindow(pretendSnapshot("running", { state }));
-      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
-      expect(setting(UPDATES)).toBeTruthy();
+      expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
+      expect(screen.getByText("test-cell-2:9091")).toBeTruthy();
     });
 
-    it("should not show the settings of a Core that is stopped", () => {
-      renderWindow(pretendSnapshot("stopped"));
-      expect(screen.queryByLabelText(UPDATES)).toBeNull();
-      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+    it("should show no address of a Core that is stopped", () => {
+      renderWindow(pretendSnapshot("stopped", { state: PRETEND_SHARED }));
+      expect(screen.queryByText("Address")).toBeNull();
+      expect(screen.queryByText(CODE)).toBeNull();
     });
 
-    it("should leave no empty group for a Core that gives no details", () => {
+    it("should leave no empty card for a Core that gives no details", () => {
       renderWindow({ ...pretendSnapshot(), state: undefined });
-      expect(screen.queryByLabelText(UPDATES)).toBeNull();
-      expect(document.querySelector(".manager-window__group:empty")).toBeNull();
-    });
-
-    it("should keep the settings away from a Core that a person must set up", () => {
-      const state = { setup: { username: "synnax" }, activities: [] };
-      renderWindow(pretendSnapshot("running", { state }));
-      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+      expect(screen.getByText("Synnax Core")).toBeTruthy();
+      expect(document.querySelector(".manager-page__card")).toBeNull();
     });
 
     it("should show the code, and save the certificate, for other computers", () => {
@@ -455,19 +322,23 @@ describe("Window", () => {
     });
 
     it("should offer the firewall rule without a question, and only when it is missing", () => {
-      const withFirewall = (firewallOpen: boolean): Core.Snapshot =>
-        pretendSnapshot("running", { snapshot: { firewallOpen } });
+      const withFirewall = (
+        firewallOpen: boolean,
+        state?: Partial<installation.State>,
+      ): Core.Snapshot =>
+        pretendSnapshot("running", { state, snapshot: { firewallOpen } });
       const { change, setCore } = renderWindow(withFirewall(false), "windows");
-      const warning = /^Windows Firewall may block other computers/;
+      const warning = /^Windows Firewall may block/;
       expect(screen.getByText(warning)).toBeTruthy();
       fireEvent.click(button(/Add rule$/));
       expect(change).toHaveBeenCalledExactlyOnceWith({
-        type: "set_other_computers",
-        on: true,
+        type: "set",
+        networks: "all",
       });
       setCore(withFirewall(true));
       expect(screen.queryByText(warning)).toBeNull();
-      expect(screen.queryByRole("button", { name: /Add rule$/ })).toBeNull();
+      setCore(withFirewall(false, PRETEND_ENCRYPTED));
+      expect(screen.queryByText(warning)).toBeNull();
     });
   });
 
@@ -478,7 +349,7 @@ describe("Window", () => {
 
     it("should ask for a password, and offer nothing else to do first", () => {
       renderWindow(left);
-      expect(buttonNames()).toEqual(["Finish setup", "Log", "Save support file"]);
+      expect(buttonNames()).toEqual(["Finish setup", DATA, ...FOOT]);
       expect(screen.getByText("synnax")).toBeTruthy();
       expect(screen.queryByText("Nothing recording")).toBeNull();
     });
@@ -491,7 +362,7 @@ describe("Window", () => {
       };
       const { setCore } = renderWindow(pretendSnapshot("running", { state }));
       expect(screen.getByText("Data is not being saved")).toBeTruthy();
-      expect(screen.queryByText("Running")).toBeNull();
+      expect(screen.queryByText(/^Running/)).toBeNull();
       expect(screen.queryByText("Nothing recording")).toBeNull();
       const field = screen.getByLabelText("New password for the user ana");
       fireEvent.change(field, { target: { value: "secret" } });
@@ -505,7 +376,7 @@ describe("Window", () => {
         pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),
       );
       expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
-      expect(buttonNames().slice(0, 2)).toEqual(["Use another port", "Try again"]);
+      expect(buttonNames().slice(0, 2)).toEqual(["Change port", "Try again"]);
       expect(screen.queryByLabelText("New password")).toBeNull();
       setCore(left);
       expect(screen.getByLabelText("New password")).toBeTruthy();
@@ -564,14 +435,16 @@ describe("Window", () => {
       renderWindow(pretendSnapshot("updating"));
       expect(screen.getByText("Updating to 0.64.0")).toBeTruthy();
       expect(screen.getByText("Install the new version")).toBeTruthy();
-      expect(screen.queryByText("Version")).toBeNull();
+      expect(screen.queryByText("Address")).toBeNull();
+      expect(screen.queryByRole("meter")).toBeNull();
     });
 
     it("should update at once when nothing records", () => {
       const { change } = renderWindow(
         pretendSnapshot("running", { state: { activities: [] }, snapshot: latest }),
       );
-      fireEvent.click(button("Update to 0.64.0"));
+      expect(screen.getByText("Version 0.64.0 is available")).toBeTruthy();
+      fireEvent.click(button("Update"));
       const question = within(
         screen.getByRole("alertdialog", { name: "Update from 0.63.0 to 0.64.0?" }),
       );
@@ -591,7 +464,8 @@ describe("Window", () => {
       [/^After recording/, true],
     ])("should let the person choose %s while something records", (name, whenIdle) => {
       const { change } = renderWindow(pretendSnapshot("running", { snapshot: latest }));
-      fireEvent.click(button("Update to 0.64.0"));
+      expect(screen.getByText("Version 0.64.0 is available")).toBeTruthy();
+      fireEvent.click(button("Update"));
       expect(screen.getByText("Load cells")).toBeTruthy();
       expect(screen.getByText("Stays stopped")).toBeTruthy();
       fireEvent.click(button(name));
@@ -620,8 +494,7 @@ describe("Window", () => {
         pretendSnapshot("running", { snapshot: { ...latest, update: download } }),
       );
       expect(screen.getByText("Getting 0.64.0")).toBeTruthy();
-      expect(screen.queryByText("Update to 0.64.0")).toBeNull();
-      expect(screen.queryByRole("button", { name: MORE })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
       const update = { ...download, to: undefined };
       setCore(pretendSnapshot("running", { snapshot: { update } }));
       expect(screen.getByText("Checking the file")).toBeTruthy();
@@ -650,7 +523,7 @@ describe("Window", () => {
 
       it("should cancel the update", () => {
         const { change } = renderWindow(waiting());
-        fireEvent.click(button(/^Cancel update/));
+        fireEvent.click(button("Cancel"));
         expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_update" });
       });
 
@@ -669,31 +542,25 @@ describe("Window", () => {
       const check = (snapshot: Partial<Core.Snapshot>): void =>
         setCore({ ...pretendSnapshot(), ...snapshot });
       check({ check: "checking" });
-      expect(screen.getByText("Checking…")).toBeTruthy();
+      expect(screen.getByText("Checking for updates")).toBeTruthy();
       check({ check: "done" });
-      expect(screen.getByText("Up to date")).toBeTruthy();
+      expect(screen.getByText("This is the latest version")).toBeTruthy();
       check({ check: "done", latest: "0.64.0" });
-      expect(screen.queryByText("Up to date")).toBeNull();
+      expect(screen.queryByText("This is the latest version")).toBeNull();
       check({ check: "failed" });
       expect(screen.getByText(/^Can't reach docs\.synnaxlabs\.com/)).toBeTruthy();
     });
 
     it("should go back only after a question", () => {
       const goBack = PRETEND_GO_BACK;
-      const { change } = renderWindow(
+      const { change, ask } = renderWindow(
         pretendSnapshot("running", { state: { goBack } }),
       );
-      fireEvent.click(button(/^Go back to 0\.62\.1/));
+      ask("go_back");
       expect(change).not.toHaveBeenCalled();
       expect(screen.getByText("Recording now")).toBeTruthy();
       fireEvent.click(button(/^Go back/));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "go_back" });
-    });
-
-    it("should let a Core that cannot start go back", () => {
-      const goBack = PRETEND_GO_BACK;
-      renderWindow(pretendSnapshot("failed", { state: { goBack } }));
-      expect(button(/^Go back to 0\.62\.1/)).toBeTruthy();
     });
 
     it("should say why the last update failed until the person dismisses it", () => {
@@ -717,9 +584,10 @@ describe("Window", () => {
       const { change, dismissUpdate } = renderWindow(
         pretendSnapshot("running", { snapshot: { update } }),
       );
-      expect(screen.getByText("The Driver does not load.")).toBeTruthy();
-      expect(screen.getByText(/^The Core put the data back\./)).toBeTruthy();
-      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(
+        screen.getByText(/^The Driver does not load\. The Core put the data back\./),
+      ).toBeTruthy();
+      fireEvent.click(button("Allow again"));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
       fireEvent.click(button("Dismiss"));
       expect(dismissUpdate).toHaveBeenCalledOnce();
@@ -737,36 +605,36 @@ describe("Window", () => {
         },
       });
 
-    it("should offer no update to it, and no older version instead", () => {
+    it("should offer no update to it", () => {
       renderWindow(refusing("0.64.0"));
       expect(screen.getAllByRole("button", { name: /^Allow/ })).toHaveLength(1);
-      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Go back/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     });
 
     it("should offer a newer version", () => {
       renderWindow(refusing("0.64.1"));
-      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
-      expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+      expect(screen.getByText("Version 0.64.1 is available")).toBeTruthy();
+      expect(button("Allow again")).toBeTruthy();
     });
 
     it("should still allow it again after the person dismissed the failure", () => {
       const { change } = renderWindow({ ...refusing("0.64.0"), update: undefined });
       expect(screen.queryByText("Failed to update to 0.64.0")).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
-      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(screen.getByText("Version 0.64.0 did not work here")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
+      fireEvent.click(button("Allow again"));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
     });
 
     it("should allow it again when the tool knows no release", () => {
       const { change } = renderWindow({ ...refusing(), update: undefined });
-      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      fireEvent.click(button("Allow again"));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
     });
 
     it("should offer only a newer version after the person dismissed the failure", () => {
       renderWindow({ ...refusing("0.64.1"), update: undefined });
-      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
+      expect(screen.getByText("Version 0.64.1 is available")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
     });
   });

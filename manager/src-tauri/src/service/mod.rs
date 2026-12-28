@@ -16,12 +16,12 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    change, host, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
+    change, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
     show_settings, state_dir,
 };
 #[cfg(windows)]
 pub use windows::{
-    change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
+    change, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
     reveal, show, show_settings, state_dir,
 };
 

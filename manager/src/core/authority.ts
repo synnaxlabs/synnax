@@ -12,27 +12,6 @@ import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
 import type { Snapshot } from "@/core/snapshot";
 
-/** Who can connect to the Core, and how. */
-export interface Connections {
-  /** Whether other computers must use TLS. */
-  encrypted: boolean;
-  /** Whether a program on another computer can connect. */
-  otherComputers: boolean;
-}
-
-/**
- * @returns undefined for a Core that does not run, and for one with several addresses,
- * which only its config file can change.
- */
-export const readConnections = ({
-  condition,
-  state,
-}: Snapshot): Connections | undefined => {
-  if (condition !== "running" || state?.addresses.length !== 1) return undefined;
-  const [{ secure, loopback }] = state.addresses;
-  return { encrypted: secure, otherComputers: !loopback };
-};
-
 /**
  * @returns the certificate authority that other computers must trust, or undefined when
  * none can connect with TLS.

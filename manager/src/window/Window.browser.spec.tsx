@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -19,6 +19,7 @@ import {
   pretend,
   PRETEND_ENCRYPTED,
   PRETEND_FUTURE,
+  PRETEND_GO_BACK,
   PRETEND_SHARED,
   pretendSnapshot,
   pretendUpdate,
@@ -63,18 +64,19 @@ const ACTIVITIES = Array.from({ length: 24 }, (_, i): installation.Activity => (
 }));
 
 describe("Window", () => {
-  it("should keep the same space around the words in each state", async () => {
+  it("should keep the name of the Core at the same place in each state", async () => {
     const measure = async (condition: Core.Condition): Promise<number> => {
       const { getByRole, unmount } = await renderWindow(
         pretendSnapshot(condition, { state: { activities: [] } }),
       );
-      const name = condition === "running" ? "Open Console" : "Start Core";
-      const { top } = getByRole("button", { name }).element().getBoundingClientRect();
+      const name = getByRole("heading", { name: "Synnax Core 0.63.0" }).element();
+      const { top } = name.getBoundingClientRect();
       await unmount();
       return top;
     };
-    // Both states have one line of words above their buttons.
-    expect(await measure("running")).toBe(await measure("stopped"));
+    const top = await measure("running");
+    for (const condition of ["starting", "held", "stopped", "crashed"] as const)
+      expect(await measure(condition)).toBe(top);
   });
 
   it("should keep the buttons and the address in view with many recordings", async () => {
@@ -95,8 +97,8 @@ describe("Window", () => {
     return el.scrollHeight - el.clientHeight;
   };
 
-  const getGroups = (container: Element): Element | null =>
-    container.querySelector(".manager-window__groups");
+  const getCards = (container: Element): Element | null =>
+    container.querySelector(".manager-page__cards");
 
   it.each<[string, Partial<Core.Snapshot>]>([
     ["has a new version", { latest: "0.64.0" }],
@@ -107,7 +109,7 @@ describe("Window", () => {
     const { container, getByRole } = await renderWindow(
       pretendSnapshot("running", { snapshot: { fileVault: true, ...snapshot } }),
     );
-    expect(measureOverflow(getGroups(container))).toBe(0);
+    expect(measureOverflow(getCards(container))).toBe(0);
     const list = getByRole("list", { name: "Recording now" }).element();
     expect(measureOverflow(list.parentElement)).toBe(0);
   });
@@ -127,7 +129,7 @@ describe("Window", () => {
           },
         }),
       );
-      expect(measureOverflow(getGroups(container))).toBe(0);
+      expect(measureOverflow(getCards(container))).toBe(0);
       const list = getByRole("list", { name: "Recording now" }).element();
       const group = list.parentElement;
       expect(measureOverflow(group)).toBeGreaterThan(0);
@@ -136,22 +138,6 @@ describe("Window", () => {
       expect(first?.bottom).toBeLessThan(group?.getBoundingClientRect().bottom ?? 0);
     },
   );
-
-  it("should show the shield beside a switch in the size and color of the text", async () => {
-    const { getByRole } = await renderWindow(pretendSnapshot("running"), {
-      platform: "windows",
-    });
-    const line = getByRole("checkbox", { name: "Allow updates from the Console" })
-      .element()
-      .closest(".manager-window__line");
-    const shield = line?.querySelector("[aria-label='Needs an administrator']");
-    const label = line?.querySelector(".manager-window__label");
-    if (shield == null || label == null) throw new Error("the line has no shield");
-    expect(getComputedStyle(shield).color).toBe(resolve("var(--pluto-gray-l10)"));
-    const { width, height } = shield.getBoundingClientRect();
-    expect(width).toBeCloseTo(height, 0);
-    expect(height).toBeGreaterThanOrEqual(parseFloat(getComputedStyle(label).fontSize));
-  });
 
   it("should take the room for a failed update from the space around the mark", async () => {
     const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {
@@ -213,13 +199,13 @@ describe("Window", () => {
         );
         // Only the list of recordings scrolls.
         expect(measureOverflow(container.querySelector(".manager-window"))).toBe(0);
-        expect(measureOverflow(getGroups(container))).toBe(0);
+        expect(measureOverflow(getCards(container))).toBe(0);
         for (const el of [
           getByText("Data is not being saved"),
           getByText(/^The disk that holds/),
           getByRole("button", { name: /^Stop/ }),
           getByText(/^The date of this computer/),
-          getByRole("button", { name: /^Save support file/ }),
+          getByRole("button", { name: "More" }),
         ])
           expect(isInView(el.element())).toBe(true);
       },
@@ -249,12 +235,12 @@ describe("Window", () => {
           }),
           windows ? onWindows : undefined,
         );
-        const groups = getGroups(container);
-        if (groups == null) throw new Error("the window has no groups");
-        expect(measureOverflow(groups)).toBeGreaterThan(0);
+        const cards = getCards(container);
+        if (cards == null) throw new Error("the window has no cards");
+        expect(measureOverflow(cards)).toBeGreaterThan(0);
         // A line cut in half shows that more follow.
-        const { bottom } = groups.getBoundingClientRect();
-        const cut = listLines(groups).filter(
+        const { bottom } = cards.getBoundingClientRect();
+        const cut = listLines(cards).filter(
           (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
         );
         expect(cut).not.toHaveLength(0);
@@ -265,15 +251,15 @@ describe("Window", () => {
         expect(document.activeElement).toBe(dismiss);
         await userEvent.keyboard("{End}");
         await expect
-          .poll(() => measureOverflow(groups) - groups.scrollTop)
+          .poll(() => measureOverflow(cards) - cards.scrollTop)
           .toBeLessThan(1);
-        for (const name of [/^Stop/, /^Save support file/])
+        for (const name of ["Stop", "More"])
           expect(isInView(getByRole("button", { name }).element())).toBe(true);
       },
     );
   });
 
-  describe("menu of the version", () => {
+  describe("menu", () => {
     it.each([
       ["Check for updates", "checkRelease"],
       ["Update from a file…", "chooseFile"],
@@ -310,37 +296,64 @@ describe("Window", () => {
     expect(isInView(getByText("Not saved").first().element())).toBe(true);
   });
 
-  describe("uninstall", () => {
+  describe("items of the menu", () => {
+    const SUPPORT = "Save support file";
+    const UPDATE = ["Check for updates", "Update from a file…"];
+
     const openMenu = async (
-      condition: Core.Condition,
-      platform: Native.Bridge["platform"],
+      snapshot: Core.Snapshot,
+      platform: Native.Bridge["platform"] = "macos",
     ): Promise<string[]> => {
-      const { getByRole } = await renderWindow(pretendSnapshot(condition), {
-        platform,
-      });
+      const { getByRole } = await renderWindow(snapshot, { platform });
       await getByRole("button", { name: "More" }).click();
       const items = getByRole("menuitem");
       await expect.element(items.first()).toBeVisible();
       return items.elements().map((el) => el.textContent.trim());
     };
 
-    it("should be the last item of the menu", async () => {
-      expect(await openMenu("running", "macos")).toEqual([
-        "Check for updates",
-        "Update from a file…",
-        "Uninstall Core",
+    it.each<[Core.Condition, string[]]>([
+      ["running", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["stopped", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["failed", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["held", [SUPPORT, "Uninstall Core"]],
+      ["starting", [SUPPORT]],
+      ["updating", [SUPPORT]],
+      ["unknown", [SUPPORT]],
+    ])("should fit a Core that is %s", async (condition, names) => {
+      expect(await openMenu(pretendSnapshot(condition))).toEqual(names);
+    });
+
+    it("should leave the uninstall to the settings of Windows", async () => {
+      expect(await openMenu(pretendSnapshot(), "windows")).toEqual([
+        SUPPORT,
+        ...UPDATE,
       ]);
     });
 
-    it("should be all of the menu for a Core that cannot update", async () => {
-      expect(await openMenu("held", "macos")).toEqual(["Uninstall Core"]);
+    it.each<Core.Condition>(["running", "failed"])(
+      "should let a Core that is %s go back to the version before",
+      async (condition) => {
+        const state = { goBack: PRETEND_GO_BACK };
+        expect(await openMenu(pretendSnapshot(condition, { state }))).toContain(
+          "Go back to 0.62.1",
+        );
+      },
+    );
+
+    it("should not go back while the tool gets an update", async () => {
+      const state = { goBack: PRETEND_GO_BACK };
+      const snapshot = { update: pretendUpdate({ step: "download" }) };
+      expect(await openMenu(pretendSnapshot("running", { state, snapshot }))).toEqual([
+        SUPPORT,
+      ]);
     });
 
-    it("should leave it to the settings of Windows", async () => {
-      expect(await openMenu("running", "windows")).toEqual([
-        "Check for updates",
-        "Update from a file…",
-      ]);
+    it("should save a support file at once", async () => {
+      const change = vi.fn();
+      const { getByRole } = await renderWindow(pretendSnapshot("failed"), { change });
+      await getByRole("button", { name: "More" }).click();
+      await getByRole("menuitem", { name: SUPPORT }).click();
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "support_file" });
     });
 
     it("should ask before it uninstalls", async () => {
@@ -355,48 +368,30 @@ describe("Window", () => {
     });
   });
 
-  describe("connections", () => {
+  describe("facts", () => {
     it.each([
       ["encrypts", PRETEND_ENCRYPTED],
       ["other computers reach", PRETEND_SHARED],
     ])("should show a Core that %s in full, with no scroll", async (_, state) => {
       const { container } = await renderWindow(pretendSnapshot("running", { state }));
-      expect(measureOverflow(getGroups(container))).toBe(0);
-      const list = container.querySelector(".manager-window__group--scrolls");
+      expect(measureOverflow(getCards(container))).toBe(0);
+      const list = container.querySelector(".manager-page__card--scrolls");
       expect(measureOverflow(list)).toBe(0);
     });
 
-    it("should end the button for the firewall where the switches end", async () => {
-      const { container, getByRole } = await renderWindow(
-        pretendSnapshot("running", {
-          state: { ...PRETEND_SHARED, activities: [] },
-          snapshot: { firewallOpen: false },
-        }),
-      );
-      const add = getByRole("button", { name: /^Add rule/ }).element();
-      const knob = container.querySelector(".lyra-input__switch-indicator");
-      expect(add.getBoundingClientRect().right).toBeCloseTo(
-        knob?.getBoundingClientRect().right ?? 0,
-        0,
-      );
-    });
-
-    it.each([
-      ["Encrypt connections", PRETEND_SHARED],
-      ["Encrypt connections", {}],
-      ["Let other computers connect", PRETEND_SHARED],
-      ["Let other computers connect", PRETEND_ENCRYPTED],
-    ])("should keep the question of %s in view", async (name, state) => {
-      const { container, getByRole } = await renderWindow(
-        pretendSnapshot("running", { state }),
-        { platform: "windows" },
-      );
-      await getByRole("checkbox", { name }).click();
-      const cancel = getByRole("button", { name: "Cancel" });
-      await expect.element(cancel).toBeInTheDocument();
-      expect(isInView(cancel.element())).toBe(true);
-      const body = container.querySelector(".manager-window") ?? container;
-      expect(measureOverflow(body)).toBe(0);
+    it("should show the button to copy a fact only on hover, and move nothing", async () => {
+      const { getByRole, getByText } = await renderWindow(pretendSnapshot());
+      const address = getByText("test-cell-2:9090");
+      const { left } = address.element().getBoundingClientRect();
+      const tools = getByRole("button", { name: "Copy address" })
+        .element()
+        .closest(".manager-reveal__tools");
+      if (tools == null) throw new Error("the address has no tools");
+      const opacity = (): string => getComputedStyle(tools).opacity;
+      expect(opacity()).toBe("0");
+      await address.hover();
+      await expect.poll(opacity).toBe("1");
+      expect(address.element().getBoundingClientRect().left).toBe(left);
     });
   });
 
@@ -415,7 +410,7 @@ describe("Window", () => {
       );
       const finish = getByRole("button", { name: /^Finish setup/ }).element();
       expect(isInView(finish)).toBe(true);
-      expect(measureOverflow(getGroups(container))).toBe(0);
+      expect(measureOverflow(getCards(container))).toBe(0);
     });
 
     it("should keep the field, the button, and an error in view", async () => {
@@ -452,7 +447,7 @@ describe("Window", () => {
         getByLabelText(/^New password/),
         getByRole("button", { name: /^Finish setup/ }),
         getByText(/^The new Core did not start/),
-        getByRole("button", { name: /^Save support file/ }),
+        getByRole("button", { name: "More" }),
       ])
         expect(isInView(el.element())).toBe(true);
     });
@@ -500,7 +495,7 @@ describe("Window", () => {
     const { getByRole, getByText } = await renderWindow(
       pretendSnapshot("failed", {
         snapshot: {
-          request: { change: { type: "set_port", port: 9091 }, error: FOLDER_ERROR },
+          request: { change: { type: "set", port: 9091 }, error: FOLDER_ERROR },
         },
       }),
     );
@@ -532,5 +527,6 @@ describe("Window", () => {
     const { getByText } = await renderWindow(pretendSnapshot());
     const path = getByText("/Library/Application Support/synnax-core/data").element();
     expect(path.scrollWidth).toBeLessThanOrEqual(path.clientWidth);
+    expect(isInView(path)).toBe(true);
   });
 });

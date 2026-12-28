@@ -41,6 +41,14 @@ type ReporterConfig struct {
 	//
 	// [OPTIONAL] - Empty when the Core has no such folder, or cannot tell.
 	Data string
+	// Settings are the settings that the Core read from its config file.
+	//
+	// [OPTIONAL] - Nil when the Core cannot read them.
+	Settings *Settings
+	// ConsoleUpdates is whether an administrator can update the Core from the Console.
+	//
+	// [OPTIONAL] - Defaults to false.
+	ConsoleUpdates *bool
 	// Interval is the least time between two writes.
 	//
 	// [OPTIONAL] - Defaults to 1 second.
@@ -59,6 +67,8 @@ func (c ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	c.Dir = override.String(c.Dir, other.Dir)
 	c.Version = override.String(c.Version, other.Version)
 	c.Data = override.String(c.Data, other.Data)
+	c.Settings = override.Nil(c.Settings, other.Settings)
+	c.ConsoleUpdates = override.Nil(c.ConsoleUpdates, other.ConsoleUpdates)
 	c.Interval = override.Numeric(c.Interval, other.Interval)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
@@ -68,6 +78,7 @@ func (c ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 func (c ReporterConfig) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("version", c.Version)
+	v.NotNil("console_updates", c.ConsoleUpdates)
 	v.Positive("interval", c.Interval)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -103,10 +114,15 @@ type Reporter struct {
 
 // OpenReporter returns a Reporter for this process, and writes that the Core starts.
 // The state keeps the cause in core.json until the Core serves, so that a Core that
-// fails again and again always shows why. The caller must call Close.
+// fails again and again always shows why. It also keeps the use of the disk, until the
+// Core measures it again. The caller must call Close.
 func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	cfg, err := config.New(
-		ReporterConfig{Interval: time.Second, Clock: xtime.Real},
+		ReporterConfig{
+			ConsoleUpdates: new(false),
+			Interval:       time.Second,
+			Clock:          xtime.Real,
+		},
 		cfgs...,
 	)
 	if err != nil {
@@ -118,14 +134,16 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	}
 	r := &Reporter{cfg: cfg}
 	r.mu.state = State{
-		Version:    cfg.Version,
-		Data:       cfg.Data,
-		Phase:      PhaseStarting,
-		Step:       StepConfig,
-		Process:    id,
-		Started:    started,
-		Addresses:  []Address{},
-		Activities: []Activity{},
+		Version:        cfg.Version,
+		Data:           cfg.Data,
+		Settings:       cfg.Settings,
+		ConsoleUpdates: *cfg.ConsoleUpdates,
+		Phase:          PhaseStarting,
+		Step:           StepConfig,
+		Process:        id,
+		Started:        started,
+		Addresses:      []Address{},
+		Activities:     []Activity{},
 	}
 	if cfg.Dir == "" {
 		return r, nil
@@ -138,6 +156,9 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 			cfg.L.Warn("failed to read the last state of the Core", zap.Error(err))
 		} else if last != nil {
 			r.mu.state.Cause = last.Cause
+			if last.Data == cfg.Data {
+				r.mu.state.Disk = last.Disk
+			}
 		}
 	}
 	r.flush()
@@ -244,11 +265,6 @@ func (r *Reporter) ConsoleUpdates(on bool) {
 	if !same {
 		r.update(func(s *State) { s.ConsoleUpdates = on })
 	}
-}
-
-// Settings reports the settings that the Core read from its config file.
-func (r *Reporter) Settings(settings Settings) {
-	r.update(func(s *State) { s.Settings = &settings })
 }
 
 // Disk reports how the disk that holds the data is used.

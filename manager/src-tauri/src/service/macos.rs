@@ -231,19 +231,6 @@ fn request(
     read_answer(&answer)
 }
 
-/// Returns the name of this computer as its user knows it.
-pub fn host() -> String {
-    let output = Command::new("/usr/sbin/scutil")
-        .args(["--get", "ComputerName"])
-        .output();
-    match output {
-        Ok(output) if output.status.success() => {
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        }
-        _ => "This Mac".to_owned(),
-    }
-}
-
 pub fn is_file_vault_on() -> bool {
     Command::new("/usr/bin/fdesetup")
         .arg("isactive")
