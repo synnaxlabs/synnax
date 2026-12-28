@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -235,12 +236,12 @@ var _ = Describe("Files of a tree", func() {
 			), opts))
 			for _, typ := range []string{"arc", "arc-automation"} {
 				Expect(write(ctx, strings.Replace(
-					file(typ, "x := 2\nx => abs (y)\n", ""),
+					file(typ, "x := 2\nabs (y) -> x\n", ""),
 					`"version":5`, `"version":4`, 1,
 				), update(id))).To(Equal(id))
 				// The text is in the form of the language of today.
 				Expect(textOf(retrieve(ctx, id)).Materialize().Raw).
-					To(Equal("x := 2\nx => abs(y)\n"))
+					To(Equal("x := 2\nabs(y) -> x\n"))
 				Expect(exported(ctx, id)).To(ContainSubstring(`"auto_start":true`))
 			}
 		})
@@ -251,19 +252,22 @@ var _ = Describe("Files of a tree", func() {
 			g := group.Group{Name: "feed", Scope: resource.TypeChannel}
 			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 			ch := channel.Channel{
-				Name:     "pressure",
+				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
 			}
 			Expect(channelSvc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			reading := func(name string) string {
+				return "func f() f32 { return " + name + " }"
+			}
 			b := retrieve(ctx, MustSucceed(write(ctx, strings.Replace(
-				file("arc-automation", "pressure => abs{}\n", ""),
+				file("arc-automation", reading(ch.Name), ""),
 				`"version":5`, `"version":4`, 1,
 			), inProject())))
 			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
 			Expect(textOf(b).Materialize().Raw).
-				To(Equal("feed.pressure => abs{}\n"))
+				To(Equal(reading("feed." + ch.Name)))
 		})
 
 		It("Should refuse another mode", func(ctx SpecContext) {

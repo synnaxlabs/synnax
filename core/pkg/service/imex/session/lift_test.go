@@ -120,6 +120,7 @@ var _ = Describe("Files of an older version", func() {
 				Files: map[string]string{}, Commit: firstCommit,
 			},
 		}
+		// Only one rack takes an Arc, so the apply picks that one by itself.
 		racks := make([][]impact.UnitPick, len(units))
 		for at, content := range LoadBundle(dir) {
 			i, rest := 0, at
@@ -129,7 +130,7 @@ var _ = Describe("Files of an older version", func() {
 			units[i].Files[at] = string(content)
 			top, _, _ := strings.Cut(rest, "/")
 			if path.Ext(at) == ".json" && slices.Contains(
-				[]string{"arc", "certificates", "secrets", "tasks"}, top,
+				[]string{"certificates", "secrets", "tasks"}, top,
 			) {
 				racks[i] = append(racks[i], impact.UnitPick{
 					Path: rest, Rack: new(embeddedRack),
