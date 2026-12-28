@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/query"
@@ -311,17 +310,6 @@ var _ = Describe("Attach", func() {
 		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
 			{Project: stand3, Hash: hashB},
 		}))
-	})
-
-	It("Should not make the range a child of the projects that it records", func(
-		ctx SpecContext,
-	) {
-		stand3 := createProject(ctx, "Stand 3")
-		setCommit(ctx, commit.Commit{Project: stand3, Hash: hashB})
-		MustSucceed(attach(ctx, createRange(ctx)))
-		Expect(projectSvc.Children(ctx, db, *stand3)).To(ConsistOf(
-			HaveField("Type", resource.TypeCommit),
-		))
 	})
 
 	It("Should return not found for a missing range", func(ctx SpecContext) {

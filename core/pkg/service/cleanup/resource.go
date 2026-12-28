@@ -96,14 +96,6 @@ func (p provider) Retrieve(
 	})
 }
 
-// Placed implements resource.Provider.
-func (provider) Placed(
-	context.Context,
-	gorp.Snapshot,
-) ([]resource.Placed, error) {
-	return nil, nil
-}
-
 // targetName returns the name of the record that target identifies, as seen by snap.
 // The store keeps the target of every rule, so a missing one is an error.
 func targetName(
