@@ -324,7 +324,7 @@ func (s *Service) logIn(
 		return openedSession{}, errNameless
 	}
 	return s.openSession(
-		ctx, client, p.link.Load().Secret, auth.Scope{Name: name},
+		ctx, client, p.link.Load().Secret, &auth.Scope{Name: name},
 	)
 }
 
@@ -334,7 +334,7 @@ func (s *Service) openSession(
 	ctx context.Context,
 	client *http.Client,
 	key secret.Key,
-	scope auth.Scope,
+	scope *auth.Scope,
 ) (openedSession, error) {
 	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, key)
 	if err != nil {

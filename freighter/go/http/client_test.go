@@ -120,4 +120,36 @@ var _ = Describe("Client", func() {
 				"400 Bad Request"),
 		)
 	})
+
+	Describe("Download", func() {
+		It("Should return the bytes of the type that it asks for",
+			func(ctx SpecContext) {
+				_, addr := serve(http.HandlerFunc(func(
+					w http.ResponseWriter, r *http.Request,
+				) {
+					defer GinkgoRecover()
+					MustSucceed(io.WriteString(w, r.Header.Get("Accept")+" for "+
+						r.Header.Get("Authorization")))
+				}), true)
+				body := DeferClose(MustSucceed(open("http://"+string(addr)).Download(
+					ctx, "/file", "a-token", "application/x-tar", greetRequest{},
+				)))
+				Expect(io.ReadAll(body)).
+					To(BeEquivalentTo("application/x-tar for Bearer a-token"))
+			})
+
+		It("Should return the error of the server", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(
+				fhttp.RouterConfig{Errors: errorCodec()},
+			))
+			router.NewUnaryServer[greetRequest, greetResponse]("/greet").BindHandler(
+				func(context.Context, greetRequest) (greetResponse, error) {
+					return greetResponse{}, freighter.ErrStreamClosed
+				},
+			)
+			Expect(open("http://"+string(serveRouter(router))).Download(
+				ctx, "/greet", "", "application/json", greetRequest{},
+			)).Error().To(MatchError(freighter.ErrStreamClosed))
+		})
+	})
 })

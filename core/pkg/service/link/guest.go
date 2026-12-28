@@ -82,7 +82,9 @@ func (s *Service) enterAsGuest(
 			s.logOut(p, replaced.session)
 		}
 		if isNew {
-			g.session, g.err = s.openGuest(p, scope)
+			// Other calls can wait for the session, so the end of this call does not
+			// end the login.
+			g.session, g.err = s.openSessionOn(p.ctx, p, &scope)
 			if g.err != nil {
 				p.guests.drop(session.Key, g)
 			}
@@ -292,11 +294,14 @@ func through(name, here string) string {
 	return string(full[:min(len(full), maxGuestName)])
 }
 
-// openGuest opens a session on the other Core of p. Its errors say that the call was
-// not sent, and never that the session of the person here ended. Other calls can wait
-// for the session, so the end of one call does not end the login.
-func (s *Service) openGuest(p *peer, scope auth.Scope) (openedSession, error) {
-	ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
+// openSessionOn opens a session on the other Core of p. A scope that is not nil narrows
+// it. Its errors say that the call was not sent, and never that a session here ended.
+func (s *Service) openSessionOn(
+	ctx context.Context,
+	p *peer,
+	scope *auth.Scope,
+) (openedSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	client, err := s.client(p)
 	if err != nil {

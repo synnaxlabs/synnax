@@ -276,8 +276,8 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, opened := map[string]any{}, ""
-	if strings.Contains(req.Scope.Name, ", through ") {
-		session["key"], opened = c.guests.open(*req.Scope)
+	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
+		session["key"], opened = c.guests.open(req.Scope)
 	} else {
 		c.scope.Store(req.Scope)
 		opened = fmt.Sprintf("token-%d", c.logins.Add(1))
@@ -286,7 +286,10 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{"token": opened, "session": session})
+	c.respond(w, http.StatusOK, map[string]any{
+		"token": opened, "session": session,
+		"user": user.User{Key: c.user, Name: "Backup of Core B"},
+	})
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {

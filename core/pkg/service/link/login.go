@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -80,6 +81,7 @@ type (
 			Key   auth.SessionKey `json:"key"`
 			Scope *auth.Scope     `json:"scope"`
 		} `json:"session"`
+		User user.User `json:"user"`
 	}
 	logoutRequest struct {
 		Keys []auth.SessionKey `json:"keys"`
@@ -90,32 +92,38 @@ type (
 type openedSession struct {
 	token string
 	key   auth.SessionKey
+	// user is the user on the other Core that logged in.
+	user user.User
 }
 
-// logIn logs in to the Core that client calls and returns a session that scope narrows.
-// It refuses a session without the scope, which a Core that does not know scopes opens.
+// logIn logs in to the Core that client calls and returns a session that scope narrows,
+// unless it is nil. It refuses a session without the scope, which a Core that does not
+// know scopes opens.
 func logIn(
 	ctx context.Context,
 	client *http.Client,
 	key []byte,
-	scope auth.Scope,
+	scope *auth.Scope,
 ) (openedSession, error) {
 	res, err := client.Send[loginRequest, loginResponse](
 		ctx, loginPath, "", loginRequest{
 			Proof: auth.Proof{Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: string(key)},
 			}},
-			Scope: &scope,
+			Scope: scope,
 		},
 	)
 	if err != nil {
 		return openedSession{}, err
 	}
-	if got := res.Session.Scope; got == nil || got.Name != scope.Name ||
-		len(got.Permissions) != len(scope.Permissions) {
+	got := res.Session.Scope
+	if scope != nil && (got == nil || got.Name != scope.Name ||
+		len(got.Permissions) != len(scope.Permissions)) {
 		return openedSession{}, errors.New(
 			"the other Core opened a session with too many rights",
 		)
 	}
-	return openedSession{token: res.Token, key: res.Session.Key}, nil
+	return openedSession{
+		token: res.Token, key: res.Session.Key, user: res.User,
+	}, nil
 }

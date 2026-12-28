@@ -1,0 +1,188 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/json"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Session", func() {
+	const (
+		path = "/api/v1/greet"
+		tar  = "application/x-tar"
+	)
+	type greeting struct {
+		Name string `json:"name"`
+	}
+	var (
+		a, b *runningCore
+		key  link.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		a, b = openCore(ctx, "Core A"), openCore(ctx, "Core B")
+		a.api = func(w http.ResponseWriter, r *http.Request) {
+			var req greeting
+			Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
+			a.respond(w, http.StatusOK, greeting{Name: "Hello " + req.Name})
+		}
+		key = b.dial(ctx, a, "Core A", false)
+		b.keep()
+		Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+	})
+	open := func(ctx context.Context) *link.Session {
+		GinkgoHelper()
+		s := MustSucceed(b.link.Session(ctx, key))
+		DeferCleanup(s.Close)
+		return s
+	}
+	greet := func(ctx context.Context, s *link.Session) (greeting, error) {
+		return s.Send[greeting, greeting](ctx, path, greeting{Name: "Core A"})
+	}
+
+	It("Should do all that the user of the link can do", func(ctx SpecContext) {
+		s := open(ctx)
+		Expect(a.guests.scopes()).To(ConsistOf(BeNil()))
+		Expect(s.User()).To(Equal(user.User{Key: a.user, Name: "Backup of Core B"}))
+		Expect(greet(ctx, s)).To(Equal(greeting{Name: "Hello Core A"}))
+	})
+
+	It("Should return a refusal of the other Core", func(ctx SpecContext) {
+		s := open(ctx)
+		a.api = func(w http.ResponseWriter, _ *http.Request) {
+			a.refuse(w, access.ErrDenied)
+		}
+		Expect(greet(ctx, s)).Error().To(MatchError(access.ErrDenied))
+		Expect(s.Download(ctx, path, tar, greeting{})).Error().
+			To(MatchError(access.ErrDenied))
+	})
+
+	It("Should download the bytes of an answer", func(ctx SpecContext) {
+		a.api = func(w http.ResponseWriter, r *http.Request) {
+			MustSucceed(io.WriteString(w, r.Header.Get("Accept")))
+		}
+		body := DeferClose(MustSucceed(open(ctx).Download(ctx, path, tar, greeting{})))
+		Expect(io.ReadAll(body)).To(BeEquivalentTo(tar))
+	})
+
+	It("Should end a download that the link cuts with an error",
+		func(ctx SpecContext) {
+			a.half.Store(new(
+				"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ndone\r\n",
+			))
+			a.api = a.sendHalf
+			body := MustSucceed(open(ctx).Download(ctx, path, tar, greeting{}))
+			var got strings.Builder
+			Expect(io.Copy(writerFunc(func(p []byte) (int, error) {
+				a.line.cut()
+				return got.Write(p)
+			}), body)).Error().To(MatchError(io.ErrUnexpectedEOF))
+			Expect(got.String()).To(Equal("done"))
+			Expect(body.Close()).To(Succeed())
+		})
+
+	Describe("Close", func() {
+		It("Should log out", func(ctx SpecContext) {
+			s := open(ctx)
+			s.Close()
+			Expect(a.guests.scopes()).To(BeEmpty())
+			Expect(greet(ctx, s)).Error().To(MatchError(auth.ErrInvalidToken))
+		})
+
+		It("Should log out after a call that was canceled", func(ctx SpecContext) {
+			called, cancel := context.WithCancel(ctx)
+			s := open(called)
+			a.api = func(_ http.ResponseWriter, r *http.Request) {
+				cancel()
+				<-r.Context().Done()
+			}
+			Expect(greet(called, s)).Error().To(MatchError(context.Canceled))
+			s.Close()
+			Expect(a.guests.scopes()).To(BeEmpty())
+		})
+
+		It("Should return while the link is down", func(ctx SpecContext) {
+			s := open(ctx)
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			s.Close()
+			Expect(a.guests.scopes()).To(HaveLen(1))
+		})
+	})
+
+	It("Should live through a cut of the link", func(ctx SpecContext) {
+		s := open(ctx)
+		a.line.cut()
+		Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+		Expect(greet(ctx, s)).Error().To(MatchError(link.ErrDown))
+		Eventually(func() (greeting, error) {
+			b.clock.Advance(maxWait)
+			return greet(ctx, s)
+		}).Should(Equal(greeting{Name: "Hello Core A"}))
+		Expect(a.guests.count()).To(Equal(1))
+	}, SpecTimeout(20*time.Second))
+
+	DescribeTable("Should end with the link that it was opened on",
+		func(ctx SpecContext, change func(context.Context)) {
+			s := open(ctx)
+			change(ctx)
+			Eventually(func() error {
+				_, err := greet(ctx, s)
+				return err
+			}).Should(MatchError(auth.ErrSessionEnded))
+		},
+		Entry("when the link gets a new secret", func(ctx context.Context) {
+			GinkgoHelper()
+			var changed secret.Key
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				changed = b.createSecret(ctx, tx)
+				return nil
+			})).To(Succeed())
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path: []string{"secret"}, Value: changed,
+			}))
+		}),
+		Entry("when the link is deleted", func(ctx context.Context) {
+			GinkgoHelper()
+			b.remove(ctx, key)
+		}),
+	)
+
+	Describe("A login that fails", func() {
+		It("Should fail with ErrDown for a link that does not exist",
+			func(ctx SpecContext) {
+				Expect(b.link.Session(ctx, uuid.New())).
+					Error().To(MatchError(link.ErrDown))
+			})
+
+		It("Should say that the other Core refused the key", func(ctx SpecContext) {
+			a.guests.refuseKey()
+			Expect(b.link.Session(ctx, key)).Error().To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(ContainSubstring("Core A refused the key of this Core")),
+			))
+		})
+	})
+})
