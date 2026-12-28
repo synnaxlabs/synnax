@@ -177,6 +177,19 @@ var _ = Describe("Provision", func() {
 			resource.TypeCommit,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner Git remotes", "Owner", resource.TypeGitRemote, access.AllActions),
+		Entry(
+			"Engineer Git remotes",
+			"Engineer Edit Access",
+			resource.TypeGitRemote,
+			access.AllActions,
+		),
+		Entry(
+			"Viewer Git remotes",
+			"Viewer",
+			resource.TypeGitRemote,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",

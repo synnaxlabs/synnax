@@ -169,11 +169,18 @@ interface ReadPlan {
   creates: Map<string, string>;
 }
 
+/** @returns the data type and the scale of the value that a channel reads. */
+const inputOf = (c: ReadChannel) => ({
+  dataType: readDataType(c) ?? DataType.UINT8.toString(),
+  scale: isVariableDensityReadChannel(c) ? c.scale : undefined,
+});
+
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
 // binding would replace the one of an enabled channel that reads the same value. A read
 // keeps its own channel when the server binds it to the value, else it takes the first
 // stored channel bound to the value. When a disabled channel holds that one, the read
-// takes back its own channel, if it stores the data type of the read.
+// takes back its own channel, if it stores the data type of the read, or any number for
+// a scaled read.
 const planReads = (
   planner: Task.Planner,
   server: modbus.server.Server,
@@ -200,9 +207,11 @@ const planReads = (
   const keeps = (c: ReadChannel): channel.Channel | null => {
     if (!held(c, keys.get(c.key) ?? 0)) return bound.get(c.key) ?? null;
     const mine = own.get(c.key) ?? null;
-    const dataType = readDataType(c) ?? DataType.UINT8.toString();
-    if (mine == null || held(c, mine.key)) return null;
-    return !mine.virtual && mine.dataType.toString() === dataType ? mine : null;
+    if (mine == null || mine.virtual || held(c, mine.key)) return null;
+    const { dataType, scale } = inputOf(c);
+    const type = mine.dataType.toString();
+    const fits = scale == null ? type === dataType : Scale.holdsScaled(type);
+    return fits ? mine : null;
   };
   for (const c of enabled) {
     const ch = keeps(c);
@@ -270,7 +279,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const channels = await create(
       toCreate.map((c) => ({
         name: plan.creates.get(c.key) ?? "",
-        dataType: readDataType(c) ?? DataType.UINT8.toString(),
+        dataType: Scale.newChannelDataType(inputOf(c)),
       })),
     );
     channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));

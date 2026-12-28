@@ -29,6 +29,7 @@ import {
   clickDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findChannelListItem,
   preloadForms,
   renderTaskFormTab,
@@ -162,6 +163,20 @@ describe("Read", () => {
     await waitFor(() => expect(screen.getByText("Max voltage")).toBeTruthy());
     expect(screen.getByRole("button", { name: "Library scale" })).toBeTruthy();
     expect(screen.queryByText("Scale by")).toBeNull();
+  });
+
+  it("should name only the scale in the redeploy tooltip", async () => {
+    const s = await createScale(client);
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0", { scale: s.key })]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the scale ${s.name} changed since deploy. Redeploy to apply.`,
+    );
   });
 
   it("should start a new scale of an AI channel at the voltage range", async () => {

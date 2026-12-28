@@ -388,8 +388,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
-const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
+const useRedeployTooltip = (): string =>
+  Task.redeployTooltip(
+    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(root.config.channels))),
+  );
 
 export const Read = Task.wrapForm({
   Properties,

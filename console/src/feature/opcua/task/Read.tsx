@@ -331,7 +331,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const channels = await create(
       toCreate.map((c) => ({
         name: plan.creates.get(c.key) ?? channelName(c),
-        dataType: c.dataType,
+        dataType: Scale.newChannelDataType(c),
       })),
     );
     channels.forEach(({ key }, i) => {

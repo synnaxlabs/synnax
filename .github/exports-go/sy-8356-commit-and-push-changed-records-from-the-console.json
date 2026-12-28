@@ -11,11 +11,5 @@
     "package": "github.com/synnaxlabs/synnax/pkg/service/git",
     "name": "Change",
     "caller": "sy-8356-commit-and-push-changed-records-from-the-console"
-  },
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
-    "name": "Author",
-    "caller": "sy-8356-commit-and-push-changed-records-from-the-console"
   }
 ]

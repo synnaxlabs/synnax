@@ -56,7 +56,9 @@ const client = createTestClient();
 
 type OnConfigure = Task.OnConfigure<(typeof schemas)["config"]>;
 
-interface RenderOptions extends Pick<Scale.SectionProps, "unit" | "range"> {
+interface RenderOptions extends Partial<
+  Pick<Scale.SectionProps, "defaultName" | "unit" | "range">
+> {
   as?: Synnax;
   onConfigure?: OnConfigure;
 }
@@ -153,6 +155,15 @@ describe("Scale.Section", () => {
     expect(s.name).toMatch(/^inlet( \(\d+\))?$/);
     expect(s.inputUnit).toBe("V");
     expect(s.curve).toMatchObject({ type: "map", preScaled: { lower: -5, upper: 5 } });
+  });
+
+  it("should make a new scale for an input that has no name yet", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk, { defaultName: "" });
+    await awaitEditableForm();
+    await clickNewScale();
+    const s = await awaitScaleOf(client, tsk.key);
+    expect(s.name).toMatch(/^New scale( \(\d+\))?$/);
   });
 
   it("should delete a new scale that nobody edited once the input leaves it", async () => {

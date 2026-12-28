@@ -62,7 +62,7 @@ ReadChannel struct extends BaseChannel {
     channel channel.Key = 0 {
         @doc value "is the Synnax channel that samples are written to."
     }
-    scale   scale.Key? {
+    scale   scale.Key?  {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
