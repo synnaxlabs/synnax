@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -40,8 +41,15 @@ CONNECT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 HANG = 12 * sy.TimeSpan.SECOND
 # Ends soon after a connection must have ended, so a cut that comes late shows.
 SHORT_HANG = 3 * sy.TimeSpan.SECOND
-# What a person is told when a link ends. Any other error fails the test.
-LINK_ERRORS = (ConnectionClosedError, freighter.Interrupted, sy.UnexpectedError)
+# The client has no type for the error of a link that is down.
+LINK_DOWN = re.compile(r"Core [AB]: the link is down, so the call was not sent")
+
+
+def _is_link_error(e: Exception) -> bool:
+    """Returns whether e tells the person that a link ended or is down."""
+    if isinstance(e, sy.UnexpectedError):
+        return LINK_DOWN.fullmatch(str(e)) is not None
+    return isinstance(e, (ConnectionClosedError, freighter.Interrupted))
 
 
 @dataclass
@@ -72,7 +80,9 @@ class _Operator:
                     while not self._stopped.wait(CLICK):
                         turn.clicks.append(time.monotonic())
                         writer.write({VALVE: turn.clicks[-1]})
-            except LINK_ERRORS as e:
+            except Exception as e:
+                if not _is_link_error(e):
+                    raise
                 turn.told, turn.error = time.monotonic(), f"{type(e).__name__}: {e}"
                 self._stopped.wait(0.1)
 
