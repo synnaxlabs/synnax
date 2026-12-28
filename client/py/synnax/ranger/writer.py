@@ -28,8 +28,7 @@ class _AttachConfigurationRequest(BaseModel):
     key: Key
 
 
-class AttachConfigurationResponse(BaseModel):
-    range: Payload
+class _AttachConfigurationResponse(BaseModel):
     warnings: list[AttachWarning]
 
 
@@ -52,11 +51,11 @@ class Writer:
         return self._client.send("/range/create", req, _CreateResponse).ranges
 
     @trace("debug", key="range.attach_configuration")
-    def attach_configuration(self, key: Key) -> AttachConfigurationResponse:
+    def attach_configuration(self, key: Key) -> list[AttachWarning]:
         req = _AttachConfigurationRequest(key=key)
         return self._client.send(
-            "/range/attach-configuration", req, AttachConfigurationResponse
-        )
+            "/range/attach-configuration", req, _AttachConfigurationResponse
+        ).warnings
 
     @trace("debug", key="range.delete")
     def delete(self, keys: list[Key]) -> None:

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package configuration attaches the configuration of the Core to ranges: the commit
+// that each unit last applied. A unit is one project, or the Global tier.
 package configuration
 
 import (

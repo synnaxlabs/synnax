@@ -141,7 +141,7 @@ var _ = Describe("NewService", func() {
 			To(MatchError(ContainSubstring("ranger: must be non-nil")))
 	})
 	It("Should read the system clock by default", func(ctx SpecContext) {
-		real := MustSucceed(configuration.NewService(configuration.ServiceConfig{
+		defaulted := MustSucceed(configuration.NewService(configuration.ServiceConfig{
 			Ranger:  rangerSvc,
 			Project: projectSvc,
 			Commit:  commitSvc,
@@ -150,7 +150,7 @@ var _ = Describe("NewService", func() {
 		key := createRange(ctx)
 		before := telem.NewTimeStamp(time.Now())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := real.Attach(ctx, tx, key)
+			_, err := defaulted.Attach(ctx, tx, key)
 			return err
 		})).To(Succeed())
 		Expect(configurationOf(ctx, key).Time).To(BeNumerically(">=", before))

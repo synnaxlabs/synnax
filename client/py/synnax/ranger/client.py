@@ -532,7 +532,8 @@ class Range(Payload, _Clients):
         configuration that the range had. Read it later from ``configuration`` on a
         range that you retrieve again.
 
-        :returns: A warning for each unit that has applied no commit.
+        :returns: A warning for each unit that has applied no commit and that you can
+            retrieve.
         :raises ValidationError: If no unit has applied a commit.
         """
         return self._client.attach_configuration(self.key)
@@ -948,11 +949,12 @@ class Client:
         configuration that the range had.
 
         :param key: The key of the range.
-        :returns: A warning for each unit that has applied no commit.
+        :returns: A warning for each unit that has applied no commit and that you can
+            retrieve.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If no unit has applied a commit.
         """
-        return self._writer.attach_configuration(key).warnings
+        return self._writer.attach_configuration(key)
 
     def search(
         self,

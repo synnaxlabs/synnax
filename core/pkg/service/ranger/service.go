@@ -109,14 +109,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Issued: func(k Key) bool { return k != uuid.Nil() },
 		// A label or named color delete, or a retarget, rewrites the range outside any
 		// range write, so the service sends it as a create. Clients keep their own
-		// labels and configuration on a create, so the labels follow as a set.
+		// labels and configuration on a create, so the labels follow as a set. A client
+		// that did not hold the range now holds it with no configuration, so the last
+		// action makes it read the range again.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, r *Range) error {
-			s.state.Dispatcher().Attach(
-				tx,
-				r.Key,
+			acts := []Action{
 				NewCreateAction(CreatePayload{Range: announced(*r)}),
 				labelsAction(r.Labels),
-			)
+			}
+			if r.Configuration != nil {
+				acts = append(
+					acts,
+					NewConfigurationAttachedAction(ConfigurationAttachedPayload{}),
+				)
+			}
+			s.state.Dispatcher().Attach(tx, r.Key, acts...)
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

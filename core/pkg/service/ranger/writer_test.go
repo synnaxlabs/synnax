@@ -526,7 +526,10 @@ var _ = Describe("Writer broadcasts", func() {
 			})).To(Succeed())
 			frames := framesOf(rec, r.Key)
 			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].Actions[0].Create.Range.Configuration).To(BeNil())
+			acts := frames[0].Actions
+			Expect(acts).To(HaveLen(3))
+			Expect(acts[0].Create.Range.Configuration).To(BeNil())
+			Expect(acts[2].Type).To(Equal(ranger.ActionTypeConfigurationAttached))
 			var stored ranger.Range
 			Expect(svc.NewRetrieve().
 				Where(ranger.MatchKeys(r.Key)).

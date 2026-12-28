@@ -91,6 +91,27 @@ describe("ranger.Client", () => {
         .toEqual(configuration);
     });
 
+    it("should read the configuration of a range that a rewrite brings", async () => {
+      const range = createPayload();
+      const send = vi.fn().mockResolvedValue({ ranges: [{ ...range, configuration }] });
+      const { ranges, push } = await createStreamedClient(send);
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: range.key,
+              dispatchKey: "",
+              seq: 1,
+              actions: [ranger.create({ range }), ranger.configurationAttached({})],
+            },
+          ]),
+        }),
+      );
+      await expect
+        .poll(async () => (await ranges.retrieve(range.key)).configuration)
+        .toEqual(configuration);
+    });
+
     it("should not read a range that it does not hold", async () => {
       const send = vi.fn();
       const { push } = await createStreamedClient(send);
