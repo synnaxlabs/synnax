@@ -120,6 +120,23 @@ func answering(answer http.HandlerFunc) func(http.Handler) http.Handler {
 	}
 }
 
+// endingEarly makes an SSH server send answer and end the command before it reads a
+// byte. It closes closed once the client knows that.
+func endingEarly(
+	answer string,
+	closed chan<- struct{},
+) func(string, ssh.Channel) bool {
+	return func(_ string, c ssh.Channel) bool {
+		defer GinkgoRecover()
+		defer close(closed)
+		MustSucceed(io.WriteString(c, answer))
+		Expect(c.Close()).To(Succeed())
+		// The client closes its side when it sees the end of the command.
+		Expect(io.Copy(io.Discard, c)).To(BeZero())
+		return true
+	}
+}
+
 var _ = Describe("Session", func() {
 	var repository testutil.Repository
 	BeforeEach(func() { repository = testutil.NewRepository() })
@@ -472,6 +489,30 @@ var _ = Describe("Session", func() {
 			Expect(session.Pack(ctx, hash, nil)).Error().
 				To(MatchError(host.ErrSilent))
 		})
+
+		DescribeTable("Should tell why the host ends before it reads the request",
+			func(ctx SpecContext, answer string, matcher OmegaMatcher) {
+				const hash = "1111111111111111111111111111111111111111"
+				private, public := testutil.NewKeyPair()
+				closed := make(chan struct{})
+				s := repository.ServeSSH(public, endingEarly(
+					"004b"+hash+" refs/heads/main\x00side-band-64k\n0000"+answer,
+					closed,
+				))
+				session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+					host.Key{Private: private, Host: s.HostKey}, patient))
+				Eventually(ctx, closed).Should(BeClosed())
+				Expect(session.Pack(ctx, hash, nil)).Error().To(matcher)
+			},
+			Entry("when it refuses the commit",
+				"0025ERR upload-pack: not our ref 1111",
+				SatisfyAll(
+					MatchError(host.ErrCommit),
+					MatchError(ContainSubstring("not our ref 1111")),
+				),
+			),
+			Entry("when it says nothing", "", MatchError(ContainSubstring("EOF"))),
+		)
 
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
