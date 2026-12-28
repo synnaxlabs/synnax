@@ -27,7 +27,7 @@ const CLASS = "scale-fields";
 interface CurveProps {
   /** Gives each number its own line, for the stacked sections of another form. */
   stacked?: boolean;
-  /** Shown under the points of a table, such as a button that loads them. */
+  /** Shown over the points of a table, such as a button that loads them. */
   tableActions?: ReactNode;
 }
 
@@ -179,29 +179,31 @@ const Table = ({ tableActions }: CurveProps): ReactElement => {
       status={reason == null ? undefined : "error"}
       className={CSS.BE(CLASS, "table")}
     >
-      <div className={CSS.BE(CLASS, "grid")}>
-        <Input.Table
-          value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
-          onChange={(rows) =>
-            onChange(
-              rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
-            )
-          }
-          createRow={nextPoint}
-          rowLabel={(i) => (i + 1).toString()}
-          cellStatus={({ x, y }) =>
-            x === 0 && y === outOfOrder && reason != null
-              ? { variant: "error", message: reason }
-              : undefined
-          }
-          resourceName="point"
-          preview={preview}
-        >
-          <Input.TableColumn name={heading("Reading", inputUnit)} />
-          <Input.TableColumn name={heading("Value", outputUnit)} />
-        </Input.Table>
-      </div>
-      {preview !== true && tableActions}
+      <Flex.Box y gap="small">
+        {preview !== true && tableActions}
+        <div className={CSS.BE(CLASS, "grid")}>
+          <Input.Table
+            value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
+            onChange={(rows) =>
+              onChange(
+                rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
+              )
+            }
+            createRow={nextPoint}
+            rowLabel={(i) => (i + 1).toString()}
+            cellStatus={({ x, y }) =>
+              x === 0 && y === outOfOrder && reason != null
+                ? { variant: "error", message: reason }
+                : undefined
+            }
+            resourceName="point"
+            preview={preview}
+          >
+            <Input.TableColumn name={heading("Reading", inputUnit)} />
+            <Input.TableColumn name={heading("Value", outputUnit)} />
+          </Input.Table>
+        </div>
+      </Flex.Box>
     </Input.Item>
   );
 };

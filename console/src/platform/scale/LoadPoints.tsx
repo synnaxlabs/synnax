@@ -78,7 +78,7 @@ const SelectColumn = ({ label, columns, ...rest }: SelectColumnProps): ReactElem
     <Select.Simple<string>
       resourceName="column"
       allowNone={false}
-      triggerProps={{ "aria-label": label }}
+      triggerProps={{ "aria-label": label, size: "small" }}
       {...rest}
     >
       {columns.map(({ key, name }) => (
@@ -125,7 +125,7 @@ export const LoadPoints = (): ReactElement => {
     handleError(() => load({ ...loaded, ...change }), "Failed to load points");
   };
   return (
-    <>
+    <Flex.Box x align="end" gap="medium" wrap>
       <Button.Button
         variant="text"
         size="small"
@@ -137,7 +137,7 @@ export const LoadPoints = (): ReactElement => {
         Load CSV
       </Button.Button>
       {loaded != null && loaded.columns.length > 2 && (
-        <Flex.Box x gap="small" wrap>
+        <>
           <SelectColumn
             label="Readings"
             columns={loaded.columns}
@@ -150,8 +150,8 @@ export const LoadPoints = (): ReactElement => {
             value={loaded.value}
             onChange={(value) => handleChange({ value })}
           />
-        </Flex.Box>
+        </>
       )}
-    </>
+    </Flex.Box>
   );
 };
