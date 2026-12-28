@@ -7,13 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Sequence
+
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, UnaryClient
 from synnax.link.backup.types_gen import Backup, Key
 from synnax.util import check_backup_path
 from x.fs import FilePath
-from x.lists import normalize
 
 
 class _RetrieveResponse(BaseModel):
@@ -61,16 +62,19 @@ class Client:
         check_backup_path(dest)
         self._file_transport.download("/link/backup/download", _key(backup), dest=dest)
 
-    def delete(self, backups: Key | list[Key]) -> None:
+    def delete(self, backups: Key | Sequence[Key]) -> None:
         """Deletes backups, and ignores those that do not exist. When the newest backup
         of a link goes, its task makes a new one at once.
 
-        :param backups: The backup to delete, or a list of them.
+        :param backups: The backup to delete, or a list of them, such as the one that
+            retrieve returns.
         :raises AccessDenied: If the caller lacks permission to delete backups.
         """
+        if isinstance(backups, Key):
+            backups = [backups]
         self._client.send(
             "/link/backup/delete",
-            _DeleteRequest(backups=[_key(b) for b in normalize(backups)]),
+            _DeleteRequest(backups=[_key(b) for b in backups]),
             Empty,
         )
 

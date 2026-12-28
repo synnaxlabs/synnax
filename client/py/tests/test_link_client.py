@@ -321,7 +321,7 @@ class TestOpenLink:
             assert any(name.startswith("kv/MANIFEST-") for name in names)
         finally:
             client.tasks.delete(task.key)
-            client.links.backups.delete([*of_link(client)])
+            client.links.backups.delete(of_link(client))
         assert of_link(client) == []
         with pytest.raises(sy.NotFoundError):
             client.links.backups.download(stored, dest)
