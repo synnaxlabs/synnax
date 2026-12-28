@@ -223,20 +223,23 @@ var _ = Describe("A full log", func() {
 			held.Store(true)
 			w := DeferCloseContext(MustSucceed(open(ctx, db, key, 1)))
 			var i int
-			// until writes samples until done returns true.
-			until := func(done func() bool) {
+			// until writes samples, one each interval, until done returns true.
+			until := func(interval time.Duration, done func() bool) {
 				GinkgoHelper()
 				Eventually(func(g Gomega) {
 					i++
 					g.Expect(write(ctx, w, key, i)).To(Succeed())
 					g.Expect(done()).To(BeTrue())
 				}).WithTimeout(time.Minute).
-					WithPolling(time.Microsecond).
+					WithPolling(interval).
 					Should(Succeed())
 			}
-			// The first open is the switch, and the next one asks for the file again.
-			until(func() bool { return opens.Load() >= 2 })
-			until(func() bool { return true })
+			until(time.Microsecond, func() bool { return opens.Load() >= 1 })
+			// The log asks for the file again after a second, and has room for about
+			// 256 more writes.
+			const slow = 20 * time.Millisecond
+			until(slow, func() bool { return opens.Load() >= 2 })
+			until(slow, func() bool { return true })
 			Expect(mem.Exists(next)).To(BeTrue())
 			image := xfs.NewMem()
 			Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
@@ -244,7 +247,7 @@ var _ = Describe("A full log", func() {
 			fr := MustSucceed(crashed.Read(ctx, telem.TimeRangeMax, key))
 			Expect(fr.Get(key).Len()).To(BeEquivalentTo(i))
 			held.Store(false)
-			until(func() bool {
+			until(slow, func() bool {
 				_, header := log.HeaderDB(MustSucceed(xfs.ReadFile(mem, next)))
 				return header
 			})

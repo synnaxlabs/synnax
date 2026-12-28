@@ -687,7 +687,9 @@ var _ = Describe("Switch", func() {
 					Eventually(fs.Held()).Should(Receive())
 					ahead := l.Append(of(&log.Drop{Key: 2}))
 					after := l.Append(deleteEntry(logSize / 4))
-					Expect(fs.Remove(log.Name(generation + 1))).To(Succeed())
+					faulty.SetOptions(
+						fstestutil.WithFailWriteAt(log.Name(generation + 1)),
+					)
 					fs.Free()
 					Expect(first.Wait()).To(Equal(uint64(7)))
 					Expect(ahead.Wait()).To(Equal(uint64(8)))

@@ -131,7 +131,8 @@ type Config struct {
 	// [REQUIRED]
 	Prepare func(next uint64)
 	// PrepareRetry is the least time after the file of the next log fails, in its
-	// Prepare or at its header, until the log asks for it again, as Prepared says.
+	// Prepare, at its open, or at its header, until the log asks for it again, as
+	// Prepared says.
 	//
 	// [OPTIONAL] Default: 1 second
 	PrepareRetry time.Duration
