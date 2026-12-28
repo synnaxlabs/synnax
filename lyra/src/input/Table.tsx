@@ -207,12 +207,16 @@ interface PastedCell {
 }
 
 /**
- * A spreadsheet selection often carries a heading row: one with number or boolean
- * cells, none of which parse.
+ * A spreadsheet selection often carries a heading row: one with words in its number or
+ * boolean cells, and none that parse. Blank cells alone do not make a heading, since a
+ * data row can miss its values.
  */
 const isHeading = (row: PastedCell[], columns: TableColumnProps[]): boolean => {
   const typed = row.filter((_, j) => refusesWords(columns[j]));
-  return typed.length > 0 && typed.every(({ value }) => value === null);
+  return (
+    typed.some(({ text }) => text.trim() !== "") &&
+    typed.every(({ value }) => value === null)
+  );
 };
 
 /**
