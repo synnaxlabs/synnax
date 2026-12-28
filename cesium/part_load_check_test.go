@@ -772,9 +772,9 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 			HaveEach(SatisfyAny(
 				SatisfyAll(
 					ContainSubstring("(*Engine).PartAfter"),
-					ContainSubstring("(*logWriter).commitRanges"),
+					ContainSubstring("(*groupWriter).commitRanges"),
 				),
-				ContainSubstring("write.readLogChannels"),
+				ContainSubstring("write.readChannels"),
 			)), "%s goes on", plan.kind,
 		)
 	}
