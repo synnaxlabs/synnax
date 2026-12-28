@@ -149,7 +149,11 @@ func create(ctx SpecContext, t *task.Task) error {
 	})
 }
 
-func apply(ctx SpecContext, key task.Key, acts ...task.Action) (t task.Task, err error) {
+func apply(
+	ctx SpecContext,
+	key task.Key,
+	acts ...task.Action,
+) (t task.Task, err error) {
 	err = db.WithTx(ctx, func(tx gorp.Tx) error {
 		t, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
 		return err
@@ -247,7 +251,8 @@ var _ = Describe("Service", func() {
 				createDevice(ctx, id),
 				analog("a", "DAC0"),
 				digital("b", "DIO4", entry{
-					"cmd_channel_name": id + "_vent", "state_channel_name": id + "_open",
+					"cmd_channel_name":   id + "_vent",
+					"state_channel_name": id + "_open",
 				}),
 			)
 			Expect(create(ctx, &t)).To(Succeed())
@@ -415,7 +420,11 @@ var _ = Describe("Service", func() {
 			entries := make([]entry, count)
 			for i := range entries {
 				entries[i] = analog(
-					"k"+strconv.Itoa(i), "AIN0", entry{"name": id + "_" + strconv.Itoa(i)},
+					"k"+strconv.Itoa(
+						i,
+					),
+					"AIN0",
+					entry{"name": id + "_" + strconv.Itoa(i)},
 				)
 			}
 			t := readTask(dev)
@@ -467,7 +476,23 @@ var _ = Describe("Service", func() {
 				))
 			})
 
-			It("Should leave a shared command channel to the Driver", func(
+			It("Should refuse two enabled outputs on one state channel", func(
+				ctx SpecContext,
+			) {
+				key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
+				t := writeTask(
+					dev,
+					digital("a", "DIO4", entry{"state_channel": key}),
+					digital("b", "DIO5", entry{"state_channel": key}),
+				)
+				Expect(create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0.state_channel")),
+					MatchError(ContainSubstring("config.channels.1.state_channel")),
+				))
+			})
+
+			It("Should allow a channel in two slots that are not exclusive", func(
 				ctx SpecContext,
 			) {
 				key := createChannel(ctx, channel.Channel{DataType: telem.Uint8T}).Key()
@@ -620,7 +645,9 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			slots := MustSucceed(plan(ctx, t))
 			Expect(slots).To(HaveLen(3))
-			Expect(slots[0].Path).To(Equal([]string{"config", "channels", "a", "channel"}))
+			Expect(
+				slots[0].Path,
+			).To(Equal([]string{"config", "channels", "a", "channel"}))
 			Expect(slots[1].Path).
 				To(Equal([]string{"config", "channels", "a", "raw", "channel"}))
 			Expect(slots[0].DataTypes).ToNot(ContainElement(telem.Uint8T))

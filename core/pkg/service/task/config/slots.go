@@ -41,9 +41,9 @@ type Slot struct {
 	Virtual bool
 	// Disabled is whether the task skips the slot.
 	Disabled bool
-	// Command is whether the task reads commands from the channel. The slots of a task
-	// may share a command channel, but not a channel that the task writes.
-	Command bool
+	// Exclusive is whether the Driver refuses a task in which another enabled slot
+	// that is Exclusive holds the same channel. The deploy then refuses it too.
+	Exclusive bool
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
 	// Virtual from the channel of that slot, and leaves out the slot when that channel

@@ -132,12 +132,12 @@ func (s *Service) channels(
 	}), nil
 }
 
-// checkShared returns a path error on both slots when two enabled slots write one
-// channel.
+// checkShared returns a path error on both slots when two enabled slots that are
+// Exclusive hold one channel.
 func checkShared(slots []config.Slot) error {
 	first := make(map[channel.Key]config.Slot, len(slots))
 	for _, s := range slots {
-		if s.Channel == 0 || s.Disabled || s.Command {
+		if s.Channel == 0 || s.Disabled || !s.Exclusive {
 			continue
 		}
 		other, ok := first[s.Channel]
@@ -146,7 +146,7 @@ func checkShared(slots []config.Slot) error {
 			continue
 		}
 		err := errors.Wrap(
-			validate.ErrValidation, "two enabled entries write to this channel",
+			validate.ErrValidation, "two enabled entries use this channel",
 		)
 		return errors.Combine(slotError(err, other), slotError(err, s))
 	}
@@ -193,10 +193,16 @@ func (p planner) settle(
 	} else if err := p.place(ctx, snap, &st.channel); err != nil {
 		return err
 	}
-	name, err := p.svc.cfg.Channel.FreeName(ctx, snap, st.channel.Project, channel.Place{
-		Group: st.channel.Group,
-		Name:  st.channel.Name,
-	}, p.promised)
+	name, err := p.svc.cfg.Channel.FreeName(
+		ctx,
+		snap,
+		st.channel.Project,
+		channel.Place{
+			Group: st.channel.Group,
+			Name:  st.channel.Name,
+		},
+		p.promised,
+	)
 	if err != nil {
 		return err
 	}

@@ -99,19 +99,21 @@ func (s *Service) readSlots(
 		}
 		base := ch.Base()
 		slots = append(slots, typed(config.Slot{
-			Path:     []string{"channels", base.Key, "channel"},
-			Position: []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:  base.Channel,
-			Name:     cmp.Or(base.Name, identifier+"_"+base.Port),
-			Disabled: base.Disabled,
+			Path:      []string{"channels", base.Key, "channel"},
+			Position:  []string{"channels", strconv.Itoa(i), "channel"},
+			Channel:   base.Channel,
+			Name:      cmp.Or(base.Name, identifier+"_"+base.Port),
+			Disabled:  base.Disabled,
+			Exclusive: true,
 		}, digital))
 		if raw != nil {
 			slots = append(slots, config.Slot{
-				Path:     []string{"channels", base.Key, "raw", "channel"},
-				Position: []string{"channels", strconv.Itoa(i), "raw", "channel"},
-				Channel:  raw.Channel,
-				Disabled: base.Disabled,
-				RawOf:    true,
+				Path:      []string{"channels", base.Key, "raw", "channel"},
+				Position:  []string{"channels", strconv.Itoa(i), "raw", "channel"},
+				Channel:   raw.Channel,
+				Disabled:  base.Disabled,
+				Exclusive: true,
+				RawOf:     true,
 			})
 		}
 	}
@@ -144,9 +146,9 @@ func (s *Service) writeSlots(
 			}, digital)
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
-		command.Channel, command.Command = base.CmdChannel, true
+		command.Channel = base.CmdChannel
 		state := slot("state_channel", base.StateChannelName, "_state")
-		state.Channel = base.StateChannel
+		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)
 	}
 	return slots, nil
