@@ -595,6 +595,7 @@ describe("Writer", () => {
             topLevel.push(names);
             return channels.filter(({ name }) => names.includes(name));
           },
+          lookUpProject: async () => "",
         });
         return { recorder, sent, topLevel };
       };

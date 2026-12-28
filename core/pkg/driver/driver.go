@@ -222,6 +222,7 @@ func integrations(goos string) []string {
 		rack.IntegrationFile,
 		rack.IntegrationHTTP,
 		rack.IntegrationLabjack,
+		rack.IntegrationLogix,
 		rack.IntegrationModbus,
 		rack.IntegrationOpc,
 		rack.IntegrationSerial,

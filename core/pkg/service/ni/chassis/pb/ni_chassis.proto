@@ -20,6 +20,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb";
 
 // Chassis is an NI chassis that holds device modules.
 message Chassis {
+  reserved 9;
   // key uniquely identifies the chassis.
   string key = 1;
   // rack is the key of the rack the chassis is connected to.
@@ -71,6 +72,7 @@ message GroupKeyList {
 
 // Where is a filter that selects NI chassis.
 message Where {
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

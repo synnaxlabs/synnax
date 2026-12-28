@@ -24,6 +24,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
@@ -541,6 +542,15 @@ protected:
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
         return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
+    }
+
+    /// @brief runs a task until it writes a frame, then stops it.
+    void run_until_write() {
+        const auto rt = create_task();
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
+        rt->stop("stop_cmd", true);
     }
 };
 
@@ -1144,6 +1154,64 @@ TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 1), 2.71828, 0.0001);
     EXPECT_EQ(group_times(fr, 0).size(), 2);
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read a scaled node as float64 and give its curve to the task, and
+/// write NaN for a bad value only when the channel itself holds floats.
+TEST_F(TestReadTask, testReadsScaledNodes) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->mixed_cfg("NS=1;S=NonExistentNode", true);
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->int16_channel.key}}
+    );
+    for (auto &ch: cfg["channels"])
+        ch["scale"] = scale.key.to_string();
+    const auto source = this->create_source(cfg);
+    for (const auto &input: source->inputs())
+        EXPECT_TRUE(input.curve.has_value());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 3);
+    EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
+    EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
+    EXPECT_NEAR(fr.at<double>(this->int16_channel.key, 0), 2.71828, 0.0001);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read the samples of a scaled array node as float64.
+TEST_F(TestReadTask, testReadsScaledArray) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    cfg["channels"][0]["scale"] = scale.key.to_string();
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(TestReadTask, testRefusesMissingScale) {
+    this->ctx->client->scales = synnax::scale::testutil::client({});
+    auto ch = this->float_channel_cfg();
+    ch["scale"] = x::uuid::create().to_string();
+    auto p = x::json::Parser(this->create_cfg(x::json::json::array({ch})));
+    const ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "channels");
 }
 
 /// @brief it should read a node by the URI of its namespace.
@@ -1801,14 +1869,7 @@ TEST_F(TestReadTask, testEmptyFramesNotWrittenInUnaryMode) {
 TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
     // Test that the read task handles multiple channels with different data types
     // This exercises the loop in UnaryReadTaskSource::read that processes all channels
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Verify that we received data for multiple channels
     if (!mock_factory->writes->empty()) {
         const auto &fr = mock_factory->writes->at(0);
@@ -1819,14 +1880,7 @@ TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
 /// @brief it should read boolean channel data as UINT8.
 TEST_F(TestReadTask, testBooleanChannelDataHandling) {
     // Test that boolean channels are properly read and converted to UINT8
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->bool_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1835,14 +1889,7 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
 /// @brief it should read float channel data correctly.
 TEST_F(TestReadTask, testFloatChannelDataHandling) {
     // Test that float channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->float_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1851,14 +1898,7 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
 /// @brief it should read double channel data correctly.
 TEST_F(TestReadTask, testDoubleChannelDataHandling) {
     // Test that double channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->double_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1867,14 +1907,7 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
 /// @brief it should read integer channel data with correct values.
 TEST_F(TestReadTask, testIntegerChannelDataHandling) {
     // Test that integer channels (int8, int16, int32, int64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all integer channel data and verify values
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->int8_channel.key));
@@ -1892,14 +1925,7 @@ TEST_F(TestReadTask, testIntegerChannelDataHandling) {
 /// @brief it should read unsigned integer channel data correctly.
 TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
     // Test that unsigned integer channels (uint16, uint32, uint64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all unsigned integer channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->uint16_channel.key));

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -29,7 +30,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -48,7 +49,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -72,7 +73,7 @@ describe("task", () => {
       });
       const userRack = await userClient.racks.retrieve(rck.key);
       await userRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -86,7 +87,7 @@ describe("task", () => {
       });
       await expect(
         userClient.tasks.create({
-          name: "test",
+          name: `test ${id.create()}`,
           type: "pagerduty_alert",
           config: {},
         }),
@@ -107,7 +108,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rck.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -127,7 +128,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });

@@ -332,14 +332,14 @@ func (p *taskProgress) write(ctx context.Context) {
 func retrieveProgress(
 	ctx context.Context,
 	cfg FactoryConfig,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key task.Key,
 	s *ProgressStatus,
 ) error {
 	return cfg.Status.NewRetrieve[StreamDetails]().
 		Where(status.MatchKeys[StreamDetails](ProgressKey(key))).
 		Entry(s).
-		Exec(ctx, tx)
+		Exec(ctx, snap)
 }
 
 func toFills(fills []ingest.Fill) []Fill {

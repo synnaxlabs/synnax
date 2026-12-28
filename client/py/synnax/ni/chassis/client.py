@@ -34,6 +34,7 @@ DELETE_CHANNEL = "sy_ni_chassis_delete"
 
 class _CreateRequest(BaseModel):
     chassis: list[Chassis]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -49,20 +50,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, chassis: Chassis) -> Chassis: ...
+    def create(self, chassis: Chassis, *, rename_if_taken: bool = ...) -> Chassis: ...
 
     @overload
-    def create(self, chassis: list[Chassis]) -> list[Chassis]: ...
+    def create(
+        self, chassis: list[Chassis], *, rename_if_taken: bool = ...
+    ) -> list[Chassis]: ...
 
-    def create(self, chassis: Chassis | list[Chassis]) -> Chassis | list[Chassis]:
+    def create(
+        self, chassis: Chassis | list[Chassis], *, rename_if_taken: bool = False
+    ) -> Chassis | list[Chassis]:
         """Creates NI chassis.
 
         :param chassis: The chassis to create, or a list of chassis.
+        :param rename_if_taken: Whether a chassis whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created chassis, or the list of created chassis.
         """
         res = self._client.send(
             "/ni/chassis/create",
-            _CreateRequest(chassis=normalize(chassis)),
+            _CreateRequest(chassis=normalize(chassis), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.chassis[0] if isinstance(chassis, Chassis) else res.chassis

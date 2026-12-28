@@ -19,7 +19,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 
@@ -78,13 +77,7 @@ struct Program {
     std::shared_ptr<state::State> state;
 
     explicit Program(const std::string &node_type):
-        ir(build_ir(node_type)),
-        state(ASSERT_NIL_P(
-            state::State::open(
-                state::Config{.ir = ir, .channels = {}},
-                errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(node_type)), state(ASSERT_NIL_P(state::State::open(ir))) {}
 
     static ir::IR build_ir(const std::string &node_type) {
         ir::Node node;

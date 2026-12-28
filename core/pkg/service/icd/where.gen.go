@@ -54,6 +54,9 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchKeys(l.In...))
 		}
 	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
+	}
 	return And(fs...), nil
 }
 

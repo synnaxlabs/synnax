@@ -302,8 +302,8 @@
   them. A readout keeps the level it stores. A readout beside a symbol stores none, so
   it is always h4.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
-- With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
-  setpoint, and an input stay blank.
+- With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
+  fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it
@@ -348,7 +348,13 @@
   stale value fades it to 40%. The name and the units stay level with a number until
   they would touch the bar. A visible sparkline hides the units, because the number then
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
-  entry shows as its number.
+  entry shows as its number. With no data it shows the dashes of a readout, and so does
+  the state beside a setpoint or a select.
+- A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
+  background, and the text keeps its color and place. It is smaller than the badge of a
+  symbol and stays inside the cell, because the cell beside it is another value. A cell
+  with a deleted channel says so and has no stale badge. Rejected: a staleness color,
+  because it looks the same as a color that a person picks or a redline.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
@@ -997,10 +1003,11 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Timestamp, UUID, and video channels make none.
-  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
-  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
-  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
+  else a setpoint, named `<base>`. With no `<base>_state`, `<base>` is the state.
+  Timestamp, UUID, and video channels make none. Symbols stack in a column from the
+  pointer, are selected, and undo in one step. A drop on a symbol fills its state or
+  command slot, by the `_cmd` name, and never changes its type. A misfit falls through
+  to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.
@@ -1030,8 +1037,11 @@
   size. The grid draws under every fill, so a tank or a group box covers it.
 - In view mode, a resize of the pane fits the schematic again while the view is still
   the last fit. A pan or a zoom keeps its view until the next fit. In edit mode a resize
-  keeps the zoom, so an opened toolbar does not move the symbols under the pointer. The
-  fit then runs when edit mode ends.
+  keeps the zoom, so an opened toolbar does not move the symbols under the pointer. If
+  the resize hides a selected symbol, the view pans the least distance that shows it, at
+  the same zoom. The fit then runs when edit mode ends.
+- The fit button fits once. It is not a toggle, and no setting turns the refit on a
+  resize on or off.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
@@ -1039,10 +1049,20 @@
   snap is off. A control stays shown while its menu is open.
 - The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
-  click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
-  copy.
+  click selects the line and moves nothing. ⌥-drag on a line draws a branch, as ⌥-drag
+  on a symbol pulls a copy.
+- A click on a part or a corner of a line picks it, and its handle fills. The arrow keys
+  then move it in the steps that move a symbol: a part sideways, a corner in each
+  direction. A dragged part stays picked. A part that lines up with the part beside it
+  joins it, and the opposite key takes them apart. A part stops a stub from a connection
+  point. With no part picked, or with more than one item selected, the keys do not move
+  a line.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
+- A click on a connection point selects its symbol. A drag on it draws a line, or moves
+  the end of the line it holds. Its press zone keeps its size on screen outside the
+  symbol and reaches 3 px of the drawing into it, so a small symbol stays easy to click
+  and move.
 - A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
   arms they join. The third pipe hides any unused arm on a block tee.
 - A loose cross shows four open arms. Once a pipe joins it, the cross shows only

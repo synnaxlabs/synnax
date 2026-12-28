@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/labjack_device"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 import "schemas/x/thermocouple"
@@ -76,8 +77,13 @@ ReadChannel union on type extends BaseReadChannel {
                 devices. When absent, the channel reads against ground.
             """
         }
-        scale    task.Scale = none {
-            @doc value "is the scale applied to raw samples after acquisition."
+        scale    scale.Key? {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value "reads a voltage from an analog input port."
@@ -117,8 +123,13 @@ ReadChannel union on type extends BaseReadChannel {
         units             TemperatureUnits = kelvin {
             @doc value "are the units of the temperature measurement."
         }
-        scale             task.Scale = none {
-            @doc value "is the scale applied to raw samples after acquisition."
+        scale             scale.Key?       {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
         }
 
         @doc value "reads temperature from a thermocouple."
@@ -188,6 +199,16 @@ ReadConfig struct extends task.ReadConfig {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
+    }
+    inline                            scale.InlineList?   {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
     channels                          ReadChannel[]       {
         @doc value "are the channels the task acquires."

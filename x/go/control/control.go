@@ -70,12 +70,6 @@ func (t Transfer[R]) Occurred() bool {
 	return t.From != nil || t.To != nil
 }
 
-// IsRelease returns true if the transfer is a release to an uncontrolled state.
-func (t Transfer[R]) IsRelease() bool {
-	t.assertValid()
-	return t.Occurred() && t.To == nil
-}
-
 // IsAcquire returns true if the transfer is an acquisition from an uncontrolled state.
 func (t Transfer[R]) IsAcquire() bool {
 	t.assertValid()
@@ -97,7 +91,7 @@ func (t Transfer[R]) String() string {
 			t.To.Resource,
 		)
 	}
-	if t.IsRelease() {
+	if t.To == nil {
 		return fmt.Sprintf(
 			"%s(%v) released %v",
 			t.From.Subject,
