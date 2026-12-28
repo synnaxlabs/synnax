@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { Label } from "@/schematic/node/common/label";
 
@@ -30,7 +31,7 @@ describe("Label.configZ", () => {
   });
 
   it("should reject text that is not a string", () => {
-    expect(() => Label.configZ.parse({ text: 123 })).toThrow();
+    expect(() => Label.configZ.parse({ text: 123 })).toThrow(z.ZodError);
   });
 
   it("should fill the default wrap width when it is not set", () => {
@@ -38,7 +39,7 @@ describe("Label.configZ", () => {
   });
 
   it("should reject a fractional wrap width", () => {
-    expect(() => Label.configZ.parse({ maxInlineSize: 80.5 })).toThrow();
+    expect(() => Label.configZ.parse({ maxInlineSize: 80.5 })).toThrow(z.ZodError);
   });
 
   it("should reject non-numeric maxInlineSize", () => {
