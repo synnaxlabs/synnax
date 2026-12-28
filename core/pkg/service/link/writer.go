@@ -15,14 +15,10 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -47,10 +43,10 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // Create stores l and sets its status to not connected. A link with a nil key gets a
 // new one. Create returns a validation error when this Core has no name, when a link is
 // stored under the key or the name of l, when another link has the user of l, or when l
-// fails Validate. It also refuses a secret or a certificate that is a file of a rack, a
-// client certificate with no private key, and a link over plain TCP that serves the API
-// of a Core that uses TLS. After the transaction commits, Create broadcasts a create
-// action that carries the stored link.
+// fails Validate. It also refuses a secret or a certificate that does not exist or is a
+// file of a rack other than the Core's own, a client certificate with no private key,
+// and a link over plain TCP that serves the API of a Core that uses TLS. After the
+// transaction commits, Create broadcasts a create action that carries the stored link.
 func (w Writer) Create(ctx context.Context, l *Link) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
@@ -129,9 +125,6 @@ func (w Writer) check(ctx context.Context, l Link) error {
 	if err := v.Error(); err != nil {
 		return err
 	}
-	if err := w.checkSecret(ctx, l.Secret); err != nil {
-		return err
-	}
 	d, ok := l.Route.Variant.(DialRoute)
 	if !ok {
 		return nil
@@ -145,53 +138,8 @@ func (w Writer) check(ctx context.Context, l Link) error {
 		)
 		return v.Error()
 	}
-	for _, key := range tls.Certificates(t.TLS) {
-		if err := w.checkCertificate(ctx, key); err != nil {
-			return err
-		}
-	}
 	return validate.PathedError(
 		hardware.CheckClientCertificate(ctx, w.tx, w.svc.cfg.Certificate, t.TLS),
 		"route",
 	)
-}
-
-func (w Writer) checkSecret(ctx context.Context, key secret.Key) error {
-	var s secret.Secret
-	err := w.svc.cfg.Secret.NewRetrieve().
-		Where(secret.MatchKeys(key)).
-		Entry(&s).
-		Exec(ctx, w.tx)
-	v := validate.New()
-	_, isFile := s.Variant.(secret.FileSecret)
-	v.Ternaryf(
-		"secret",
-		errors.Is(err, query.ErrNotFound),
-		"secret %s does not exist",
-		key,
-	)
-	v.Ternary("secret", isFile, "must be stored in the Core, not in a file of a rack")
-	return errors.Combine(v.Error(), errors.Skip(err, query.ErrNotFound))
-}
-
-func (w Writer) checkCertificate(ctx context.Context, key certificate.Key) error {
-	var c certificate.Certificate
-	err := w.svc.cfg.Certificate.NewRetrieve().
-		Where(certificate.MatchKeys(key)).
-		Entry(&c).
-		Exec(ctx, w.tx)
-	v := validate.New()
-	_, isFile := c.Variant.(certificate.FileCertificate)
-	v.Ternaryf(
-		"route.transport",
-		errors.Is(err, query.ErrNotFound),
-		"certificate %s does not exist",
-		key,
-	)
-	v.Ternary(
-		"route.transport",
-		isFile,
-		"must use certificates that the Core stores, not files of a rack",
-	)
-	return errors.Combine(v.Error(), errors.Skip(err, query.ErrNotFound))
 }

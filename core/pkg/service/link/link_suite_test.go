@@ -12,6 +12,7 @@ package link_test
 import (
 	"context"
 	"testing"
+	"testing/fstest"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -62,7 +63,13 @@ func openServices(
 ) (s services) {
 	GinkgoHelper()
 	s.secrets = secrettestutil.OpenService(
-		ctx, db, secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+		ctx,
+		db,
+		secret.ServiceConfig{
+			EncryptionKey: secret.NewEncryptionKey(),
+			Rack:          racks.EmbeddedKey,
+			Folder:        fstest.MapFS{"core_a": {Data: []byte("file key\n")}},
+		},
 	)
 	s.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
@@ -86,6 +93,7 @@ func openServices(
 		Status:      stat,
 		Secret:      s.secrets,
 		Certificate: s.certs,
+		Rack:        racks.EmbeddedKey,
 		Signals:     sigs,
 		Clock:       clock,
 	}
@@ -109,6 +117,23 @@ func (s services) storeSecret(
 	}}
 	Expect(s.secrets.NewWriter(tx).Create(ctx, &stored, []byte(apiKey))).To(Succeed())
 	return stored.Base().Key
+}
+
+// createFileSecret stores a secret in the file core_a of the rack with key r. On the
+// Core's own rack, the file holds "file key".
+func (s services) createFileSecret(
+	ctx context.Context,
+	tx gorp.Tx,
+	r rack.Key,
+) secret.Key {
+	GinkgoHelper()
+	file := secret.Secret{Variant: secret.FileSecret{
+		Base:     secret.Base{Name: "Key of Core A"},
+		Filename: "core_a",
+		Rack:     r,
+	}}
+	Expect(s.secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
+	return file.Base().Key
 }
 
 // createUser stores a user with no role, which a link does not read.
