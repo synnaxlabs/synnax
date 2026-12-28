@@ -39,3 +39,22 @@ choose**
 - "Delete data" is its own item in the menus of channels, folders, and one range, apart
   from "Delete", which deletes the record. A user who may not delete data does not see
   it.
+
+## Retention rules
+
+- "Retention rule" opens one dialog for a channel, a folder, or a project, and "Set
+  retention rule for all channels" opens it for the whole Core. It opens in a dialog,
+  never in place on a page.
+- The form asks two things: "Delete data older than", and "Except data in" with a time
+  for each exception. A new rule starts with the exception "Any range", "Keep forever".
+- An item with no rule of its own shows the rule that it follows: "Same as stand_1: 90
+  days". Without a rule above it, it shows "Never".
+- The timeline colors the saved data by what the rule does to it: red goes, the primary
+  color is newer than the limit, green is in any range, and a label keeps its own color.
+  The line under each exception carries the same color and the size that it keeps.
+- A person drags the limit on the timeline. The time in the form follows, on whole days.
+- The result says how much goes and when: "232 MB will be deleted tomorrow at 14:44".
+  Each range that loses data is in the list beside it.
+- The button says "Create rule", "Save", or "Remove rule". It stays disabled until the
+  rule is changed, each exception has its ranges, and the preview fits the rule.
+- A user who may not change rules sees the same dialog with one "Close" button.

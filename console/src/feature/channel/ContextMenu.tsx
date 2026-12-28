@@ -21,6 +21,7 @@ import { ContextMenu as Base } from "@/platform/context-menu";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
+import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
@@ -143,6 +144,12 @@ export const ContextMenu = ({
           <Icon.DownloadData />
           Download data
         </Menu.Item>
+      )}
+      {single != null && stored.length > 0 && (
+        <Retention.RuleMenuItem
+          id={channel.resourceID(single.key)}
+          name={single.name}
+        />
       )}
       {stored.length > 0 && (
         <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />

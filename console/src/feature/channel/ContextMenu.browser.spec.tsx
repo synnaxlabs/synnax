@@ -475,7 +475,7 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe.each(["Download data", "Delete data"])("%s", (item) => {
+  describe.each(["Download data", "Retention rule", "Delete data"])("%s", (item) => {
     it("should be there for the channels that hold samples", async () => {
       const [stored, live] = await Promise.all([
         newStoredChannel(client),
@@ -490,6 +490,28 @@ describe("Channel.ContextMenu", () => {
       );
       await waitFor(() => expect(screen.getAllByText("Copy")).toHaveLength(2));
       expect(screen.getAllByText(item)).toHaveLength(1);
+    });
+  });
+
+  describe("Retention rule", () => {
+    it("should open the rule of the channel", async () => {
+      const ch = await newStoredChannel(client);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Retention rule"));
+      expect(await screen.findByText("Applies to 1 channel.")).toBeTruthy();
+    });
+
+    it("should leave the item out for a user who cannot see the rules", async () => {
+      const ch = await newStoredChannel(client);
+      const subject = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Retention rule")).toBeNull();
     });
   });
 

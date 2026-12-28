@@ -1,0 +1,126 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel, ranger, Synnax as Client } from "@synnaxlabs/client";
+import { Ranger, Synnax } from "@synnaxlabs/pluto";
+import { compare, Size, type TimeRange } from "@synnaxlabs/x";
+
+import { type Fate, inside, type LabeledRange } from "@/platform/retention/rule";
+import { SavedData } from "@/platform/saved-data";
+
+/** The saved data of the channels. */
+export interface Source {
+  /** The time from the first sample to the last. Absent with no data. */
+  stored?: TimeRange;
+  /** The ranges that hold data. */
+  ranges: LabeledRange[];
+}
+
+export interface SourceResult {
+  /** Absent until it loads. */
+  source?: Source;
+  error?: Error;
+  retry: () => void;
+}
+
+const NO_CHANNELS: Source = { ranges: [] };
+
+/** Reads the saved data of the channels, and follows the ranges around it. */
+export const useSource = (channels?: channel.Key[]): SourceResult => {
+  const client = Synnax.use();
+  const selection =
+    client == null || channels == null || channels.length === 0
+      ? null
+      : channels.join();
+  const usage = SavedData.useLoaded(
+    selection,
+    async () => await client!.diskUsage(channels),
+  );
+  const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
+  const near = Ranger.useResultList(
+    stored == null ? null : { where: { overlaps: stored } },
+  );
+  const times = near.data?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
+  const held = SavedData.useLoaded(
+    selection == null || stored == null || near.data == null
+      ? null
+      : `${selection} ${times.map((r) => `${r.key} ${r.timeRange.toString()}`).join()}`,
+    async () => {
+      if (times.length === 0) return new Set<ranger.Key>();
+      const { timeRanges } = await client!.diskUsage(
+        channels,
+        times.map(({ timeRange }) => timeRange),
+      );
+      return new Set(
+        times.flatMap(({ key }, i) => (timeRanges[i].isZero ? [] : [key])),
+      );
+    },
+  );
+  if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
+  if (usage.error != null) return { error: usage.error, retry: usage.retry };
+  if (near.variant === "error")
+    return { error: near.status.details.error, retry: usage.retry };
+  if (held.error != null) return { error: held.error, retry: held.retry };
+  const { retry } = usage;
+  if (usage.value == null) return { retry };
+  if (stored == null) return { source: NO_CHANNELS, retry };
+  if (near.data == null || held.value == null) return { retry };
+  const ranges = near.data
+    .filter(({ key }) => held.value!.has(key))
+    .map(({ key, name, timeRange, labels = [] }) => ({ key, name, timeRange, labels }));
+  return { source: { stored, ranges }, retry };
+};
+
+/** A range that a rule takes data from. */
+export interface Loser {
+  range: LabeledRange;
+  size: Size;
+}
+
+/** What a rule does to the saved data. */
+export interface Outcome {
+  /** The size of the data with each fate that some of it has. */
+  sizes: ReadonlyMap<Fate, Size>;
+  /** The largest loss first. */
+  losers: Loser[];
+}
+
+const LARGEST_FIRST = compare.reverse(
+  compare.by<Loser, number>(({ size }) => size.valueOf(), compare.numbers),
+);
+
+export const loadOutcome = async (
+  client: Client,
+  channels: channel.Key[],
+  pieces: SavedData.Piece[],
+  ranges: LabeledRange[],
+): Promise<Outcome> => {
+  const losses = ranges.flatMap((range) =>
+    inside(pieces, SavedData.viewOf(range.timeRange))
+      .filter(({ kind }) => kind === "goes")
+      .map((part) => ({ range, part })),
+  );
+  const { timeRanges } = await client.diskUsage(
+    channels,
+    [...pieces, ...losses.map(({ part }) => part)].map(SavedData.toTimeRange),
+  );
+  const sizes = new Map<Fate, Size>();
+  pieces.forEach(({ kind }, i) => {
+    if (timeRanges[i].isZero) return;
+    sizes.set(kind, (sizes.get(kind) ?? Size.ZERO).add(timeRanges[i]));
+  });
+  const losers = new Map<ranger.Key, Loser>();
+  losses.forEach(({ range }, i) => {
+    const size = timeRanges[pieces.length + i];
+    if (size.isZero) return;
+    const { size: before } = losers.get(range.key) ?? { size: Size.ZERO };
+    losers.set(range.key, { range, size: before.add(size) });
+  });
+  return { sizes, losers: [...losers.values()].sort(LARGEST_FIRST) };
+};

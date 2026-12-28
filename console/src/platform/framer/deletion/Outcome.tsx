@@ -8,21 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import type { framer, ranger } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare, type Size, type TimeRange, TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
-import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import type { Loaded, Loss, Source } from "@/platform/framer/deletion/data";
-import type { DrawnRange } from "@/platform/framer/deletion/layout";
+import type { Loss, Source } from "@/platform/framer/deletion/data";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "delete-data";
 
@@ -80,37 +78,17 @@ const describeRanges = (
   return `${ranges} ${one ? "loses" : "lose"} ${amount}`;
 };
 
-interface FailureProps {
-  error: Error;
-  retry: () => void;
-}
-
-/** Says why a read of the saved data failed, and offers to read again. */
-export const Failure = ({ error, retry }: FailureProps): ReactElement => (
-  <Flex.Box x align="center" gap="huge">
-    <Status.Summary
-      variant="error"
-      message="Failed to read the saved data"
-      description={error.message}
-      center={false}
-    />
-    <Button.Button variant="outlined" size="small" onClick={retry}>
-      Try again
-    </Button.Button>
-  </Flex.Box>
-);
-
 export interface OutcomeProps {
   /** Absent until it is read, and when the user can delete the data but not read it. */
   source?: Source;
-  loss: Loaded<Loss>;
+  loss: SavedData.Loaded<Loss>;
   /** The time to delete, or null until it is set. */
   timeRange: TimeRange | null;
   /** The range that the delete is of. */
   range?: ranger.Key;
   /** Whether a chosen channel holds video. */
   video: boolean;
-  drawn: DrawnRange[];
+  drawn: SavedData.DrawnRange[];
   keepRanges: boolean;
   onKeepRangesChange: (keepRanges: boolean) => void;
   hovered?: ranger.Key;
@@ -126,17 +104,17 @@ export const Outcome = ({
 }: OutcomeProps): ReactElement => {
   if (timeRange != null && !timeRange.isValid)
     return (
-      <Note>
+      <SavedData.Outcome>
         <Status.Summary
           variant="error"
           message="The end time is before the start time"
         />
-      </Note>
+      </SavedData.Outcome>
     );
   if (timeRange == null) {
-    if (source?.stored == null) return <Note />;
+    if (source?.stored == null) return <SavedData.Outcome />;
     return (
-      <Note>
+      <SavedData.Outcome>
         <Flex.Box y gap="small">
           <Text.Text>
             {describeSource(source, source.stored)}
@@ -144,21 +122,21 @@ export const Outcome = ({
           </Text.Text>
           <Text.Text color={9}>Choose a time to see what will be deleted.</Text.Text>
         </Flex.Box>
-      </Note>
+      </SavedData.Outcome>
     );
   }
   if (loss.error != null)
     return (
-      <Note>
-        <Failure error={loss.error} retry={loss.retry} />
-      </Note>
+      <SavedData.Outcome>
+        <SavedData.Failure error={loss.error} retry={loss.retry} />
+      </SavedData.Outcome>
     );
-  if (loss.value == null) return <Note />;
+  if (loss.value == null) return <SavedData.Outcome />;
   if (loss.value.all.size.isZero)
     return (
-      <Note>
+      <SavedData.Outcome>
         <Text.Text color={9}>Nothing to delete. No saved data at this time.</Text.Text>
-      </Note>
+      </SavedData.Outcome>
     );
   return (
     <Losses
@@ -170,12 +148,6 @@ export const Outcome = ({
     />
   );
 };
-
-const Note = ({ children }: PropsWithChildren): ReactElement => (
-  <Flex.Box x align="start" className={CSS.BE(B, "outcome")}>
-    {children}
-  </Flex.Box>
-);
 
 interface LossesProps extends Omit<OutcomeProps, "loss" | "timeRange"> {
   loss: Loss;
@@ -204,13 +176,32 @@ const Losses = ({
   const toEnd = timeRange.end.equals(TimeStamp.MAX);
   const whole = toEnd && timeRange.start.equals(TimeStamp.MIN) && !keepRanges;
   const live = toEnd && source != null ? source.live : 0;
-  return (
-    <Flex.Box x align="stretch" className={CSS.BE(B, "outcome")}>
-      <Flex.Box y gap="medium" className={CSS.BE(B, "total")}>
-        <Text.Text level="h2" weight={500}>
-          {nothing ? "Nothing to delete" : taken.size.toString("semantic")}
-          {spinning && <Icon.Loading />}
+  let heading: ReactElement | undefined;
+  if (count > 0)
+    heading = (
+      <>
+        <Text.Text weight={500} status={keepRanges ? undefined : "warning"}>
+          {keepRanges ? <Icon.Range /> : <Icon.Warning />}
+          {describeRanges(count, all.inRanges, keepRanges, range != null)}
         </Text.Text>
+        {range == null && (
+          <Flex.Box x align="center" gap="small" el="label">
+            <Input.Checkbox value={keepRanges} onChange={onKeepRangesChange} />
+            <Text.Text weight={450}>Keep ranges</Text.Text>
+          </Flex.Box>
+        )}
+      </>
+    );
+  return (
+    <SavedData.Outcome>
+      <SavedData.Total
+        title={
+          <>
+            {nothing ? "Nothing to delete" : taken.size.toString("semantic")}
+            {spinning && <Icon.Loading />}
+          </>
+        }
+      >
         <Text.Text color={11}>
           {nothing ? "All of the data at this time is in ranges." : "will be deleted"}
         </Text.Text>
@@ -232,94 +223,34 @@ const Losses = ({
             Video channels keep the frames that the video after this time needs to play.
           </Text.Text>
         )}
-      </Flex.Box>
-      <Flex.Box y gap="medium" className={CSS.BE(B, "losers")}>
-        {count === 0 ? (
-          <Text.Text color={9}>
-            {range == null ? "No range loses data." : "No other range loses data."}
-          </Text.Text>
-        ) : (
-          <>
-            <Flex.Box
-              x
-              align="center"
-              justify="between"
-              className={CSS.BE(B, "heading")}
+      </SavedData.Total>
+      <SavedData.Losers heading={heading} onHover={onHover}>
+        {count === 0 &&
+          (range == null ? "No range loses data." : "No other range loses data.")}
+        {ranges.map(({ key, name, size }) => {
+          const { timeRange, color } = drawn.find((r) => r.key === key) ?? {};
+          return (
+            <SavedData.RangeLine
+              key={key}
+              rangeKey={key}
+              name={name}
+              timeRange={timeRange}
+              color={color}
+              hovered={key === hovered}
+              onHover={onHover}
             >
-              <Text.Text weight={500} status={keepRanges ? undefined : "warning"}>
-                {keepRanges ? <Icon.Range /> : <Icon.Warning />}
-                {describeRanges(count, all.inRanges, keepRanges, range != null)}
+              <Text.Text level="small" color={keepRanges ? 9 : 11}>
+                {keepRanges ? "Kept" : size.toString("semantic")}
               </Text.Text>
-              {range == null && (
-                <Flex.Box x align="center" gap="small" el="label">
-                  <Input.Checkbox value={keepRanges} onChange={onKeepRangesChange} />
-                  <Text.Text weight={450}>Keep ranges</Text.Text>
-                </Flex.Box>
-              )}
-            </Flex.Box>
-            <div
-              className={CSS.BE(B, "ranges")}
-              onPointerLeave={() => onHover(undefined)}
-            >
-              {ranges.map((r) => (
-                <RangeLine
-                  key={r.key}
-                  loss={r}
-                  range={drawn.find(({ key }) => key === r.key)}
-                  kept={keepRanges}
-                  hovered={r.key === hovered}
-                  onHover={onHover}
-                />
-              ))}
-              {all.hiddenRanges > 0 && (
-                <Text.Text level="small" color={9} className={CSS.BE(B, "hidden")}>
-                  {pluralize("range", all.hiddenRanges, true)} that you cannot see
-                </Text.Text>
-              )}
-            </div>
-          </>
+            </SavedData.RangeLine>
+          );
+        })}
+        {all.hiddenRanges > 0 && (
+          <Text.Text level="small" color={9} className={CSS.BE(B, "hidden")}>
+            {pluralize("range", all.hiddenRanges, true)} that you cannot see
+          </Text.Text>
         )}
-      </Flex.Box>
-    </Flex.Box>
+      </SavedData.Losers>
+    </SavedData.Outcome>
   );
 };
-
-interface RangeLineProps {
-  loss: framer.RangeLoss;
-  /** Absent until the range loads. */
-  range?: DrawnRange;
-  kept: boolean;
-  hovered: boolean;
-  onHover: (key?: ranger.Key) => void;
-}
-
-const RangeLine = ({
-  loss: { key, name, size },
-  range,
-  kept,
-  hovered,
-  onHover,
-}: RangeLineProps): ReactElement => (
-  <Flex.Box
-    x
-    align="center"
-    className={CSS.cls(CSS.BE(B, "range"), hovered && CSS.BEM(B, "range", "hovered"))}
-    onPointerEnter={() => onHover(key)}
-  >
-    <span
-      className={CSS.BE(B, "swatch")}
-      style={{ "--console-range-color": range?.color } as CSSProperties}
-    />
-    <Text.Text overflow="fade" className={CSS.BE(B, "name")}>
-      {name}
-    </Text.Text>
-    {range != null && (
-      <div className={CSS.BE(B, "span")}>
-        <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
-      </div>
-    )}
-    <Text.Text level="small" color={kept ? 9 : 11} className={CSS.BE(B, "size")}>
-      {kept ? "Kept" : size.toString("semantic")}
-    </Text.Text>
-  </Flex.Box>
-);
