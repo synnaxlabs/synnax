@@ -118,7 +118,7 @@ func RepairRoot(
 // returns the repairer of its state, or nil for an unused root. When no head passes, it
 // rebuilds the state from the parts and the logs.
 func openRepair(cfg *RootConfig) (*repairer, error) {
-	r, old, err := Open(cfg.FS, cfg.LogFileSize, cfg.Identity)
+	r, old, err := Open(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,7 @@ func (r *Recovery) walk(
 			s.at, s.sequence, s.prev = at, f.Sequence, f.PrevCRC
 			continue
 		}
-		last := s.v
+		walked := s.v
 		next, crc, ok, err := r.openNext(end, sequence, prev)
 		if ok {
 			s = start{next, log.FramesStart, r.First, crc}
@@ -466,7 +466,7 @@ func (r *Recovery) walk(
 			r.Pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
 			s, ok, err = r.passLost(sequence, err)
 		}
-		if err = errors.Join(err, last.close()); err != nil || !ok {
+		if err = errors.Join(err, walked.close()); err != nil || !ok {
 			return bad, lost, err
 		}
 	}

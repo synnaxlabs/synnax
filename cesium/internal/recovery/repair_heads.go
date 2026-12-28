@@ -445,9 +445,11 @@ func (r *Recovery) passLost(sequence uint64, stop error) (start, bool, error) {
 
 // startIn moves r to v, a log after the logs that r read, and returns the start of the
 // walk there. first is the generation after those logs, and sequence the entry after
-// them. ok is false when v holds no valid frame, and startIn then lists it as lost.
-// ends is true when the logs end before v: v is the log first and has a header that
-// passes, so recovery stopped for another reason, or v is spare and holds only zeros.
+// them. spare is true when v can be a prepared log that no switch used. ends is true
+// when the walk ends before v: v is spare and holds only zeros, or its generation is
+// first and its header passes, so recovery stopped for another reason than a lost log.
+// When ok and ends are both false, v holds no valid frame, and startIn listed it as
+// lost.
 func (r *Recovery) startIn(
 	v *logBytes,
 	first, sequence uint64,
@@ -512,6 +514,7 @@ func (r *Recovery) checkRoom(last uint64) error {
 // passMissing lists the missing logs from g to the next log, or up to last, as one lost
 // log, and returns the last generation of them.
 func (r *Recovery) passMissing(g, last uint64) uint64 {
+	// The listing can still name g, when its file went after it.
 	if i, _ := slices.BinarySearch(r.logs, g+1); i < len(r.logs) {
 		last = min(last, r.logs[i]-1)
 	}
@@ -603,7 +606,7 @@ func (r *Recovery) frameAfter(
 	if err != nil || found || !slices.Contains(r.logs, r.Gen+1) {
 		return at, f, found, err
 	}
-	h, passes, err := r.headerOf(r.DB, r.Gen+1)
+	h, passes, err := r.readHeader(r.DB, r.Gen+1)
 	if err != nil || !passes || h.Sequence == sequence && h.PrevCRC == prev {
 		return 0, log.Frame{}, false, err
 	}

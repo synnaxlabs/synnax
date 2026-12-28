@@ -60,11 +60,9 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	rp.r.Gen = g - 1
-	prev, err := rp.r.next()
-	if err != nil {
+	if err = rp.r.next(); err != nil {
 		return err
 	}
-	rp.r.Pos.End, rp.r.Pos.PrevCRC = log.FramesStart, prev
 	if err = rp.r.Restart([]log.Record{&log.Restart{}}); err != nil {
 		return err
 	}
@@ -212,12 +210,10 @@ func unpart(s *state.Snapshot) {
 func (rp *repairer) setAsideDamaged() error {
 	// A log can be in both lists.
 	renamed := make(map[string]string)
-	setAside := func(file string) (name string, err error) {
-		if name, ok := renamed[file]; ok {
-			return name, nil
-		}
-		renamed[file], err = rp.renameDamaged(file, "")
-		return renamed[file], err
+	setAside := func(file string) (string, error) {
+		name, err := rp.renameDamaged(file, renamed[file])
+		renamed[file] = name
+		return name, err
 	}
 	var err error
 	for i := range rp.rep.BadFrames {

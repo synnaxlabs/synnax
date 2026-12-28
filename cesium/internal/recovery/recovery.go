@@ -109,11 +109,11 @@ type Recovery struct {
 	dec     log.Decoder
 }
 
-// Open lists the head and log files of the root of fs, and reports whether a channel
-// directory of the old layout exists. logSize is the size of each new log file, and
-// held the database identity that the caller holds, or 0 when it holds none.
-func Open(fs xfs.FS, logSize int64, held uint64) (r *Recovery, old bool, err error) {
-	r = &Recovery{fs: fs, LogSize: logSize, held: held}
+// Open returns a Recovery of the root of cfg, with the head and log files that the root
+// lists, and reports whether a channel directory of the old layout exists. It keeps no
+// file open.
+func Open(cfg *RootConfig) (r *Recovery, old bool, err error) {
+	r = &Recovery{fs: cfg.FS, LogSize: cfg.LogFileSize, held: cfg.Identity}
 	old, err = r.list()
 	return r, old, err
 }
@@ -453,7 +453,7 @@ func (r *Recovery) lostLog(g, db uint64) (uint64, error) {
 		if !slices.Contains(r.logs, g) {
 			return g, nil
 		}
-		_, ok, err := r.headerOf(db, g)
+		_, ok, err := r.readHeader(db, g)
 		if err != nil {
 			return 0, err
 		}
@@ -625,8 +625,9 @@ func (r *Recovery) verifiedHeader(
 	return h, crc, ok, nil
 }
 
-// headerOf reads the header of the log of generation, as verifiedHeader does.
-func (r *Recovery) headerOf(db, generation uint64) (log.Header, bool, error) {
+// readHeader reads the header of the log of generation from its file, and reads it
+// again before it returns false.
+func (r *Recovery) readHeader(db, generation uint64) (log.Header, bool, error) {
 	b := make([]byte, log.FramesStart)
 	if err := r.reread(generation, b, 0); err != nil {
 		return log.Header{}, false, err
@@ -1020,8 +1021,9 @@ func (r *Recovery) frameFrom(v *logBytes, from int64) (int64, log.Frame, bool, e
 // writes again, with the same bytes, the last valid frame and both header copies of the
 // newest log: a failed sync before the stop may have left them only in the page cache.
 // It then syncs the head in use, and writes nothing to it, since a crash can zero a
-// block that a write touches, and the head may have no older copy. It drops the
-// buffers of the replay, since a Restart that fails keeps r.
+// block that a write touches, and the head may have no older copy. Call it once: it
+// drops the last frame and the decoder, since a caller keeps r while it retries a
+// Restart.
 func (r *Recovery) Rewrite() error {
 	// A removed next log can come back while its removal is not durable. Its header
 	// links to the last valid frame, so recovery would refuse a live log that went on.
@@ -1085,9 +1087,10 @@ func (r *Recovery) writeHeaders(f xfs.File) error {
 // ErrRestartSize is the error of a restart whose first frame no log file can hold.
 var ErrRestartSize = errors.New("restart frame does not fit")
 
-// Stopped reports whether the database stopped cleanly and the newest log still has
-// room for a mark, so that the tails need no check.
-func (r *Recovery) Stopped() bool {
+// StoppedClean reports whether a Restart with no records can follow, with no check of
+// the tails: the last valid frame is a clean mark, and the newest log has room for the
+// next one.
+func (r *Recovery) StoppedClean() bool {
 	return r.clean && r.frameStart()+log.FrameHeaderSize <= r.size
 }
 
@@ -1158,11 +1161,11 @@ func (r *Recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
 		r.preparing, whole = false, true
 	}
 	if whole {
-		if frame.PrevCRC, err = r.next(); err != nil {
+		if err = r.next(); err != nil {
 			return 0, err
 		}
-		r.Switched, start = true, log.FramesStart
-		r.Pos.End, r.Pos.PrevCRC = start, frame.PrevCRC
+		r.Switched = true
+		start, frame.PrevCRC = r.Pos.End, r.Pos.PrevCRC
 	}
 	return start, nil
 }
@@ -1185,10 +1188,9 @@ func (r *Recovery) nextWhole() (bool, error) {
 	return info.Size() == r.LogSize, nil
 }
 
-// next makes the whole next log live: it writes and syncs both header copies, and
-// returns the crc field of the copy at 0. The entry of the file in the root must be
-// durable.
-func (r *Recovery) next() (uint32, error) {
+// next makes the whole next log live: it writes and syncs both header copies, and moves
+// r to the start of its frames. The entry of the file in the root must be durable.
+func (r *Recovery) next() error {
 	gen := r.Gen + 1
 	h := log.Header{
 		DB:         r.DB,
@@ -1199,7 +1201,7 @@ func (r *Recovery) next() (uint32, error) {
 	}
 	f, err := r.fs.Open(log.Name(gen), os.O_RDWR)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if err = log.WriteHeader(f, h); err == nil {
 		if err = f.Sync(); err != nil {
@@ -1207,10 +1209,11 @@ func (r *Recovery) next() (uint32, error) {
 		}
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
-		return 0, err
+		return err
 	}
 	r.Gen, r.First, r.logHeader, r.size = gen, h.Sequence, h, r.LogSize
-	return h.CRC(), nil
+	r.Pos.End, r.Pos.PrevCRC = log.FramesStart, h.CRC()
+	return nil
 }
 
 // StateConfig returns the config of the state of the root of cfg, without the hooks of
