@@ -69,6 +69,9 @@ func (r fileRecord) at(err error) error {
 // pathed returns err, an error of the record, with the path of its entry.
 func (r fileRecord) pathed(err error) error {
 	if r.in == nil {
+		if len(r.entry) == 0 {
+			return err
+		}
 		return validate.PathedError(err, r.entry...)
 	}
 	pe, ok := errors.AsType[validate.PathError](err)

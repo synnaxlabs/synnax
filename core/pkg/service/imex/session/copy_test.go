@@ -1158,10 +1158,10 @@ var _ = Describe("Copier", func() {
 			}, `holds a lineplot with the name "Pressure" too`),
 			Entry("a global record that no copy brings", func() {
 				files["labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
-			}, "a copy holds no label outside the project"),
+			}, "labels/hot.json: a copy holds no label outside the project"),
 			Entry("a record of a type that no project holds", func() {
 				files[root+"labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
-			}, "a project holds no label"),
+			}, "labels/hot.json: a project holds no label"),
 		)
 
 		It("Should name each wrong file", func() {
