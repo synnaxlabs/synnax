@@ -696,7 +696,8 @@ describe("channels of a device", () => {
       const { right } = rectOf();
       await open(device.name);
       const count = await findCount(0, 39);
-      expect(rectOf().right).toBeCloseTo(right, 1);
+      // A loading icon takes room at the end of the line until the channels load.
+      await waitFor(() => expect(rectOf().right).toBeCloseTo(right, 1));
       expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(rectOf().left);
     });
 
