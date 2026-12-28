@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -34,6 +35,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/tare.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -975,6 +977,47 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
         tared,
         std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
+}
+
+/// @brief it should end the tare of a channel when the device, the request, or where
+/// the reply holds the value changes, and keep it for a new name or rate.
+TEST(HTTPReadTask, TareEndsWithTheSettings) {
+    const auto hash_of = [](const Endpoint &ep, const ReadTaskConfig &cfg) {
+        auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+        const auto [source, _] = make_source(
+            std::move(endpoints),
+            cfg,
+            "http://localhost:0"
+        );
+        return common::hash(source->inputs().at(0));
+    };
+    const auto ep = local_endpoint(
+        "/a",
+        {.parameters = {parameter("unit", "query", "kPa")}}
+    );
+    const auto cfg = create_config({ep});
+    const auto before = hash_of(ep, cfg);
+    auto moved = cfg;
+    moved.device = x::uuid::create();
+    EXPECT_NE(hash_of(ep, moved), before);
+    auto asks = ep;
+    asks.ic.messages[0].http.value().parameters[0].default_ = "psi";
+    EXPECT_NE(hash_of(asks, cfg), before);
+    const auto edit_field =
+        [&](const std::function<void(synnax::icd::FloatJSONField &)> &edit) {
+            auto out = ep;
+            auto &payload = std::get<synnax::icd::JSONPayload>(
+                out.ic.messages[1].payload
+            );
+            edit(std::get<synnax::icd::FloatJSONField>(payload.fields[0]));
+            return out;
+        };
+    const auto other = edit_field([](auto &f) { f.pointer = "/other"; });
+    EXPECT_NE(hash_of(other, cfg), before);
+    const auto renamed = edit_field([](auto &f) { f.name = "PT-1"; });
+    auto faster = cfg;
+    faster.rate = x::telem::Rate(5000);
+    EXPECT_EQ(hash_of(renamed, faster), before);
 }
 
 namespace {
