@@ -31,7 +31,7 @@ Each entry of a task reads the messages of one ICD.
 - **Fields** -> the task reads only the fields that have a channel.
 - **Timestamps** -> each sample gets the time on the clock of the CAN adapter, turned
   into the time of the computer. When the adapter has no clock, the sample gets the time
-  that the kernel received its frame. The
+  that the computer received its frame. The
   [bus status](/reference/hardware/can/connect-bus#bus-status) says which clock the
   times come from.
 - **Bad values** -> when a field fails to decode, the task writes no sample for that
