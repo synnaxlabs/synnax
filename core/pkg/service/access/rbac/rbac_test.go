@@ -279,6 +279,7 @@ var _ = Describe("Service", func() {
 				rights := MustSucceed(
 					rbacSvc.NewEnforcer(tx).Rights(ctx, rbactestutil.Subject(subject)),
 				)
+				Expect(rights.Subject()).To(Equal(rbactestutil.Subject(subject)))
 				Expect(rights.Allows(access.ActionRetrieve, obj1)).To(BeTrue())
 				Expect(rights.Allows(access.ActionRetrieve, obj2)).To(BeFalse())
 				Expect(rights.Allows(access.ActionUpdate, obj1)).To(BeFalse())
