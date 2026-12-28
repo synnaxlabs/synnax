@@ -1306,7 +1306,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 	t.RangeAttachConfiguration.BindHandler(
-		bind.WriteUnchecked(db, l.Range.AttachConfiguration),
+		bind.WriteUncheckedPrepared(
+			db, l.Range.PrepareAttachConfiguration, l.Range.AttachConfiguration,
+		),
 	)
 
 	// RANGE METADATA
@@ -1899,6 +1901,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Range, err = ranger.NewService(ranger.ServiceConfig{
+		DB:            cfg.Distribution.DB,
 		Ranger:        cfg.Service.Ranger,
 		Configuration: cfg.Service.RangeConfiguration,
 		RBAC:          cfg.Service.RBAC,

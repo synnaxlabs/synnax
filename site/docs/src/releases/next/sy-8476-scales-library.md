@@ -8,7 +8,9 @@ section: minor
   EtherCAT, Modbus, OPC UA, Allen-Bradley, MQTT, Kafka, CAN, HTTP, serial, TCP, UDP, and
   WebSocket read tasks have a **Scaling** section, where you pick a scale or make one
   with no dialog. When you recalibrate a sensor, edit its scale once, and each task that
-  uses it shows **Redeploy**. See [scales](/reference/hardware/scales).
+  uses it shows **Redeploy**. NI voltage and current outputs and LabJack analog outputs
+  take the same scales: you send a command in psi, and the device gets the volts. See
+  [scales](/reference/hardware/scales).
 - The Library has a new **Scales** page. A scale also holds the serial number of the
   sensor, the date of its calibration, and the date when the next one is due. The page
   warns you when a calibration is past due, and a search finds a scale by its serial

@@ -21,7 +21,6 @@ class Voltage(Analog):
     """
 
     chan_type = "Voltage"
-    has_custom_scale = True
 
     def __init__(
         self,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos as alamosLib, type Instrumentation } from "@synnaxlabs/alamos";
+import { alamos, type Instrumentation } from "@synnaxlabs/alamos";
 import { UnexpectedError } from "@synnaxlabs/client";
 import type { record } from "@synnaxlabs/x";
 
@@ -47,7 +47,7 @@ export interface Driver {
  */
 export const createDriver = (
   registry: aether.ComponentRegistry,
-  instrumentation: Instrumentation = alamosLib.Instrumentation.NOOP,
+  instrumentation: Instrumentation = alamos.Instrumentation.NOOP,
 ): Driver => {
   const [workerSide, mainSide] = aether.createMockPair();
   const root = aether.render({ worker: workerSide, registry, instrumentation });

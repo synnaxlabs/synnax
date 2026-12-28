@@ -20,17 +20,17 @@ import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef } from "react";
 
 import { CSS } from "@/platform/css";
-import { type Input, keysOf } from "@/platform/scale/keysOf";
+import { type Channel, keysOf } from "@/platform/scale/keysOf";
 import { Section, type SectionProps } from "@/platform/scale/Section";
 
 export interface ToggleProps {
-  /** The scale of the input. */
+  /** The scale of the channel. */
   path: deep.Target<scale.Key | undefined>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-/** Names the scale of an input in a table of inputs, and opens the input's Drawer. */
+/** Names the scale of a channel in a table of channels, and opens its Drawer. */
 export const Toggle = ({ path, open, onOpenChange }: ToggleProps): ReactElement => {
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const { data, variant } = Scale.useResult(picked == null ? null : { key: picked });
@@ -61,13 +61,13 @@ export const Toggle = ({ path, open, onOpenChange }: ToggleProps): ReactElement 
 };
 
 export interface DrawerProps extends Omit<SectionProps, "scales"> {
-  /** Every input of the task. */
-  inputs: deep.Target<Input[]>;
+  /** Every channel of the task. */
+  channels: deep.Target<Channel[]>;
 }
 
-/** The scaling of an input, under its item in a table of inputs. */
-export const Drawer = ({ inputs, ...rest }: DrawerProps): ReactElement => {
-  const scales = keysOf(Form.useFieldValue(inputs));
+/** The scaling of a channel, under its item in a table of channels. */
+export const Drawer = ({ channels, ...rest }: DrawerProps): ReactElement => {
+  const scales = keysOf(Form.useFieldValue(channels));
   const ref = useRef<HTMLDivElement>(null);
   // In a narrow window the button that opens the drawer can be past its right edge.
   useEffect(() => {

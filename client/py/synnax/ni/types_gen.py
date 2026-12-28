@@ -60,96 +60,6 @@ Z_INDEX_PHASE_A_LOW_B_LOW: Literal["ALowBLow"] = "ALowBLow"
 
 ZIndexPhase = Literal["AHighBHigh", "AHighBLow", "ALowBHigh", "ALowBLow"]
 
-UNITS_VOLTS: Literal["Volts"] = "Volts"
-
-UNITS_AMPS: Literal["Amps"] = "Amps"
-
-UNITS_DEG_F: Literal["DegF"] = "DegF"
-
-UNITS_DEG_C: Literal["DegC"] = "DegC"
-
-UNITS_DEG_R: Literal["DegR"] = "DegR"
-
-UNITS_KELVINS: Literal["Kelvins"] = "Kelvins"
-
-UNITS_STRAIN: Literal["Strain"] = "Strain"
-
-UNITS_OHMS: Literal["Ohms"] = "Ohms"
-
-UNITS_HZ: Literal["Hz"] = "Hz"
-
-UNITS_SECONDS: Literal["Seconds"] = "Seconds"
-
-UNITS_METERS: Literal["Meters"] = "Meters"
-
-UNITS_INCHES: Literal["Inches"] = "Inches"
-
-UNITS_DEGREES: Literal["Degrees"] = "Degrees"
-
-UNITS_RADIANS: Literal["Radians"] = "Radians"
-
-UNITS_G: Literal["g"] = "g"
-
-UNITS_METERS_PER_SECOND_SQUARED: Literal["MetersPerSecondSquared"] = (
-    "MetersPerSecondSquared"
-)
-
-UNITS_NEWTONS: Literal["Newtons"] = "Newtons"
-
-UNITS_POUNDS: Literal["Pounds"] = "Pounds"
-
-UNITS_KILOGRAM_FORCE: Literal["KilogramForce"] = "KilogramForce"
-
-UNITS_POUNDS_PER_SQUARE_INCH: Literal["PoundsPerSquareInch"] = "PoundsPerSquareInch"
-
-UNITS_BAR: Literal["Bar"] = "Bar"
-
-UNITS_PASCALS: Literal["Pascals"] = "Pascals"
-
-UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
-
-UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
-
-UNITS_NEWTON_METERS: Literal["NewtonMeters"] = "NewtonMeters"
-
-UNITS_INCH_POUNDS: Literal["InchPounds"] = "InchPounds"
-
-UNITS_INCH_OUNCES: Literal["InchOunces"] = "InchOunces"
-
-UNITS_FOOT_POUNDS: Literal["FootPounds"] = "FootPounds"
-
-
-Units = Literal[
-    "Volts",
-    "Amps",
-    "DegF",
-    "DegC",
-    "DegR",
-    "Kelvins",
-    "Strain",
-    "Ohms",
-    "Hz",
-    "Seconds",
-    "Meters",
-    "Inches",
-    "Degrees",
-    "Radians",
-    "g",
-    "MetersPerSecondSquared",
-    "Newtons",
-    "Pounds",
-    "KilogramForce",
-    "PoundsPerSquareInch",
-    "Bar",
-    "Pascals",
-    "VoltsPerVolt",
-    "mVoltsPerVolt",
-    "NewtonMeters",
-    "InchPounds",
-    "InchOunces",
-    "FootPounds",
-]
-
 ACCEL_SENSITIVITY_UNITS_M_VOLTS_PER_G: Literal["mVoltsPerG"] = "mVoltsPerG"
 
 ACCEL_SENSITIVITY_UNITS_VOLTS_PER_G: Literal["VoltsPerG"] = "VoltsPerG"
@@ -656,7 +566,7 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class CommandedAOChannel(BaseModel):
+class CommandedAOChannel(Scaled):
     """Carries the command and state channels of a commanded analog output.
 
     Attributes:
@@ -697,61 +607,6 @@ class ChanCJC(BaseModel):
 CJC = Annotated[
     BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
-]
-
-
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and intercept."""
-
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    y_intercept: float = 0
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
-
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units via a lookup table."""
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
-
-    type: Literal["polynomial"] = "polynomial"
-    forward_coeffs: list[float] = Field(default_factory=list)
-    reverse_coeffs: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
-
-
-# Determines how raw sensor values are transformed to engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | TableScale | PolynomialScale | NoneScale,
-    Field(discriminator="type"),
 ]
 
 
@@ -957,6 +812,36 @@ class DigitalWriteConfig(WriteConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class AOCurrentChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a current output."""
+
+    type: Literal["ao_current"] = "ao_current"
+
+
+class AOFuncGenChannel(BaseAOChannel):
+    """Generates a waveform from task start to task stop, with no commands."""
+
+    type: Literal["ao_func_gen"] = "ao_func_gen"
+    wave_type: WaveType = "Sine"
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    amplitude: float = 0
+    offset: float = 0
+
+
+class AOVoltageChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a voltage output."""
+
+    type: Literal["ao_voltage"] = "ao_voltage"
+
+
+# Is a single NI analog output channel. The type field selects the output mode and
+# the fields that accompany it.
+AOChannel = Annotated[
+    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
+    Field(discriminator="type"),
+]
 
 
 class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal):
@@ -1172,16 +1057,6 @@ AIChannel = Annotated[
 ]
 
 
-class CustomScale(BaseModel):
-    """Applies a user-defined scale to the raw measurement.
-
-    Attributes:
-        custom_scale: Is the scale applied to the raw measurement.
-    """
-
-    custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
-
-
 class CounterReadConfig(task.ReadConfig):
     """Configures an NI counter read task. Each channel carries its own device.
 
@@ -1210,6 +1085,20 @@ class CounterReadConfig(task.ReadConfig):
         return self
 
 
+class AnalogWriteConfig(WriteConfig):
+    """Configures an NI analog write task.
+
+    Attributes:
+        channels: Are the analog output channels the task drives.
+    """
+
+    channels: list[AOChannel] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
 class AnalogReadConfig(task.ReadConfig):
     """Configures an NI analog read task. Each channel carries its own device.
 
@@ -1236,47 +1125,3 @@ class AnalogReadConfig(task.ReadConfig):
                 "there are none"
             )
         return self
-
-
-class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a current output."""
-
-    type: Literal["ao_current"] = "ao_current"
-
-
-class AOFuncGenChannel(BaseAOChannel):
-    """Generates a waveform from task start to task stop, with no commands."""
-
-    type: Literal["ao_func_gen"] = "ao_func_gen"
-    wave_type: WaveType = "Sine"
-    frequency: float = Field(gt=0, allow_inf_nan=False)
-    amplitude: float = 0
-    offset: float = 0
-
-
-class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a voltage output."""
-
-    type: Literal["ao_voltage"] = "ao_voltage"
-
-
-# Is a single NI analog output channel. The type field selects the output mode and
-# the fields that accompany it.
-AOChannel = Annotated[
-    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
-    Field(discriminator="type"),
-]
-
-
-class AnalogWriteConfig(WriteConfig):
-    """Configures an NI analog write task.
-
-    Attributes:
-        channels: Are the analog output channels the task drives.
-    """
-
-    channels: list[AOChannel] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)

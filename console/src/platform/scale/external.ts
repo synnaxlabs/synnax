@@ -10,5 +10,6 @@
 export * from "@/platform/scale/dataType";
 export * from "@/platform/scale/Drawer";
 export * from "@/platform/scale/keysOf";
+export * from "@/platform/scale/LoadPoints";
 export * from "@/platform/scale/redeploy";
 export * from "@/platform/scale/Section";

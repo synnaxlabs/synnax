@@ -53,7 +53,10 @@ describe("ranger.Client", () => {
     it("should keep the attached configuration on the cached range", async () => {
       const range = createPayload();
       const project = uuid.create();
-      const warnings: ranger.AttachWarning[] = [{ type: "no_commit", project }];
+      const warnings: ranger.AttachWarning[] = [
+        { type: "no_commit", project },
+        { type: "commit_missing", hash: "3b4f".repeat(10), reason: "Try again later." },
+      ];
       const send = vi
         .fn()
         .mockResolvedValueOnce({ ranges: [range] })

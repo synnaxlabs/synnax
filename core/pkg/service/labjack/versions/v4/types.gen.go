@@ -307,28 +307,167 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 // BaseWriteChannel carries the fields every LabJack write channel shares.
 type BaseWriteChannel = v3.BaseWriteChannel
 
-// WriteChannel is a single LabJack write channel. The type field selects the output
-// mode.
-type WriteChannel = v3.WriteChannel
-
-// WriteChannelVariant is implemented by every WriteChannel variant.
-type WriteChannelVariant = v3.WriteChannelVariant
-
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
-type WriteChannelType = v3.WriteChannelType
+type WriteChannelType string
 
 const (
 	// AnalogWriteChannelType drives an analog output on a DAC port.
-	AnalogWriteChannelType WriteChannelType = v3.AnalogWriteChannelType
+	AnalogWriteChannelType WriteChannelType = "analog"
 	// DigitalWriteChannelType drives a digital output line on a DIO port.
-	DigitalWriteChannelType WriteChannelType = v3.DigitalWriteChannelType
+	DigitalWriteChannelType WriteChannelType = "digital"
 )
 
+// WriteChannelVariant is implemented by every WriteChannel variant.
+type WriteChannelVariant interface {
+	isWriteChannelVariant()
+}
+
 // AnalogWriteChannel drives an analog output on a DAC port.
-type AnalogWriteChannel = v3.AnalogWriteChannel
+type AnalogWriteChannel struct {
+	BaseWriteChannel
+	// Scale is the key of the scale that turns the volts of the port into the unit of
+	// the command, if any. The task uses it backwards.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
+func (AnalogWriteChannel) isWriteChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (a *AnalogWriteChannel) SetDefaults() {
+	a.Port = "DAC0"
+}
 
 // DigitalWriteChannel drives a digital output line on a DIO port.
-type DigitalWriteChannel = v3.DigitalWriteChannel
+type DigitalWriteChannel struct {
+	BaseWriteChannel
+}
+
+func (DigitalWriteChannel) isWriteChannelVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (d *DigitalWriteChannel) SetDefaults() {
+	d.Port = "DIO4"
+}
+
+// WriteChannel is a single LabJack write channel. The type field selects the output
+// mode.
+type WriteChannel struct {
+	Variant WriteChannelVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u WriteChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case AnalogWriteChannel:
+		return json.MarshalEncode(enc, struct {
+			Type WriteChannelType `json:"type"`
+			AnalogWriteChannel
+		}{Type: AnalogWriteChannelType, AnalogWriteChannel: v})
+	case DigitalWriteChannel:
+		return json.MarshalEncode(enc, struct {
+			Type WriteChannelType `json:"type"`
+			DigitalWriteChannel
+		}{Type: DigitalWriteChannelType, DigitalWriteChannel: v})
+	default:
+		return errors.Newf("WriteChannel: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *WriteChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type WriteChannelType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case AnalogWriteChannelType:
+		var v struct {
+			Type WriteChannelType `json:"type"`
+			AnalogWriteChannel
+		}
+		v.AnalogWriteChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.AnalogWriteChannel
+	case DigitalWriteChannelType:
+		var v struct {
+			Type WriteChannelType `json:"type"`
+			DigitalWriteChannel
+		}
+		v.DigitalWriteChannel.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DigitalWriteChannel
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"WriteChannel: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u WriteChannel) Type() WriteChannelType {
+	switch u.Variant.(type) {
+	case AnalogWriteChannel:
+		return AnalogWriteChannelType
+	case DigitalWriteChannel:
+		return DigitalWriteChannelType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u WriteChannel) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u WriteChannel) Base() BaseWriteChannel {
+	switch variant := u.Variant.(type) {
+	case AnalogWriteChannel:
+		return variant.BaseWriteChannel
+	case DigitalWriteChannel:
+		return variant.BaseWriteChannel
+	}
+	return BaseWriteChannel{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *WriteChannel) SetBase(base BaseWriteChannel) {
+	switch variant := u.Variant.(type) {
+	case AnalogWriteChannel:
+		variant.BaseWriteChannel = base
+		u.Variant = variant
+	case DigitalWriteChannel:
+		variant.BaseWriteChannel = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("WriteChannel: cannot set the base of variant %T", variant))
+	}
+}
 
 // ReadConfig configures a LabJack read task.
 type ReadConfig struct {

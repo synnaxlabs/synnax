@@ -173,10 +173,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns
@@ -1514,9 +1515,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
 		Ranger:  l.Ranger,
 		Project: l.Project,
 		Commit:  l.Commit,
+		Git:     l.Git,
 		Remote:  l.GitRemote,
 	}); !ok(err, nil) {
 		return nil, err
@@ -1943,6 +1946,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Sift.PositionMigration(),
 			l.NI.AnalogScaleMigration(taskNames(l.Task)),
 			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.NI.OutputScaleMigration(taskNames(l.Task)),
 			l.LabJack.ScaleMigration(taskNames(l.Task)),
 			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),

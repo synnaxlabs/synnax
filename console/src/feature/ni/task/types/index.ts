@@ -16,7 +16,6 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = rack.integrationZ.enum.ni;
 
-export type Units = ni.Units;
 export type AccelUnits = ni.AccelUnits;
 export type AccelSensitivityUnits = ni.AccelSensitivityUnits;
 export type AccelChargeSensitivityUnits = ni.AccelChargeSensitivityUnits;
@@ -48,95 +47,8 @@ export type ThermocoupleType = ni.ThermocoupleType;
 
 export type WaveType = ni.WaveType;
 
-export type Scale = ni.Scale;
-export type ScaleType = ni.ScaleType;
 export type CJC = ni.CJC;
 export type CJCType = ni.CJCType;
-
-// Cross-field scale validation is not generated; re-attach it to the map and table
-// scale schemas the Console exposes.
-const mapScaleZ = ni.mapScaleZ
-  .refine(({ preScaledMin, preScaledMax }) => preScaledMin < preScaledMax, {
-    error: "Pre-scaled min must be less than pre-scaled max",
-    path: ["preScaledMin"],
-  })
-  .refine(({ scaledMin, scaledMax }) => scaledMin < scaledMax, {
-    error: "Scaled min must be less than scaled max",
-    path: ["scaledMin"],
-  });
-
-const tableScaleZ = ni.tableScaleZ
-  .check(({ value, issues }) => {
-    const { preScaledVals, scaledVals } = value;
-    if (preScaledVals.length !== scaledVals.length) {
-      const code = "custom";
-      const message = "Pre-scaled and scaled values must have the same length";
-      issues.push({
-        continue: true,
-        path: ["preScaledVals"],
-        code,
-        message,
-        input: value,
-      });
-      issues.push({
-        continue: true,
-        path: ["scaledVals"],
-        code,
-        message,
-        input: value,
-      });
-    }
-  })
-  .check(({ value, issues }) => {
-    const { preScaledVals } = value;
-    if (preScaledVals.length === 0) return;
-    let lastVal = preScaledVals[0];
-    for (let i = 1; i < preScaledVals.length; i++) {
-      if (preScaledVals[i] <= lastVal)
-        issues.push({
-          continue: true,
-          code: "custom",
-          message: "Pre-scaled values must be monotonically increasing",
-          path: ["preScaledVals"],
-          input: value,
-        });
-      lastVal = preScaledVals[i];
-    }
-  });
-
-const polynomialScaleZ = ni.polynomialScaleZ.refine(
-  ({ reverseCoeffs }) => reverseCoeffs.length > 0,
-  { error: "Reverse coefficients are required", path: ["reverseCoeffs"] },
-);
-
-export const SCALE_SCHEMAS = {
-  ...ni.SCALE_SCHEMAS,
-  map: mapScaleZ,
-  polynomial: polynomialScaleZ,
-  table: tableScaleZ,
-} as Record<ScaleType, z.ZodType<Scale>>;
-
-export const createScale = (type: ScaleType): Scale =>
-  (ni.SCALE_SCHEMAS as Record<ScaleType, z.ZodType<Scale>>)[type].parse({ type });
-
-const validateScales = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<AOChannel[]>) =>
-  channels.forEach((channel, i) => {
-    if (!("customScale" in channel)) return;
-    const { customScale } = channel;
-    const result = SCALE_SCHEMAS[customScale.type].safeParse(customScale);
-    result.error?.issues.forEach(({ message, path }) =>
-      issues.push({
-        code: "custom",
-        message,
-        continue: true,
-        path: [i, "customScale", ...path],
-        input: channels,
-      }),
-    );
-  });
 
 export type AIChannel = ni.AIChannel;
 export type AIChannelType = ni.device.AIChannelType;
@@ -429,7 +341,6 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
-    .check(validateScales)
     .check(Task.validateWriteChannels)
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),

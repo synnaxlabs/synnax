@@ -36,10 +36,16 @@ func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, 
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v3.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, error) {
+	channels, err := lo.MapErr(old.Channels, func(v v3.WriteChannel, _ int) (WriteChannel, error) {
+		return MigrateWriteChannel(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	return WriteConfig{
 		StateRate: old.StateRate,
-		Channels:  old.Channels,
+		Channels:  channels,
 	}, nil
 }
 
@@ -69,5 +75,22 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 		}}, nil
 	default:
 		return ReadChannel{}, errors.Newf("unknown ReadChannel variant %T", variant)
+	}
+}
+
+func autoMigrateWriteChannel(_ context.Context, old v3.WriteChannel) (WriteChannel, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return WriteChannel{}, nil
+	case v3.AnalogWriteChannel:
+		return WriteChannel{Variant: AnalogWriteChannel{
+			BaseWriteChannel: variant.BaseWriteChannel,
+		}}, nil
+	case v3.DigitalWriteChannel:
+		return WriteChannel{Variant: DigitalWriteChannel{
+			BaseWriteChannel: variant.BaseWriteChannel,
+		}}, nil
+	default:
+		return WriteChannel{}, errors.Newf("unknown WriteChannel variant %T", variant)
 	}
 }

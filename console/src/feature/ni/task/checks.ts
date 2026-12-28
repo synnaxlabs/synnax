@@ -112,87 +112,26 @@ const checkAnalogRate = (
   });
 };
 
-interface RangedChannel {
-  range: closedBounds.ClosedBounds;
-  /** Puts the range of an output in scaled units. */
-  customScale?: ni.Scale;
-}
-
-interface Measure {
-  /** The units the device ranges are in. */
-  units: ni.Units;
-  symbol: string;
-}
-
-const VOLTS: Measure = { units: "Volts", symbol: "V" };
-const AMPS: Measure = { units: "Amps", symbol: "A" };
-
-const evaluate = (coeffs: number[], x: number): number =>
-  coeffs.reduceRight((sum, c) => sum * x + c, 0);
-
-/**
- * Maps a scaled value back to the pre-scaled value that DAQmx checks against the
- * device ranges. Undefined when the scale gives no single pre-scaled value.
- */
-const preScaled = (
-  scale: Exclude<ni.Scale, { type: "none" }>,
-  value: number,
-): number | undefined => {
-  switch (scale.type) {
-    case "linear":
-      if (scale.slope === 0) return undefined;
-      return (value - scale.yIntercept) / scale.slope;
-    case "map": {
-      const { preScaledMin, preScaledMax, scaledMin, scaledMax } = scale;
-      if (scaledMin === scaledMax) return undefined;
-      const fraction = (value - scaledMin) / (scaledMax - scaledMin);
-      return preScaledMin + fraction * (preScaledMax - preScaledMin);
-    }
-    case "polynomial":
-      if (scale.reverseCoeffs.length === 0) return undefined;
-      return evaluate(scale.reverseCoeffs, value);
-    case "table":
-      return undefined;
-  }
-};
-
 const format = (value: number): number => Number(value.toPrecision(6));
 
 /**
  * Reports a channel whose expected values fit in no range of the device. An empty list
- * means DAQmx did not report the ranges. With a custom scale, the values of an output
- * are in scaled units, so the check maps them back to pre-scaled units first.
+ * means DAQmx did not report the ranges.
  */
 const checkRange = (
-  { range: { lower: minVal, upper: maxVal }, customScale }: RangedChannel,
+  { range }: { range: closedBounds.ClosedBounds },
   ranges: closedBounds.ClosedBounds[],
-  { units, symbol }: Measure,
+  symbol: string,
   path: (string | number)[],
   report: Task.ReportIssue,
 ): void => {
   if (ranges.length === 0) return;
-  const scale = customScale?.type === "none" ? undefined : customScale;
-  if (scale != null && scale.preScaledUnits !== units) return;
-  const toDevice = (value: number): number | undefined => {
-    if (scale == null) return value;
-    const result = preScaled(scale, value);
-    // Scale math can land one rounding error past a bound the user meant to hit.
-    return result == null ? undefined : format(result);
-  };
-  const min = toDevice(minVal);
-  const max = toDevice(maxVal);
-  if (min == null || max == null) return;
-  const lo = Math.min(min, max);
-  const hi = Math.max(min, max);
-  if (ranges.some((r) => closedBounds.contains(r, { lower: lo, upper: hi }))) return;
-  const maxFits = ranges.some((r) => closedBounds.contains(r, max));
-  const range = `${format(min)} to ${format(max)} ${symbol}`;
-  let message = `The device has no range from ${range}`;
-  if (scale != null) {
-    const given = `${minVal} to ${maxVal} ${scale.scaledUnits}`;
-    message += `, which the scale gives for ${given}`;
-  }
-  report([...path, "range", maxFits ? "lower" : "upper"], message);
+  if (ranges.some((r) => closedBounds.contains(r, range))) return;
+  const upperFits = ranges.some((r) => closedBounds.contains(r, range.upper));
+  report(
+    [...path, "range", upperFits ? "lower" : "upper"],
+    `The device has no range from ${format(range.lower)} to ${format(range.upper)} ${symbol}`,
+  );
 };
 
 /**
@@ -226,9 +165,9 @@ export const analogReadHardwareZ = (devices: Device.View[]): z.ZodType =>
           `${name} does not take ${lower(TERMINAL_CONFIG_NAMES[c.terminalConfig])}`,
         );
       if (c.type === "ai_voltage")
-        checkRange(c, hardware.aiVoltageRanges, VOLTS, ["channels", i], report);
+        checkRange(c, hardware.aiVoltageRanges, "V", ["channels", i], report);
       if (c.type === "ai_current" && c.shuntResistorLoc !== "External")
-        checkRange(c, hardware.aiCurrentRanges, AMPS, ["channels", i], report);
+        checkRange(c, hardware.aiCurrentRanges, "A", ["channels", i], report);
     });
     checkAnalogRate(config, devices, report);
   });
@@ -250,9 +189,9 @@ export const analogWriteHardwareZ = (devices: Device.View[]): z.ZodType =>
           `${name} does not take ${lower(AO_CHANNEL_TYPE_NAMES[c.type])} channels`,
         );
       if (c.type === "ao_voltage")
-        checkRange(c, hardware.aoVoltageRanges, VOLTS, ["channels", i], report);
+        checkRange(c, hardware.aoVoltageRanges, "V", ["channels", i], report);
       if (c.type === "ao_current")
-        checkRange(c, hardware.aoCurrentRanges, AMPS, ["channels", i], report);
+        checkRange(c, hardware.aoCurrentRanges, "A", ["channels", i], report);
     });
   });
 

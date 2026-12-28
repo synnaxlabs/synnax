@@ -194,11 +194,6 @@ var _ = Describe("Service", func() {
 				"channels": []any{map[string]any{
 					"type":  "ao_voltage",
 					"range": map[string]any{"lower": -10, "upper": 0},
-					"custom_scale": map[string]any{
-						"type":       "map",
-						"scaled_min": -5,
-						"scaled_max": 0,
-					},
 				}},
 			}))
 			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
@@ -207,12 +202,6 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("lower", BeNumerically("==", -10)),
 				HaveKeyWithValue("upper", BeNumerically("==", 0)),
 			))
-			scale, ok := ch["custom_scale"].(map[string]any)
-			Expect(ok).To(BeTrue())
-			Expect(scale["scaled_min"]).To(BeNumerically("==", -5))
-			Expect(scale["scaled_max"]).To(BeNumerically("==", 0))
-			// The untouched pre-scaled pair is all zero, so its group still fills.
-			Expect(scale["pre_scaled_max"]).To(BeNumerically("==", 1))
 		})
 
 		It("Should fill a grouped default when every member is zero", func(
@@ -290,16 +279,13 @@ var _ = Describe("Service", func() {
 						"",
 						msgpack.EncodedJSON{
 							"channels": []any{map[string]any{
-								"type": "ao_voltage",
-								"custom_scale": map[string]any{
-									"type":             "linear",
-									"pre_scaled_units": "BOGUS",
-								},
+								"type":      "ao_func_gen",
+								"wave_type": "BOGUS",
 							}},
 						},
 					),
 				).Error().
-					To(MatchError(ContainSubstring("invalid pre_scaled_units: BOGUS")))
+					To(MatchError(ContainSubstring("invalid wave_type: BOGUS")))
 			},
 		)
 
@@ -511,9 +497,9 @@ var _ = Describe("Service", func() {
 				tasks.Create(ctx, store, msgpack.EncodedJSON{"channels": chs}),
 			)
 		}
-		input := func(typ string, disabled bool) map[string]any {
+		port := func(typ string, disabled bool) map[string]any {
 			return map[string]any{
-				"key": "in", "type": typ, "port": 3,
+				"key": "port", "type": typ, "port": 3,
 				"scale": key, "disabled": disabled,
 			}
 		}
@@ -521,8 +507,8 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should change the config hash with the curve that an enabled "+
 			"channel uses",
 			func(ctx SpecContext, store func() config.Store, typ string) {
-				used := create(ctx, store(), input(typ, false))
-				unused := create(ctx, store(), input(typ, true))
+				used := create(ctx, store(), port(typ, false))
+				unused := create(ctx, store(), port(typ, true))
 				before := MustSucceed(store().Hash(ctx, db, used))
 				beforeUnused := MustSucceed(store().Hash(ctx, db, unused))
 				set(ctx, "Renamed "+uuid.New().String(), "name")
@@ -539,16 +525,21 @@ var _ = Describe("Service", func() {
 				func() config.Store { return svc.CounterRead },
 				"ci_frequency",
 			),
+			Entry(
+				"output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_voltage",
+			),
 		)
 
-		DescribeTable("Should refuse the start of a task that reads in another unit",
+		DescribeTable("Should refuse the start of a task that is in another unit",
 			func(
 				ctx SpecContext,
 				store func() config.Store,
 				typ, unit, message string,
 			) {
 				set(ctx, unit, "input_unit")
-				key := create(ctx, store(), input(typ, false))
+				key := create(ctx, store(), port(typ, false))
 				Expect(store().Check(ctx, db, key)).To(Succeed())
 				set(ctx, "psi", "input_unit")
 				Expect(store().Check(ctx, db, key)).To(SatisfyAll(
@@ -558,45 +549,36 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_voltage", "V", "ai3 reads in V, but its scale",
+				"ai_voltage", "V", "ai3 is in V, but its scale",
 			),
 			Entry("a current",
 				func() config.Store { return svc.AnalogRead },
-				"ai_current", "A", "ai3 reads in A, but its scale",
+				"ai_current", "A", "ai3 is in A, but its scale",
 			),
 			Entry("a sound pressure",
 				func() config.Store { return svc.AnalogRead },
-				"ai_microphone", "Pa", "ai3 reads in Pa, but its scale",
+				"ai_microphone", "Pa", "ai3 is in Pa, but its scale",
 			),
 			Entry("the frequency of a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_freq_voltage", "Hz", "ai3 reads in Hz, but its scale",
+				"ai_freq_voltage", "Hz", "ai3 is in Hz, but its scale",
 			),
 			Entry("a frequency",
 				func() config.Store { return svc.CounterRead },
-				"ci_frequency", "Hz", "ctr3 reads in Hz, but its scale",
+				"ci_frequency", "Hz", "ctr3 is in Hz, but its scale",
+			),
+			Entry("a voltage output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_voltage", "V", "ao3 is in V, but its scale",
+			),
+			Entry("a current output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_current", "A", "ao3 is in A, but its scale",
 			),
 		)
 	})
 
 	Describe("Explicit zeros", func() {
-		It("Should keep a linear custom scale slope of 0", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{
-				"channels": []any{map[string]any{
-					"type": "ao_voltage",
-					"key":  "ao",
-					"custom_scale": map[string]any{
-						"type":        "linear",
-						"slope":       0,
-						"y_intercept": 5,
-					},
-				}},
-			}))
-			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
-			Expect(channel(data)["custom_scale"]).
-				To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
 		It("Should bound the samples that one read holds", func(ctx SpecContext) {
 			in := msgpack.EncodedJSON{
 				"sample_rate": 1e9,

@@ -301,6 +301,7 @@ inline AnalogWriteChannel AnalogWriteChannel::parse(x::json::Parser parser) {
     AnalogWriteChannel result;
     static_cast<BaseWriteChannel &>(result) = BaseWriteChannel::parse(parser);
     result.port = parser.field<std::string>("port", "DAC0");
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -310,6 +311,7 @@ inline x::json::json AnalogWriteChannel::to_json() const {
     if (const auto parent = BaseWriteChannel::to_json(); parent.is_object())
         j.update(parent);
     j["port"] = this->port;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["type"] = this->type;
     return j;
 }

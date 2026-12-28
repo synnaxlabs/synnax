@@ -262,7 +262,7 @@ var legacyRenames = map[string]string{
 	"use_excit_for_scaling":   "scaled_by_excitation",
 	"z_index_enable":          "z_index_enabled",
 	"treat_error_as_critical": "errors_critical",
-	// The scale of an NI input moves into a record, which revealScales puts back.
+	// The scale of an NI port moves into a record, which revealScales puts back.
 	"custom_scale":     "scale",
 	"y_intercept":      "offset",
 	"pre_scaled_units": "input_unit",
