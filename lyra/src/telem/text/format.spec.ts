@@ -50,13 +50,14 @@ describe("startOfDay", () => {
 });
 
 describe("toUTCDay and fromUTCDay", () => {
-  let hostTZ: string | undefined;
+  // Node on Windows does not go back to the host zone when TZ is deleted, so the host
+  // zone is set again by name.
+  let hostTZ: string;
   beforeEach(() => {
-    hostTZ = process.env.TZ;
+    hostTZ = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   });
   afterEach(() => {
-    if (hostTZ == null) delete process.env.TZ;
-    else process.env.TZ = hostTZ;
+    process.env.TZ = hostTZ;
   });
 
   it("should store midnight UTC of the local day", () => {
