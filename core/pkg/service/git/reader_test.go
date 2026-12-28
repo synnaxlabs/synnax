@@ -10,6 +10,7 @@
 package git_test
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -199,5 +200,86 @@ var _ = Describe("Reader", func() {
 				HaveKeyWithValue("projects/stand_3/project.json", "stand_3"),
 			))
 		})
+	})
+
+	Describe("ChildFiles", func() {
+		childFiles := func(
+			ctx context.Context, hash git.Hash, folder, name string,
+		) (map[string]string, error) {
+			return svc.NewReader(db).ChildFiles(ctx, hash, folder, name)
+		}
+		var hash git.Hash
+		BeforeEach(func(ctx SpecContext) {
+			hash = commit(ctx, "main", git.Change{Files: map[string]string{
+				"projects/project.json":                "in the folder",
+				"projects/stand_3/project.json":        "stand_3",
+				"projects/stand_4/project.json":        "stand_4",
+				"projects/stand_4/a.json":              "1",
+				"projects/stand_5/a.json":              "1",
+				"projects/stand_5/copies/project.json": "too deep",
+				"projects/stand_6/project.json/a.json": "a folder",
+			}})
+		})
+
+		It("Should return the file of each child folder that has one", func(
+			ctx SpecContext,
+		) {
+			Expect(childFiles(ctx, hash, "projects", "project.json")).
+				To(Equal(map[string]string{"stand_3": "stand_3", "stand_4": "stand_4"}))
+		})
+
+		It("Should read the child folders of the root", func(ctx SpecContext) {
+			Expect(childFiles(ctx, hash, "", "project.json")).
+				To(Equal(map[string]string{"projects": "in the folder"}))
+		})
+
+		It("Should leave out links and submodules", func(ctx SpecContext) {
+			hash := storeCommit(ctx, storeTree(ctx, [3]string{
+				"40000", "a", storeTree(ctx, [3]string{
+					"120000", "b.json", store(ctx, plumbing.BlobObject, "c.json"),
+				}),
+			}), "Link a file")
+			Expect(childFiles(ctx, hash, "", "b.json")).To(BeEmpty())
+		})
+
+		DescribeTable("Should return no files when the commit has no such folder",
+			func(ctx SpecContext, folder string) {
+				Expect(childFiles(ctx, hash, folder, "project.json")).To(BeEmpty())
+			},
+			Entry("at all", "stands"),
+			Entry("but a file", "projects/project.json"),
+		)
+
+		It("Should not find a commit that is not stored", func(ctx SpecContext) {
+			Expect(childFiles(
+				ctx, "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e", "", "project.json",
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse a folder that Git cannot hold", func(ctx SpecContext) {
+			Expect(childFiles(ctx, hash, "../projects", "project.json")).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("folder")),
+				))
+		})
+
+		DescribeTable("Should fail when an object of the commit is gone",
+			func(ctx SpecContext, folder, gone string) {
+				hash := commit(ctx, "main", git.Change{
+					Files: map[string]string{"a/b/c.json": "1"},
+				})
+				Expect(gorp.NewDelete[git.Hash, *git.Object]().
+					Where(gorp.MatchKeys[git.Hash, *git.Object](gone)).
+					Exec(ctx, db)).To(Succeed())
+				Expect(childFiles(ctx, hash, folder, "c.json")).Error().To(SatisfyAll(
+					MatchError(plumbing.ErrObjectNotFound),
+					MatchError(ContainSubstring(gone)),
+				))
+			},
+			Entry("the folder", "a", "ee3513261750e0d07781a8116487263764c76f3c"),
+			Entry("a child folder", "a", "20830f927dc52ee094cfe18b0adf3a0dd787d65c"),
+			Entry("a file", "a", "56a6051ca2b02b04ef92d5150c9ef600403cb1de"),
+		)
 	})
 })
