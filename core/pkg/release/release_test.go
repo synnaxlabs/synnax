@@ -14,18 +14,21 @@ import (
 	"context"
 	"crypto/mldsa"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"testing/iotest"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/release/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -423,12 +426,14 @@ var _ = Describe("Download", func() {
 	})
 
 	Describe("DownloadSigned", func() {
-		It("Should write signatures that Check accepts", func(ctx SpecContext) {
+		It("Should write the file and its signatures", func(ctx SpecContext) {
 			publish([]byte("core"))
-			dst = filepath.Join(filepath.Dir(dst), name)
 			Expect(release.DownloadSigned(ctx, cfg, file, dst)).To(Succeed())
-			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
-			Expect(release.Check(cfg, dst)).To(Equal(file))
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				source := filepath.Join(files, "core", "v0.61.0", name+ext)
+				Expect(os.ReadFile(filepath.Clean(dst + ext))).
+					To(Equal(MustSucceed(os.ReadFile(filepath.Clean(source)))))
+			}
 		})
 
 		It("Should leave no file when a signature fails", func(ctx SpecContext) {
@@ -452,52 +457,72 @@ var _ = Describe("Download", func() {
 			})
 	})
 
-	Describe("Check", func() {
-		var path string
+	Describe("Write", func() {
+		var binary, ed25519Sig, mldsaSig []byte
 		BeforeEach(func() {
-			path = filepath.Join(filepath.Dir(dst), name)
-			data := []byte("core")
-			Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
-			for _, sig := range []signature{ed25519Signature, mldsaSignature} {
-				Expect(os.WriteFile(
-					path+sig.ext, sig.sign(signer, "1", name, "0.61.0", data), 0o600,
-				)).To(Succeed())
+			binary = []byte("core")
+			ed25519Sig = signer.SignEd25519("1", name, "0.61.0", binary)
+			mldsaSig = signer.SignMLDSA("1", name, "0.61.0", binary)
+		})
+
+		writeTo := func(dst string) error {
+			return release.Write(cfg, file, release.Files{
+				Binary:  bytes.NewReader(binary),
+				Ed25519: bytes.NewReader(ed25519Sig),
+				MLDSA:   bytes.NewReader(mldsaSig),
+			}, dst)
+		}
+		expectNoFiles := func() {
+			GinkgoHelper()
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				Expect(dst + ext).ToNot(BeAnExistingFile())
 			}
+		}
+
+		It("Should write files that match", func() {
+			Expect(writeTo(dst)).To(Succeed())
+			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(binary))
+			Expect(os.ReadFile(filepath.Clean(dst + release.Ed25519Ext))).
+				To(Equal(ed25519Sig))
+			Expect(os.ReadFile(filepath.Clean(dst + release.MLDSAExt))).
+				To(Equal(mldsaSig))
 		})
 
-		It("Should return the File of a file that matches its signatures", func() {
-			Expect(release.Check(cfg, path)).To(Equal(file))
-		})
-
-		It("Should return ErrSignature for changed data", func() {
-			Expect(os.WriteFile(path, []byte("changed"), 0o600)).To(Succeed())
-			Expect(release.Check(cfg, path)).Error().
-				To(MatchError(release.ErrSignature))
-		})
-
-		DescribeTable("Should return ErrSignature for a signature file", func(
-			ext string, change func(path string) error, message string,
-		) {
-			Expect(change(path + ext)).To(Succeed())
-			Expect(release.Check(cfg, path)).Error().To(SatisfyAll(
-				MatchError(release.ErrSignature),
-				MatchError(ContainSubstring(path+ext+message)),
-			))
-		},
-			Entry("Ed25519, missing", release.Ed25519Ext, os.Remove, " is missing"),
-			Entry("ML-DSA, missing", release.MLDSAExt, os.Remove, " is missing"),
-			Entry("ML-DSA, too large", release.MLDSAExt, func(path string) error {
-				return os.WriteFile(path, make([]byte, 64<<10), 0o600)
-			}, " is larger than"),
+		DescribeTable("Should leave no file of a set that does not match",
+			func(change func(), message string) {
+				change()
+				Expect(writeTo(dst)).To(SatisfyAll(
+					MatchError(release.ErrSignature),
+					MatchError(ContainSubstring(name+message)),
+				))
+				expectNoFiles()
+			},
+			Entry("a changed binary", func() { binary = []byte("changed") }, ""),
+			Entry("an empty Ed25519 signature", func() { ed25519Sig = nil }, ""),
+			Entry("an empty ML-DSA signature", func() { mldsaSig = nil }, ""),
+			Entry("an Ed25519 signature that is too large", func() {
+				ed25519Sig = make([]byte, 64<<10)
+			}, ".ed25519 is larger than"),
+			Entry("an ML-DSA signature that is too large", func() {
+				mldsaSig = make([]byte, 64<<10)
+			}, ".mldsa is larger than"),
 		)
 
-		It("Should return ErrName for a file with another name", func() {
-			Expect(release.Check(cfg, dst)).Error().To(MatchError(release.ErrName))
+		It("Should leave no file when it cannot read the binary", func() {
+			failed := errors.New("disk failed")
+			Expect(release.Write(cfg, file, release.Files{
+				Binary: io.MultiReader(
+					bytes.NewReader(binary), iotest.ErrReader(failed),
+				),
+				Ed25519: bytes.NewReader(ed25519Sig),
+				MLDSA:   bytes.NewReader(mldsaSig),
+			}, dst)).To(MatchError(failed))
+			expectNoFiles()
 		})
 
-		It("Should return the error of a file that does not exist", func() {
-			Expect(os.Remove(path)).To(Succeed())
-			Expect(release.Check(cfg, path)).Error().To(MatchError(os.ErrNotExist))
+		It("Should return the error of a folder that does not exist", func() {
+			Expect(writeTo(filepath.Join(dst, "file"))).
+				To(MatchError(os.ErrNotExist))
 		})
 	})
 

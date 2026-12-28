@@ -117,7 +117,7 @@ func add(cfg release.Config, dir, path string) (file release.File, err error) {
 		defer func() { err = errors.Combine(err, f.Close()) }()
 		opened[i] = f
 	}
-	src := driver.ReleaseFiles{Binary: opened[0], Ed25519: opened[1], MLDSA: opened[2]}
+	src := release.Files{Binary: opened[0], Ed25519: opened[1], MLDSA: opened[2]}
 	return file, service.AsOwner(dir, func() error {
 		dirname := filepath.Join(dir, driver.ReleasesDirname)
 		return errors.Wrap(driver.AddRelease(cfg, dirname, file, src), path)
