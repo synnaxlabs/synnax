@@ -68,11 +68,8 @@ func (l Pointers) TimeRange() telem.TimeRange {
 	if !l.some {
 		return telem.TimeRange{}
 	}
-	first, last := l.last.First, l.last.Last
-	for _, p := range l.head {
-		first, last = min(first, p.First), max(last, p.Last)
-	}
-	return telem.TimeRange{Start: first, End: last + 1}
+	s := spanOf(l)
+	return telem.TimeRange{Start: s.first, End: s.last + 1}
 }
 
 // All returns each index of l with its pointer, in stream order.

@@ -26,8 +26,9 @@ import (
 )
 
 var (
-	// errFull is the error of an entry that does not fit in the log file. Only deletes
-	// and Restarts use the delete reserve at the end of the file.
+	// errFull is the error of an entry that does not fit in the log file. Only deletes,
+	// Seals of AddDeleteSeal, and Restarts use the delete reserve at the end of the
+	// file.
 	errFull = errors.New("log file is full")
 	// ErrClosed is the error of an entry appended after Run starts to stop.
 	ErrClosed = errors.New("log is closed")

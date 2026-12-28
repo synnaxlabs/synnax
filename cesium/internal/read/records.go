@@ -175,8 +175,9 @@ func SegmentsReaching(
 	return segs, true, nil
 }
 
-// SegmentReaching returns the segment id of SegmentsReaching, and false when it holds
-// none.
+// SegmentReaching returns the segment id of those that SegmentsReaching returns, and
+// false when it is not among them. Call it between a register and its unregister. It
+// returns the errors of SegmentsReaching.
 func SegmentReaching(
 	e *store.Engine,
 	key channel.Key,
@@ -184,9 +185,12 @@ func SegmentReaching(
 	first, last telem.TimeStamp,
 ) (state.Segment, bool, error) {
 	segs, _, err := SegmentsReaching(e, key, first, last)
+	if err != nil {
+		return state.Segment{}, false, err
+	}
 	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == id })
 	if i < 0 {
-		return state.Segment{}, false, err
+		return state.Segment{}, false, nil
 	}
 	return segs[i], true, nil
 }

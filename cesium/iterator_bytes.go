@@ -14,7 +14,7 @@ import (
 	"math"
 
 	"github.com/synnaxlabs/cesium/internal/read"
-	"github.com/synnaxlabs/cesium/internal/store"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -87,9 +87,9 @@ func (i *Iterator) shareFixed(skip bool) int64 {
 		}
 		if i.isVariable(j) {
 			size = i.chunkBytes / 2
-			row += store.StampSize
+			row += segment.StampSize
 		} else {
-			row += max(store.StampSize, u.Channel.DataType.Density().Size(1))
+			row += max(segment.StampSize, u.Channel.DataType.Density().Size(1))
 		}
 	}
 	return max(1, int64(size/max(1, row)))

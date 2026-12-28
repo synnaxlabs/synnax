@@ -523,9 +523,9 @@ func (f *format) decodePointers(
 // parseChannel returns the channel of the channel record r of key, without its
 // segments, and with the part range, the parted size, and the last stamp in parts that
 // a head record holds. hasSegs reports whether the key has segment records. It returns
-// an error when a head record names parts that the head lacks, or holds
-// a parted size or a last stamp in parts but names no part, or when the key has
-// neither segment records nor parts.
+// an error when a head record names parts that the head lacks, or holds a parted size
+// or a last stamp in parts but names no part, or when the key has neither segment
+// records nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
