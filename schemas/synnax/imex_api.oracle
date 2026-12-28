@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/resource"
+
+@go output "core/pkg/api/imex"
+@py output "client/py/synnax/imex"
+@ts output "client/ts/src/imex"
+
+ExportedFiles struct {
+    files   map<string, string> {
+        @doc value        """
+            maps the path of each file from the root of the tree to its text.
+        """
+        @ts preserve_keys
+    }
+    unnamed UnnamedLink[]       {
+        @doc value """
+            are the links that the files leave out. An apply to the same Core keeps
+            them.
+        """
+    }
+
+    @doc value "holds the files of a tree that a client writes to a disk or an archive."
+}
+
+UnnamedLink struct {
+    path   string      {
+        @doc value "is the path of the file from the root of the tree."
+    }
+    record resource.ID {
+        @doc value "is the record in the file that holds the link."
+    }
+    field  string      {
+        @doc value """
+            is the path of the link in the record, with its segments joined by a dot.
+        """
+    }
+    target resource.ID {
+        @doc value "is the record that the link names."
+    }
+    name   string?     {
+        @doc value """
+            is the name of the target. Absent when the Core has no such record, and when
+            the caller cannot retrieve it.
+        """
+    }
+
+    @doc value "is a link that a file leaves out, since no path names its target alone."
+}
