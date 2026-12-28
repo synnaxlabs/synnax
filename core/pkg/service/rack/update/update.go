@@ -68,19 +68,7 @@ func (s *Service) Check(key rack.Key, check Check) Answer {
 	}
 	now := s.now()
 	r.expire(now)
-	if r.requested != nil {
-		if check.Instance != r.check.Instance {
-			// Each new instance ends the request. If not, a Driver that comes back on
-			// its old version stops its tasks again and again.
-			r.endAt(check.Version)
-		} else if check.Request != nil && *check.Request == r.requested.Key {
-			if check.Failure != nil {
-				r.end(check.Failure)
-			} else if check.Stopping {
-				r.stopping = true
-			}
-		}
-	}
+	r.advance(check)
 	r.check, r.checked = check, now
 	return Answer{Version: s.version, Request: r.requested}
 }
@@ -151,6 +139,27 @@ func (r *state) expire(now telem.TimeStamp) {
 		Description: "The Driver did not answer for 30 seconds, so the Core dropped " +
 			"the update. No task was stopped. Update again when the Driver is connected.",
 	})
+}
+
+// advance applies a new check of the Driver to the request, if any.
+func (r *state) advance(check Check) {
+	if r.requested == nil {
+		return
+	}
+	if check.Instance != r.check.Instance {
+		// Each new instance ends the request. If not, a Driver that comes back on its
+		// old version stops its tasks again and again.
+		r.endAt(check.Version)
+		return
+	}
+	if check.Request == nil || *check.Request != r.requested.Key {
+		return
+	}
+	if check.Failure != nil {
+		r.end(check.Failure)
+	} else if check.Stopping {
+		r.stopping = true
+	}
 }
 
 // endAt ends the request with the version that the Driver came back with.
