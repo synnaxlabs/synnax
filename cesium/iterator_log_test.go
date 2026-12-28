@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -31,10 +32,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// openFS counts the open files of its tree, and refuses to remove a file or directory
-// that holds an open file, as Windows does.
+// openFS counts the open files of its tree, and refuses to remove or rename a file or
+// directory that holds an open file, as Windows does.
 type openFS struct {
 	xfs.FS
 	dir   string
@@ -81,6 +83,22 @@ func (f *openFS) Remove(name string) error {
 		return errors.Newf("remove of %s, which holds the open file %s", name, n)
 	}
 	return f.FS.Remove(name)
+}
+
+func (f *openFS) Rename(name, to string) error {
+	if n := f.openUnder(path.Join(f.dir, name)); n != "" {
+		return errors.Newf("rename of %s, which holds the open file %s", name, n)
+	}
+	return f.FS.Rename(name, to)
+}
+
+// openAll returns each open file.
+func (f *openFS) openAll() []string {
+	f.count.mu.Lock()
+	defer f.count.mu.Unlock()
+	return lo.Keys(lo.PickBy(f.count.files, func(_ string, open int) bool {
+		return open != 0
+	}))
 }
 
 // openUnder returns an open file at or under name, or "" when none is open.
@@ -490,18 +508,17 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fs.peak()).To(Equal(limit))
 	})
 
-	It("Should close the segment files that reads of a key opened before a Delete "+
-		"removes them", func(ctx SpecContext) {
+	DescribeTable("Should close the segment files that reads of a key opened before a "+
+		"Delete removes them", func(ctx SpecContext, inPart bool) {
 		fs := newOpenFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs)
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		watch, taken := watchHeads()
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithClock(clock),
+			cesium.WithPartSize(telem.Byte), watch)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(testutil.Channel{
-			Key: idx, IsIndex: true, DataType: telem.TimestampT,
-		},
-			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
+			Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -512,6 +529,9 @@ var _ = Describe("Reads on the pointer log", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
+		if inPart {
+			switchTwice(clock, taken)
+		}
 		fr := MustSucceed(db.Read(ctx, telem.SecondTS.Range(telem.SecondTS+1), data))
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		dir := strconv.FormatUint(uint64(data), 10)
@@ -523,6 +543,39 @@ var _ = Describe("Reads on the pointer log", func() {
 			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 		Expect(fs.openUnder(dir)).To(BeEmpty())
+	},
+		Entry("when the state holds the record of the segment", false),
+		Entry("when a part holds the record of the segment", true),
+	)
+
+	It("Should return the error of the close of a file that a read opened", func(
+		ctx SpecContext,
+	) {
+		fs := WrapFaultyFS(xfs.NewMem())
+		db := openDBOnFS(ctx, fs)
+		stop := StartRun(db.Run, MatchError(ErrFault))
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			Channels: keys,
+			Clock:    idx,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1),
+			telem.NewSeries([]int64{1}),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+		Expect(fr.Get(data).Series).To(HaveLen(1))
+		dir := strconv.FormatUint(uint64(data), 10)
+		fs.SetOptions(WithFailWhere(FaultOpClose, func(name string) bool {
+			return strings.HasPrefix(name, dir+"/") && strings.HasSuffix(name, ".seg")
+		}))
+		stop()
+		Expect(db.Close(ctx)).To(MatchError(ErrFault))
 	})
 
 	It("Should seek the first and the last range in bounds that SetBounds sets after "+

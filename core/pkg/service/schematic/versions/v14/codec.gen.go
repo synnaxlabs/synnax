@@ -13,8 +13,8 @@ package v14
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"

@@ -13,6 +13,8 @@
 
 mod copy;
 mod export;
+#[cfg(windows)]
+mod frame;
 mod panel;
 mod release;
 mod service;
@@ -69,12 +71,14 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(copy::Successor::default());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if !args.iter().any(|arg| arg == BACKGROUND) {
-            show_window(app);
+            show_window_for_another(app);
         }
     }));
     builder
@@ -98,7 +102,6 @@ fn open(background: bool) {
             let app = app.handle();
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-            app.manage(copy::Successor::default());
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
@@ -120,7 +123,13 @@ fn open(background: bool) {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } => api.prevent_exit(),
-            RunEvent::Exit => app.state::<copy::Successor>().start(),
+            RunEvent::Exit => {
+                // A copy that finds another one gives it its arguments and ends. This one
+                // can take a while to end, and must not look like one that goes on.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(app);
+                app.state::<copy::Successor>().start();
+            }
             // A second start from Finder or Spotlight reaches the tool that runs.
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
@@ -132,6 +141,23 @@ fn show_window(app: &AppHandle) {
     if let Err(e) = window::open(app) {
         eprintln!("failed to open the window: {e}");
     }
+}
+
+/// Shows the window for a second copy of the tool, which waits until this returns. That
+/// can be before this copy is ready, or while it ends.
+#[cfg(windows)]
+fn show_window_for_another(app: &AppHandle) {
+    if app.state::<copy::Successor>().open_window() {
+        return;
+    }
+    let app = app.clone();
+    // The main thread takes a task of another thread only once the tool is ready.
+    std::thread::spawn(move || {
+        let ready = app.clone();
+        if let Err(e) = ready.run_on_main_thread(move || show_window(&app)) {
+            eprintln!("failed to open the window: {e}");
+        }
+    });
 }
 
 /// Returns the path of the file that exists while the user hides the icon.

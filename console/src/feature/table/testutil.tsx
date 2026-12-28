@@ -18,6 +18,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
 import * as z from "zod";
@@ -95,26 +96,47 @@ export const cellOf = (t: table.Table, key: string): table.Cell | undefined =>
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   cellOf(t, key)?.config;
 
+/** @returns the state of a table. As in the Console, a selection opens Properties. */
 export const createPreloadedState = (
   key: string,
   tableState: Partial<Session.Table.State> = {},
-): ConsolePreloadedState => ({
-  [Session.Table.SLICE_NAME]: {
-    ...Session.Table.ZERO_SLICE_STATE,
-    windows: {
-      [MAIN_WINDOW]: { [key]: { ...Session.Table.ZERO_STATE, ...tableState } },
+): ConsolePreloadedState => {
+  const toolbarTab: Session.Table.ToolbarTab =
+    (tableState.selectedCells ?? []).length === 0 ? "cells" : "properties";
+  const state = { ...Session.Table.ZERO_STATE, toolbarTab, ...tableState };
+  return {
+    [Session.Table.SLICE_NAME]: {
+      ...Session.Table.ZERO_SLICE_STATE,
+      windows: { [MAIN_WINDOW]: { [key]: state } },
     },
-  },
-});
+  };
+};
 
 const stubStateZ = z.looseObject({});
 
-class TableStub extends aether.Composite<typeof stubStateZ> {
+class CompositeStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-/** Stands in for the worker side of a table, which draws nothing in a spec. */
-export const STUB_REGISTRY: aether.ComponentRegistry = { Table: TableStub };
+class LeafStub extends aether.Leaf<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+// The published ether entry exports no worker that the content of a cell draws through.
+const CONTENT_WORKERS = [
+  "value",
+  "StringValue",
+  "StateIndicator",
+  "Button",
+  "Setpoint",
+];
+
+/** Stands in for the workers of a table and its cells, which draw nothing in a spec. */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  Table: CompositeStub,
+  TableCell: CompositeStub,
+  ...Object.fromEntries(CONTENT_WORKERS.map((type) => [type, LeafStub])),
+};
 
 export interface RenderTableOptions {
   table?: Partial<table.New>;
@@ -140,7 +162,7 @@ export const renderTable = async (
 ) => {
   const created = await client.tables.create({
     project: await project(),
-    name: "Test Table",
+    name: uniqueName("Test Table"),
     ...overrides,
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
@@ -152,6 +174,7 @@ export const renderTable = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientTable.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves

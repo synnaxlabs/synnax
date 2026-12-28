@@ -13,68 +13,6 @@ package versions
 
 import "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 
-// Units enumerates the engineering units for NI analog channel values.
-type Units = v4.Units
-
-const (
-	// UnitsVolts is volts.
-	UnitsVolts Units = v4.UnitsVolts
-	// UnitsAmps is amperes.
-	UnitsAmps Units = v4.UnitsAmps
-	// UnitsDegF is degrees Fahrenheit.
-	UnitsDegF Units = v4.UnitsDegF
-	// UnitsDegC is degrees Celsius.
-	UnitsDegC Units = v4.UnitsDegC
-	// UnitsDegR is degrees Rankine.
-	UnitsDegR Units = v4.UnitsDegR
-	// UnitsKelvins is kelvins.
-	UnitsKelvins Units = v4.UnitsKelvins
-	// UnitsStrain is strain.
-	UnitsStrain Units = v4.UnitsStrain
-	// UnitsOhms is ohms.
-	UnitsOhms Units = v4.UnitsOhms
-	// UnitsHz is hertz.
-	UnitsHz Units = v4.UnitsHz
-	// UnitsSeconds is seconds.
-	UnitsSeconds Units = v4.UnitsSeconds
-	// UnitsMeters is meters.
-	UnitsMeters Units = v4.UnitsMeters
-	// UnitsInches is inches.
-	UnitsInches Units = v4.UnitsInches
-	// UnitsDegrees is degrees.
-	UnitsDegrees Units = v4.UnitsDegrees
-	// UnitsRadians is radians.
-	UnitsRadians Units = v4.UnitsRadians
-	// UnitsG is acceleration in g.
-	UnitsG Units = v4.UnitsG
-	// UnitsMetersPerSecondSquared is meters per second squared.
-	UnitsMetersPerSecondSquared Units = v4.UnitsMetersPerSecondSquared
-	// UnitsNewtons is newtons.
-	UnitsNewtons Units = v4.UnitsNewtons
-	// UnitsPounds is pounds.
-	UnitsPounds Units = v4.UnitsPounds
-	// UnitsKilogramForce is kilograms of force.
-	UnitsKilogramForce Units = v4.UnitsKilogramForce
-	// UnitsPoundsPerSquareInch is pounds per square inch.
-	UnitsPoundsPerSquareInch Units = v4.UnitsPoundsPerSquareInch
-	// UnitsBar is bar.
-	UnitsBar Units = v4.UnitsBar
-	// UnitsPascals is pascals.
-	UnitsPascals Units = v4.UnitsPascals
-	// UnitsVoltsPerVolt is volts per volt.
-	UnitsVoltsPerVolt Units = v4.UnitsVoltsPerVolt
-	// UnitsMVoltsPerVolt is millivolts per volt.
-	UnitsMVoltsPerVolt Units = v4.UnitsMVoltsPerVolt
-	// UnitsNewtonMeters is newton meters.
-	UnitsNewtonMeters Units = v4.UnitsNewtonMeters
-	// UnitsInchPounds is inch-pounds.
-	UnitsInchPounds Units = v4.UnitsInchPounds
-	// UnitsInchOunces is inch-ounces.
-	UnitsInchOunces Units = v4.UnitsInchOunces
-	// UnitsFootPounds is foot-pounds.
-	UnitsFootPounds Units = v4.UnitsFootPounds
-)
-
 // AccelSensitivityUnits are the units of an accelerometer's sensitivity rating.
 type AccelSensitivityUnits = v4.AccelSensitivityUnits
 
@@ -164,32 +102,6 @@ const (
 	ForceSensitivityUnitsMVoltsPerNewton ForceSensitivityUnits = v4.ForceSensitivityUnitsMVoltsPerNewton
 	// ForceSensitivityUnitsMVoltsPerPound is millivolts per pound.
 	ForceSensitivityUnitsMVoltsPerPound ForceSensitivityUnits = v4.ForceSensitivityUnitsMVoltsPerPound
-)
-
-// PressureUnits are the engineering units for a pressure measurement.
-type PressureUnits = v4.PressureUnits
-
-const (
-	// PressureUnitsPoundsPerSquareInch is pounds per square inch.
-	PressureUnitsPoundsPerSquareInch PressureUnits = v4.PressureUnitsPoundsPerSquareInch
-	// PressureUnitsPascals is pascals.
-	PressureUnitsPascals PressureUnits = v4.PressureUnitsPascals
-	// PressureUnitsBar is bar.
-	PressureUnitsBar PressureUnits = v4.PressureUnitsBar
-)
-
-// TorqueUnits are the engineering units for a torque measurement.
-type TorqueUnits = v4.TorqueUnits
-
-const (
-	// TorqueUnitsNewtonMeters is newton meters.
-	TorqueUnitsNewtonMeters TorqueUnits = v4.TorqueUnitsNewtonMeters
-	// TorqueUnitsInchOunces is inch-ounces.
-	TorqueUnitsInchOunces TorqueUnits = v4.TorqueUnitsInchOunces
-	// TorqueUnitsInchPounds is inch-pounds.
-	TorqueUnitsInchPounds TorqueUnits = v4.TorqueUnitsInchPounds
-	// TorqueUnitsFootPounds is foot-pounds.
-	TorqueUnitsFootPounds TorqueUnits = v4.TorqueUnitsFootPounds
 )
 
 // ResistanceConfig selects the number of wires used for a resistance measurement.
@@ -341,44 +253,7 @@ const (
 	ChargeUnitsPicoCoulombs ChargeUnits = v4.ChargeUnitsPicoCoulombs
 )
 
-// Scale determines how raw sensor values are transformed to engineering units.
-type Scale = v4.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = v4.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v4.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and intercept.
-	LinearScaleType ScaleType = v4.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v4.MapScaleType
-	// TableScaleType maps raw values to engineering units via a lookup table.
-	TableScaleType ScaleType = v4.TableScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v4.PolynomialScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = v4.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and intercept.
-type LinearScale = v4.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = v4.MapScale
-
-// TableScale maps raw values to engineering units via a lookup table.
-type TableScale = v4.TableScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = v4.PolynomialScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = v4.NoneScale
-
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal = v4.MinMaxVal
 
 // Terminal configures the terminal wiring of an analog input channel.
@@ -396,21 +271,8 @@ type VoltageExcitation = v4.VoltageExcitation
 // Bridge configures the wiring and nominal resistance of a bridge-based sensor.
 type Bridge = v4.Bridge
 
-// BridgePolynomial scales bridge electrical output to physical units with a polynomial.
-type BridgePolynomial = v4.BridgePolynomial
-
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = v4.Resistance
-
-// Table scales bridge electrical output to physical units with a lookup table.
-type Table = v4.Table
-
-// TwoPointLin scales bridge electrical output to physical units between two calibration
-// points.
-type TwoPointLin = v4.TwoPointLin
-
-// CustomScale applies a user-defined scale to the raw measurement.
-type CustomScale = v4.CustomScale
 
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel = v4.BaseAIChannel
@@ -434,25 +296,11 @@ type AIBridgeChannel = v4.AIBridgeChannel
 // AICurrentChannel reads a current.
 type AICurrentChannel = v4.AICurrentChannel
 
-// AIForceBridgeTableChannel reads force from a bridge with a calibration table.
-type AIForceBridgeTableChannel = v4.AIForceBridgeTableChannel
-
-// AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
-// calibration.
-type AIForceBridgeTwoPointLinChannel = v4.AIForceBridgeTwoPointLinChannel
-
 // AIForceIEPEChannel reads force from an IEPE sensor.
 type AIForceIEPEChannel = v4.AIForceIEPEChannel
 
 // AIMicrophoneChannel reads sound pressure from a microphone.
 type AIMicrophoneChannel = v4.AIMicrophoneChannel
-
-// AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
-type AIPressureBridgeTableChannel = v4.AIPressureBridgeTableChannel
-
-// AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
-// calibration.
-type AIPressureBridgeTwoPointLinChannel = v4.AIPressureBridgeTwoPointLinChannel
 
 // AIResistanceChannel reads a resistance.
 type AIResistanceChannel = v4.AIResistanceChannel
@@ -468,13 +316,6 @@ type AITempBuiltinChannel = v4.AITempBuiltinChannel
 
 // AIThermocoupleChannel reads temperature from a thermocouple.
 type AIThermocoupleChannel = v4.AIThermocoupleChannel
-
-// AITorqueBridgeTableChannel reads torque from a bridge with a calibration table.
-type AITorqueBridgeTableChannel = v4.AITorqueBridgeTableChannel
-
-// AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
-// calibration.
-type AITorqueBridgeTwoPointLinChannel = v4.AITorqueBridgeTwoPointLinChannel
 
 // AIVelocityIEPEChannel reads velocity from an IEPE sensor.
 type AIVelocityIEPEChannel = v4.AIVelocityIEPEChannel
@@ -492,25 +333,14 @@ type AIChargeChannel = v4.AIChargeChannel
 // AICurrentRMSChannel reads RMS current.
 type AICurrentRMSChannel = v4.AICurrentRMSChannel
 
-// AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
-type AIForceBridgePolynomialChannel = v4.AIForceBridgePolynomialChannel
-
 // AIFreqVoltageChannel reads frequency from a voltage signal.
 type AIFreqVoltageChannel = v4.AIFreqVoltageChannel
-
-// AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
-// calibration.
-type AIPressureBridgePolynomialChannel = v4.AIPressureBridgePolynomialChannel
 
 // AIThermistorIExChannel reads temperature from a current-excited thermistor.
 type AIThermistorIExChannel = v4.AIThermistorIExChannel
 
 // AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
 type AIThermistorVExChannel = v4.AIThermistorVExChannel
-
-// AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
-// calibration.
-type AITorqueBridgePolynomialChannel = v4.AITorqueBridgePolynomialChannel
 
 // AIVoltageRMSChannel reads RMS voltage.
 type AIVoltageRMSChannel = v4.AIVoltageRMSChannel
@@ -776,3 +606,6 @@ const (
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = v4.CommandedAOChannel
+
+// Scaled holds the scale of a port.
+type Scaled = v4.Scaled

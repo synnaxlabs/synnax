@@ -14,8 +14,9 @@ import {
   deep,
   type destructor,
   type dimensions,
+  TimeRange,
   TimeSpan,
-  TimeStamp,
+  type TimeStamp,
   videoCodecZ,
   xy,
 } from "@synnaxlabs/x";
@@ -40,7 +41,7 @@ import { staleness } from "@/vis/staleness/aether";
 /** What the worker tells main about the playback of a view. */
 export const playbackStateZ = z.object({
   /** Whether the channel holds stored video, so the view has a strip. */
-  recorded: z.boolean().default(false),
+  hasRecording: z.boolean().default(false),
   live: z.boolean().default(true),
   /** Whether the pictures move, live ones included. */
   playing: z.boolean().default(true),
@@ -63,7 +64,9 @@ export const videoStateZ = staleness.stateZ.extend({
   /** The live pictures. */
   telem: videoSourceSpecZ.default(noopVideoSourceSpec),
   /** The recorded pictures. */
-  recording: videoPlayerSpecZ.default(noopVideoPlayerSpec),
+  player: videoPlayerSpecZ.default(noopVideoPlayerSpec),
+  /** The time range that the strip spans at first. Absent follows now. */
+  range: TimeRange.z.optional(),
   /** Whether the view has no picture to show. The worker sets it. */
   empty: z.boolean().default(true),
   /** The codec of the stream when this machine does not play it. The worker sets it. */
@@ -106,8 +109,6 @@ export const videoMethodsZ = {
 const CANVAS: render.Canvas2DVariant = "lower2d";
 const CANVASES: render.CanvasVariant[] = [CANVAS];
 const STRIP_CANVASES: render.CanvasVariant[] = ["upper2d"];
-// The time of a live picture has no nanoseconds, so a seek to it adds one microsecond.
-const LIVE_PRECISION = TimeSpan.microseconds(1);
 const ZOOM_SPEED = 0.002;
 
 interface InternalState {
@@ -120,6 +121,8 @@ interface InternalState {
   // What the last draw of the picture showed.
   drawn?: { picture: VideoFrame | null; dim: boolean };
   strip: strip.Strip;
+  // The time range that the strip last moved to.
+  range?: TimeRange;
   // Draws the strip again when it next changes on its own.
   stripTimer?: ReturnType<typeof setTimeout>;
   staleness: staleness.Registration;
@@ -161,11 +164,16 @@ export class Video
     i.stopListeningRestore = i.render.on2DRestore(() => this.requestRender("layout"));
     const onStatusChange = status.useAdder(ctx);
     i.telem = telem.useSource(ctx, s.telem, i.telem, { onStatusChange });
-    i.player = telem.useSource(ctx, s.recording, i.player, { onStatusChange });
+    i.player = telem.useSource(ctx, s.player, i.player, { onStatusChange });
     i.strip ??= new strip.Strip({
       onChange: () => this.requestStrip("tool", "low"),
       handleError: (...args) => i.handleError(...args),
     });
+    if (!deep.equal(s.range, i.range)) {
+      i.range = s.range;
+      if (s.range == null) i.strip.followNow();
+      else i.strip.show(s.range, this.now);
+    }
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
       this.handleChange(),
     );
@@ -176,7 +184,7 @@ export class Video
     });
     i.stopListeningPlayer?.();
     i.stopListeningPlayer = i.player.onChange(() => {
-      this.hold();
+      this.syncHeld();
       this.sync();
       // The clock of a play moves on each animation frame, and few of them have a new
       // picture.
@@ -185,7 +193,7 @@ export class Video
         this.requestRender("data");
       this.requestStrip("data");
     });
-    this.hold();
+    this.syncHeld();
     this.sync();
     if (!s.visible) {
       this.removeStrip();
@@ -209,8 +217,7 @@ export class Video
 
   pause(): void {
     if (this.player.position != null) return this.player.pause();
-    const { end } = this.internal.telem.value();
-    this.player.hold(end?.add(LIVE_PRECISION) ?? this.now);
+    this.player.pauseAt(this.internal.telem.value().end ?? this.now);
   }
 
   play(): void {
@@ -218,11 +225,12 @@ export class Video
   }
 
   live(): void {
+    this.internal.strip.followNow();
     this.player.live();
   }
 
   step(count: number): void {
-    if (!this.state.playback.recorded) return;
+    if (!this.state.playback.hasRecording) return;
     this.pause();
     this.player.step(count);
   }
@@ -266,9 +274,7 @@ export class Video
   }
 
   private get now(): TimeStamp {
-    const { client } = this.internal;
-    if (client == null) return TimeStamp.now();
-    return TimeStamp.now().sub(client.connection.status.details.clockSkew);
+    return synnax.now(this.internal.client);
   }
 
   private get stripKey(): string {
@@ -280,7 +286,7 @@ export class Video
   }
 
   // Stops the source that the view does not show.
-  private hold(): void {
+  private syncHeld(): void {
     const { visible } = this.state;
     const { player } = this;
     this.internal.telem.wrapped.setHeld?.(!visible || player.position != null);
@@ -338,7 +344,7 @@ export class Video
   // Returns what main shows of the playback, for a picture of the time end.
   private playback(end?: TimeStamp): PlaybackState {
     const { position, playing, seeking, speed, recorded } = this.player;
-    const shared = { recorded: recorded.length > 0, speed };
+    const shared = { hasRecording: recorded.length > 0, speed };
     if (position == null)
       return { ...shared, live: true, playing: true, time: "", gap: false, age: "" };
     const { status } = this.internal.player.value();
@@ -346,8 +352,8 @@ export class Video
     const age = end?.span(position);
     // A seek to a recorded time shows the picture before it until it lands.
     const gap =
-      shared.recorded &&
-      (landed || !recorded.some((tr) => tr.contains(position))) &&
+      (landed ||
+        (shared.hasRecording && !recorded.some((tr) => tr.contains(position)))) &&
       (age == null || age.nanoseconds > this.state.stalenessTimeout);
     // A picture shows until the next one, so a paused view gives the time of its
     // picture.
@@ -382,7 +388,7 @@ export class Video
   ): void {
     const { strip: region, visible, playback } = this.state;
     if (!visible) return;
-    if (!playback.recorded) return this.removeStrip();
+    if (!playback.hasRecording) return this.removeStrip();
     this.internal.render.loop.set({
       key: this.stripKey,
       render: () => this.renderStrip(),
@@ -423,7 +429,7 @@ export class Video
 
   private renderStrip(): void {
     const { strip: region, visible, playback, stripHeight } = this.state;
-    if (this.deleted || !visible || !playback.recorded) return;
+    if (this.deleted || !visible || !playback.hasRecording) return;
     const { internal: i, now, player } = this;
     const { upper2d: canvas, text: texts } = i.render;
     // The first draw has no region yet. It loads the ranges that set the height.

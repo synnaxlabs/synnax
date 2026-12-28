@@ -14,6 +14,7 @@ package labjack
 import (
 	"context"
 	"encoding/json/v2"
+	"io"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -27,6 +28,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -59,10 +61,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel checks that the channels of each legacy device still exist.
+	// Channel checks that the channels of each legacy device still exist, and names the
+	// record of each scale that an old config held for a channel. A record takes the
+	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -75,6 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -85,6 +97,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -98,8 +111,10 @@ type Service struct {
 	// Write stores labjack_write task configuration records.
 	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores labjack_scan task configuration records.
-	Scan   *config.Service[ScanConfig, *ScanConfig]
-	closer xio.MultiCloser
+	Scan     *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // OpenService opens the LabJack service with the provided configuration. If error is
@@ -110,7 +125,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Devices, err = device.OpenService(ctx, hardware.Config{
@@ -133,8 +148,42 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			return nil, err
 		}
 	}
-	readLadder := versions.ReadConfigLadder
-	readLadder.Decode = func(
+	if err = s.openTasks(ctx, cfg, ok); !ok(err, nil) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// openTasks opens the config store of each task type of s. It gives each to ok, the
+// callback of the opener of s, and stops at the first that ok refuses.
+func (s *Service) openTasks(
+	ctx context.Context,
+	cfg ServiceConfig,
+	ok func(error, io.Closer) bool,
+) (err error) {
+	if s.Read, err = config.OpenService(ctx, s.readServiceConfig(cfg)); !ok(
+		err, s.Read,
+	) {
+		return err
+	}
+	if s.Write, err = config.OpenService(ctx, s.writeServiceConfig(cfg)); !ok(
+		err, s.Write,
+	) {
+		return err
+	}
+	if s.Scan, err = config.OpenService(ctx, scanServiceConfig(cfg)); !ok(
+		err, s.Scan,
+	) {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	ladder := versions.ReadConfigLadder
+	ladder.Decode = func(
 		ctx context.Context,
 		version imex.Version,
 		data msgpack.EncodedJSON,
@@ -143,134 +192,170 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx = v4.WithFitDeferred(ctx)
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
-	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "labjack_read",
-			Rates:           readRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          readLadder,
-			Legacy:          &legacy.Read,
-			Migrations: []gorp.Migration{
-				v3.ReadMigration,
-				v3.ReadReconcileMigration,
-				v4.NewReadMigration(func(tx gorp.Tx) v4.Models {
-					return s.models(tx)
-				}),
-				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
-				readSamplesMigration,
-			},
-			SetEntryKey: (*ReadConfig).SetKey,
-			PatchEntry:  (*ReadConfig).Patch,
-			HashEntry:   (*ReadConfig).HashContent,
-			ResolveEntry: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				_ string,
-				_, c *ReadConfig,
-			) (func(context.Context, gorp.Tx) error, error) {
-				model, _, err := s.modelOf(ctx, snap, c.Device)
-				if err != nil {
-					return nil, err
-				}
-				v := validate.New()
-				v.MaxSamplesPerRead(
-					"sample_rate",
-					float64(c.SampleRate),
-					float64(c.StreamRate),
-					readRegisters(*c, model),
-					nil,
-					config.SamplesPerReadLimit,
-					"must be at most 100,000,000 times the stream rate, divided by "+
-						"the number of registers that the enabled channels read, or "+
-						"by 1 when there are none",
-				)
-				v.Exec(func() error { return validateRanges(model, *c) })
-				return nil, v.Error()
-			},
-			UpgradeEntry: fitRead,
-			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
-				v4.ReconcileReadChannels(c.Channels)
-				losses, err := v4.FitReadConfig(ctx, c, s.models(tx))
-				if err != nil {
-					return err
-				}
-				dev := zap.Skip()
-				if c.Device != nil {
-					dev = zap.Stringer("device", c.Device)
-				}
-				for _, loss := range losses {
-					cfg.L.Warn(
-						"changed an imported LabJack read channel to fit the model "+
-							"of its device",
-						dev,
-						zap.String("channel", loss.Channel),
-						zap.String("change", loss.Message),
-					)
-				}
-				return nil
-			},
-			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New()
-				v.Exec(c.Validate)
-				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				for i, ch := range c.Channels {
-					v.Exec(func() error {
-						return validate.PathedError(
-							validateNegChan(ch),
-							"channels", strconv.Itoa(i), "neg_chan",
-						)
-					})
-				}
-				return v.Error()
-			},
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:              cfg.DB,
+		References:      readConfigReferences(),
+		Points:          readPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "labjack_read",
+		Rates:           readRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          ladder,
+		Legacy:          &legacy.Read,
+		Migrations: []gorp.Migration{
+			v3.ReadMigration,
+			v3.ReadReconcileMigration,
+			v4.StageScalesMigration,
+			v4.NewReadMigration(func(tx gorp.Tx) v4.Models {
+				return s.models(tx)
+			}),
+			gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
+			readSamplesMigration,
 		},
-	); !ok(err, s.Read) {
+		SetEntryKey:     (*ReadConfig).SetKey,
+		PatchEntry:      (*ReadConfig).Patch,
+		HashEntry:       (*ReadConfig).HashContent,
+		HashReferences:  s.hashScales(scaledInputs),
+		CheckReferences: s.checkScales(scaledInputs),
+		HashedTables:    scale.HashedTables(),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *ReadConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			return s.resolveRead(ctx, snap, cfg.Instrumentation, name, c)
+		},
+		UpgradeEntry: fitRead,
+		ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
+			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
+		},
+		ValidateEntry: validateRead,
+	}
+}
+
+// resolveRead checks the rates and the ranges of c against the model of its device. The
+// function that it returns stores a record for each scale that c still holds inline.
+// name is the name of the task of c.
+func (s *Service) resolveRead(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ins alamos.Instrumentation,
+	name string,
+	c *ReadConfig,
+) (func(context.Context, gorp.Tx) error, error) {
+	create, err := s.liftScales(ctx, snap, ins, name, c)
+	if err != nil {
 		return nil, err
 	}
-	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "labjack_write",
-			Rates:           writeRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			Legacy:          &legacy.Write,
-			Migrations: []gorp.Migration{
-				v4.WriteMigration,
-				gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
-			},
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
-			ValidateEntry: (*WriteConfig).Validate,
-		},
-	); !ok(err, s.Write) {
+	model, _, err := s.modelOf(ctx, snap, c.Device)
+	if err != nil {
 		return nil, err
 	}
-	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
-			DB:              cfg.DB,
-			Instrumentation: cfg.Instrumentation,
-			Type:            "labjack_scan",
-			Rates:           scanRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ScanConfigLadder,
-			Legacy:          &legacy.Scan,
-			Migrations:      []gorp.Migration{v3.ScanMigration},
-			SetEntryKey:     (*ScanConfig).SetKey,
-			PatchEntry:      (*ScanConfig).Patch,
-			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   (*ScanConfig).Validate,
-		},
-	); !ok(err, s.Scan) {
-		return nil, err
+	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(c.SampleRate),
+		float64(c.StreamRate),
+		readRegisters(*c, model),
+		nil,
+		config.SamplesPerReadLimit,
+		"must be at most 100,000,000 times the stream rate, divided by "+
+			"the number of registers that the enabled channels read, or "+
+			"by 1 when there are none",
+	)
+	v.Exec(func() error { return validateRanges(model, *c) })
+	return create, v.Error()
+}
+
+// reconcileRead fits the channels of c to the model of its device, and logs each change
+// to ins.
+func (s *Service) reconcileRead(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	c *ReadConfig,
+) error {
+	v4.ReconcileReadChannels(c.Channels)
+	losses, err := v4.FitReadConfig(ctx, c, s.models(tx))
+	if err != nil {
+		return err
 	}
-	return s, nil
+	dev := zap.Skip()
+	if c.Device != nil {
+		dev = zap.Stringer("device", c.Device)
+	}
+	for _, loss := range losses {
+		ins.L.Warn(
+			"changed an imported LabJack read channel to fit the model "+
+				"of its device",
+			dev,
+			zap.String("channel", loss.Channel),
+			zap.String("change", loss.Message),
+		)
+	}
+	return nil
+}
+
+func validateRead(c *ReadConfig) error {
+	v := validate.New()
+	v.Exec(c.Validate)
+	v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+	for i, ch := range c.Channels {
+		v.Exec(func() error {
+			return validate.PathedError(
+				validateNegChan(ch),
+				"channels", strconv.Itoa(i), "neg_chan",
+			)
+		})
+	}
+	return v.Error()
+}
+
+func (s *Service) writeServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		References:      writeConfigReferences(),
+		Points:          writePoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "labjack_write",
+		Rates:           writeRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.WriteConfigLadder,
+		Legacy:          &legacy.Write,
+		Migrations: []gorp.Migration{
+			v4.WriteMigration,
+			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
+		},
+		SetEntryKey:     (*WriteConfig).SetKey,
+		PatchEntry:      (*WriteConfig).Patch,
+		HashEntry:       (*WriteConfig).HashContent,
+		HashReferences:  s.hashScales(scaledOutputs),
+		CheckReferences: s.checkScales(scaledOutputs),
+		HashedTables:    scale.HashedTables(),
+		ValidateEntry:   (*WriteConfig).Validate,
+	}
+}
+
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "labjack_scan",
+		Rates:           scanRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ScanConfigLadder,
+		Legacy:          &legacy.Scan,
+		Migrations:      []gorp.Migration{v3.ScanMigration},
+		SetEntryKey:     (*ScanConfig).SetKey,
+		PatchEntry:      (*ScanConfig).Patch,
+		HashEntry:       (*ScanConfig).HashContent,
+		ValidateEntry:   (*ScanConfig).Validate,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

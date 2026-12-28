@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan, type tls } from "@synnaxlabs/client";
+import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -26,7 +26,7 @@ import {
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
@@ -56,42 +56,11 @@ const AddressField = (): ReactElement => {
   );
 };
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-  </>
-);
-
 const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
   const name = Form.useFieldValue(path.name);
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: tls.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
   return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<tls.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
-    </>
+    <TLS.TransportField path={path.transport} rack={rack} name={name || DEFAULT_NAME} />
   );
 };
 
@@ -256,7 +225,7 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
+}: Device.ConnectProps): ReactElement => {
   const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
@@ -280,7 +249,7 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.MQTT />}
       header={HEADER}
@@ -291,7 +260,7 @@ const Connect = ({
     >
       <Form.Section title="Connection">
         <AddressField />
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Security">
         <TransportFields />
@@ -315,16 +284,13 @@ const Connect = ({
       >
         {advancedShown && <AdvancedFields />}
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "MQTT",
   title: "MQTT broker",

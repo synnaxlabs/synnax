@@ -85,6 +85,23 @@ var _ = Describe("CodeAction", func() {
 			return content
 		}
 
+		// hoist opens content, which has one late declaration, and returns content with
+		// the edits of its one quick fix applied.
+		hoist := func(ctx SpecContext, content string) string {
+			GinkgoHelper()
+			OpenArcDocument(server, ctx, uri, content)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(1))
+			Expect(
+				DiagnosticCode(diags[0]),
+			).To(Equal(string(codes.DeclarationAfterStep.Code)))
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(1))
+			return applyEdits(content, actions[0].Edit.Changes[uri])
+		}
+
 		It("should move every late declaration with one action", func(ctx SpecContext) {
 			content := "import time\n\n" +
 				"sequence main() {\n" +
@@ -163,17 +180,7 @@ var _ = Describe("CodeAction", func() {
 				"    v := vent()\n"
 			tail := "}\n\ntrue => main()\n"
 			content := head + steps + "    x := m.one()\n" + tail
-			OpenArcDocument(server, ctx, uri, content)
-			diags := client.Diagnostics()
-			Expect(diags).To(HaveLen(1))
-			Expect(
-				DiagnosticCode(diags[0]),
-			).To(Equal(string(codes.DeclarationAfterStep.Code)))
-			actions := asCodeActions(
-				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-			)
-			Expect(actions).To(HaveLen(1))
-			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+			Expect(hoist(ctx, content)).To(Equal(
 				head + "    x := m.one()\n" + steps + tail,
 			))
 		})
@@ -192,14 +199,7 @@ var _ = Describe("CodeAction", func() {
 				"    }\n" +
 				"}\n\n" +
 				"true => main()\n"
-			OpenArcDocument(server, ctx, uri, content)
-			diags := client.Diagnostics()
-			Expect(diags).To(HaveLen(1))
-			actions := asCodeActions(
-				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-			)
-			Expect(actions).To(HaveLen(1))
-			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+			Expect(hoist(ctx, content)).To(Equal(
 				"import time\n\n" +
 					"sequence main() {\n" +
 					"    t0 := time.now() /* when\n" +
@@ -228,14 +228,7 @@ var _ = Describe("CodeAction", func() {
 					"    t0 := time.now()\n" +
 					"}\n\n" +
 					"true => main()\n"
-				OpenArcDocument(server, ctx, uri, content)
-				diags := client.Diagnostics()
-				Expect(diags).To(HaveLen(1))
-				actions := asCodeActions(
-					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-				)
-				Expect(actions).To(HaveLen(1))
-				Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+				Expect(hoist(ctx, content)).To(Equal(
 					"import time\n\n" +
 						"sequence main() {\n" +
 						"    t0 := time.now()\n" +
@@ -339,6 +332,13 @@ var _ = Describe("CodeAction", func() {
 			Entry("a zero integer if", ifStmt, "0", "false"),
 			Entry("a variable if", ifStmt, "x", "x != 0"),
 			Entry("a calculation if", ifStmt, "x + 1", "x + 1 != 0"),
+			Entry(
+				"an if after non-BMP characters",
+				"func f(x i64) i64 {\n    /* 😀😀 */ if %s { return 1 }\n"+
+					"    return 0\n}\n",
+				"x",
+				"x != 0",
+			),
 			Entry("a nonzero integer else if", elseIfStmt, "4", "true"),
 			Entry("a variable else if", elseIfStmt, "x", "x != 0"),
 		)

@@ -1,0 +1,109 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* 1rem is 6 px. A chip gives up its text before its icon. */
+.console-channel-chip {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 1rem;
+    min-width: 0;
+    height: 4rem;
+    padding: 0 1.25rem;
+    border: 1px solid var(--pluto-border-color);
+    border-radius: var(--pluto-border-radius-small);
+    color: var(--pluto-gray-l9);
+
+    --pluto-border-color: var(--pluto-gray-l5);
+
+    font-size: var(--pluto-small-size);
+
+    > svg {
+        flex: none;
+    }
+}
+
+.console-channel-chip--source {
+    max-width: 28rem;
+
+    --pluto-bg: transparent;
+}
+
+.console-channel-chip--place {
+    max-width: 40rem;
+}
+
+.console-channel-chip--disabled {
+    opacity: 0.6;
+}
+
+.console-channel-chip__device {
+    min-width: 0;
+}
+
+/* A port stays whole, and the name of its device gives way. */
+.console-channel-chip__address {
+    flex-shrink: 0;
+}
+
+/* The end of a node ID or a topic says the most, so a long one fades at its start and
+   gives way to the name of the device. The direction makes it overflow at the start. */
+.console-channel-chip__address--long {
+    flex-shrink: 10000;
+    min-width: 12rem;
+    overflow: hidden;
+    direction: rtl;
+    white-space: nowrap;
+    animation-name: console-channel-chip-fade;
+    animation-timing-function: linear;
+    animation-timeline: scroll(self x);
+
+    > * {
+        width: max-content;
+    }
+}
+
+@keyframes console-channel-chip-fade {
+    0%,
+    100% {
+        mask-image: linear-gradient(to left, black calc(100% - 2.25rem), transparent);
+    }
+}
+
+.console-channel-chip--uses {
+    padding: 0;
+    border: none;
+}
+
+/* As the pane narrows, every line gives up the same fact at the same width, so the edge
+   stays even: the task, the name of the device, the use count, then the port. */
+@container view-frame (width < 120rem) {
+    .console-channel-chip--source,
+    .console-channel-chip__device {
+        display: none;
+    }
+
+    .console-channel-chip--place {
+        max-width: 22rem;
+    }
+}
+
+@container view-frame (width < 80rem) {
+    .console-channel-chip--uses {
+        display: none;
+    }
+}
+
+@container view-frame (width < 62rem) {
+    .console-channel-chip--place {
+        display: none;
+    }
+}

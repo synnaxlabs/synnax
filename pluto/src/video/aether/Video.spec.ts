@@ -20,16 +20,21 @@ import { staleness } from "@/vis/staleness/aether";
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 400 });
 const STRIP = box.construct({ x: 100, y: 450 }, { width: 400, height: 30 });
 const STRIP_KEY = /-strip$/;
+// Noon in the local zone, since a time of another local day shows with its date.
+const NOW = new TimeStamp(new Date(2026, 2, 4, 12));
 
 describe("video/aether/Video", () => {
   let source: videoTest.TestVideoSource;
   let player: videoTest.TestVideoPlayer;
   let recorder: ReturnType<typeof canvasTest.record>;
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW.date());
     source = new videoTest.TestVideoSource();
     player = new videoTest.TestVideoPlayer();
     recorder = canvasTest.record();
   });
+  afterEach(() => vi.useRealTimers());
 
   const mount = ({
     factories,
@@ -40,7 +45,7 @@ describe("video/aether/Video", () => {
         region: REGION,
         strip: STRIP,
         telem: source.spec,
-        recording: player.spec,
+        player: player.spec,
         ...state,
       },
       render: recorder,
@@ -198,9 +203,6 @@ describe("video/aether/Video", () => {
   });
 
   describe("when the pictures stop", () => {
-    beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
-
     it("should dim the last picture and give its time", () => {
       const h = mount({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
       const end = TimeStamp.now();
@@ -216,11 +218,10 @@ describe("video/aether/Video", () => {
   });
 
   describe("playback", () => {
-    const now = TimeStamp.now();
     const recorded = [
-      new TimeRange(now.sub(TimeSpan.minutes(5)), now.sub(TimeSpan.minutes(1))),
+      new TimeRange(NOW.sub(TimeSpan.minutes(5)), NOW.sub(TimeSpan.minutes(1))),
     ];
-    const at = now.sub(TimeSpan.minutes(3)).truncate(TimeSpan.SECOND);
+    const at = NOW.sub(TimeSpan.minutes(3));
     const STALENESS = TimeSpan.seconds(2).nanoseconds;
 
     const mountRecorded = (state: Record<string, unknown> = {}) => {
@@ -235,10 +236,10 @@ describe("video/aether/Video", () => {
 
     it("should tell main whether the channel holds video", () => {
       const h = mount();
-      expect(h.state.playback.recorded).toBe(false);
+      expect(h.state.playback.hasRecording).toBe(false);
       player.recorded = recorded;
       player.setValue(null);
-      expect(h.state.playback.recorded).toBe(true);
+      expect(h.state.playback.hasRecording).toBe(true);
     });
 
     it("should clear the strip once the channel holds no video", () => {
@@ -249,7 +250,7 @@ describe("video/aether/Video", () => {
       const before = strips();
       player.recorded = [];
       player.setValue(null);
-      expect(h.state.playback.recorded).toBe(false);
+      expect(h.state.playback.hasRecording).toBe(false);
       expect(strips()).toBeGreaterThan(before);
     });
 
@@ -278,13 +279,12 @@ describe("video/aether/Video", () => {
       expect([source.held, player.held]).toEqual([false, false]);
     });
 
-    it("should pause just after the live picture, so a seek finds it", () => {
+    it("should pause at the time of the live picture", () => {
       const h = mountRecorded();
-      const hold = vi.spyOn(player, "hold");
+      const pauseAt = vi.spyOn(player, "pauseAt");
       const { end } = source;
       h.component.pause();
-      const [time] = hold.mock.calls[0];
-      expect(time.span(end!).valueOf()).toBe(TimeSpan.MICROSECOND.valueOf());
+      expect(pauseAt).toHaveBeenCalledExactlyOnceWith(end);
     });
 
     it("should give the second while it plays, and the picture's time paused", () => {
@@ -387,6 +387,20 @@ describe("video/aether/Video", () => {
       expect(h.state.playback).toMatchObject({ gap: true, age: "" });
     });
 
+    it("should show a gap for a time of a channel with nothing recorded", () => {
+      const h = mount();
+      player.pauseAt(at);
+      player.seek(at);
+      expect(h.state.playback.gap).toBe(false);
+      player.land(null);
+      expect(h.state.empty).toBe(true);
+      expect(h.state.playback).toMatchObject({
+        gap: true,
+        age: "",
+        hasRecording: false,
+      });
+    });
+
     it("should stay empty while a drag goes on before the first picture", () => {
       const h = mountRecorded();
       const before = recorded[0].start.sub(TimeSpan.MINUTE);
@@ -419,8 +433,8 @@ describe("video/aether/Video", () => {
       h.component.pause();
       expect(h.state.playback.live).toBe(false);
       const next = new videoTest.TestVideoPlayer();
-      h.setState((s) => ({ ...s, recording: next.spec }));
-      expect(h.state.playback).toMatchObject({ live: true, recorded: false });
+      h.setState((s) => ({ ...s, player: next.spec }));
+      expect(h.state.playback).toMatchObject({ live: true, hasRecording: false });
       expect(source.held).toBe(false);
     });
 
@@ -453,9 +467,7 @@ describe("video/aether/Video", () => {
         // The strip starts at six minutes that end now.
         h.component.dragStrip(200);
         h.component.releaseStrip(100);
-        const ages = seek.mock.calls.map(
-          ([time]) => time.span(TimeStamp.now()).minutes,
-        );
+        const ages = seek.mock.calls.map(([time]) => time.span(NOW).minutes);
         expect(ages[0]).toBeCloseTo(3, 1);
         expect(ages[1]).toBeCloseTo(4.5, 1);
         expect(seek.mock.calls.map(([, dragging]) => dragging)).toEqual([true, false]);
@@ -483,7 +495,7 @@ describe("video/aether/Video", () => {
         const seek = vi.spyOn(player, "seek");
         const ageAt = (x: number): number => {
           h.component.dragStrip(x);
-          return seek.mock.lastCall![0].span(TimeStamp.now()).minutes;
+          return seek.mock.lastCall![0].span(NOW).minutes;
         };
         h.component.wheelStrip(200, 0, -500);
         expect(ageAt(200)).toBeCloseTo(3, 1);
@@ -491,6 +503,52 @@ describe("video/aether/Video", () => {
         h.component.wheelStrip(200, 0, 500);
         h.component.wheelStrip(200, -200, 0);
         expect(ageAt(200)).toBeCloseTo(6, 1);
+      });
+
+      describe("range", () => {
+        const range = new TimeRange(
+          NOW.sub(TimeSpan.minutes(200)),
+          NOW.sub(TimeSpan.minutes(100)),
+        );
+
+        // The minutes since the times at both ends of the strip.
+        const ends = (h: ReturnType<typeof mount>): number[] => {
+          const seek = vi.spyOn(player, "seek");
+          return [0, 400].map((x) => {
+            h.component.releaseStrip(x);
+            return Math.round(seek.mock.lastCall![0].span(NOW).minutes);
+          });
+        };
+
+        it("should span the range at first, and keep a zoom", () => {
+          const h = mountRecorded({ range });
+          expect(ends(h)).toEqual([203, 97]);
+          h.component.wheelStrip(0, 0, -500);
+          const [, end] = ends(h);
+          expect(end).toBeGreaterThan(97);
+          h.setState((s) => ({ ...s, visible: true }));
+          expect(ends(h)).toEqual([203, end]);
+        });
+
+        it("should move to another range, and to now without one", () => {
+          const h = mountRecorded({ range });
+          const next = new TimeRange(range.start, NOW.sub(TimeSpan.minutes(150)));
+          h.setState((s) => ({ ...s, range: next }));
+          expect(ends(h)).toEqual([202, 149]);
+          h.setState((s) => ({ ...s, range: undefined }));
+          h.component.releaseStrip(400);
+          expect(h.state.playback.live).toBe(true);
+        });
+
+        it("should follow now again once the view returns to live", () => {
+          const h = mountRecorded({ range });
+          h.component.releaseStrip(200);
+          h.component.live();
+          const seek = vi.spyOn(player, "seek");
+          h.component.releaseStrip(400);
+          expect(seek).not.toHaveBeenCalled();
+          expect(h.state.playback.live).toBe(true);
+        });
       });
 
       it("should draw again when the pointer moves over it", () => {
@@ -502,9 +560,6 @@ describe("video/aether/Video", () => {
       });
 
       describe("while nothing else changes", () => {
-        beforeEach(() => vi.useFakeTimers());
-        afterEach(() => vi.useRealTimers());
-
         it("should draw again as now moves on, until the view hides", () => {
           const h = mountRecorded();
           stripCalls()[0].args[0].render([]);

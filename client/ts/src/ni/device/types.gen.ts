@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { niChassis } from "@/ni/chassis";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -37,30 +38,21 @@ export const AI_CHANNEL_TYPES = [
   "ai_accel",
   "ai_bridge",
   "ai_current",
-  "ai_force_bridge_table",
-  "ai_force_bridge_two_point_lin",
   "ai_force_iepe",
   "ai_microphone",
-  "ai_pressure_bridge_table",
-  "ai_pressure_bridge_two_point_lin",
   "ai_resistance",
   "ai_rtd",
   "ai_strain_gauge",
   "ai_temp_builtin",
   "ai_thermocouple",
-  "ai_torque_bridge_table",
-  "ai_torque_bridge_two_point_lin",
   "ai_velocity_iepe",
   "ai_accel_4_wire_dc_voltage",
   "ai_accel_charge",
   "ai_charge",
   "ai_current_rms",
-  "ai_force_bridge_polynomial",
   "ai_freq_voltage",
-  "ai_pressure_bridge_polynomial",
   "ai_thermistor_iex",
   "ai_thermistor_vex",
-  "ai_torque_bridge_polynomial",
   "ai_voltage_rms",
   "ai_voltage_with_excit",
 ] as const;
@@ -332,6 +324,7 @@ export type Where = {
   nested?: boolean;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -357,6 +350,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the devices in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the devices in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -475,6 +470,11 @@ const deviceZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the device sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /**
+   * project is the project that holds the device. Absent when the device is global. A
+   * device in a chassis of a project is always in that project.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type DeviceZSchema = typeof deviceZSchema;
 export interface DeviceZ extends DeviceZSchema {}

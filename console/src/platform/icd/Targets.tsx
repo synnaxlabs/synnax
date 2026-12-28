@@ -9,11 +9,11 @@
 
 import { bus, channel, DisconnectedError, type icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, id, payload, TimeSpan, unique } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
@@ -61,9 +61,9 @@ interface TargetLabelProps {
 /** Names a target by the format and the name of the message that it sends. */
 const TargetLabel = ({ icdKey, message }: TargetLabelProps): ReactElement => {
   const ctx = useFormats().get(icdKey);
-  const path = PICD.formPath.messages[message];
-  const name = PForm.useFieldValue(path.name, { optional: true, ctx });
-  const format = PForm.useFieldValue(path.payload.format, { optional: true, ctx });
+  const path = ICD.formPath.messages[message];
+  const name = Form.useFieldValue(path.name, { optional: true, ctx });
+  const format = Form.useFieldValue(path.payload.format, { optional: true, ctx });
   return (
     <Task.Views.ItemLabel
       kind={format == null ? "" : FORMAT_KINDS[format]}
@@ -76,9 +76,9 @@ const TargetLabel = ({ icdKey, message }: TargetLabelProps): ReactElement => {
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => {
   const path = TARGETS[props.itemKey];
-  const disabled = PForm.useFieldValue(path.disabled, { optional: true });
-  const icdKey = PForm.useFieldValue(path.icd, { optional: true });
-  const message = PForm.useFieldValue(path.message.message, { optional: true });
+  const disabled = Form.useFieldValue(path.disabled, { optional: true });
+  const icdKey = Form.useFieldValue(path.icd, { optional: true });
+  const message = Form.useFieldValue(path.message.message, { optional: true });
   if (disabled == null || icdKey == null || message == null) return null;
   return (
     <Task.Views.TreeGroupItem
@@ -112,10 +112,10 @@ interface TargetDetailsProps {
  */
 const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) => {
   const path = TARGETS[key];
-  const { get, set, batch } = PForm.useContext();
+  const { get, set, batch } = Form.useContext();
   const formats = useFormats();
   const isPreview = Task.useIsPreview();
-  const target = PForm.useFieldValue(path);
+  const target = Form.useFieldValue(path);
   const message = useMessage(target.icd, target.message.message);
   const form = formats.get(target.icd);
   const pick = Write.usePick();
@@ -145,15 +145,15 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
     const home = formatOf(formats, target.icd);
     const held = home.value().messages;
     const created = createNumbered(held, createPayload(format));
-    home.insert(PICD.formPath.messages, created, held.at(-1)?.key);
+    home.insert(ICD.formPath.messages, created, held.at(-1)?.key);
     made.current.add(created.key);
     leave(get(path).value);
     set(path.message, Write.create(created));
   };
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Section
+      <Form.Sections>
+        <Form.Section
           title="Target"
           actions={<AddField onClick={onAddField} disabled={message == null} />}
         >
@@ -173,11 +173,11 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             placeholder="On command"
             toValue={toNanos}
           />
-        </PForm.Section>
+        </Form.Section>
         {form != null && message != null && (
           <MessageFrame format={form} message={message} />
         )}
-      </PForm.Sections>
+      </Form.Sections>
     </Flex.Box>
   );
 };
@@ -216,11 +216,11 @@ interface PanesProps extends TargetsProps {
 
 /** The targets as a tree, beside the details of the selected item. */
 const Panes = ({ device, prefix }: PanesProps): ReactElement => {
-  const client = PSynnax.use();
-  const ctx = PForm.useContext();
+  const client = Synnax.use();
+  const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
   const formats = useFormats();
-  const targets = PForm.useFieldValue(TARGETS);
+  const targets = Form.useFieldValue(TARGETS);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => Write.expandedOf(targets));
   const made = useRef(new Set<string>());
@@ -287,7 +287,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
       icd: icdKey,
       message: Write.create(message),
     });
-    PForm.fieldListUtils(ctx, TARGETS).push(target);
+    Form.fieldListUtils(ctx, TARGETS).push(target);
     setSelected([target.key]);
     setExpanded((prev) => unique.unique([...prev, ...Write.expandedOf([target])]));
     treeRef.current?.focus();
@@ -337,7 +337,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
  * the name of the device and the position of the target, such as `port_2_valve_cmd`.
  */
 export const Targets = ({ device }: TargetsProps): ReactElement => {
-  const targets = PForm.useFieldValue(TARGETS);
+  const targets = Form.useFieldValue(TARGETS);
   return (
     <WithFormats icdKeys={targets.map(({ icd }) => icd)}>
       <Panes device={device} prefix={channel.escapeInvalidName(device.name)} />

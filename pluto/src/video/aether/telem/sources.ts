@@ -49,8 +49,8 @@ export class StreamVideo
   private held = false;
   private subscription: framer.Subscription | null = null;
   private unwatch: destructor.Destructor | null = null;
-  private decoder: decoder.Decoder | null = null;
-  private picture: VideoFrame | null = null;
+  private decoder: decoder.Decoder<TimeStamp> | null = null;
+  private picture: { frame: VideoFrame; time: TimeStamp } | null = null;
   // taken is the snapshot last read. Its samples are never decoded again.
   private taken: framer.Snapshot | null = null;
 
@@ -68,15 +68,15 @@ export class StreamVideo
 
   value(): telem.Result<VideoFrame | null> {
     if (this.props.channel === 0) return telem.success(null);
-    if (!this.open) this.start();
+    // A view that opens at recorded video never streams, unless it returns to live.
+    if (!this.open && !this.held) this.start();
     const { picture } = this;
     const failure = this.streamFailures.status ?? this.decodeFailures.status;
     return {
-      data: picture,
+      data: picture?.frame ?? null,
       status:
         failure ?? (picture == null ? telem.LOADING_STATUS : telem.SUCCESS_STATUS),
-      end:
-        picture == null ? undefined : new TimeStamp(BigInt(picture.timestamp) * 1000n),
+      end: picture?.time,
     };
   }
 
@@ -104,11 +104,11 @@ export class StreamVideo
     const { channel: key } = this.props;
     this.decoder = new decoder.Decoder({
       lowLatency: true,
-      onPicture: (picture) => {
+      onPicture: (frame, time) => {
         // The decoder can still give pictures of the samples it took before the hold.
-        if (this.held) return picture.close();
-        this.picture?.close();
-        this.picture = picture;
+        if (this.held) return frame.close();
+        this.picture?.frame.close();
+        this.picture = { frame, time };
         this.unsupported = undefined;
         this.decodeFailures.reset();
         this.observer.notify();
@@ -152,12 +152,16 @@ export class StreamVideo
     );
   }
 
-  private decode(decoder: decoder.Decoder, series: Series, time?: Series): void {
+  private decode(
+    decoder: decoder.Decoder<TimeStamp>,
+    series: Series,
+    time?: Series,
+  ): void {
     let i = 0;
     for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
       const stamp =
         time == null ? this.client!.now() : new TimeStamp(time.at(i, true) as bigint);
-      decoder.decode(sample, Number(stamp.valueOf() / 1000n));
+      decoder.decode(sample, stamp);
       i++;
     }
   }
@@ -182,7 +186,7 @@ export class StreamVideo
   }
 
   private clearPicture(): void {
-    this.picture?.close();
+    this.picture?.frame.close();
     this.picture = null;
   }
 }

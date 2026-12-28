@@ -295,7 +295,7 @@ var _ = Describe("State.Check", func() {
 
 	It("Should refuse as stale a segment that the claim of a delete of its key "+
 		"reaches", func() {
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 20, 21))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 20, 21))
 		Expect(s.Check(&log.Check{Segment: 3, Key: 6, At: 30})).
 			To(stale("a delete of key 6 reaches segment 3"))
 		Expect(checkEntries()).To(BeEmpty())
@@ -304,7 +304,7 @@ var _ = Describe("State.Check", func() {
 
 	It("Should log the Check of a segment that the claim of a delete of its key "+
 		"does not reach", func() {
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 100, 200))
 		records, done := checking(30)
 		Expect(a.durable(records)).To(Succeed())
 		Eventually(done).Should(Receive(Succeed()))
@@ -345,7 +345,7 @@ var _ = Describe("State.Check", func() {
 			began := make(chan *state.Delete, 1)
 			go func() {
 				defer GinkgoRecover()
-				began <- MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 0, 100))
+				began <- MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 0, 100))
 			}()
 			Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
 			Expect(a.durable(records)).To(Succeed())

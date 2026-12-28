@@ -17,23 +17,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-type moveClockRequest struct {
-	w     *Writer
-	clock uint32
-	first telem.TimeStamp
-	// released is that of the delete claim that the move waits for, or nil when the
-	// move ran. The owner sets it before it answers.
-	released <-chan struct{}
-}
-
-func (r *moveClockRequest) fail(err error) { r.w.done <- err }
-
-func (r *moveClockRequest) run(s *State) {
-	var err error
-	r.released, err = s.moveClock(r.w, r.clock, r.first)
-	r.w.done <- err
-}
-
 // moveClock moves the pin of w to clock from first, and releases the open segments
 // that w holds, or returns the released channel of a delete claim that the pin reaches.
 func (s *State) moveClock(
@@ -87,19 +70,7 @@ func (w *Writer) MoveClock(
 	clock uint32,
 	first telem.TimeStamp,
 ) error {
-	for {
-		r := &moveClockRequest{w: w, clock: clock, first: first}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
-			return err
-		}
-		if r.released == nil {
-			return nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+	return w.s.admitted(ctx, nil, w.done, func() (<-chan struct{}, error) {
+		return w.s.moveClock(w, clock, first)
+	})
 }

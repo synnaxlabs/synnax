@@ -17,6 +17,7 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { Color } from "@/color";
+import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
@@ -68,6 +69,7 @@ describe("Color.Provider", () => {
         Gauge.use({
           aetherKey,
           box: box.construct({ x: 0, y: 0 }, { width: 200, height: 200 }),
+          telem: telem.noopNumericSourceSpec,
         });
         return Theming.use();
       },

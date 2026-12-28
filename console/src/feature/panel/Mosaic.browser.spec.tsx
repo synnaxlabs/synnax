@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import { panel, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -163,7 +163,7 @@ const probePanel = async (): Promise<panel.Panel> =>
 
 const setup = async (
   preloadedState?: ConsolePreloadedState,
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -630,7 +630,7 @@ describe("Panel.Mosaic key area", () => {
 });
 
 describe("Panel.Mosaic empty state permissions", () => {
-  const renderEmpty = async (as: Client) => {
+  const renderEmpty = async (as: Synnax) => {
     const { wrapper } = await setup(undefined, as);
     render(<Panel.Mosaic onCreateTab={createTab} />, { wrapper });
     await screen.findByText("No panels open");

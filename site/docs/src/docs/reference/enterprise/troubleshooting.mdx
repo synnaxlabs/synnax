@@ -87,7 +87,13 @@ Another program uses the port of the Core. The message names that program, or sa
 </Problem.Cause>
 <Problem.Fix>
 
-Stop that program, or start the Core on a different port in `--listen`.
+Stop that program, or give the Core another port:
+
+- **Service on Windows or macOS** -> click **Use another port** in the Synnax Core
+  window, or run `synnax service set port 9091` as an administrator.
+- **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
+  service.
+- **Core in a terminal** -> start it with another port in `--listen`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -214,11 +220,14 @@ space left on device".
 </Problem.Cause>
 <Problem.Fix>
 
-1. Free space on the disk: delete data in Synnax, or remove other files.
+1. Free space on the disk: [delete data](/reference/client/delete-data) in Synnax, or
+   remove other files.
 2. If the Core stopped, start it.
 
-Saving starts again on its own. A status then gives the time that was not saved. To
-change the limit, set [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+Saving starts again on its own. A status then gives the time that was not saved. A
+[Kafka read task](/reference/hardware/kafka/read-task) reads the records of that time
+again and saves them. To change the limit, set
+[`--disk-reserve`](/reference/enterprise/cli-reference#start).
 
 </Problem.Fix>
 </Problem.Body>

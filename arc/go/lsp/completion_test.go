@@ -43,10 +43,9 @@ var _ = Describe("Completion", func() {
 	)
 
 	BeforeEach(func() {
-		server = MustSucceed(
-			lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }}),
+		server, _ = SetupTestServer(
+			lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 		)
-		server.SetClient(&MockClient{})
 		docURI = "file:///test.arc"
 	})
 
@@ -186,6 +185,19 @@ var _ = Describe("Completion", func() {
 				HasCompletion(completions.Items, "next"),
 			).To(BeFalse(), "Should not show 'next' keyword in expression context")
 		})
+
+		DescribeTable(
+			"Should give the scale of each frequency unit",
+			func(ctx SpecContext, unit, doc string) {
+				OpenArcDocument(server, ctx, docURI, "x := ")
+				completions := Completion(server, ctx, docURI, 0, 5)
+				item := MustBeOK(FindCompletion(completions.Items, unit))
+				Expect(item.Documentation).To(Equal(protocol.String(doc)))
+			},
+			Entry("kilohertz", "khz", "1000 hertz"),
+			Entry("megahertz", "mhz", "1000000 hertz"),
+			Entry("gigahertz", "ghz", "1000000000 hertz"),
+		)
 
 		It(
 			"should show functions and values in expression context",
@@ -365,10 +377,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				content := "sequence main() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -427,10 +438,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				OpenArcDocument(server, ctx, docURI, "import ")
 				completions := Completion(server, ctx, docURI, 0, 7)
@@ -466,10 +476,9 @@ var _ = Describe("Completion", func() {
 					"lib.sub.n": "export func g() {}",
 					"other":     "func h() {}",
 				}
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-				}))
-				server.SetClient(&MockClient{})
+				})
 			})
 
 			It("should suggest the path of each user module", func(ctx SpecContext) {
@@ -505,10 +514,9 @@ var _ = Describe("Completion", func() {
 					sources := map[string]string{
 						"lib": "export func fa() {}\nfunc fb() {}",
 					}
-					server = MustSucceed(lsp.New(lsp.Config{
+					server, _ = SetupTestServer(lsp.Config{
 						NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
-					}))
-					server.SetClient(&MockClient{})
+					})
 					content := "import (lib)\nfunc g() {\n    x := f\n}"
 					OpenArcDocument(server, ctx, docURI, content)
 					completions := Completion(server, ctx, docURI, 2, 10)
@@ -565,10 +573,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 
 				OpenArcDocument(server, ctx, docURI, "import math\nte")
 				completions := Completion(server, ctx, docURI, 1, 2)
@@ -693,14 +700,9 @@ var _ = Describe("Completion", func() {
 				}}
 
 				// Create server with GlobalResolver
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				// Use the same pattern as hover test - valid Arc code
 				content := "func test() i32 {\n    return myGlobal\n}"
@@ -736,14 +738,9 @@ var _ = Describe("Completion", func() {
 					Kind: symbol.KindVariable,
 				}}
 
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				content := "func test() i32 {\n    return xyz\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -769,14 +766,9 @@ var _ = Describe("Completion", func() {
 					ID:   1,
 				}}
 
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+				})
 
 				content := "func test() f64 {\n    return (o\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -807,14 +799,9 @@ var _ = Describe("Completion", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It(
@@ -872,7 +859,7 @@ var _ = Describe("Completion", func() {
 			"should suggest the parameters of a built-in func that a channel shares a "+
 				"name with",
 			func(ctx SpecContext) {
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(StaticResolver{{
 							Name: "stable_for",
@@ -881,8 +868,7 @@ var _ = Describe("Completion", func() {
 							ID:   44,
 						}})
 					},
-				}))
-				server.SetClient(&MockClient{})
+				})
 				OpenArcDocument(server, ctx, docURI, "stable_for()")
 				completions := Completion(server, ctx, docURI, 0, 11)
 				Expect(completions).ToNot(BeNil())
@@ -956,14 +942,9 @@ var _ = Describe("Completion", func() {
 				Kind: symbol.KindVariable,
 				Type: types.I32(),
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It("should suggest authority keyword at top level", func(ctx SpecContext) {
@@ -1030,7 +1011,7 @@ var _ = Describe("Completion", func() {
 		It("should leave out an alias whose channel lookup fails", func(
 			ctx SpecContext,
 		) {
-			failing := MustSucceed(lsp.New(lsp.Config{
+			failing, _ := SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
 					return NewRoot(failedKeys{StaticResolver{{
 						Name: "valve_cmd",
@@ -1039,8 +1020,7 @@ var _ = Describe("Completion", func() {
 						ID:   100,
 					}}})
 				},
-			}))
-			failing.SetClient(&MockClient{})
+			})
 			OpenArcDocument(
 				failing,
 				ctx,
@@ -1198,14 +1178,9 @@ var _ = Describe("Completion", func() {
 				Type: types.Chan(types.F64()),
 				ID:   3,
 			}}
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, globalResolver...) },
+			})
 		})
 
 		It("should suggest channels inside stage body", func(ctx SpecContext) {
@@ -1298,12 +1273,9 @@ var _ = Describe("Completion", func() {
 		_ = channelsWithChannels
 
 		It("Should return module members for 'math.a' prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math.a"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1330,14 +1302,9 @@ var _ = Describe("Completion", func() {
 		DescribeTable(
 			"Should complete float checks and constants",
 			func(ctx SpecContext, content string, line, col int) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(
@@ -1367,14 +1334,9 @@ var _ = Describe("Completion", func() {
 		DescribeTable(
 			"Should complete math.abs as a call",
 			func(ctx SpecContext, content string, line, col int) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 				OpenArcDocument(server, ctx, docURI, content)
 
 				completions := Completion(
@@ -1392,12 +1354,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should return all members for bare 'math.' prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1414,14 +1373,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return only WASM time members for 'time.' prefix in func block",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    time.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1440,14 +1394,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return control.set_authority for 'control.' prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "control."
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1461,14 +1410,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should return control.set_authority for 'control.set_a' prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "control.set_a"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1489,14 +1433,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should suggest module names at top-level when typing a partial module name",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				OpenArcDocument(server, ctx, docURI, "trig => contr")
 				completionsControl := Completion(server, ctx, docURI, 0, 13)
@@ -1521,14 +1460,9 @@ var _ = Describe("Completion", func() {
 				// because panic is emitted by lowering passes (out-of-bounds
 				// checks, etc.), not called from user source. Completion must
 				// not surface either to user code.
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    error.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1541,12 +1475,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should set FilterText with qualified name", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1561,14 +1492,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should set TextEdit that replaces the full module prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "math."
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1590,14 +1516,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should exclude channel symbols from module-qualified results",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+				})
 
 				content := "func test() {\n    time.\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1615,14 +1536,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"Should exclude channels even with partial member prefix",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+				})
 
 				content := "func test() {\n    time.n\n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -1640,12 +1556,9 @@ var _ = Describe("Completion", func() {
 		)
 
 		It("Should return nothing for unknown module prefix", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    fake.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1656,14 +1569,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("Should not affect unqualified completions", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{
-						NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
-					},
-				),
-			)
-			server.SetClient(&MockClient{})
+			server, _ = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, channelsWithChannels...) },
+			})
 
 			content := "func test() {\n    t\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1677,12 +1585,9 @@ var _ = Describe("Completion", func() {
 
 	Describe("ExecContext Filtering", func() {
 		It("should not show internal symbols inside func block", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    math.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1694,12 +1599,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should not show flow functions inside func block", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "func test() {\n    time.\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1715,12 +1617,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should show flow functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "time."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1734,12 +1633,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should show ExecBoth functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "time."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1751,12 +1647,9 @@ var _ = Describe("Completion", func() {
 		})
 
 		It("should not show WASM-only functions at top level", func(ctx SpecContext) {
-			server = MustSucceed(
-				lsp.New(
-					lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
-				),
+			server, _ = SetupTestServer(
+				lsp.Config{NewRoot: func() *symbol.Symbol { return NewRoot(nil) }},
 			)
-			server.SetClient(&MockClient{})
 
 			content := "math."
 			OpenArcDocument(server, ctx, docURI, content)
@@ -1770,14 +1663,9 @@ var _ = Describe("Completion", func() {
 		It(
 			"should not show unqualified flow-only functions in func block",
 			func(ctx SpecContext) {
-				server = MustSucceed(
-					lsp.New(
-						lsp.Config{
-							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
-						},
-					),
-				)
-				server.SetClient(&MockClient{})
+				server, _ = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+				})
 
 				content := "func test() {\n    \n}"
 				OpenArcDocument(server, ctx, docURI, content)
@@ -2214,10 +2102,9 @@ var _ = Describe("Completion", func() {
 						Type: types.Chan(types.F64()),
 					},
 				}
-				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 					return NewRoot(nil, channels...)
-				}}))
-				server.SetClient(&MockClient{})
+				}})
 				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    temp\n}")
 				completions := Completion(server, ctx, docURI, 1, 8)
 				item := MustBeOK(
@@ -2318,10 +2205,9 @@ var _ = Describe("Completion", func() {
 					ID:   2,
 				},
 			}
-			server = MustSucceed(lsp.New(lsp.Config{
+			server, _ = SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			}))
-			server.SetClient(&MockClient{})
+			})
 		})
 
 		DescribeTable("should offer",

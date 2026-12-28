@@ -46,6 +46,7 @@ import {
   searchMessageFormats,
   selectedIn,
 } from "@/platform/icd/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
@@ -192,7 +193,7 @@ const renderRead = async ({
     entries: [...first, ...entries],
   });
   const draft = await client.tasks.create(
-    { name: "MQTT read task", type: MQTT.Task.READ_TYPE, config },
+    { name: uniqueName("MQTT read task"), type: MQTT.Task.READ_TYPE, config },
     MQTT.Task.READ_SCHEMAS,
   );
   await beforeRender?.(dev);
@@ -672,6 +673,25 @@ describe("MQTT read form", () => {
         { name: "ON", value: 1, words: ["ON"] },
       ],
     });
+  });
+
+  it("should number a new format and a new enumeration whose names are taken", async () => {
+    const { dev, draft } = await renderRead();
+    const enumeration = `${dev.name}: state`;
+    await client.icds.create({ name: dev.name, messages: [] });
+    await client.enumerations.create({ name: enumeration });
+    const dialog = await openStateTopic(dev.rack);
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    const entry = await waitFor(async () => {
+      const entries = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(entries).toHaveLength(1);
+      return entries[0];
+    });
+    const { name } = await client.icds.retrieve(entry.icd);
+    expect(name).toBe(`${dev.name} (1)`);
+    const states = await retrieveStoredStates(entry.icd, "/state");
+    expect(states.name).toBe(`${enumeration} (1)`);
   });
 
   it("should lock the time of a topic and add it with a picked field", async () => {
@@ -6456,6 +6476,21 @@ describe("MQTT read form", () => {
       expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
     });
 
+    it("should create a channel that keeps the fraction of a tag it scales", async () => {
+      const s = await createScale(client);
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("raw", { dataType: "int32" })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /raw/ }));
+      await pickScale(s.name);
+      expect(await screen.findByText("float64")).toBeTruthy();
+      const created = await deploy(container, draft.key);
+      const tag = sparkplugOf(created.config.entries[0]);
+      expect(tag.scale).toBe(s.key);
+      const { dataType } = await client.channels.retrieve(tag.channel);
+      expect(dataType.toString()).toBe("float64");
+    });
+
     it("should create a data channel for each tag", async () => {
       const { container, dev, draft } = await renderRead({
         entries: [
@@ -6507,7 +6542,7 @@ describe("MQTT read form", () => {
         entries: [createTagEntry("flow")],
       });
       const second = await client.tasks.create(
-        { name: "MQTT read task", type: MQTT.Task.READ_TYPE, config },
+        { name: uniqueName("MQTT read task"), type: MQTT.Task.READ_TYPE, config },
         MQTT.Task.READ_SCHEMAS,
       );
       const rendered = await renderTaskFormTab(MQTT.Task.FORMS[MQTT.Task.READ_TYPE], {

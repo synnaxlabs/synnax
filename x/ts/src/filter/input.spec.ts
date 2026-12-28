@@ -34,7 +34,7 @@ describe("filter input", () => {
     });
 
     it("should reject an unknown operator", () => {
-      expect(() => keyZ.parse({ gt: 1 })).toThrow();
+      expect(() => keyZ.parse({ gt: 1 })).toThrow(z.ZodError);
     });
   });
 
@@ -80,7 +80,7 @@ describe("filter input", () => {
     });
 
     it("should reject a list", () => {
-      expect(() => filter.boolInputZ.parse([true])).toThrow();
+      expect(() => filter.boolInputZ.parse([true])).toThrow(z.ZodError);
     });
 
     it("should report a value that is not a boolean", () => {

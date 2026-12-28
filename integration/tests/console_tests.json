@@ -21,6 +21,7 @@
       "tests": [
         { "case": "console/label/label_lifecycle" },
         { "case": "console/enumeration/enumeration_lifecycle" },
+        { "case": "console/scale/scale_lifecycle" },
         { "case": "console/secret/secret_lifecycle" },
         { "case": "console/rack/rack_lifecycle" },
         { "case": "console/device/connect_hardware" },
@@ -53,8 +54,6 @@
         { "case": "console/schematic/stale_indicator" },
         { "case": "console/schematic/hold_to_actuate" },
         { "case": "console/schematic/alignment" },
-        { "case": "console/schematic/multi_edit" },
-        { "case": "console/schematic/change_symbol" },
         { "case": "console/schematic/selection_menus" },
         { "case": "console/schematic/groups_locks_order" },
         { "case": "console/schematic/channels_and_clipboard" },

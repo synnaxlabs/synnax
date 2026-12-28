@@ -13,6 +13,7 @@ import { filter, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { color } from "@/color";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -62,6 +63,8 @@ const enumerationZSchema = z.object({
    * filled only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
+  /** project is the project that holds the enumeration. Absent when global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type EnumerationZSchema = typeof enumerationZSchema;
 export interface EnumerationZ extends EnumerationZSchema {}
@@ -79,6 +82,7 @@ export type Where = {
   not?: Where;
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -86,6 +90,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
+    /** projects matches the enumerations in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );

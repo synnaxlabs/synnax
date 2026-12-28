@@ -166,6 +166,25 @@ describe("group tree item", () => {
     expect(screen.queryByText("Create calculated channel")).toBeNull();
   });
 
+  it("should open the delete dialog on every channel of the selected folders", async () => {
+    const [outer, other] = await Promise.all([createGroup(), createGroup()]);
+    const inner = await createGroup(outer.key);
+    await client.channels.create(
+      [outer, inner, other].map(({ key }) => ({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT32,
+        group: key,
+      })),
+    );
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(outer), groupResource(other)],
+    });
+    fireEvent.click(await screen.findByText("Delete data"));
+    expect(await screen.findByText("3 selected")).toBeTruthy();
+  });
+
   it("should offer rename and ungroup for a closed top-level group", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
