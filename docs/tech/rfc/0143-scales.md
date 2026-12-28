@@ -296,8 +296,9 @@ too.
 - **Ranges**: Each NI bound goes back through the curve, for inputs in phase 3 and for
   outputs in phase 5. A curve that falls swaps the two bounds, so the step sorts them.
   NI polynomials use their reverse coefficients, as DAQmx does. With a curve that has no
-  inverse, a voltage input takes ±10 V (0 to 10 V for an RMS voltage), since its default
-  of 0 to 1 V would cut the signal, and any other input takes the default of its type.
+  inverse, a voltage input takes ±10 V (0 to 10 V for an RMS voltage, ±1 V/V for one
+  that is divided by its excitation), since its default of 0 to 1 V would cut the
+  signal, and any other input takes the default of its type.
 - **Bridge types**: The calibration becomes the curve. A bridge type can give its value
   in another unit than its calibration, such as lb from N, so that factor goes into the
   curve too. It can also have a custom scale. The two become one curve. This is exact

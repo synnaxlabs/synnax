@@ -174,17 +174,27 @@ var _ = Describe("Custom scales", func() {
 		Entry("a scale that was not finished", v3.TableScale{}, 0.0, 1.0),
 	)
 
-	It("Should read an RMS voltage up to the full range", func(ctx SpecContext) {
-		cfg := migrate(ctx, v3.AIVoltageRMSChannel{
-			MaxVal: 1,
-			CustomScale: v3.CustomScale{
-				CustomScale: v3.Scale{Variant: v3.LinearScale{}},
+	flat := v3.CustomScale{CustomScale: v3.Scale{Variant: v3.LinearScale{}}}
+	DescribeTable("Should give each kind of voltage a full range that it can read",
+		func(ctx SpecContext, old v3.AIChannelVariant, full spatial.ClosedBounds) {
+			cfg := migrate(ctx, old)
+			Expect(cfg.Channels[0].Variant).To(HaveField("MinMaxVal.Range", full))
+		},
+		Entry("an RMS voltage", v3.AIVoltageRMSChannel{MaxVal: 1, CustomScale: flat},
+			spatial.ClosedBounds{Lower: 0, Upper: 10}),
+		Entry("a voltage with excitation",
+			v3.AIVoltageWithExcitChannel{
+				MinMaxVal: v3.MinMaxVal{MaxVal: 1}, CustomScale: flat,
 			},
-		})
-		Expect(cfg.Channels[0].Variant).To(HaveField(
-			"MinMaxVal.Range", spatial.ClosedBounds{Lower: 0, Upper: 10},
-		))
-	})
+			spatial.ClosedBounds{Lower: -10, Upper: 10}),
+		Entry("a voltage divided by its excitation",
+			v3.AIVoltageWithExcitChannel{
+				MinMaxVal:          v3.MinMaxVal{MaxVal: 1},
+				CustomScale:        flat,
+				ScaledByExcitation: true,
+			},
+			spatial.ClosedBounds{Lower: -1, Upper: 1}),
+	)
 
 	It("Should give a type that does not read a voltage its default range", func(
 		ctx SpecContext,

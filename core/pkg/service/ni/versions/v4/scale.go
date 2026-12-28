@@ -233,8 +233,13 @@ func readingsWithin(
 // range has no match in the unit of its reading, or a zero range for the default of its
 // type.
 func wideRange(variant any) spatial.ClosedBounds {
-	switch variant.(type) {
-	case AIVoltageChannel, AIVoltageWithExcitChannel:
+	switch v := variant.(type) {
+	case AIVoltageChannel:
+		return spatial.ClosedBounds{Lower: -10, Upper: 10}
+	case AIVoltageWithExcitChannel:
+		if v.ScaledByExcitation {
+			return spatial.ClosedBounds{Lower: -1, Upper: 1}
+		}
 		return spatial.ClosedBounds{Lower: -10, Upper: 10}
 	case AIVoltageRMSChannel:
 		return spatial.ClosedBounds{Lower: 0, Upper: 10}
