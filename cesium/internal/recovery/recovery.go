@@ -237,7 +237,7 @@ func (r *Recovery) unused(incomplete []uint64) (bool, error) {
 		slices.ContainsFunc(r.logs, later) {
 		return false, nil
 	}
-	v, ok, err := r.openLog(1, nil)
+	v, ok, err := r.openLog(1)
 	if err != nil {
 		return false, err
 	}

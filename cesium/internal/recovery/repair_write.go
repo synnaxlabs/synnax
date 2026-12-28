@@ -217,7 +217,7 @@ func (rp *repairer) setAsideDamaged() error {
 		if name, ok := renamed[file]; ok {
 			return name, nil
 		}
-		renamed[file], err = rp.setAside(file)
+		renamed[file], err = rp.renameDamaged(file)
 		return renamed[file], err
 	}
 	var err error
@@ -239,9 +239,9 @@ func (rp *repairer) setAsideDamaged() error {
 	return rp.fs.SyncDir("")
 }
 
-// setAside renames file of the root with the suffix .damaged, and returns the name that
-// it used, or "" when there is no such file.
-func (rp *repairer) setAside(file string) (string, error) {
+// renameDamaged renames file of the root with the suffix .damaged, and returns the name
+// that it used, or "" when there is no such file.
+func (rp *repairer) renameDamaged(file string) (string, error) {
 	exists, err := rp.fs.Exists(file)
 	if err != nil || !exists {
 		return "", err
@@ -292,7 +292,7 @@ func (rp *repairer) setAsideParts() (err error) {
 	}
 	for i := range rp.rep.BadParts {
 		bp := &rp.rep.BadParts[i]
-		if bp.Name, err = rp.setAside(checkpoint.PartName(bp.ID)); err != nil {
+		if bp.Name, err = rp.renameDamaged(checkpoint.PartName(bp.ID)); err != nil {
 			return err
 		}
 	}
@@ -301,7 +301,7 @@ func (rp *repairer) setAsideParts() (err error) {
 		if _, ok := names.ParseNumber(bf.File, ".part"); !ok {
 			continue
 		}
-		if bf.Name, err = rp.setAside(bf.File); err != nil {
+		if bf.Name, err = rp.renameDamaged(bf.File); err != nil {
 			return err
 		}
 	}
