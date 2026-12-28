@@ -10,7 +10,6 @@
 package session_test
 
 import (
-	"encoding/json/v2"
 	"maps"
 	"slices"
 	"uuid"
@@ -156,14 +155,16 @@ var _ = Describe("Applier.Export", func() {
 
 var _ = Describe("TreeFile.Content", func() {
 	It("Should indent the JSON of a record and end it with a newline", func() {
-		var env imex.Envelope
-		Expect(json.Unmarshal(
-			[]byte(`{"version":0,"type":"log","name":"Events"}`), &env,
-		)).To(Succeed())
+		env := imex.Envelope{Version: 6, Type: "log", Name: "Events"}
+		Expect(env.Encode(map[string]any{"channels": []string{"pressure"}})).
+			To(Succeed())
 		Expect(session.TreeFile{Envelope: env}.Content()).To(Equal(`{
-  "version": 0,
+  "version": 6,
   "type": "log",
-  "name": "Events"
+  "name": "Events",
+  "channels": [
+    "pressure"
+  ]
 }
 `))
 	})
