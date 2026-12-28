@@ -51,7 +51,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svcs := framertestutil.OpenServices(ctx, node)
 	channelSvc = svcs.Channel
 	calcSvc = svcs.Calculation
-	framerSvc = svcs.OpenFramer(ctx, node)
+	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      channelSvc,
+		Calculation:  svcs.Calculation,
+		ChannelGraph: svcs.ChannelGraph,
+	}))
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
