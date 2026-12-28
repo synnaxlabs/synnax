@@ -676,7 +676,10 @@ func (s *Service) readCalculated(
 		calcs, err = s.calculation.Outputs(ctx, snap, keys...)
 		return err
 	})
-	return channels, calcs, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return channels, calcs, nil
 }
 
 // compileCalculations compiles the calculated channels in reads and the ones they read
