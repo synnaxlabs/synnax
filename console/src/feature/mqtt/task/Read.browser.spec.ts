@@ -5506,7 +5506,7 @@ describe("MQTT read form", () => {
     });
   });
 
-  it("should say the numbered name that a typed tag channel name saves as", async () => {
+  it("should say the numbered names that a typed tag channel name saves as", async () => {
     const typed = uniqueName("flow");
     const { dev } = await renderRead({
       entries: [createTagEntry("flow")],
@@ -5523,6 +5523,8 @@ describe("MQTT read form", () => {
     const input = await screen.findByPlaceholderText(`${dev.name}_plant_line1_flow`);
     fireEvent.change(input, { target: { value: typed } });
     await screen.findByText(`Saves as ${typed}_2`);
+    await saveRawReading();
+    await screen.findByText(`${typed}_2_raw`);
   });
 
   it("should say the numbered name that a name typed in an earlier tag saves as", async () => {

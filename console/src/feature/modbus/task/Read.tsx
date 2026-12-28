@@ -142,7 +142,9 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
           path={scalable.scale}
           rawPath={scalable.raw}
           channel={ch.channel}
-          defaultName={primitive.isNonZero(ch.name) ? ch.name : (defaultName ?? "")}
+          defaultName={
+            planned ?? (primitive.isNonZero(ch.name) ? ch.name : (defaultName ?? ""))
+          }
           channels={path.config.channels}
         />
       )}

@@ -998,7 +998,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
   const defaultName = planned ?? sparkplugChannelName(device.name, entry);
-  const name = primitive.isNonZero(entry.name) ? entry.name : defaultName;
+  const name = planned ?? (primitive.isNonZero(entry.name) ? entry.name : defaultName);
   const { set } = PForm.useContext();
   // A new channel keeps the fraction of its scaled values. The user can pick another
   // data type after.

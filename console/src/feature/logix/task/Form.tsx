@@ -192,7 +192,8 @@ export const createForm = <C extends Channel>({
             channels={path}
             channel={side.get(channel)}
             defaultName={
-              primitive.isNonZero(channel.name) ? channel.name : (planned ?? name ?? "")
+              planned ??
+              (primitive.isNonZero(channel.name) ? channel.name : (name ?? ""))
             }
             onScaled={handleScaled}
           />
