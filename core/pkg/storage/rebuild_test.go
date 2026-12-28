@@ -17,7 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -115,33 +117,35 @@ var _ = Describe("Rebuild", func() {
 		return found
 	}
 
-	It("Should put the backup into a folder that does not exist", func(
-		ctx SpecContext,
-	) {
-		Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
-		Expect(entries()).To(ConsistOf("VERSION", "kv", keyFile))
-		l := openLayer(ctx, dir, version)
-		Expect(readValue(l)).To(Equal("before"))
-		stop := GoRun(ctx, l.Run)
-		write(ctx, l, 10, indexCh.Key, dataCh.Key)
-		Expect(stop()).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
-	})
+	It(
+		"Should put the backup into a folder that does not exist",
+		func(ctx SpecContext) {
+			Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
+			Expect(entries()).To(ConsistOf("VERSION", "kv", "REBUILT", keyFile))
+			l := openLayer(ctx, dir, version)
+			Expect(readValue(l)).To(Equal("before"))
+			stop := GoRun(ctx, l.Run)
+			write(ctx, l, 10, indexCh.Key, dataCh.Key)
+			Expect(stop()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+	)
 
-	It("Should update the data of an older backup at the next open", func(
-		ctx SpecContext,
-	) {
-		backup := backUpOf(ctx, "0.62.0")
-		Expect(rebuild(ctx, backup)).To(BeTrue())
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:     dir,
-			Version:     version,
-			LogFileSize: LogFileSize,
-		}))
-		Expect(l.Update).ToNot(BeNil())
-		Expect(l.Update.Commit()).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
-	})
+	It(
+		"Should update the data of an older backup at the next open",
+		func(ctx SpecContext) {
+			backup := backUpOf(ctx, "0.62.0")
+			Expect(rebuild(ctx, backup)).To(BeTrue())
+			l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:     dir,
+				Version:     version,
+				LogFileSize: LogFileSize,
+			}))
+			Expect(l.Update).ToNot(BeNil())
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+	)
 
 	DescribeTable("a folder that counts as empty",
 		func(ctx SpecContext, make func()) {
@@ -299,22 +303,25 @@ var _ = Describe("Rebuild", func() {
 		Expect(rebuildIn(needed)).To(BeTrue())
 	})
 
-	It("Should change nothing when the store is refused, and start over", func(
-		ctx SpecContext,
-	) {
-		backup := backUpOf(ctx, version)
-		refused := errors.New("refused")
-		Expect(rebuild(ctx, backup, storage.RebuildConfig{
-			CheckStore: func(_ context.Context, store kv.DB) error {
-				v, closer := MustSucceed2(store.Get([]byte("key")))
-				Expect(string(v)).To(Equal("before"))
-				Expect(closer.Close()).To(Succeed())
-				return refused
-			},
-		})).Error().To(MatchError(refused))
-		Expect(entries()).To(BeEmpty())
-		Expect(rebuild(ctx, backup)).To(BeTrue())
-	})
+	It(
+		"Should change nothing when the store is refused, and start over",
+		func(ctx SpecContext) {
+			backup := backUpOf(ctx, version)
+			refused := errors.New("refused")
+			Expect(rebuild(ctx, backup, storage.RebuildConfig{
+				CheckStore: func(_ context.Context, store kv.DB) error {
+					v, closer := MustSucceed2(store.Get([]byte("key")))
+					Expect(string(v)).To(Equal("before"))
+					Expect(closer.Close()).To(Succeed())
+					Expect(store.Set(ctx, []byte("key"), []byte("after"))).
+						To(MatchError(pebble.ErrReadOnly))
+					return refused
+				},
+			})).Error().To(MatchError(refused))
+			Expect(entries()).To(BeEmpty())
+			Expect(rebuild(ctx, backup)).To(BeTrue())
+		},
+	)
 
 	It("Should change nothing when the context ends", func(ctx SpecContext) {
 		backup := backUpOf(ctx, version)
@@ -324,30 +331,31 @@ var _ = Describe("Rebuild", func() {
 		Expect(entries()).To(BeEmpty())
 	})
 
-	It("Should make the Core and an undo refuse data that is not finished", func(
-		ctx SpecContext,
-	) {
-		backup := backUpOf(ctx, version)
-		failed := errors.New("failed")
-		Expect(rebuild(ctx, backup, storage.RebuildConfig{
-			WriteKeyFile: func() error { return failed },
-		})).Error().To(MatchError(failed))
-		unfinished := SatisfyAll(
-			beRefused(),
-			MatchError(
-				ContainSubstring("`synnax restore` did not finish on this data"),
-			),
-		)
-		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: dir,
-			Version: version,
-		})).Error().To(unfinished)
-		Expect(newBackups(dir).NextUndo()).Error().To(unfinished)
-		Expect(newBackups(dir).Undo()).Error().To(unfinished)
-		Expect(rebuild(ctx, backup)).To(BeTrue())
-		l := DeferCloseContext(openLayer(ctx, dir, version))
-		Expect(readValue(l)).To(Equal("before"))
-	})
+	It(
+		"Should make the Core and an undo refuse data that is not finished",
+		func(ctx SpecContext) {
+			backup := backUpOf(ctx, version)
+			failed := errors.New("failed")
+			Expect(rebuild(ctx, backup, storage.RebuildConfig{
+				WriteKeyFile: func() error { return failed },
+			})).Error().To(MatchError(failed))
+			unfinished := SatisfyAll(
+				beRefused(),
+				MatchError(
+					ContainSubstring("`synnax restore` did not finish on this data"),
+				),
+			)
+			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname: dir,
+				Version: version,
+			})).Error().To(unfinished)
+			Expect(newBackups(dir).NextUndo()).Error().To(unfinished)
+			Expect(newBackups(dir).Undo()).Error().To(unfinished)
+			Expect(rebuild(ctx, backup)).To(BeTrue())
+			l := DeferCloseContext(openLayer(ctx, dir, version))
+			Expect(readValue(l)).To(Equal("before"))
+		},
+	)
 
 	DescribeTable(
 		"a config with a missing field",
@@ -389,6 +397,8 @@ var _ = Describe("Rebuild", func() {
 	})
 
 	Describe("Power loss", func() {
+		// faultTimeout ends a spec whose disk never lets a call return.
+		const faultTimeout = time.Minute
 		// expectWhole checks that a Core opens the data on disk with the records of the
 		// backup, the secrets key, and the mark of the Rebuild.
 		expectWhole := func(ctx context.Context, disk xfs.FS) {
@@ -402,16 +412,16 @@ var _ = Describe("Rebuild", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 		}
 		// expectWholeOrAgain checks that disk holds the whole data, or data that no
-		// Core
-		// opens and that a Rebuild finishes.
+		// Core opens and that a Rebuild finishes. It reports whether it did a Rebuild.
 		expectWholeOrAgain := func(
 			ctx context.Context,
 			disk xfs.FS,
 			backup []byte,
-		) (again bool) {
+		) bool {
 			GinkgoHelper()
 			unfinished := diskExists(disk, restoreMarkerFile)
-			if again = unfinished || !diskExists(disk, "VERSION"); again {
+			again := unfinished || !diskExists(disk, "VERSION")
+			if again {
 				if unfinished {
 					Expect(storage.OpenLayer(ctx, diskConfig(disk, version))).
 						Error().To(beRefused())
@@ -426,74 +436,123 @@ var _ = Describe("Rebuild", func() {
 			return again
 		}
 
-		It("Should keep the whole data, or start over, after a failed sync", func(
-			ctx SpecContext,
-		) {
-			backup := backUpOf(ctx, version)
-			finished := false
-			failEachSync(
-				MustSucceed(fault.New(fault.Config{})),
-				func(disk *fault.FS) error {
+		It(
+			"Should keep the whole data, or start over, after a failed sync",
+			SpecTimeout(faultTimeout),
+			func(ctx SpecContext) {
+				backup := backUpOf(ctx, version)
+				finished := false
+				failEachSync(
+					MustSucceed(fault.New(fault.Config{})),
+					func(disk *fault.FS) error {
+						_, err := storage.Rebuild(
+							ctx,
+							configOn(disk, diskDir, backup),
+							diskConfig(disk, version),
+						)
+						finished = err == nil
+						return err
+					},
+					func(disk *fault.FS) {
+						again := expectWholeOrAgain(ctx, disk, backup)
+						if finished {
+							Expect(again).To(BeFalse())
+						}
+					},
+				)
+			},
+		)
+
+		It(
+			"Should start over after a stop at each of its changes",
+			SpecTimeout(faultTimeout),
+			func(ctx SpecContext) {
+				backup := backUpOf(ctx, version)
+				stopped := 0
+				for ; ; stopped++ {
+					disk := MustSucceed(fault.New(fault.Config{}))
+					limited := stopFS{FS: disk, left: new(stopped)}
+					cfg := diskConfig(disk, version)
+					cfg.KVFS, cfg.TSFS = pebblefs.New(limited), limited
+					_, err := storage.Rebuild(
+						ctx,
+						configOn(limited, diskDir, backup),
+						cfg,
+					)
+					if err == nil {
+						expectWhole(ctx, disk)
+						break
+					}
+					Expect(err).To(MatchError(ContainSubstring(errStopped.Error())))
+					expectWholeOrAgain(ctx, disk, backup)
+				}
+				Expect(stopped).To(BeNumerically(">", 10))
+			},
+		)
+
+		It(
+			"Should start over after a full disk",
+			SpecTimeout(faultTimeout),
+			func(ctx SpecContext) {
+				backup := backUpOf(ctx, version)
+				for room := int64(0); ; room += 16 << 10 {
+					disk := MustSucceed(fault.New(fault.Config{}))
+					disk.Fill(room)
 					_, err := storage.Rebuild(
 						ctx,
 						configOn(disk, diskDir, backup),
 						diskConfig(disk, version),
 					)
-					finished = err == nil
-					return err
-				},
-				func(disk *fault.FS) {
-					again := expectWholeOrAgain(ctx, disk, backup)
-					if finished {
-						Expect(again).To(BeFalse())
+					disk.Free()
+					if err == nil {
+						expectWhole(ctx, disk)
+						break
 					}
-				},
-			)
-		})
-
-		It("Should start over after a stop at each of its changes", func(
-			ctx SpecContext,
-		) {
-			backup := backUpOf(ctx, version)
-			stopped := 0
-			for ; ; stopped++ {
-				disk := MustSucceed(fault.New(fault.Config{}))
-				limited := stopFS{FS: disk, left: new(stopped)}
-				cfg := diskConfig(disk, version)
-				cfg.KVFS, cfg.TSFS = pebblefs.New(limited), limited
-				_, err := storage.Rebuild(ctx, configOn(limited, diskDir, backup), cfg)
-				if err == nil {
-					expectWhole(ctx, disk)
-					break
+					Expect(err).To(Or(
+						MatchError(syscall.ENOSPC),
+						MatchError(storage.ErrDiskFull),
+					))
+					expectWholeOrAgain(ctx, disk, backup)
 				}
-				Expect(err).To(MatchError(ContainSubstring(errStopped.Error())))
-				expectWholeOrAgain(ctx, disk, backup)
-			}
-			Expect(stopped).To(BeNumerically(">", 10))
-		})
+			},
+		)
 
-		It("Should start over after a full disk", func(ctx SpecContext) {
-			backup := backUpOf(ctx, version)
-			for room := int64(0); ; room += 16 << 10 {
-				disk := MustSucceed(fault.New(fault.Config{}))
-				disk.Fill(room)
-				_, err := storage.Rebuild(
+		It("Should mark the data after a stop at each change of the first start",
+			SpecTimeout(faultTimeout),
+			func(ctx SpecContext) {
+				base := MustSucceed(fault.New(fault.Config{}))
+				Expect(storage.Rebuild(
 					ctx,
-					configOn(disk, diskDir, backup),
-					diskConfig(disk, version),
-				)
-				disk.Free()
-				if err == nil {
-					expectWhole(ctx, disk)
-					break
+					configOn(base, diskDir, backUpOf(ctx, version)),
+					diskConfig(base, version),
+				)).To(BeTrue())
+				base.Writeback()
+				stopped := 0
+				for ; ; stopped++ {
+					disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+					cfg := diskConfig(disk, version)
+					cfg.TSFS = stopFS{FS: disk, left: new(stopped)}
+					l, err := storage.OpenLayer(ctx, cfg)
+					if err == nil {
+						Expect(l.Close(ctx)).To(Succeed())
+					} else {
+						Expect(err).To(MatchError(errStopped))
+					}
+					l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
+					Expect(diskExists(disk, "REBUILT")).To(BeFalse())
+					Expect(take(ctx, l, true)).To(BeTrue())
+					Expect(l.Close(ctx)).To(Succeed())
+					image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+					l = MustSucceed(storage.OpenLayer(ctx, diskConfig(image, version)))
+					Expect(take(ctx, l, true)).To(BeFalse())
+					Expect(l.Close(ctx)).To(Succeed())
+					if err == nil {
+						break
+					}
 				}
-				Expect(err).To(Or(
-					MatchError(syscall.ENOSPC),
-					MatchError(storage.ErrDiskFull),
-				))
-				expectWholeOrAgain(ctx, disk, backup)
-			}
-		})
+				Expect(stopped).To(BeNumerically(">", 1))
+			},
+		)
 	})
 
 	Describe("TakeRebuilt", func() {
@@ -516,48 +575,51 @@ var _ = Describe("Rebuild", func() {
 			Expect(take(ctx, l, true)).To(BeFalse())
 		})
 
-		It("Should return true again after the undo of a failed first start", func(
-			ctx SpecContext,
-		) {
-			Expect(rebuild(ctx, backUpOf(ctx, "0.62.0"))).To(BeTrue())
-			l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:     dir,
-				Version:     version,
-				LogFileSize: LogFileSize,
-			}))
-			Expect(l.Update).ToNot(BeNil())
-			Expect(take(ctx, l, true)).To(BeTrue())
-			Expect(l.Close(ctx)).To(Succeed())
-			MustSucceed(newBackups(dir).Undo())
-			l = DeferCloseContext(openLayer(ctx, dir, "0.62.0"))
-			Expect(take(ctx, l, true)).To(BeTrue())
-		})
+		It(
+			"Should return true again after the undo of a failed first start",
+			func(ctx SpecContext) {
+				Expect(rebuild(ctx, backUpOf(ctx, "0.62.0"))).To(BeTrue())
+				l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					Dirname:     dir,
+					Version:     version,
+					LogFileSize: LogFileSize,
+				}))
+				Expect(l.Update).ToNot(BeNil())
+				Expect(take(ctx, l, true)).To(BeTrue())
+				Expect(l.Close(ctx)).To(Succeed())
+				MustSucceed(newBackups(dir).Undo())
+				l = DeferCloseContext(openLayer(ctx, dir, "0.62.0"))
+				Expect(take(ctx, l, true)).To(BeTrue())
+			},
+		)
 
-		It("Should return false for a backup made after the first start", func(
-			ctx SpecContext,
-		) {
-			Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
-			l := openLayer(ctx, dir, version)
-			Expect(take(ctx, l, true)).To(BeTrue())
-			var b bytes.Buffer
-			Expect(l.WriteBackup(ctx, &b)).To(Succeed())
-			Expect(l.Close(ctx)).To(Succeed())
+		It(
+			"Should return false for a backup made after the first start",
+			func(ctx SpecContext) {
+				Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
+				l := openLayer(ctx, dir, version)
+				Expect(take(ctx, l, true)).To(BeTrue())
+				var b bytes.Buffer
+				Expect(l.WriteBackup(ctx, &b)).To(Succeed())
+				Expect(l.Close(ctx)).To(Succeed())
 
-			// A person unpacks the backup by hand, so no Rebuild sets the key again.
-			archive := filepath.Join(GinkgoT().TempDir(), "backup.tar")
-			writeFile(archive, b.String())
-			to := newDataDir()
-			for _, e := range readArchive(archive) {
-				name := filepath.Join(to, filepath.FromSlash(e.header.Name))
-				if strings.HasSuffix(e.header.Name, "/") {
-					Expect(os.MkdirAll(name, 0o700)).To(Succeed())
-				} else {
-					writeFile(name, string(e.data))
+				// A person unpacks the backup by hand, so no Rebuild sets the key
+				// again.
+				archive := filepath.Join(GinkgoT().TempDir(), "backup.tar")
+				writeFile(archive, b.String())
+				to := newDataDir()
+				for _, e := range readArchive(archive) {
+					name := filepath.Join(to, filepath.FromSlash(e.header.Name))
+					if strings.HasSuffix(e.header.Name, "/") {
+						Expect(os.MkdirAll(name, 0o700)).To(Succeed())
+					} else {
+						writeFile(name, string(e.data))
+					}
 				}
-			}
-			l = DeferCloseContext(openLayer(ctx, to, version))
-			Expect(readValue(l)).To(Equal("before"))
-			Expect(take(ctx, l, true)).To(BeFalse())
-		})
+				l = DeferCloseContext(openLayer(ctx, to, version))
+				Expect(readValue(l)).To(Equal("before"))
+				Expect(take(ctx, l, true)).To(BeFalse())
+			},
+		)
 	})
 })

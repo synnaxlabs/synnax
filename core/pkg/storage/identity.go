@@ -100,6 +100,24 @@ func storedIdentity(
 	if err != nil || old {
 		return 0, err
 	}
+	db, err := openReadOnly(fs, dir, ins)
+	if err != nil {
+		return 0, err
+	}
+	id, err := readIdentity(db)
+	if err = errors.Combine(err, db.Close()); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// openReadOnly opens the metadata store in directory dir of fs. It keeps the log of the
+// store in memory, so it writes no file, and a disk that fails cannot block it.
+func openReadOnly(
+	fs vfs.FS,
+	dir string,
+	ins alamos.Instrumentation,
+) (kv.DB, error) {
 	logger := pebblekv.NewLogger(ins)
 	db, err := pebble.Open(dir, &pebble.Options{
 		FS:               unlockedFS{FS: fs},
@@ -108,13 +126,9 @@ func storedIdentity(
 		ReadOnly:         true,
 	})
 	if err != nil {
-		return 0, errors.Wrapf(err, "failed to open the metadata store in %s", dir)
+		return nil, errors.Wrapf(err, "failed to open the metadata store in %s", dir)
 	}
-	id, err := readIdentity(pebblekv.Wrap(db, pebblekv.Config{Logger: logger}))
-	if err = errors.Combine(err, db.Close()); err != nil {
-		return 0, err
-	}
-	return id, nil
+	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
 // unlockedFS takes no lock file. A Restore copies each file of the store of a backup,

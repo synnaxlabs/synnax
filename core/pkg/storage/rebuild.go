@@ -34,11 +34,15 @@ const (
 	rebuildDir = "restoring"
 	// lostFoundDir is the directory that Linux makes at the top of a disk.
 	lostFoundDir = "lost+found"
+	// rebuiltFile is the file in the data directory that a Rebuild leaves for
+	// setRebuilt.
+	rebuiltFile = "REBUILT"
 )
 
-// rebuiltKey is the key that a Rebuild sets in the key-value store and that TakeRebuilt
-// deletes. It is in the store, not in a file, because the undo of a failed first start
-// puts the store back as the Rebuild left it, and the next start must find the key.
+// rebuiltKey is the key that the first start after a Rebuild sets in the key-value
+// store and that TakeRebuilt deletes. It is in the store, not only in rebuiltFile,
+// because the undo of a failed first start puts back the store from before the update,
+// and the next start must find the key.
 var rebuiltKey = []byte("core.rebuilt")
 
 // errRebuilding refuses data that a Rebuild did not finish. No Core opened it.
@@ -59,7 +63,7 @@ type RebuildConfig struct {
 	// [REQUIRED]
 	Confirm func() bool
 	// CheckStore returns an error to refuse the metadata store of the backup, before
-	// Rebuild changes the data. It can write to the store.
+	// Rebuild changes the data. The store is read-only.
 	//
 	// [REQUIRED]
 	CheckStore func(ctx context.Context, store kv.DB) error
@@ -307,13 +311,16 @@ func (b *Backups) rebuild(
 	if err != nil {
 		return err
 	}
-	if err = b.markRebuilt(ctx, cfg); err != nil {
+	if err = b.checkRebuildStore(ctx, cfg); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, nil); err != nil {
+		return err
+	}
+	if err = xfs.WriteFile(b.fs, rebuiltFile, nil); err != nil {
 		return err
 	}
 	if err = cfg.WriteKeyFile(); err != nil {
@@ -329,28 +336,51 @@ func (b *Backups) rebuild(
 	return b.finishRestore(recorded)
 }
 
-// markRebuilt checks the unpacked metadata store, then sets rebuiltKey in it.
-func (b *Backups) markRebuilt(ctx context.Context, cfg RebuildConfig) error {
+// checkRebuildStore calls CheckStore of cfg on the unpacked metadata store.
+func (b *Backups) checkRebuildStore(ctx context.Context, cfg RebuildConfig) error {
 	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, rebuildDir, kvDir)
+	store, err := openReadOnly(b.cfg.KVFS, dir, b.cfg.Child("kv"))
+	if err != nil {
+		return err
+	}
+	return errors.Combine(cfg.CheckStore(ctx, store), store.Close())
+}
+
+// setRebuilt sets rebuiltKey in the metadata store when a Rebuild left rebuiltFile,
+// then removes the file. A start that stops between the two does both again. Call it
+// before the backup of an update, so that the undo brings the key back.
+func (b *Backups) setRebuilt(ctx context.Context) error {
+	exists, err := b.fs.Exists(rebuiltFile)
+	if err != nil || !exists {
+		return err
+	}
+	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, kvDir)
 	logger := pebblekv.NewLogger(b.cfg.Child("kv"))
 	db, err := pebble.Open(dir, &pebble.Options{
-		FS:               unlockedFS{FS: b.cfg.KVFS},
+		FS:               b.cfg.KVFS,
 		Logger:           logger,
 		ErrorIfNotExists: true,
 	})
 	if err != nil {
-		return errors.Wrap(err, "failed to open the metadata store of the backup")
+		return errors.Wrapf(err, "failed to open the metadata store in %s", dir)
 	}
 	store := pebblekv.Wrap(db, pebblekv.Config{Logger: logger})
-	err = cfg.CheckStore(ctx, store)
-	if err == nil {
-		err = store.Set(ctx, rebuiltKey, []byte{})
+	if err = errors.Combine(
+		store.Set(ctx, rebuiltKey, []byte{}),
+		store.Close(),
+	); err != nil {
+		return err
 	}
-	return errors.Combine(err, store.Close())
+	if err = b.fs.Remove(rebuiltFile); err != nil {
+		return err
+	}
+	// The file must not come back after TakeRebuilt deleted the key.
+	return b.fs.SyncDir("")
 }
 
 // TakeRebuilt reports whether a Rebuild made the metadata store of tx, and deletes what
-// says so in tx. After tx commits, it returns false.
+// says so in tx. After tx commits, it returns false. The store must come from
+// OpenLayer.
 func TakeRebuilt(ctx context.Context, tx kv.Tx) (bool, error) {
 	_, closer, err := tx.Get(rebuiltKey)
 	if errors.Is(err, query.ErrNotFound) {
