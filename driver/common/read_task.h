@@ -22,13 +22,15 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
+#include "driver/common/input.h"
 #include "driver/common/sample_clock.h"
+#include "driver/common/scaler.h"
 #include "driver/common/status.h"
+#include "driver/common/tare.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/task/task.h"
-#include "driver/transform/transform.h"
 
 namespace driver::common {
 /// @brief the most samples a read task reads at once, summed across its channels. It
@@ -122,7 +124,10 @@ struct Source {
     /// @brief the configuration used to open a writer for the source.
     [[nodiscard]] virtual synnax::framer::WriterConfig writer_config() const = 0;
 
-    [[nodiscard]] virtual std::vector<synnax::channel::Channel> channels() const = 0;
+    /// @brief the inputs that the source reads, each once. The source fills the series
+    /// of an input in its Input::read_type. The task scales the readings and converts
+    /// them to the data type of the channel.
+    [[nodiscard]] virtual std::vector<Input> inputs() const = 0;
 
     /// @brief an optional function called to start the source.
     /// @param cmd_key the key of the start command, or driver::task::NO_COMMAND for an
@@ -154,8 +159,10 @@ struct Source {
 
 /// @brief a read task that can pull from both analog and digital channels.
 class ReadTask final : public driver::task::Task {
-    /// @brief tare middleware used for taring values.
-    driver::transform::Tare tare;
+    /// @brief scales the readings of the inputs that have a curve.
+    Scaler scaler;
+    /// @brief tares the scaled values.
+    Tare tare;
     /// @brief orders a start against a stop, so a stop never stops the hardware of a
     /// start that came after it. Never held while the command thread starts or stops
     /// the pipeline, since either can wait for the pipeline thread, which takes it.
@@ -196,6 +203,23 @@ class ReadTask final : public driver::task::Task {
             this->wait.reset();
             this->waiting_warned = false;
             this->p.state.set_background_warning(common::Background::CoreWait, {});
+            this->p.scaler.reset();
+            this->show_scaling();
+        }
+
+        /// @brief shows the warning of the scaler in the status.
+        void show_scaling() {
+            this->p.state.set_background_warning(
+                common::Background::Scaling,
+                this->p.scaler.warning()
+            );
+        }
+
+        /// @brief turns the readings in fr into the values that the channels store.
+        void process(const x::telem::Frame &fr) {
+            this->p.scaler.scale(fr);
+            this->p.tare.transform(fr);
+            if (this->p.scaler.convert(fr)) this->show_scaling();
         }
 
         void writer_opened() override {
@@ -250,8 +274,7 @@ class ReadTask final : public driver::task::Task {
                     LOG(WARNING)
                         << this->p.name() << ": [" << err.type() << "] " << description;
                     this->p.state.send_warning("Failed to read data", description);
-                    if (const auto tare_err = this->p.tare.transform(fr))
-                        return tare_err;
+                    this->process(fr);
                 } else if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR) << this->p.name() << ": " << err.message();
                 return err;
@@ -266,12 +289,13 @@ class ReadTask final : public driver::task::Task {
                 this->forget_warning();
                 this->p.state.clear_warning();
             }
-            return this->p.tare.transform(fr);
+            this->process(fr);
+            return x::errors::NIL;
         }
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
-            name_data_types(cfg, this->internal->channels());
+            name_data_types(cfg, channels_of(this->internal->inputs()));
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
@@ -307,7 +331,8 @@ public:
         std::unique_ptr<Source> source,
         const std::shared_ptr<driver::pipeline::WriterFactory> &factory
     ):
-        tare(driver::transform::Tare(source->channels())),
+        scaler(source->inputs()),
+        tare(channels_of(source->inputs())),
         state(ctx, task),
         core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),

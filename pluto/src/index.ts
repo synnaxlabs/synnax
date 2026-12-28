@@ -61,6 +61,7 @@ export { axis } from "@/vis/axis";
 export { Canvas } from "@/vis/canvas";
 export { Diagram } from "@/vis/diagram";
 export { Eraser } from "@/vis/eraser";
+export { LatestSample } from "@/vis/latestSample";
 export { Legend } from "@/vis/legend";
 export { Line } from "@/vis/line";
 export { Properties } from "@/vis/properties";

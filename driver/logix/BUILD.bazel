@@ -34,6 +34,7 @@ cc_library(
         "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/logix/address",
         "//driver/logix/browse",
@@ -77,6 +78,7 @@ cc_test(
     deps = [
         ":logix",
         "//client/cpp/logix/controller",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/logix/testutil",
         "//driver/logix/testutil:record",

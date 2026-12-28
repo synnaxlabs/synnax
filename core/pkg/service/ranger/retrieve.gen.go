@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -33,13 +34,14 @@ const tableName = "range"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name           *gorp.SortedIndex[Key, *Range, string]
-	timeRangeStart *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
-	timeRangeEnd   *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
-	labels         *gorp.KeyReference[Key, *Range, label.Key]
-	parent         *gorp.KeyReference[Key, *Range, Key]
-	colorKey       *gorp.KeyReference[Key, *Range, color.Key]
-	search         *gorp.SearchIndex[Key, *Range]
+	name                        *gorp.SortedIndex[Key, *Range, string]
+	timeRangeStart              *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
+	timeRangeEnd                *gorp.SortedIndex[Key, *Range, telem.TimeStamp]
+	labels                      *gorp.KeyReference[Key, *Range, label.Key]
+	parent                      *gorp.KeyReference[Key, *Range, Key]
+	colorKey                    *gorp.KeyReference[Key, *Range, color.Key]
+	configurationCommitsProject *gorp.KeyReference[Key, *Range, project.Key]
+	search                      *gorp.SearchIndex[Key, *Range]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -186,6 +188,59 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		configurationCommitsProject: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Range, project.Key]{
+			Name:     "configuration.commits.project",
+			Table:    "project",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Targets: func(e *Range) []project.Key {
+				var targets []project.Key
+				if e.Configuration != nil {
+					for _, v1 := range e.Configuration.Commits {
+						if v1.Project != nil {
+							targets = append(targets, *v1.Project)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Range, t project.Key) []string {
+				if e.Configuration != nil {
+					for i4, v5 := range e.Configuration.Commits {
+						if v5.Project != nil && *v5.Project == t {
+							return []string{"configuration", "commits", strconv.Itoa(i4), "project"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Range, t project.Key) {
+				if e.Configuration != nil {
+					for i2 := range e.Configuration.Commits {
+						if e.Configuration.Commits[i2].Project != nil && *e.Configuration.Commits[i2].Project == t {
+							e.Configuration.Commits[i2].Project = nil
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Configuration != nil {
+					for i3 := range e.Configuration.Commits {
+						if e.Configuration.Commits[i3].Project != nil {
+							if t, ok := to[*e.Configuration.Commits[i3].Project]; ok {
+								*e.Configuration.Commits[i3].Project = t
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Range](
 			"search",
 			func(e *Range) []string {
@@ -213,6 +268,7 @@ func (i indexes) references() []gorp.Reference[Key, *Range] {
 		i.labels,
 		i.parent,
 		i.colorKey,
+		i.configurationCommitsProject,
 	}
 }
 
