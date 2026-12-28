@@ -10,6 +10,7 @@
 package session_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"slices"
 	"uuid"
@@ -18,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -149,5 +151,30 @@ var _ = Describe("Applier.Export", func() {
 		Expect(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{uuid.New()},
 		}, nil)).Error().To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("TreeFile.Content", func() {
+	It("Should indent the JSON of a record and end it with a newline", func() {
+		var env imex.Envelope
+		Expect(json.Unmarshal(
+			[]byte(`{"version":0,"type":"log","name":"Events"}`), &env,
+		)).To(Succeed())
+		Expect(session.TreeFile{Envelope: env}.Content()).To(Equal(`{
+  "version": 0,
+  "type": "log",
+  "name": "Events"
+}
+`))
+	})
+
+	It("Should return the text of a file that is not JSON as it is", func() {
+		file := session.TreeFile{Text: new("feed.pt_1 -> feed.pt_2")}
+		Expect(file.Content()).To(Equal("feed.pt_1 -> feed.pt_2"))
+	})
+
+	It("Should refuse an envelope with no body", func() {
+		Expect(session.TreeFile{Path: "logs/events.json"}.Content()).Error().
+			To(MatchError(ContainSubstring("envelope has no body")))
 	})
 })

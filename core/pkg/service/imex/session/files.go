@@ -75,6 +75,19 @@ type TreeFile struct {
 	Unnamed []Unnamed
 }
 
+// Content returns the bytes of f on disk, as text. JSON is indented, and ends in a
+// newline. The same record always gives the same content.
+func (f TreeFile) Content() (string, error) {
+	if f.Text != nil {
+		return *f.Text, nil
+	}
+	text, err := encode(f.Envelope)
+	if err != nil {
+		return "", err
+	}
+	return text + "\n", nil
+}
+
 // Unnamed is a link that a file leaves out, since no path names its record alone.
 type Unnamed struct {
 	// Record is the record that holds the link.
