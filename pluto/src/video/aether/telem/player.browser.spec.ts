@@ -653,7 +653,7 @@ describe("PlayVideo", () => {
       await pollPlay(() => seen.length).toBeGreaterThan(1);
       core.advance(TimeSpan.seconds(1));
       camera.extend(film());
-      // The player returns to live when it shows the last picture before it reads more.
+      // The player returns to live if it runs out of pictures before it reads more.
       await expect.poll(() => decode.mock.calls.length).toBeGreaterThan(film().length);
       const first = Number(START.span(start).valueOf()) / 1e8;
       // The decoder can hold the last picture until it gets the next sample.
