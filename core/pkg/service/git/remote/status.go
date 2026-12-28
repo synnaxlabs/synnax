@@ -108,7 +108,13 @@ func describe(err error) string {
 
 // describeCommit says why the fetch of one commit failed and what to do now.
 func describeCommit(err error) string {
-	return cmp.Or(fix(err), "Try again later.") + " The error was: " + err.Error()
+	next := cmp.Or(fix(err), "Try again later.")
+	if errors.Is(err, host.ErrCommit) {
+		next = "The host does not give this commit. Either it no longer has it, or it " +
+			"gives only commits at the head of a branch. Push the commit to a branch " +
+			"of its own, then try again."
+	}
+	return next + " The error was: " + err.Error()
 }
 
 // fix says what a person does about err, or "" when nothing is known.
@@ -124,9 +130,6 @@ func fix(err error) string {
 			"the address, and that the credential may read the repository."},
 		{host.ErrBranch, "The repository does not have this branch. Create it on the " +
 			"host, or set another branch on the remote."},
-		{host.ErrCommit, "The host does not give this commit. Either it no longer has " +
-			"it, or it gives only commits at the head of a branch. Push the commit to " +
-			"a branch of its own, then try again."},
 		{host.ErrHostKey, "The host has another key than the one on the remote. If " +
 			"the host got a new key, set that key on the remote. If not, do not " +
 			"connect: another computer answers for the host."},

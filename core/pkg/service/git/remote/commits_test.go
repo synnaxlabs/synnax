@@ -17,9 +17,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -117,6 +120,35 @@ var _ = Describe("FetchCommits", func() {
 			HaveKeyWithValue(second, refused),
 		))
 		Expect(requests.Load()).To(BeEquivalentTo(1))
+	})
+
+	It("Should ask nothing of the host when it cannot read the credential", func(
+		ctx SpecContext,
+	) {
+		var requests atomic.Int64
+		hash := repository.Commit(map[string]string{"channels.json": "{}"})
+		r := e.viaToken(ctx, repository.ServeHTTPS(func(http.Handler) http.Handler {
+			return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				requests.Add(1)
+			})
+		}))
+		e.createRack(ctx, secrettestutil.CoreRack)
+		file := secret.Secret{Variant: secret.FileSecret{
+			Base:     secret.Base{Name: "Git token"},
+			Filename: "token",
+			Rack:     secrettestutil.CoreRack,
+		}}
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.secrets.NewWriter(tx).Create(ctx, &file, nil)
+		})).To(Succeed())
+		auth := tokenOf(r)
+		auth.Token = file.Base().Key
+		r.Auth.Variant = auth
+		e.create(ctx, r)
+		Expect(e.svc.FetchCommits(ctx, hash)).To(HaveKeyWithValue(
+			hash, ContainSubstring("the Core has no secrets folder"),
+		))
+		Expect(requests.Load()).To(BeZero())
 	})
 
 	It("Should say why it stopped for each commit when its context ends", func(

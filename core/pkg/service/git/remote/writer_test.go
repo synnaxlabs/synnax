@@ -86,13 +86,9 @@ var _ = Describe("Writer", func() {
 	// newOtherRack stores a rack that is not the rack of the Core, and returns its key.
 	newOtherRack := func(ctx context.Context) rack.Key {
 		GinkgoHelper()
-		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
-			DB:   e.db,
-			Name: "rack",
-		}))
-		other := rack.Rack{Key: secrettestutil.CoreRack + 1, Name: "Stand 3"}
-		Expect(racks.NewCreate().Entry(&other).Exec(ctx, e.db)).To(Succeed())
-		return other.Key
+		other := secrettestutil.CoreRack + 1
+		e.createRack(ctx, other)
+		return other
 	}
 
 	Describe("Create", func() {

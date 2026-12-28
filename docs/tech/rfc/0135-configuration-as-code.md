@@ -586,7 +586,7 @@ Milestone 2 adds a Git repository to the Core.
 - **Review**: Review happens in pull requests on the Git host. The Core adds no approval
   step.
 - **Stored commits**: The Core stores commit hashes, never branch names. So it never
-  rewrites a commit, and it keeps a ref to each commit that it stores.
+  rewrites a commit. It never deletes a Git object, so a stored commit needs no ref.
 
 ## 5 Implementation phases
 

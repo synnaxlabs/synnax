@@ -45,8 +45,9 @@ func (s *Service) FetchCommits(
 	var (
 		f        = &fetcher{Service: s}
 		failures = make(map[git.Hash]string)
-		// refused holds for every commit that is left.
-		refused error
+		// refused holds for every commit that is left. It starts as the error in the
+		// credential of the remote.
+		refused = err
 	)
 	for _, hash := range lo.Uniq(hashes) {
 		// The download of an earlier commit can bring this one.
@@ -57,6 +58,7 @@ func (s *Service) FetchCommits(
 		if len(missing) == 0 {
 			continue
 		}
+		// Over SSH, a session downloads one pack.
 		var session *host.Session
 		if refused == nil {
 			session, refused = f.connect(ctx, client, t)

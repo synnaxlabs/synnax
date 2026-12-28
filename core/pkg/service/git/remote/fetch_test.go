@@ -431,6 +431,25 @@ var _ = Describe("Run", func() {
 			r.Branch = "stand_3"
 			return r
 		}, "The repository does not have this branch."),
+		Entry("a branch that moves back during the fetch", func(
+			ctx context.Context,
+		) remote.Remote {
+			first := repository.Git(nil, "rev-parse", "main")
+			repository.Commit(map[string]string{"channels.json": "[]"})
+			return e.viaToken(ctx, repository.ServeHTTPS(
+				func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(
+						w http.ResponseWriter,
+						r *http.Request,
+					) {
+						if isDownload(r) {
+							repository.Git(nil, "update-ref", "refs/heads/main", first)
+						}
+						next.ServeHTTP(w, r)
+					})
+				},
+			))
+		}, "The Core tries again on its own."),
 		Entry("another host key", func(ctx context.Context) remote.Remote {
 			private, public := testutil.NewKeyPair()
 			_, other := testutil.NewKeyPair()

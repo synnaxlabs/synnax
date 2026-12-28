@@ -31,12 +31,13 @@ const (
 	// while it downloads.
 	attempts = 3
 	// batchObjects and batchSize bound one transaction, because each one stops every
-	// other write to the metadata of the Core.
+	// other write to the metadata of the Core. Only the one with the commits is larger.
 	batchObjects = 500
 	batchSize    = 4 * telem.Megabyte
 )
 
-// fetcher follows the remote. Only the goroutine of Service.Run uses it.
+// fetcher fetches the remote. It is not safe for concurrent use, so Service.Run and
+// each call of Service.FetchCommits have their own.
 type fetcher struct {
 	*Service
 	token   cachedToken

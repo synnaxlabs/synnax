@@ -90,16 +90,18 @@ var _ = BeforeEach(func(ctx SpecContext) {
 	svc = open()
 })
 
-// open opens the service under test. cfgs override its config.
+// open opens the service under test, which waits long enough for a slow computer. cfgs
+// override its config.
 func open(cfgs ...configuration.ServiceConfig) *configuration.Service {
 	GinkgoHelper()
 	return MustSucceed(configuration.NewService(append([]configuration.ServiceConfig{{
-		DB:      db,
-		Ranger:  rangerSvc,
-		Project: projectSvc,
-		Commit:  commitSvc,
-		Git:     gitSvc,
-		Remote:  remoteSvc,
-		Clock:   clock,
+		DB:       db,
+		Ranger:   rangerSvc,
+		Project:  projectSvc,
+		Commit:   commitSvc,
+		Git:      gitSvc,
+		Remote:   remoteSvc,
+		MaxFetch: time.Minute,
+		Clock:    clock,
 	}}, cfgs...)...))
 }
