@@ -57,7 +57,8 @@ def sy_command(
 @pytest.mark.tree
 class TestTree:
     def test_export(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Should keep and list a file with no record, and delete it with --prune."""
+        """Should keep and list a file that it did not write, and delete it with
+        --prune."""
         argv = ["export", rig.root, "--project", rig.project.name]
         code, out, _ = sy_command(monkeypatch, *argv)
         assert (code, out) == (0, f"Wrote the records to {rig.root}.\n")
@@ -65,7 +66,7 @@ class TestTree:
         file = f"projects/{rig.folder.name}/logs/events.json"
         code, out, _ = sy_command(monkeypatch, *argv)
         assert code == 0
-        kept = "Kept these files, whose records the Core does not have:"
+        kept = "Kept these files, which the export did not write:"
         assert f"{kept}\n  {file}\n" in out
         assert (rig.root / file).is_file()
         code, out, _ = sy_command(monkeypatch, *argv, "--prune")
