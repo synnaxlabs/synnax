@@ -195,6 +195,50 @@ var _ = Describe("Project files", func() {
 				To(Equal(texts(global)))
 		})
 
+		DescribeTable("Should keep the channel for the raw readings of an input", func(
+			ctx SpecContext, name, inFile string,
+		) {
+			rawChannel := func(to core) channel.Key {
+				GinkgoHelper()
+				if name == "" {
+					return 0
+				}
+				return createChannel(ctx, to, name, nil)
+			}
+			t := task.Task{
+				Name: "Site Read",
+				Type: "modbus_read",
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"key": "flow", "type": "holding_register", "address": 5,
+					"raw": map[string]any{"channel": rawChannel(c)},
+				}}},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			files := c.files(ctx, resource.ID{}, nil, resource.TypeTask)
+			Expect(texts(files)).To(HaveKeyWithValue(
+				"tasks/site read.json", ContainSubstring(inFile),
+			))
+
+			next := openCore(ctx)
+			// The channel gets another key on this Core.
+			createChannel(ctx, next, "valve_1", nil)
+			raw := rawChannel(next)
+			next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+			var got task.Task
+			Expect(next.Task.NewRetrieve().
+				Where(task.MatchNames("Site Read")).
+				Entry(&got).
+				Exec(ctx, next.db)).To(Succeed())
+			Expect(got.Config["channels"]).To(ConsistOf(HaveKeyWithValue(
+				"raw", HaveKeyWithValue("channel", BeNumerically("==", raw)),
+			)))
+		},
+			Entry("by its path", "flow_raw", `"raw":{"channel":"flow_raw"}`),
+			Entry("when it does not exist yet", "", `"raw":{"channel":0}`),
+		)
+
 		It("Should have no file for the task of an Arc", func(ctx SpecContext) {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: "interlock", Source: arc.Source{Variant: arc.TextSource{}},
