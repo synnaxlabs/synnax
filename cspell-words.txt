@@ -278,6 +278,8 @@ dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
+apicleanup
+cleanupruntime
 ecat
 ecrt
 eeprom
@@ -887,6 +889,7 @@ suspendable
 svcarc
 svcauth
 svcchannel
+svccleanup
 svccontroller
 svcdevice
 svcframer
