@@ -7,28 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/scale/Settings.css";
-
 import { scale } from "@synnaxlabs/client";
-import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Scale } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { useDeleteModal } from "@/feature/scale/Delete";
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
-import { CSS } from "@/platform/css";
 import { Scale as PlatformScale } from "@/platform/scale";
 import { UsedBy } from "@/platform/used-by";
 
@@ -50,133 +41,60 @@ interface ItemProps extends List.ItemProps<scale.Key> {
 }
 
 /** A scale in the table, with its fields under it while it is open. */
-const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactElement => {
+const Item = ({ scale: s, ...props }: ItemProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(scale.resourceID(s.key));
   const { update: rename } = Scale.useRename();
   const due = Scale.useDue(s);
-  const itemClass = Collection.useItemClass(s.key);
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const handleKeyDown = (ev: KeyboardEvent<HTMLElement>): void => {
-    if (ev.target !== ev.currentTarget) return;
-    if (ev.key === "ArrowRight") onOpenChange(true);
-    else if (ev.key === "ArrowLeft") onOpenChange(false);
-    else return;
-    ev.preventDefault();
-  };
   return (
-    <>
-      <Select.Item<scale.Key>
-        {...props}
-        ref={setElement}
-        checkable
-        align="center"
-        aria-label={s.name}
-        aria-expanded={open}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
-        onActivate={() => onOpenChange(!open)}
-        className={itemClass}
-      >
-        <List.Cells>
-          <List.Cell>
-            <Flex.Box x align="center" gap="small">
-              <Caret.Animated enabled={open} enabledLoc="bottom" disabledLoc="right" />
-              <Text.MaybeEditable
-                id={List.itemNameID(s.key)}
-                value={s.name}
-                onChange={canUpdate && ((name) => rename({ key: s.key, name }))}
-                allowDoubleClick={false}
-                overflow="fade"
-              />
-            </Flex.Box>
-          </List.Cell>
-          <List.Cell>
-            <Scale.Units scale={s} />
-          </List.Cell>
-          <List.Cell>
-            <Text.Text level="small" color={9} overflow="fade">
-              {s.serialNumber}
-            </Text.Text>
-          </List.Cell>
-          <List.Cell>
-            {due != null && (
-              <Text.Text
-                level="small"
-                color={9}
-                status={due.overdue ? "warning" : undefined}
-              >
-                {due.overdue ? `Overdue, ${due.date}` : due.date}
-              </Text.Text>
-            )}
-          </List.Cell>
-          <List.Cell>
-            <UsedBy.Popover
-              itemKey={s.key}
-              kind="scale"
-              uses={s.uses?.map((id) => ({ id }))}
-              anchor={element}
-            />
-          </List.Cell>
-        </List.Cells>
-      </Select.Item>
-      {open && (
-        // A right click in the fields keeps the browser's menu, not the settings menu.
-        <div
-          role="region"
-          aria-label={`${s.name} fields`}
-          className={CSS.BE("scale-settings", "fields")}
-          onContextMenu={(ev) => ev.stopPropagation()}
-        >
-          <Scale.Editor scale={s.key} tableActions={<PlatformScale.LoadPoints />} />
-        </div>
-      )}
-    </>
+    <Collection.ExpandableItem
+      {...props}
+      name={s.name}
+      onRename={canUpdate && ((name) => rename({ key: s.key, name }))}
+      kind="scale"
+      uses={s.uses?.map((id) => ({ id }))}
+      details={
+        <Scale.Editor scale={s.key} tableActions={<PlatformScale.LoadPoints />} />
+      }
+      detailsProps={{ "aria-label": `${s.name} fields` }}
+    >
+      <List.Cell>
+        <Scale.Units scale={s} />
+      </List.Cell>
+      <List.Cell>
+        <Text.Text level="small" color={9} overflow="fade">
+          {s.serialNumber}
+        </Text.Text>
+      </List.Cell>
+      <List.Cell>
+        {due != null && (
+          <Text.Text
+            level="small"
+            color={9}
+            status={due.overdue ? "warning" : undefined}
+          >
+            {due.overdue ? `Overdue, ${due.date}` : due.date}
+          </Text.Text>
+        )}
+      </List.Cell>
+    </Collection.ExpandableItem>
   );
 };
 
 const NEW_RANGE = { lower: 0, upper: 10 };
 
-interface CreateFormProps {
-  onCreated: (key: scale.Key) => void;
-}
+type CreateFormProps = Pick<Collection.NameFormProps, "onCreated">;
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
-  const { close, creating, created } = Collection.useCreate();
   const { updateAsync, variant } = Scale.useCreate();
-  const handleError = Status.useErrorHandler();
-  const [name, setName] = useState("");
-  const handleSave = (): void => {
-    const trimmed = name.trim();
-    if (trimmed === "" || variant === "loading") return;
-    const key = uuid.create();
-    creating(key);
-    handleError(async () => {
-      if (
-        (await updateAsync({ key, ...Scale.createDraft(trimmed, "V", NEW_RANGE) })) ===
-        false
-      )
-        return;
-      created(key);
-      close();
-      onCreated(key);
-    }, "Failed to create scale");
-  };
-  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
-    <Collection.CreateFrame>
-      <Flex.Box x align="center" gap="medium">
-        <Input.Text
-          value={name}
-          onChange={setName}
-          placeholder="Scale name"
-          aria-label="Scale name"
-          autoFocus
-          grow
-          onKeyDown={onKeyDown}
-        />
-        <Collection.CreateActions onSave={handleSave} status={variant} />
-      </Flex.Box>
-    </Collection.CreateFrame>
+    <Collection.NameForm
+      kind="scale"
+      status={variant}
+      onCreate={async (key, name) =>
+        await updateAsync({ key, ...Scale.createDraft(name, "V", NEW_RANGE) })
+      }
+      onCreated={onCreated}
+    />
   );
 };
 

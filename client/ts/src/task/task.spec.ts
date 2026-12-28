@@ -1697,6 +1697,44 @@ describe("Task", async () => {
       });
     });
 
+    describe.each([
+      ["tare", async (t: task.Task, keys?: channel.Key[]) => await t.tare(keys)],
+      [
+        "clear_tare",
+        async (t: task.Task, keys?: channel.Key[]) => await t.clearTare(keys),
+      ],
+    ] as const)("%s", (type, send) => {
+      it.each([[undefined], [[1048577, 1048578]]])(
+        "should send the channels %j and wait for the Driver",
+        async (keys) => {
+          const { t } = await createAlert(await createRunningRack(client), type);
+          const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => streamer.close());
+          const wait = send(t, keys);
+          const cmd = await readCommand(streamer, t.key);
+          expect(cmd).toMatchObject({ type, args: { keys: keys ?? [] } });
+          await writer.statuses.set(createTaskStatus(t, "success", "Tared", cmd.key));
+          await expect(wait).resolves.toBeUndefined();
+        },
+      );
+
+      it("should throw the error of the Driver", async () => {
+        const { t } = await createAlert(await createRunningRack(client), type);
+        const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const refused = expect(send(t)).rejects.toMatchObject({
+          message: "Failed to tare",
+          description: "The task is not running.",
+        });
+        const { key } = await readCommand(streamer, t.key);
+        await writer.statuses.set({
+          ...createTaskStatus(t, "error", "Failed to tare", key),
+          description: "The task is not running.",
+        });
+        await refused;
+      });
+    });
+
     it("should end the wait when the Driver of the task goes down", async () => {
       const dying = await createRunningRack(client);
       const t = await dying.createTask({
@@ -2263,6 +2301,39 @@ describe("Task", async () => {
         expect(await written).toMatchObject({
           variant: "warning",
           message: "no Driver here",
+          details: { running: false },
+        });
+      } finally {
+        off();
+      }
+    });
+
+    it("fails a start of a task with no rack at once", async () => {
+      const t = await client.tasks.create({
+        name: `unassigned-${id.create()}`,
+        config: {},
+        type: "pagerduty_alert",
+      });
+      expect(t.rack).toBeUndefined();
+      await client.tasks.retrieve({ key: t.key });
+      const { promise: written, resolve: seeWrite } =
+        Promise.withResolvers<status.Status>();
+      const off = client.statuses.store.subscribe(
+        (event) => {
+          if (event.variant === "set" && event.value.variant !== "disabled")
+            seeWrite(event.value);
+        },
+        statusKeyOf(task.resourceID(t.key)),
+      );
+      try {
+        await client.tasks.executeCommand({ task: t.key, type: "start" });
+        expect(await written).toMatchObject({
+          name: t.name,
+          variant: "error",
+          message: "Failed to start task",
+          description:
+            "The task has no Driver to run it. Select a device or a Driver for the " +
+            "task, then start it again.",
           details: { running: false },
         });
       } finally {

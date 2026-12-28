@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import framer, project as project_, rack as rack_
+from synnax import channel, framer, project as project_, rack as rack_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -72,6 +72,9 @@ _TASK_CMD_CHANNEL = "sy_task_cmd"
 # Each loading status of a command restarts the wait for its next status. A wait past
 # this limit lost its command, for example to a Driver restart.
 _FINAL_STATUS_TIMEOUT = 2 * TimeSpan.MINUTE
+# The Driver answers a tare within 140 seconds: two minutes for the channels to get
+# values, then 20 seconds for the Core to store the tare.
+_TARE_TIMEOUT = 150 * TimeSpan.SECOND
 
 
 class _Keyed(BaseProtocol):
@@ -446,6 +449,59 @@ class StarterStopperMixin:
             yield
         finally:
             self.stop(timeout=timeout)
+
+
+class TareMixin:
+    """Tares the channels of a read task."""
+
+    _internal: Task
+
+    def tare(
+        self,
+        channels: Sequence[channel.Key] = (),
+        *,
+        timeout: CrudeTimeSpan = _TARE_TIMEOUT,
+    ) -> None:
+        """Makes the present values of channels read as zero, and blocks until the Core
+        stores the tare. The task must be running. The tare stays until you clear it,
+        tare again, or deploy a change to how the task gets the values.
+
+        :param channels: The keys of the channels to tare. Defaults to every float
+            channel of the task, so name an integer channel to tare it.
+        :param timeout: How long to wait for the answer of the Driver, which waits up
+            to two minutes for each channel to get a value.
+        :raises TimeoutError: If the Driver does not answer in time.
+        :raises RuntimeError: If the Driver refuses the tare, or if it goes down during
+            the wait.
+        """
+        self._tare("tare", channels, timeout)
+
+    def clear_tare(
+        self,
+        channels: Sequence[channel.Key] = (),
+        *,
+        timeout: CrudeTimeSpan = _TARE_TIMEOUT,
+    ) -> None:
+        """Removes the tares of channels, and blocks until the Core removes them. The
+        task does not have to run.
+
+        :param channels: The keys of the channels to clear. Defaults to every channel
+            of the task.
+        :param timeout: How long to wait for the answer of the Driver.
+        :raises TimeoutError: If the Driver does not answer in time.
+        :raises RuntimeError: If the Driver refuses the clear, or if it goes down during
+            the wait.
+        """
+        self._tare("clear_tare", channels, timeout)
+
+    def _tare(
+        self, type_: str, channels: Sequence[channel.Key], timeout: CrudeTimeSpan
+    ) -> None:
+        _raise_if_failed(
+            self._internal.execute_command_sync(
+                type_, args={"keys": list(channels)}, timeout=timeout
+            )
+        )
 
 
 class JSONConfigMixin[C: BaseModel](Protocol):

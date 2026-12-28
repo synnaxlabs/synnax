@@ -141,7 +141,7 @@ export const createTreeItems = (
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
-      selection: { ids, outermost, rootID, parentID },
+      selection: { ids, top, rootID, parentID },
       state,
     } = props;
     const { getChildren } = state;
@@ -197,7 +197,7 @@ export const createTreeItems = (
             CreateItems != null && <CreateItems key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
-        <Impact.MoveToTierItem ids={outermost} />
+        <Impact.MoveToTierItem ids={top} />
         <Menu.Divider />
         <Tree.CopyContextMenuItem resources={resources} />
         {isSingle && (
@@ -212,7 +212,7 @@ export const createTreeItems = (
           <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
         )}
         <Menu.Divider />
-        {hasDeletePermission && parentID != null && (
+        {hasDeletePermission && (parentID != null || rootID.type === "channel") && (
           <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
             {isDelete ? "Delete" : "Ungroup"}

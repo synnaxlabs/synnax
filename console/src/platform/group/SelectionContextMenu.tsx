@@ -18,7 +18,7 @@ import { Tree } from "@/platform/tree";
 /** The menu for a tree selection of more than one resource type. */
 export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids, outermost },
+    selection: { ids, top },
     state,
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
@@ -31,7 +31,7 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && groupable && (
         <>
           <CreateFromSelectionItem {...props} />
-          <Impact.MoveToTierItem ids={outermost} />
+          <Impact.MoveToTierItem ids={top} />
           <Menu.Divider />
         </>
       )}

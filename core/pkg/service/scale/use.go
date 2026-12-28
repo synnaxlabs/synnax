@@ -15,8 +15,10 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -53,8 +55,9 @@ func (s *Service) Hash(
 	return nil
 }
 
-// Input is an input of a task that uses a scale, or an output, which uses it backwards.
-type Input struct {
+// Use is the use of a scale by an input of a task, or by an output, which uses it
+// backwards.
+type Use struct {
 	// Name names the input or the output in an error, such as port AIN0.
 	Name string
 	// Unit is the unit of the port, or empty when it is not known.
@@ -63,40 +66,83 @@ type Input struct {
 	Scale Key
 }
 
-// CheckUnits returns an error wrapping validate.ErrValidation when an input of inputs
-// is in another unit than its scale, read through snap, takes. An empty unit, and text
+// CheckUnits returns an error wrapping validate.ErrValidation when the port of a use is
+// in another unit than its scale, read through snap, takes. An empty unit, and text
 // that is not the name of a unit, pass. So does a scale that does not exist, which the
 // reference check of a write reports.
 func (s *Service) CheckUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	inputs []Input,
+	uses []Use,
 ) error {
-	scales, err := s.byKey(ctx, snap, lo.Map(inputs, func(in Input, _ int) Key {
-		return in.Scale
+	scales, err := s.byKey(ctx, snap, lo.Map(uses, func(u Use, _ int) Key {
+		return u.Scale
 	}))
 	if err != nil {
 		return err
 	}
-	for _, in := range inputs {
-		if sc := scales[in.Scale]; differ(in.Unit, sc.InputUnit) {
+	for _, u := range uses {
+		if sc := scales[u.Scale]; differ(u.Unit, sc.InputUnit) {
 			return validate.Errorf(
 				"%s is in %s, but its scale %q takes %s",
-				in.Name, in.Unit, sc.Name, sc.InputUnit,
+				u.Name, u.Unit, sc.Name, sc.InputUnit,
 			)
 		}
 	}
 	return nil
 }
 
+// HashReferences returns the config.ServiceConfig.HashReferences of a config of type C
+// that references only scales. usesOf returns the uses by its enabled channels.
+func (s *Service) HashReferences[C any](
+	usesOf func(*C) []Use,
+) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		c *C,
+		h *content.Hash,
+	) error {
+		return s.Hash(ctx, snap, h, lo.Map(
+			usesOf(c), func(u Use, _ int) Key { return u.Scale },
+		)...)
+	}
+}
+
+// CheckReferences returns the config.ServiceConfig.CheckReferences of a config of type
+// C, which calls CheckUnits. usesOf returns the uses by its enabled channels.
+func (s *Service) CheckReferences[C any](
+	usesOf func(*C) []Use,
+) func(context.Context, gorp.Snapshot, *C) error {
+	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
+		return s.CheckUnits(ctx, snap, usesOf(c))
+	}
+}
+
+// portUnits holds the units of a port that package units does not know. No two of them
+// are the same unit.
+var portUnits = set.New(
+	"mV/V", "V/V", "Ω", "strain", "°C", "°F", "°R", "m/s²", "in/s²", "m/s", "in/s", "N",
+	"RPM", "rad/s", "°/s",
+)
+
 // differ reports whether a and b both name a unit, and not the same one.
 func differ(a, b string) bool {
-	ua, ok := units.Resolve(a)
-	if !ok {
-		return false
+	ua, resolvedA := resolve(a)
+	ub, resolvedB := resolve(b)
+	if resolvedA && resolvedB {
+		return ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale
 	}
-	ub, ok := units.Resolve(b)
-	return ok && (ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale)
+	return a != b &&
+		(resolvedA || portUnits.Contains(a)) &&
+		(resolvedB || portUnits.Contains(b))
+}
+
+func resolve(name string) (*types.Unit, bool) {
+	if name == "°" {
+		name = "deg"
+	}
+	return units.Resolve(name)
 }
 
 func (s *Service) byKey(

@@ -9,8 +9,8 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Page } from "@/platform/page";
 import { Panel } from "@/platform/panel";
-import { Session } from "@/session";
 
 const TAB_TYPE = "settings";
 
@@ -33,20 +33,6 @@ export const SERVICE_SECTION = "service";
 /** The key of the Keyboard shortcuts section. */
 export const KEYBOARD_SECTION = "keyboard";
 
-/**
- * Returns a function that opens the Settings tab in a draft of the user, or selects it
- * when a draft holds it. The tab shows the given section, else the section the window
- * showed last.
- */
-export const useOpen = (section?: string): (() => void) => {
-  const openTab = Panel.useOpenTab();
-  const dispatch = Session.useDispatch();
-  return () => {
-    if (section != null)
-      dispatch(Session.Nav.selectSection({ page: "settings", section }));
-    openTab(
-      { variant: "view", type: TAB_TYPE },
-      { singleton: true, draft: { name: "Settings" } },
-    );
-  };
-};
+/** Returns a function that opens the Settings tab. See {@link Page.useOpen}. */
+export const useOpen = (section?: string): (() => void) =>
+  Page.useOpen(TAB_TYPE, section);
