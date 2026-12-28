@@ -196,6 +196,18 @@ describe("StartHolds", () => {
     expect(h.open.size).toBe(0);
   });
 
+  it("should not send a start whose write is ready after the limit", async () => {
+    const h = createHolds("starting");
+    const { cmd, call, wait } = await holdStart(h);
+    h.advance(TimeSpan.seconds(4));
+    h.set("running");
+    await wait;
+    h.advance(TimeSpan.seconds(2));
+    expect(() => call.take([cmd])).toThrow("Start the task again.");
+    call.end();
+    expect(h.shown.size).toBe(0);
+  });
+
   it("should end the hold at a timeout below the limit", async () => {
     const h = createHolds("starting");
     const { wait } = await holdStart(h, TimeSpan.seconds(1));

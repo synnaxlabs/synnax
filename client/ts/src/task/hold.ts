@@ -239,14 +239,7 @@ export class StartCall {
     onDrop();
     const left = this.limit.sub(this.elapsed);
     const expiry = timer(left.lessThan(TimeSpan.ZERO) ? TimeSpan.ZERO : left);
-    void expiry.expired.then(() =>
-      reject(
-        new Error(
-          `The Driver did not start within ${this.limit.toString()}, so the start was ` +
-            "not sent. Start the task again.",
-        ),
-      ),
-    );
+    void expiry.expired.then(() => reject(this.createLimitError()));
     const owner = ownerKey(key);
     const onStatus = (decoded: unknown): void => {
       const { data } = rack.statusZ.safeParse(decoded);
@@ -272,8 +265,15 @@ export class StartCall {
 
   /**
    * Returns the commands without the dropped starts, for a write that follows at once.
+   * @throws if the commands hold a start that waited past the limit.
    */
   take<C extends CallCommand>(commands: C[]): C[] {
+    // The write can become ready late, for example on a slow connection.
+    if (
+      commands.some((c) => this.startOf(c) != null) &&
+      this.elapsed.greaterThan(this.limit)
+    )
+      throw this.createLimitError();
     const taken = commands.filter((c) => !this.isDropped(c));
     this.holds.onWrite(
       taken,
@@ -302,6 +302,13 @@ export class StartCall {
       this.holds.release(s);
       if (s.dropped == null) s.hide?.();
     });
+  }
+
+  private createLimitError(): Error {
+    return new Error(
+      `The Driver did not start within ${this.limit.toString()}, so the start was not ` +
+        "sent. Start the task again.",
+    );
   }
 
   private startOf({ key }: CallCommand): Start | undefined {
