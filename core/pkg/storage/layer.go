@@ -441,8 +441,7 @@ func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 
 // configureStorageDir makes the storage directory of cfg and checks its permissions. It
 // makes nothing, and returns an error, when cfg disables updates and the directory
-// holds
-// no data of a Core.
+// holds no data of a Core.
 func configureStorageDir(cfg LayerConfig, vfs vfs.FS, tsFS xfs.FS) error {
 	if *cfg.UpdateDisabled && !*cfg.InMemory {
 		if err := checkHoldsData(vfs, cfg.Dirname); err != nil {
