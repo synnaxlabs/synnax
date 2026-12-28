@@ -90,6 +90,9 @@ Tare struct { channel channel.Key, offset float64, input string, time telem.Time
 - **Units are text**: §4 names the design that gives them meaning. Until then, a deploy
   refuses an input only when Synnax knows its unit and the `input_unit` of its scale,
   and they differ. An empty unit, or text that Synnax does not know, passes.
+- **Dates are days**: `calibrated` and `due` hold midnight UTC of a day, so a date reads
+  the same in every time zone. A scale is overdue once its due day has ended where the
+  user is.
 - **No history**: A new calibration edits the record. Git holds past versions of a
   project that uses RFC 0135.
 
@@ -119,9 +122,9 @@ sy.ni.AIVoltageChannel(port=0, channel=chamber.key, scale=pt_104.key)
 
 - A table stops because nothing says which way its curve goes on.
 - Every write of a record refuses a curve with no defined result: a map with two equal
-  readings, a table with fewer than two points or with readings that do not increase,
-  and a polynomial with no coefficients. The schema holds these rules, so the Core and
-  each client apply the same ones.
+  readings, a table with fewer than two points or with readings that do not increase, a
+  polynomial with no coefficients, and a number that is not finite. The schema holds
+  these rules, so the Core and each client apply the same ones.
 - `x/cpp/curve` serves the Driver. `x/go/curve` serves the MQTT and Kafka tasks, which
   the Core runs. Both pass one shared file of test values.
 - The math and the tare use `float64`, then convert to the data type of the channel. On
