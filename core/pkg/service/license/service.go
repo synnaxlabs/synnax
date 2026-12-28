@@ -59,7 +59,7 @@ type ServiceConfig struct {
 	Anchors Anchors
 	// Fingerprint identifies the machine to the license keys that are bound to one.
 	//
-	// [OPTIONAL] - Defaults to the hashes of the hardware addresses of this machine
+	// [OPTIONAL] - Defaults to the hashes of the hardware addresses of this machine.
 	Fingerprint Fingerprint
 	// Version is this Core's version, checked against a license's version ceiling. An
 	// empty version passes every ceiling.
