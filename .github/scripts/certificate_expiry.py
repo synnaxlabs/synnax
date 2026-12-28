@@ -94,10 +94,9 @@ def check(env: Mapping[str, str], *, now: datetime) -> tuple[bool, list[str]]:
         except ValueError as e:
             good, line = False, f"{name}: {e}"
         if not good:
-            line = (
-                f"::error::{line}. Create a new certificate and update the secrets "
-                f"{secret} and {secret}_PASSWORD."
-            )
+            # The Slack digest of triage_failures.py cuts an error at MAX_CAUSE.
+            line += f". Replace it, then update {secret} and its password."
+            line = f"::error::{line}"
         ok = ok and good
         lines.append(line)
     return ok, lines

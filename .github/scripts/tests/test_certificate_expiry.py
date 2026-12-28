@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from certificate_expiry import CERTIFICATES, check, expiry
+from triage_failures import MAX_CAUSE
 
 SCRIPT = Path(__file__).resolve().parents[1] / "certificate_expiry.py"
 APPLICATION = "Developer ID Application"
@@ -89,10 +90,10 @@ class TestCheck:
     ) -> None:
         ok, lines = check(env, now=expires - timedelta(days=45))
         assert not ok
+        assert all(len(line.removeprefix("::error::")) <= MAX_CAUSE for line in lines)
         assert lines[0] == (
             f"::error::{APPLICATION} certificate: expires {expires:%Y-%m-%d}, 45 days "
-            "left. Create a new certificate and update the secrets APPLE_CERTIFICATE "
-            "and APPLE_CERTIFICATE_PASSWORD."
+            "left. Replace it, then update APPLE_CERTIFICATE and its password."
         )
 
     def test_should_fail_at_the_expiry(
@@ -100,7 +101,7 @@ class TestCheck:
     ) -> None:
         ok, lines = check(env, now=expires)
         assert not ok
-        assert f"certificate: expired {expires:%Y-%m-%d}. Create" in lines[0]
+        assert f"certificate: expired {expires:%Y-%m-%d}. Replace" in lines[0]
 
     @pytest.mark.parametrize(
         ("change", "problem"),
