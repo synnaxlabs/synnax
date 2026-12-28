@@ -15,7 +15,9 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"math/rand/v2"
+	"regexp"
 	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -872,7 +874,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Expect(files).To(HaveLen(1))
 			return files[0].Path, string(MustSucceed(json.Marshal(files[0].Envelope)))
 		}
-		apply := func(ctx SpecContext, text string, p project.Key) error {
+		applyFile := func(ctx SpecContext, f session.File, p project.Key) error {
+			f.Options.Parent, f.Options.Rack = project.ResourceID(p), rk.ResourceID()
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := session.ApplyImport(
 					ctx,
@@ -880,17 +883,14 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					layer.Channel,
 					layer.Resource,
 					tx,
-					session.File{
-						Text: text,
-						Tree: true,
-						Options: imex.ImportOptions{
-							Parent: project.ResourceID(p), Rack: rk.ResourceID(),
-						},
-					},
+					f,
 					impact.ApplyOptions{},
 				)
 				return err
 			})
+		}
+		apply := func(ctx SpecContext, text string, p project.Key) error {
+			return applyFile(ctx, session.File{Text: text, Tree: true}, p)
 		}
 
 		DescribeTable("Should change nothing when the file of a device goes back",
@@ -975,18 +975,57 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				if foundTypes.Contains(id.Type) {
 					Expect(apply(ctx, text, stand4)).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(
-							ContainSubstring("a scan must find the device first"),
-						),
+						MatchError(ContainSubstring(
+							"the device must then be in the project with this name",
+						)),
 					))
 					Expect(inProject(ctx, d, stand4)).To(BeEmpty())
 					return
 				}
-				Expect(apply(ctx, text, stand4)).To(Succeed())
-				Expect(inProject(ctx, d, stand4)).
-					To(ConsistOf(SatisfyAll(Not(Equal(id)), HaveField("Type", id.Type))))
+				key := uuid.New().String()
+				keyed := strings.Replace(text, "{", `{"key":"`+key+`",`, 1)
+				Expect(apply(ctx, keyed, stand4)).To(Succeed())
+				Expect(inProject(ctx, d, stand4)).To(ConsistOf(SatisfyAll(
+					HaveField("Type", id.Type),
+					HaveField("Key", Not(BeElementOf(id.Key, key))),
+				)))
 				_, copied := file(ctx, id.Type, stand4)
 				Expect(copied).To(Equal(text))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should refuse a file and leave the device as it is",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				before := MustSucceed(d.stored(ctx, db, stand3))
+				_, text := file(ctx, id.Type, stand3)
+				newer := regexp.MustCompile(`"version":\d+`).
+					ReplaceAllString(text, `"version":99`)
+				refuse := func(f session.File, message string) {
+					GinkgoHelper()
+					Expect(applyFile(ctx, f, stand3)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				}
+
+				By("Naming the version that the Core does not read")
+				refuse(
+					session.File{Text: newer, Tree: true},
+					string(id.Type)+" version 99",
+				)
+
+				By("Naming the type of a file that is not of a tree")
+				refuse(session.File{Text: text}, "cannot be imported by itself")
+
+				By("Naming the group that does not exist")
+				refuse(session.File{
+					Text: text, Tree: true, Options: imex.ImportOptions{
+						Group: new(uuid.New()),
+					},
+				}, "group: ")
+				Expect(d.stored(ctx, db, stand3)).To(Equal(before))
 			},
 			everyType,
 		)

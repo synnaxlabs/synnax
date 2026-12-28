@@ -22,16 +22,23 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// NewNotFoundError returns the validation error of an import whose file names a device
-// of type t that no scan has found. An import never makes such a device, because its
-// file does not hold what a scan reads, such as the serial number.
-func NewNotFoundError(name string, t resource.Type) error {
+// NewNotFoundError returns the validation error of an import with opts whose file names
+// a device of type t that the project of opts does not hold, or Global when opts name
+// no project. An import never makes such a device, because its file does not hold what
+// a scan reads, such as the serial number.
+func NewNotFoundError(name string, t resource.Type, opts imex.ImportOptions) error {
+	place := "the project"
+	if opts.Parent.IsZero() {
+		place = "Global"
+	}
 	return validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
-		"no %s has the name %q: a scan must find the device first, and the device "+
-			"must then get this name",
+		"no %s named %q is in %s: a scan must find the device first, and the device "+
+			"must then be in %s with this name",
 		resource.Noun(t),
 		name,
+		place,
+		place,
 	), "name")
 }
 

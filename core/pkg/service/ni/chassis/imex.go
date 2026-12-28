@@ -60,6 +60,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, hardware.NewNotFoundError(
 				c.Name,
 				resource.TypeNIChassis,
+				opts,
 			)
 		}
 		c.Group = opts.Group
