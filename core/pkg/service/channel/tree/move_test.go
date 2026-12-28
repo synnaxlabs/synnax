@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -1035,7 +1036,7 @@ var _ = Describe("Move", func() {
 			tx := e.db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			Expect(e.svc.Place(ctx, tx, map[channel.Key]tree.Placement{
-				channel.NewKey(1, 9999): {Name: "gone"},
+				distchannel.NewKey(1, 9999): {Name: "gone"},
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
