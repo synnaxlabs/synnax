@@ -48,11 +48,11 @@ const scaleZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is the name of the scale. */
   name: z.string().min(1, "Name is required"),
-  /** inputUnit is the unit of the readings that the scale takes, such as V. */
-  inputUnit: z.string().default(""),
-  /** outputUnit is the unit of the values that the scale gives, such as psi. */
-  outputUnit: z.string().default(""),
-  /** curve turns a reading into a value. */
+  /** rawUnit is the unit of the raw readings that the scale takes, such as V. */
+  rawUnit: z.string().default(""),
+  /** scaledUnit is the unit of the scaled values that the scale gives, such as psi. */
+  scaledUnit: z.string().default(""),
+  /** curve turns a raw reading into a scaled value. */
   curve: curve.curveZ,
   /** serialNumber is the serial number of the sensor. Empty when it has none. */
   serialNumber: z.string().default(""),

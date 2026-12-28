@@ -64,8 +64,8 @@ class Client:
         *,
         name: str,
         curve: curve_.Curve,
-        input_unit: str = ...,
-        output_unit: str = ...,
+        raw_unit: str = ...,
+        scaled_unit: str = ...,
         serial_number: str = ...,
         calibrated: date | telem.CrudeTimestamp | None = ...,
         due: date | telem.CrudeTimestamp | None = ...,
@@ -95,8 +95,8 @@ class Client:
         *,
         name: str | None = None,
         curve: curve_.Curve | None = None,
-        input_unit: str = "",
-        output_unit: str = "",
+        raw_unit: str = "",
+        scaled_unit: str = "",
         serial_number: str = "",
         calibrated: date | telem.CrudeTimestamp | None = None,
         due: date | telem.CrudeTimestamp | None = None,
@@ -111,8 +111,8 @@ class Client:
             applies only when ``scales`` is omitted.
         :param curve: The curve that turns a reading into a value, such as
             ``synnax.curve.map((0.5, 4.5), (0, 500))``.
-        :param input_unit: The unit of the readings that the scale takes, such as V.
-        :param output_unit: The unit of the values that the scale gives, such as psi.
+        :param raw_unit: The unit of the readings that the scale takes, such as V.
+        :param scaled_unit: The unit of the values that the scale gives, such as psi.
         :param serial_number: The serial number of the sensor.
         :param calibrated: The day of the last calibration, such as
             ``date(2026, 3, 3)``. A timestamp gives its day in UTC.
@@ -132,8 +132,8 @@ class Client:
                 raise ValidationError("A scale needs a name and a curve.")
             scales = Scale(
                 name=name,
-                input_unit=input_unit,
-                output_unit=output_unit,
+                raw_unit=raw_unit,
+                scaled_unit=scaled_unit,
                 curve=curve,
                 serial_number=serial_number,
                 calibrated=_utc_day(calibrated),

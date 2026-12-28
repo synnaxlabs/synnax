@@ -80,11 +80,12 @@ struct Scale {
     Key key;
     /// @brief name is the name of the scale.
     std::string name;
-    /// @brief input_unit is the unit of the readings that the scale takes, such as V.
-    std::string input_unit = "";
-    /// @brief output_unit is the unit of the values that the scale gives, such as psi.
-    std::string output_unit = "";
-    /// @brief curve turns a reading into a value.
+    /// @brief raw_unit is the unit of the raw readings that the scale takes, such as V.
+    std::string raw_unit = "";
+    /// @brief scaled_unit is the unit of the scaled values that the scale gives, such
+    /// as psi.
+    std::string scaled_unit = "";
+    /// @brief curve turns a raw reading into a scaled value.
     ::x::curve::Curve curve;
     /// @brief serial_number is the serial number of the sensor. Empty when it has none.
     std::string serial_number = "";

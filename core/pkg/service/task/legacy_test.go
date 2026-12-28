@@ -265,8 +265,8 @@ var legacyRenames = map[string]string{
 	// The scale of an NI port moves into a record, which revealScales puts back.
 	"custom_scale":     "scale",
 	"y_intercept":      "offset",
-	"pre_scaled_units": "input_unit",
-	"scaled_units":     "output_unit",
+	"pre_scaled_units": "raw_unit",
+	"scaled_units":     "scaled_unit",
 }
 
 // legacyCollapsed maps a legacy key to the stored key its value folds into. The fold
@@ -280,8 +280,8 @@ var legacyCollapsed = map[string]string{
 	"min_val":    "range",
 	"max_val":    "range",
 	// The points of a scale become the bounds or the breakpoints of its curve.
-	"pre_scaled_min":  "pre_scaled",
-	"pre_scaled_max":  "pre_scaled",
+	"pre_scaled_min":  "raw",
+	"pre_scaled_max":  "raw",
 	"scaled_min":      "scaled",
 	"scaled_max":      "scaled",
 	"pre_scaled_vals": "breakpoints",
@@ -1235,7 +1235,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(json.Unmarshal(MustSucceed(json.Marshal(s.Curve)), &c)).
 					To(Succeed())
-				c["input_unit"], c["output_unit"] = s.InputUnit, s.OutputUnit
+				c["raw_unit"], c["scaled_unit"] = s.RawUnit, s.ScaledUnit
 				ch["scale"] = c
 			}
 			revealed[i] = ch

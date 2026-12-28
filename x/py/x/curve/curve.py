@@ -28,15 +28,15 @@ def linear(slope: float = 1, offset: float = 0) -> LinearCurve:
     return LinearCurve(slope=slope, offset=offset)
 
 
-def map(pre_scaled: tuple[float, float], scaled: tuple[float, float]) -> MapCurve:
+def map(raw: tuple[float, float], scaled: tuple[float, float]) -> MapCurve:
     """Creates the straight line through two points. The line goes on past both points.
 
-    :param pre_scaled: The reading at each point, the lower one first.
+    :param raw: The reading at each point, the lower one first.
     :param scaled: The value at each point, in the same order.
     :raises ValueError: If the first reading is not below the second.
     """
     return MapCurve(
-        pre_scaled=spatial.ClosedBounds(lower=pre_scaled[0], upper=pre_scaled[1]),
+        raw=spatial.ClosedBounds(lower=raw[0], upper=raw[1]),
         scaled=spatial.Endpoints(lower=scaled[0], upper=scaled[1]),
     )
 
@@ -49,9 +49,7 @@ def table(points: Sequence[tuple[float, float]]) -> TableCurve:
     :raises ValueError: If there are fewer than two points, or if a reading is not above
         the one before it.
     """
-    return TableCurve(
-        breakpoints=[Breakpoint(pre_scaled=r, scaled=v) for r, v in points]
-    )
+    return TableCurve(breakpoints=[Breakpoint(raw=r, scaled=v) for r, v in points])
 
 
 def polynomial(coeffs: Sequence[float]) -> PolynomialCurve:

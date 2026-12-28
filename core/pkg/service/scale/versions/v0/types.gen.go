@@ -34,11 +34,11 @@ type Scale struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the scale.
 	Name string `json:"name" msgpack:"name"`
-	// InputUnit is the unit of the readings that the scale takes, such as V.
-	InputUnit string `json:"input_unit" msgpack:"input_unit"`
-	// OutputUnit is the unit of the values that the scale gives, such as psi.
-	OutputUnit string `json:"output_unit" msgpack:"output_unit"`
-	// Curve turns a reading into a value.
+	// RawUnit is the unit of the raw readings that the scale takes, such as V.
+	RawUnit string `json:"raw_unit" msgpack:"raw_unit"`
+	// ScaledUnit is the unit of the scaled values that the scale gives, such as psi.
+	ScaledUnit string `json:"scaled_unit" msgpack:"scaled_unit"`
+	// Curve turns a raw reading into a scaled value.
 	Curve curve.Curve `json:"curve" msgpack:"curve"`
 	// SerialNumber is the serial number of the sensor. Empty when it has none.
 	SerialNumber string `json:"serial_number" msgpack:"serial_number"`
@@ -68,12 +68,12 @@ type Inline struct {
 	Channel string `json:"channel" msgpack:"channel"`
 	// Curve is the curve of the scale. Absent when the scale was not finished.
 	Curve *curve.Curve `json:"curve,omitzero" msgpack:"curve,omitempty"`
-	// InputUnit is the unit of the readings that the scale takes, in the words of the
+	// RawUnit is the unit of the raw readings that the scale takes, in the words of the
 	// config. Empty when the scale did not name one.
-	InputUnit string `json:"input_unit" msgpack:"input_unit"`
-	// OutputUnit is the unit of the values that the scale gives, in the words of the
-	// config. Empty when the scale did not name one.
-	OutputUnit string `json:"output_unit" msgpack:"output_unit"`
+	RawUnit string `json:"raw_unit" msgpack:"raw_unit"`
+	// ScaledUnit is the unit of the scaled values that the scale gives, in the words of
+	// the config. Empty when the scale did not name one.
+	ScaledUnit string `json:"scaled_unit" msgpack:"scaled_unit"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

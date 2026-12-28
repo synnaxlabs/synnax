@@ -92,7 +92,12 @@ export const LiveValue = ({
     <Flex.Box x align="center" gap="small" className={CSS.B(CLASS)}>
       {reading != null && reading !== value && (
         <>
-          <Text.Text el="output" aria-label="Reading now" variant="numeric" color={9}>
+          <Text.Text
+            el="output"
+            aria-label="Raw reading now"
+            variant="numeric"
+            color={9}
+          >
             {reading}
           </Text.Text>
           <Text.Text color={8} aria-hidden>

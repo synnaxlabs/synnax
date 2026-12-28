@@ -23,11 +23,11 @@ const client = createTestClient();
 const createScale = async (): Promise<scale.Key> => {
   const { key } = await client.scales.create({
     name: `scale-${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 500 },
     },
   });
@@ -68,7 +68,7 @@ describe("Scale.InlineFields", () => {
         { wrapper },
       );
     });
-    return await screen.findByLabelText("Unit of the value");
+    return await screen.findByLabelText("Scaled unit");
   };
 
   it("should save the unit and the points of the scale", async () => {
@@ -76,18 +76,18 @@ describe("Scale.InlineFields", () => {
     const unit = await renderFields(key);
     for (const [el, value] of [
       [unit, "bar"],
-      [screen.getByLabelText("Value at point 2"), "35"],
+      [screen.getByLabelText("Scaled at point 2"), "35"],
     ] as const) {
       fireEvent.focus(el);
       fireEvent.change(el, { target: { value } });
       fireEvent.blur(el);
     }
     await waitFor(async () => {
-      const { outputUnit, curve } = await stored(key);
-      expect(outputUnit).toBe("bar");
+      const { scaledUnit, curve } = await stored(key);
+      expect(scaledUnit).toBe("bar");
       expect(curve).toEqual({
         type: "map",
-        preScaled: { lower: 0.5, upper: 4.5 },
+        raw: { lower: 0.5, upper: 4.5 },
         scaled: { lower: 0, upper: 35 },
       });
     });
@@ -110,7 +110,7 @@ describe("Scale.InlineFields", () => {
 
   it("should leave out the unit of the reading, which the input gives", async () => {
     await renderFields(await createScale());
-    expect(screen.queryByLabelText("Unit of the reading")).toBeNull();
+    expect(screen.queryByLabelText("Raw unit")).toBeNull();
   });
 
   it("should put the unit under the kind before it is too narrow to read", async () => {

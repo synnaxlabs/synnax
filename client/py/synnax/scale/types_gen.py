@@ -59,9 +59,9 @@ class Scale(BaseModel):
     Attributes:
         key: Is the key of the scale.
         name: Is the name of the scale.
-        input_unit: Is the unit of the readings that the scale takes, such as V.
-        output_unit: Is the unit of the values that the scale gives, such as psi.
-        curve: Turns a reading into a value.
+        raw_unit: Is the unit of the raw readings that the scale takes, such as V.
+        scaled_unit: Is the unit of the scaled values that the scale gives, such as psi.
+        curve: Turns a raw reading into a scaled value.
         serial_number: Is the serial number of the sensor. Empty when it has none.
         calibrated: Is midnight UTC of the day of the last calibration.
         due: Is midnight UTC of the day when the next calibration is due.
@@ -72,8 +72,8 @@ class Scale(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    input_unit: str = ""
-    output_unit: str = ""
+    raw_unit: str = ""
+    scaled_unit: str = ""
     curve: curve_.Curve
     serial_number: str = ""
     calibrated: telem.Timestamp | None = Field(

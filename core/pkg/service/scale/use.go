@@ -50,7 +50,7 @@ func (s *Service) Hash(
 			return err
 		}
 		h.Bytes(b)
-		h.String(sc.InputUnit)
+		h.String(sc.RawUnit)
 	}
 	return nil
 }
@@ -82,10 +82,10 @@ func (s *Service) CheckUnits(
 		return err
 	}
 	for _, u := range uses {
-		if sc := scales[u.Scale]; differ(u.Unit, sc.InputUnit) {
+		if sc := scales[u.Scale]; differ(u.Unit, sc.RawUnit) {
 			return validate.Errorf(
 				"%s is in %s, but its scale %q takes %s",
-				u.Name, u.Unit, sc.Name, sc.InputUnit,
+				u.Name, u.Unit, sc.Name, sc.RawUnit,
 			)
 		}
 	}

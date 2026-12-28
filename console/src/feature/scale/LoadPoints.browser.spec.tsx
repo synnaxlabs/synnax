@@ -26,8 +26,8 @@ import {
 const client = createTestClient();
 
 const POINTS = [
-  { preScaled: 0, scaled: 0 },
-  { preScaled: 1, scaled: 5 },
+  { raw: 0, scaled: 0 },
+  { raw: 1, scaled: 5 },
 ];
 
 /** Opens the fields of a new table scale, and returns the scale. */
@@ -61,7 +61,7 @@ const awaitPoints = async (key: scale.Key, points: [number, number][]) =>
   await waitFor(async () =>
     expect((await createTestClient().scales.retrieve(key)).curve).toEqual({
       type: "table",
-      breakpoints: points.map(([preScaled, scaled]) => ({ preScaled, scaled })),
+      breakpoints: points.map(([raw, scaled]) => ({ raw, scaled })),
     }),
   );
 

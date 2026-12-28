@@ -85,8 +85,8 @@ func (s *Service) LiftInline(
 		sc := Scale{
 			Key:        uuid.New(),
 			Name:       name,
-			InputUnit:  cmp.Or(old.InputUnit, in.Unit),
-			OutputUnit: old.OutputUnit,
+			RawUnit:    cmp.Or(old.RawUnit, in.Unit),
+			ScaledUnit: old.ScaledUnit,
 			Curve:      *old.Curve,
 		}
 		in.Use(sc.Key)

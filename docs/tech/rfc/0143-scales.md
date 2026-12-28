@@ -55,8 +55,8 @@ It relies on principles 2, 4, 10, 11, and 12 of `docs/agents`, and adds four rul
 Scale struct {
     key           Key = create
     name          string
-    input_unit    string = ""     // the unit of the reading, such as "V"
-    output_unit   string = ""     // the unit of the value, such as "psi"
+    raw_unit    string = ""     // the unit of the reading, such as "V"
+    scaled_unit   string = ""     // the unit of the value, such as "psi"
     curve         curve.Curve     // schemas/x/curve.oracle
     serial_number string = ""     // @search
     calibrated    telem.TimeStamp?
@@ -89,8 +89,8 @@ Tare struct { channel channel.Key, offset float64, input string, time telem.Time
 - **Every scale is a record**: An input holds no typed numbers of its own. Two ways to
   scale an input would make each user ask which one to use.
 - **Units are text**: §4 names the design that gives them meaning. Until then, a deploy
-  refuses an input only when Synnax knows its unit and the `input_unit` of its scale,
-  and they differ. An empty unit, or text that Synnax does not know, passes.
+  refuses an input only when Synnax knows its unit and the `raw_unit` of its scale, and
+  they differ. An empty unit, or text that Synnax does not know, passes.
 - **Dates are days**: `calibrated` and `due` hold midnight UTC of a day, so a date reads
   the same in every time zone. A scale is overdue once its due day has ended where the
   user is.
@@ -103,8 +103,8 @@ A script reads as:
 pt_104 = client.scales.create(
     name="PT-104",
     serial_number="88213",
-    input_unit="V",
-    output_unit="psi",
+    raw_unit="V",
+    scaled_unit="psi",
     curve=sy.curve.map((0.5, 4.5), (0, 500)),
 )
 sy.ni.AIVoltageChannel(port=0, channel=chamber.key, scale=pt_104.key)
@@ -311,9 +311,9 @@ too.
   the task when the input has no channel, with a number when the name is taken. It is in
   no project, as each task of 0.62 is. Two inputs with equal numbers get two records,
   because nothing says that they share a sensor.
-- **Units**: `input_unit` is the unit that the input reads in. An NI scale names that
-  unit again, and DAQmx uses the one of the scale. So the input takes it, and the curve
-  keeps the numbers that the user typed.
+- **Units**: `raw_unit` is the unit that the input reads in. An NI scale names that unit
+  again, and DAQmx uses the one of the scale. So the input takes it, and the curve keeps
+  the numbers that the user typed.
 - **Ranges**: Each NI bound goes back through the curve, for inputs in phase 3 and for
   outputs in phase 5. A curve that falls swaps the two bounds, so the step sorts them.
   NI polynomials use their reverse coefficients, as DAQmx does. With a curve that has no

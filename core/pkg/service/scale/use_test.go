@@ -36,7 +36,7 @@ var _ = Describe("Use", func() {
 		svc = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
-		pt104 = scale.Scale{Name: "PT-104", InputUnit: "V", Curve: line}
+		pt104 = scale.Scale{Name: "PT-104", RawUnit: "V", Curve: line}
 		Expect(createOne(ctx, w, &pt104)).To(Succeed())
 	})
 
@@ -61,14 +61,14 @@ var _ = Describe("Use", func() {
 				}
 			},
 			Entry("the slope", 125, true, "curve", "slope"),
-			Entry("the input unit", "mV", true, "input_unit"),
+			Entry("the input unit", "mV", true, "raw_unit"),
 			Entry("the name", "PT-105", false, "name"),
-			Entry("the output unit", "bar", false, "output_unit"),
+			Entry("the output unit", "bar", false, "scaled_unit"),
 			Entry("the serial number", "88213", false, "serial_number"),
 		)
 
 		It("Should cover the order of the keys", func(ctx SpecContext) {
-			other := scale.Scale{Name: "LC-203", InputUnit: "mV/V", Curve: line}
+			other := scale.Scale{Name: "LC-203", RawUnit: "mV/V", Curve: line}
 			Expect(createOne(ctx, w, &other)).To(Succeed())
 			Expect(sum(ctx, pt104.Key, other.Key)).
 				ToNot(Equal(sum(ctx, other.Key, pt104.Key)))
@@ -91,7 +91,7 @@ var _ = Describe("Use", func() {
 		It("Should hash the scales that the config uses, in order", func(
 			ctx SpecContext,
 		) {
-			other := scale.Scale{Name: "LC-203", InputUnit: "mV/V", Curve: line}
+			other := scale.Scale{Name: "LC-203", RawUnit: "mV/V", Curve: line}
 			Expect(createOne(ctx, w, &other)).To(Succeed())
 			want, got := content.NewHash(), content.NewHash()
 			Expect(svc.Hash(ctx, tx, &want, other.Key, pt104.Key)).To(Succeed())
@@ -144,7 +144,7 @@ var _ = Describe("Use", func() {
 
 		DescribeTable("Should compare the units that only a port reads in",
 			func(ctx SpecContext, port, input string, same bool) {
-				sc := scale.Scale{Name: "LC-203", InputUnit: input, Curve: line}
+				sc := scale.Scale{Name: "LC-203", RawUnit: input, Curve: line}
 				Expect(createOne(ctx, w, &sc)).To(Succeed())
 				err := svc.CheckUnits(ctx, tx, []scale.Use{
 					{Name: "ai0", Unit: port, Scale: sc.Key},

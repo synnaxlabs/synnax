@@ -250,18 +250,18 @@ export const Section = ({
   else if (isMismatched)
     problem = {
       status: "warning",
-      helpText: `${current.name} takes ${current.inputUnit}, but this signal is in ${unit}`,
+      helpText: `${current.name} takes ${current.rawUnit}, but this signal is in ${unit}`,
     };
   // Until a redeploy, the value can come from another scale, in another unit.
   const units = isDrifted
     ? { unit: "" }
-    : { unit: current?.outputUnit ?? unit, rawUnit: unit };
+    : { unit: current?.scaledUnit ?? unit, rawUnit: unit };
   let next: NextScale | undefined;
   if (isDrifted && picked == null) next = { unit };
   else if (isDrifted && current != null && !isMismatched) {
     // A curve that the user is still typing gives no value.
     const { data } = curve.curveZ.safeParse(current.curve);
-    if (data != null) next = { curve: data, unit: current.outputUnit };
+    if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
   const live = { channel: stateChannel, ...units };
   return (
@@ -289,7 +289,7 @@ export const Section = ({
             value={picked}
             onChange={handleChange}
             onCreate={handleCreate}
-            inputUnit={unit}
+            rawUnit={unit}
             preview={isPreview}
           />
           {picked != null && <OpenInLibrary scale={picked} />}

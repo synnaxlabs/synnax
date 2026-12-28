@@ -104,16 +104,16 @@ func inputScaleOf(variant any) (channelScale, bool) {
 	cal, calibrated := calibrationOf(variant)
 	if calibrated {
 		steps = []step{cal.step}
-		s.InputUnit, s.OutputUnit = string(cal.bridge.Units), cal.units
+		s.RawUnit, s.ScaledUnit = string(cal.bridge.Units), cal.units
 	}
 	if custom, ok := customScaleOf(variant); ok {
 		if calibrated {
 			steps = append(steps, conversion(cal.physicalUnits, custom.input))
 		} else {
-			s.InputUnit = readingUnit(variant, custom.input)
+			s.RawUnit = readingUnit(variant, custom.input)
 		}
 		steps = append(steps, custom.step)
-		s.OutputUnit = custom.output
+		s.ScaledUnit = custom.output
 	} else if calibrated {
 		steps = append(steps, conversion(cal.physicalUnits, cal.units))
 	}
@@ -154,8 +154,8 @@ func outputScaleOf(variant any) (channelScale, bool) {
 	}
 	steps := []step{custom.step}
 	s := channelScale{
-		InputUnit:  custom.input,
-		OutputUnit: custom.output,
+		RawUnit:    custom.input,
+		ScaledUnit: custom.output,
 		readings:   readingsOf(steps, limits),
 	}
 	s.Channel, _ = embedded[string](variant, "Key")
@@ -215,7 +215,7 @@ func customScaleOf(variant any) (customScale, bool) {
 func unscale[V any](s channelScale, migrated V) V {
 	ptr := reflect.New(reflect.TypeOf(migrated))
 	ptr.Elem().Set(reflect.ValueOf(migrated))
-	setUnits(ptr, s.InputUnit)
+	setUnits(ptr, s.RawUnit)
 	// The range of a duty cycle input is the frequency of its signal, which no scale
 	// changes.
 	if _, duty := any(migrated).(CIDutyCycleChannel); !duty {
