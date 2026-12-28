@@ -97,6 +97,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
@@ -121,6 +122,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -386,10 +388,12 @@ type Layer struct {
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
 	// Scale stores the scales of sensors.
-	Scale  *scale.Service
-	Rack   *rack.Service
-	Task   *task.Service
-	Device *device.Service
+	Scale *scale.Service
+	Rack  *rack.Service
+	// RackUpdate holds the updates of the standalone Drivers.
+	RackUpdate *update.Service
+	Task       *task.Service
+	Device     *device.Service
 	// NI owns the NI chassis, devices, and stored configuration records of the NI task
 	// types.
 	NI *ni.Service
@@ -1138,6 +1142,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Rack) {
 		return nil, err
 	}
+	l.RackUpdate = update.New(version.Driver(), telem.Now)
 	if err = l.Signals.PublishTable(
 		ctx,
 		signals.TableConfig[rack.Key, *rack.Rack]{

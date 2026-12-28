@@ -14,6 +14,7 @@ package grpc.rack;
 import "core/pkg/api/rack/pb/rack.proto";
 import "core/pkg/installation/pb/installation.proto";
 import "core/pkg/service/rack/pb/rack.proto";
+import "core/pkg/service/rack/update/pb/rack_update.proto";
 import "google/protobuf/empty.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/rack";
@@ -36,6 +37,11 @@ service RackDispatchService {
 
 service RackWriteLogService {
   rpc Exec(WriteLogRequest) returns (google.protobuf.Empty);
+}
+
+// Drivers and Cores of other minors use this service, so its name stays.
+service RackCheckUpdateService {
+  rpc Exec(service.rack_update.pb.Check) returns (service.rack_update.pb.Answer);
 }
 
 message CreateRequest {

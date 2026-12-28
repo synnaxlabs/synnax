@@ -43,6 +43,10 @@ int internal_start(x::args::Parser &args) {
     return daemon::run(config);
 }
 
+int internal_update(x::args::Parser &args) {
+    return exec_svc_cmd(daemon::serve_update, "install the update");
+}
+
 int service_start(x::args::Parser &args) {
     return exec_svc_cmd(daemon::start_service, "start", "started");
 }

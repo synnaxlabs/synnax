@@ -36,7 +36,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
+import {
+  type FC,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { Device } from "@/platform/device";
@@ -611,7 +617,7 @@ export interface RenderTreeContextMenuOptions extends Pick<
 > {
   client: Synnax;
   /** The connection status that the Console reports. Defaults to no connection. */
-  status?: connection.Status;
+  connectionStatus?: connection.Status;
   /** Resources backing the tree state. */
   resources: Tree.Resource[];
   /** The selected ids; defaults to every resource. */
@@ -627,6 +633,8 @@ export interface RenderTreeContextMenuOptions extends Pick<
   extra?: ReactNode;
   /** The tree items the menu reads, as the tree provides them. */
   items?: Tree.Items;
+  /** Wraps the menu and the modals in what the Console provides around them. */
+  provider?: FC<PropsWithChildren>;
 }
 
 export interface TreeContextMenuHandle {
@@ -646,7 +654,7 @@ export const renderTreeContextMenu = async (
   TreeContextMenu: Tree.ContextMenu,
   {
     client,
-    status,
+    connectionStatus,
     resources,
     selected,
     rootID,
@@ -657,6 +665,7 @@ export const renderTreeContextMenu = async (
     onCaughtError,
     extra,
     items = {},
+    provider: Provider = Fragment,
   }: RenderTreeContextMenuOptions,
 ): Promise<TreeContextMenuHandle> => {
   const resolvedStore = store ?? (await createTestStore());
@@ -676,16 +685,18 @@ export const renderTreeContextMenu = async (
   const { wrapper } = await createConsoleWrapper({
     client,
     store: resolvedStore,
-    connectionStatus: status,
+    connectionStatus,
   });
   await renderSuspended(
-    <Tree.Provider items={items}>
-      <Errors.SuspenseBoundary loading={null}>
-        <TreeContextMenu {...props} />
-      </Errors.SuspenseBoundary>
-      <Modals.Stack />
-      {extra}
-    </Tree.Provider>,
+    <Provider>
+      <Tree.Provider items={items}>
+        <Errors.SuspenseBoundary loading={null}>
+          <TreeContextMenu {...props} />
+        </Errors.SuspenseBoundary>
+        <Modals.Stack />
+        {extra}
+      </Tree.Provider>
+    </Provider>,
     { wrapper, onCaughtError },
   );
   return { store: resolvedStore, props, wrapper };

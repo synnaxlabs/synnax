@@ -19,7 +19,6 @@
 #include <unistd.h>
 
 #include "driver/daemon/common.h"
-#include "driver/daemon/daemon.h"
 
 namespace fs = std::filesystem;
 
@@ -43,19 +42,28 @@ struct FD {
 };
 
 x::errors::Error errno_error(const std::string &action) {
-    return x::errors::Error(action + ": " + std::strerror(errno));
+    return x::errors::Error(INSTALL_ERROR, action + ": " + std::strerror(errno));
 }
+
+/// @brief far above the size of a Driver, so a file that grows cannot fill the disk.
+constexpr ssize_t MAX_BINARY_SIZE = 1L << 30;
 
 /// @brief copies all of in to out, retrying short writes.
 bool copy_all(const int in, const int out) {
     char buf[65536];
-    ssize_t n = 0;
-    while ((n = read(in, buf, sizeof(buf))) > 0)
+    ssize_t n = 0, copied = 0;
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        copied += n;
+        if (copied > MAX_BINARY_SIZE) {
+            errno = EFBIG;
+            return false;
+        }
         for (ssize_t off = 0; off < n;) {
             const auto w = write(out, buf + off, static_cast<size_t>(n - off));
             if (w < 0) return false;
             off += w;
         }
+    }
     return n == 0;
 }
 }
@@ -64,19 +72,28 @@ x::errors::Error install_binary(
     const fs::path &src,
     const fs::path &dst,
     const uid_t uid,
-    const gid_t gid
+    const gid_t gid,
+    const std::function<x::errors::Error(const fs::path &copy)> &check
 ) {
     LOG(INFO) << "copying binary to " << dst;
     std::error_code ec;
     fs::create_directories(dst.parent_path(), ec);
     if (ec)
-        return x::errors::Error("failed to create binary directory: " + ec.message());
+        return x::errors::Error(
+            INSTALL_ERROR,
+            "failed to create binary directory: " + ec.message()
+        );
     FD dir{
         open(dst.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     };
     if (dir.fd < 0) return errno_error("failed to open binary directory");
-    FD in{open(src.c_str(), O_RDONLY | O_CLOEXEC)};
+    // Without O_NONBLOCK, the open of a named pipe would wait forever.
+    FD in{open(src.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
     if (in.fd < 0) return errno_error("failed to open binary");
+    struct stat st{};
+    if (fstat(in.fd, &st) != 0) return errno_error("failed to read binary");
+    if (!S_ISREG(st.st_mode))
+        return x::errors::Error(INSTALL_ERROR, src.string() + " is not a file");
     // Renaming a complete copy over the old binary keeps it in place if the copy fails,
     // and avoids ETXTBSY when a process still runs the old binary.
     const auto name = dst.filename().string();
@@ -91,8 +108,17 @@ x::errors::Error install_binary(
     if (out.fd < 0) return errno_error("failed to create binary copy");
     constexpr auto mode = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
     if (!copy_all(in.fd, out.fd) || fchown(out.fd, uid, gid) != 0 ||
-        fchmod(out.fd, mode) != 0 || fsync(out.fd) != 0 ||
-        renameat(dir.fd, tmp.c_str(), dir.fd, name.c_str()) != 0) {
+        fchmod(out.fd, mode) != 0 || fsync(out.fd) != 0) {
+        auto err = errno_error("failed to install binary");
+        unlinkat(dir.fd, tmp.c_str(), 0);
+        return err;
+    }
+    if (check)
+        if (auto err = check(dst.parent_path() / tmp)) {
+            unlinkat(dir.fd, tmp.c_str(), 0);
+            return err;
+        }
+    if (renameat(dir.fd, tmp.c_str(), dir.fd, name.c_str()) != 0) {
         auto err = errno_error("failed to install binary");
         unlinkat(dir.fd, tmp.c_str(), 0);
         return err;

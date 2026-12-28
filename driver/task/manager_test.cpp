@@ -1921,6 +1921,36 @@ TEST_F(TaskManagerTest, RunningTaskKeepsItsInstanceAcrossALostConnection) {
     EXPECT_FALSE(state->stopped.load());
 }
 
+/// @brief it should name a task from the start command until its stop, and no internal
+/// task.
+TEST_F(TaskManagerTest, RunningTasksNamesStartingAndRunningTasks) {
+    // The Driver has its internal tasks when it starts.
+    synnax::task::Task internal{
+        .rack = rack.key,
+        .name = "internal",
+        .type = SYNTHETIC_TASK_TYPE,
+        .internal = true,
+    };
+    ASSERT_NIL(rack.tasks.create(internal));
+    auto *f = start_manager_with<SlowStartTaskFactory>();
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    EXPECT_TRUE(manager->running_tasks().empty());
+    send_start(client, internal);
+    send_start(client, task);
+    using Tasks = std::vector<std::pair<synnax::task::Key, std::string>>;
+    const Tasks want = {{task.key, task.name}};
+    ASSERT_EVENTUALLY_EQ(f->starts.load(), 2);
+    EXPECT_EQ(manager->running_tasks(), want);
+    f->release_all();
+    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.details.running;
+    });
+    EXPECT_EQ(manager->running_tasks(), want);
+    send_stop(client, task);
+    ASSERT_EVENTUALLY_TRUE(manager->running_tasks().empty());
+}
+
 /// @brief it should configure a task again when it failed on its own during a Core
 /// outage, as a task whose pipeline gave up does.
 TEST_F(TaskManagerTest, TaskStoppedDuringAnOutageIsConfiguredAgain) {

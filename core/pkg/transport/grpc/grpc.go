@@ -223,6 +223,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// RACK
 	t.RackRetrieveLog = noop.UnaryServer[apirack.RetrieveLogRequest, apirack.RetrieveLogResponse]{}
+	t.RackRequestUpdate = noop.UnaryServer[apirack.RequestUpdateRequest, struct{}]{}
+	t.RackRetrieveUpdate = noop.UnaryServer[apirack.RetrieveUpdateRequest, apirack.RetrieveUpdateResponse]{}
 
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}

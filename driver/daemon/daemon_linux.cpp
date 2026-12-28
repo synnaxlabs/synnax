@@ -28,6 +28,8 @@
 
 #include "driver/daemon/common.h"
 #include "driver/daemon/daemon.h"
+#include "driver/daemon/handoff.h"
+#include "driver/daemon/update_units.h"
 
 namespace fs = std::filesystem;
 
@@ -67,6 +69,8 @@ StateDirectory=synnax synnax-driver/data
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax
+# The Driver asks for an update here. systemd deletes it when the service stops.
+RuntimeDirectory=synnax-driver
 
 # Logging
 StandardOutput=journal
@@ -176,6 +180,64 @@ x::errors::Error load_env() {
     return x::env::load_file(ENV_FILE);
 }
 
+std::string platform() {
+    return "linux";
+}
+
+x::errors::Error can_update() {
+    // systemd sets it only for a unit that has the runtime directory.
+    const char *dir = std::getenv("RUNTIME_DIRECTORY");
+    // Another file would start again on its old version, and update without end.
+    std::error_code ec;
+    const auto binary = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec && binary == BINARY_PATH && dir != nullptr && RUNTIME_DIR == dir &&
+        fs::exists(UPDATE_PATH_UNIT_PATH))
+        return x::errors::NIL;
+    return x::errors::Error(
+        INSTALL_ERROR,
+        "The Driver does not run as a service that can update it. Run `sudo "
+        "synnax-driver install`."
+    );
+}
+
+fs::path update_dir() {
+    return "/var/lib/synnax-driver/data/update";
+}
+
+namespace {
+handoff::Paths handoff_paths() {
+    return {
+        .staged = update_dir(),
+        .trigger = fs::path(RUNTIME_DIR) / handoff::TRIGGER_FILE,
+        .answer = fs::path(UPDATE_RUNTIME_DIR) / "answer",
+        .binary = BINARY_PATH,
+    };
+}
+}
+
+x::errors::Error clear_update() {
+    return handoff::clear(handoff_paths());
+}
+
+x::errors::Error install_update(const fs::path &release, x::breaker::Breaker &breaker) {
+    return handoff::install(handoff_paths(), release.filename().string(), breaker);
+}
+
+x::errors::Error serve_update() {
+    return handoff::serve(handoff_paths());
+}
+
+/// @brief writes a unit file that only root can change.
+x::errors::Error write_unit(const std::string &path, const std::string &unit) {
+    LOG(INFO) << "Creating unit file at " << path;
+    std::ofstream file(path);
+    file << unit;
+    file.close();
+    if (!file || chmod(path.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) != 0)
+        return x::errors::Error("Failed to create unit file " + path);
+    return x::errors::NIL;
+}
+
 x::errors::Error install_service() {
     LOG(INFO) << "Checking for existing service";
     if (fs::exists(SYSTEMD_SERVICE_PATH)) {
@@ -209,10 +271,15 @@ x::errors::Error install_service() {
 
     if (chmod(SYSTEMD_SERVICE_PATH.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) != 0)
         return x::errors::Error("Failed to set service file permissions");
+    if (auto err = write_unit(UPDATE_SERVICE_UNIT_PATH, UPDATE_SERVICE_UNIT))
+        return err;
+    if (auto err = write_unit(UPDATE_PATH_UNIT_PATH, UPDATE_PATH_UNIT)) return err;
 
     LOG(INFO) << "Enabling and starting service";
     if (system("systemctl daemon-reload") != 0)
         return x::errors::Error("Failed to reload systemd");
+    if (system("systemctl enable --now synnax-driver-update.path") != 0)
+        return x::errors::Error("Failed to enable synnax-driver-update.path");
 
     return x::errors::NIL;
 }
@@ -224,7 +291,13 @@ x::errors::Error uninstall_service() {
     if (int result = system("systemctl disable synnax-driver"); result != 0)
         LOG(WARNING) << "Failed to disable service (may not be enabled)";
 
+    if (fs::exists(UPDATE_PATH_UNIT_PATH) &&
+        system("systemctl disable --now synnax-driver-update.path") != 0)
+        LOG(WARNING) << "Failed to disable synnax-driver-update.path";
+
     fs::remove(SYSTEMD_SERVICE_PATH);
+    fs::remove(UPDATE_PATH_UNIT_PATH);
+    fs::remove(UPDATE_SERVICE_UNIT_PATH);
     if (fs::remove(LATENCY_RULE_PATH)) {
         if (auto err = apply_udev_rules(LATENCY_MATCH))
             LOG(WARNING) << "Failed to reload udev rules: " << err;

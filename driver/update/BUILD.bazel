@@ -1,0 +1,105 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "update",
+    srcs = [
+        "prepare.cpp",
+        "statement.cpp",
+        "updater.cpp",
+    ] + select({
+        "@platforms//os:windows": ["process_windows.cpp"],
+        "//conditions:default": ["process_posix.cpp"],
+    }),
+    hdrs = [
+        "prepare.h",
+        "process.h",
+        "statement.h",
+        "updater.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/rack",
+        "//driver/curl",
+        "//x/cpp/base64",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/thread",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
+        "@openssl//:crypto",
+    ],
+)
+
+filegroup(
+    name = "testdata",
+    testonly = True,
+    srcs = glob(["testdata/*"]),
+    visibility = ["//driver/daemon:__pkg__"],
+)
+
+cc_test(
+    name = "statement_test",
+    srcs = ["statement_test.cpp"],
+    data = [":testdata"],
+    deps = [
+        ":update",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "updater_test",
+    srcs = ["updater_test.cpp"],
+    deps = [
+        ":update",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "process_test",
+    srcs = ["process_test.cpp"],
+    # Its programs are shell scripts.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":update",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "prepare_test",
+    srcs = ["prepare_test.cpp"],
+    data = [
+        ":testdata",
+        "//driver/http/testutil:test_cert.pem",
+        "//driver/http/testutil:test_key.pem",
+    ],
+    deps = [
+        ":update",
+        "//driver/http/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

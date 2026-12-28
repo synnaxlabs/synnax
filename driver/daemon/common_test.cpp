@@ -13,6 +13,7 @@
 #include <string>
 
 #include "gtest/gtest.h"
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "x/cpp/testutil/testutil.h"
@@ -78,5 +79,41 @@ TEST_F(InstallBinaryTest, DoesNotFollowLink) {
     );
     EXPECT_EQ(read(this->dir / "target"), "target");
     EXPECT_EQ(read(this->dir / "dst"), "binary");
+}
+
+/// @brief it should keep the old binary when the check refuses the copy.
+TEST_F(InstallBinaryTest, ChecksCopy) {
+    write(this->dir / "src", "new");
+    const auto dst = this->dir / "bin" / "dst";
+    fs::create_directories(dst.parent_path());
+    write(dst, "old");
+    const auto check = [&](const fs::path &copy) {
+        EXPECT_EQ(copy.parent_path(), dst.parent_path());
+        EXPECT_EQ(read(copy), "new");
+        return x::errors::Error(INSTALL_ERROR, "refused");
+    };
+    EXPECT_EQ(
+        install_binary(this->dir / "src", dst, getuid(), getgid(), check).data(),
+        "refused"
+    );
+    EXPECT_EQ(read(dst), "old");
+    EXPECT_EQ(
+        std::distance(
+            fs::directory_iterator(dst.parent_path()),
+            fs::directory_iterator()
+        ),
+        1
+    );
+}
+
+/// @brief it should refuse a source that is not a file, without a wait.
+TEST_F(InstallBinaryTest, RefusesPipe) {
+    const auto src = this->dir / "src";
+    ASSERT_EQ(mkfifo(src.c_str(), 0600), 0);
+    ASSERT_OCCURRED_AS(
+        install_binary(src, this->dir / "dst", getuid(), getgid()),
+        INSTALL_ERROR
+    );
+    EXPECT_FALSE(fs::exists(this->dir / "dst"));
 }
 }

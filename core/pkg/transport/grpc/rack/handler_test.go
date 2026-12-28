@@ -11,6 +11,7 @@ package rack_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,8 @@ import (
 	installationpb "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
+	updatepb "github.com/synnaxlabs/synnax/pkg/service/rack/update/pb"
 	grpcrack "github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/patch"
@@ -226,6 +229,112 @@ var _ = Describe("WriteLog", func() {
 			},
 		))
 		Expect(received.Entries).To(Equal(entries))
+	})
+
+	It("Should take a level that only a newer Driver knows as info", func(
+		ctx SpecContext,
+	) {
+		var received rack.WriteLogRequest
+		transport.RackWriteLog.BindHandler(func(
+			_ context.Context,
+			req rack.WriteLogRequest,
+		) (struct{}, error) {
+			received = req
+			return struct{}{}, nil
+		})
+		MustSucceed(grpcrack.NewRackWriteLogServiceClient(conn).Exec(
+			ctx,
+			&grpcrack.WriteLogRequest{Entries: []*installationpb.LogEntry{
+				{Level: 99, Message: "new"},
+				{Level: installationpb.LogLevel_LOG_LEVEL_ERROR, Message: "old"},
+			}},
+		))
+		Expect(received.Entries).To(HaveExactElements(
+			HaveField("Level", installation.LogLevelInfo),
+			HaveField("Level", installation.LogLevelError),
+		))
+	})
+})
+
+var _ = Describe("CheckUpdate", func() {
+	var (
+		text = func(b []byte, field protowire.Number, v string) []byte {
+			return protowire.AppendString(
+				protowire.AppendTag(b, field, protowire.BytesType),
+				v,
+			)
+		}
+		flag = func(b []byte, field protowire.Number) []byte {
+			return protowire.AppendVarint(
+				protowire.AppendTag(b, field, protowire.VarintType),
+				1,
+			)
+		}
+	)
+
+	// The specs write the bytes by hand, so a schema change that moves a field fails.
+	It("Should read the check of a newer Driver, and ignore a field it does not know",
+		func(ctx SpecContext) {
+			var received update.Check
+			transport.RackCheckUpdate.BindHandler(func(
+				_ context.Context,
+				check update.Check,
+			) (update.Answer, error) {
+				received = check
+				return update.Answer{}, nil
+			})
+			instance, key := uuid.New(), uuid.New()
+			b := text(nil, 1, "0.64.0")
+			b = text(b, 2, "linux")
+			b = text(b, 3, instance.String())
+			b = flag(b, 4)
+			b = text(b, 5, key.String())
+			b = flag(b, 6)
+			b = text(b, 7, string(text(text(nil, 1, "Failed"), 2, "Disk full")))
+			b = text(b, 99, "new in 0.64")
+			var check updatepb.Check
+			Expect(proto.Unmarshal(b, &check)).To(Succeed())
+			MustSucceed(
+				grpcrack.NewRackCheckUpdateServiceClient(conn).Exec(ctx, &check),
+			)
+			Expect(received).To(Equal(update.Check{
+				Version:   "0.64.0",
+				Platform:  "linux",
+				Instance:  instance,
+				Updatable: true,
+				Request:   &key,
+				Stopping:  true,
+				Failure: &update.Failure{
+					Message:     "Failed",
+					Description: "Disk full",
+				},
+			}))
+		},
+	)
+
+	It("Should answer in bytes that a Driver of another minor reads", func(
+		ctx SpecContext,
+	) {
+		request := update.Request{
+			Key:     uuid.New(),
+			Version: "0.63.1",
+			Tasks:   []uuid.UUID{uuid.New()},
+		}
+		transport.RackCheckUpdate.BindHandler(func(
+			context.Context,
+			update.Check,
+		) (update.Answer, error) {
+			return update.Answer{Version: new("0.63.1"), Request: &request}, nil
+		})
+		res := MustSucceed(grpcrack.NewRackCheckUpdateServiceClient(conn).Exec(
+			ctx,
+			&updatepb.Check{Instance: uuid.New().String()},
+		))
+		inner := text(nil, 1, request.Key.String())
+		inner = text(inner, 2, "0.63.1")
+		inner = text(inner, 3, request.Tasks[0].String())
+		Expect(proto.MarshalOptions{Deterministic: true}.Marshal(res)).
+			To(Equal(text(text(nil, 1, "0.63.1"), 2, string(inner))))
 	})
 })
 
