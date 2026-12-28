@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
 import { Task } from "@/platform/task";
@@ -32,7 +32,7 @@ export const useRedeployTooltip = (
 ): string | undefined => {
   const deviceTooltip = Task.useDeviceRedeployTooltip();
   // The client returns the ICDs in the order of keys, each once.
-  const { data } = PICD.useResultMultiple(keys.length === 0 ? null : { keys });
+  const { data } = ICD.useResultMultiple(keys.length === 0 ? null : { keys });
   if (keys.length === 0) return deploysDevice ? deviceTooltip : undefined;
   if (data == null || data.length === 0) return undefined;
   const names = strings.naturalLanguageJoin(data.map(({ name }) => name));

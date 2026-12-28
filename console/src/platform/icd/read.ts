@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
@@ -38,7 +38,7 @@ export type Field = icd.JSONField | icd.TextField | icd.BinaryField;
 
 /** @returns the path of the fields of a message in the form of its ICD. */
 export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
-  PICD.formPath.messages[key].payload.fields;
+  ICD.formPath.messages[key].payload.fields;
 
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
