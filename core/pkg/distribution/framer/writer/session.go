@@ -623,8 +623,8 @@ func (s *session) maybeSync(ctx context.Context) error {
 
 // relay sends written, the frame that the Cesium writers returned for a write, and
 // leased to the relay as one frame when the writer streams. committed says that reads
-// find written. A session that skips late
-// samples leaves the old commands of written out.
+// find written. A session that skips late samples leaves the old commands of written
+// out.
 func (s *session) relay(
 	ctx context.Context,
 	written cesium.Frame,

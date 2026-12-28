@@ -1158,8 +1158,11 @@ var _ = Describe("Relay", func() {
 				delivered bool,
 			) {
 				node := testutil.NewNode(ctx)
-				channels := MustSucceed(node.CreateChannels(ctx, newChannelSet()))
-				keys := testutil.ChannelKeys(channels)
+				keys := testutil.ChannelKeys(
+					MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+						{Name: "stored", DataType: telem.Int64T},
+					})),
+				)
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:          keys,
 					CommittedOnly: &committedOnly,
@@ -1179,11 +1182,13 @@ var _ = Describe("Relay", func() {
 						Mode:             mode,
 						EnableAutoCommit: &autoCommit,
 					}))
-					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesV(value),
-						telem.NewSeriesV(value),
-						telem.NewSeriesV(value),
-					}))).To(BeTrue())
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks()[keys[0]], keys[0]},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(telem.TimeStamp(value)),
+							telem.NewSeriesV(value),
+						},
+					))).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
 				}
 				write(mode, autoCommit, 10)
