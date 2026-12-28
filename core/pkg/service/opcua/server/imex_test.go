@@ -20,24 +20,6 @@ import (
 )
 
 var _ = Describe("Imports", func() {
-	ItImportsDevices(func(ctx SpecContext) Devices {
-		GinkgoHelper()
-		e := openEnv(ctx, db)
-		tx := DeferClose(db.OpenTx())
-		s := server.Server{
-			Rack:       e.racks.EmbeddedKey,
-			Name:       "Fridge",
-			Connection: newConnection("opc.tcp://fridge:4840"),
-		}
-		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		return Devices{
-			Tx:      tx,
-			Service: e.svc,
-			Stored:  s.ResourceID(),
-			Rack:    e.racks.EmbeddedKey.ResourceID(),
-		}
-	})
-
 	var (
 		e  env
 		tx gorp.Tx
@@ -53,6 +35,16 @@ var _ = Describe("Imports", func() {
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		return s
 	}
+	ItImportsDevices(func(ctx SpecContext) Devices {
+		GinkgoHelper()
+		return Devices{
+			Tx:      tx,
+			Service: e.svc,
+			Stored:  create(ctx, "Fridge", server.Server{}).ResourceID(),
+			Rack:    e.racks.EmbeddedKey.ResourceID(),
+		}
+	})
+
 	// importOver imports the file of a server that holds unresolved over a server that
 	// holds stored, and returns the result. As an apply does, it keeps the fields that
 	// the file leaves out, such as the rack.
