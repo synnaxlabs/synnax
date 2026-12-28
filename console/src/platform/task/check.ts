@@ -64,8 +64,8 @@ const accepts = <Z extends z.ZodType>(
 
 /**
  * Checks a stored config with the schema of its task type.
- * @returns the config as it is stored, so a field that it leaves out stays out. A parsed
- * copy would get a new key for each channel without one, and no stored channel has it.
+ * @returns the config as it is stored, so a field that it leaves out stays out. Parsing
+ * would give a channel without a key a new one, which no stored channel has.
  * @throws {ConfigFieldError} with the first issue.
  */
 export const checkConfig = <Z extends z.ZodType>(
