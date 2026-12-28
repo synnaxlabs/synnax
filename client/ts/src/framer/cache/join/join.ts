@@ -379,8 +379,8 @@ export class Joins {
     return m;
   }
 
-  // Joins a channel with no known clock to the clock of its first streamed series. Its
-  // catch-up read starts from the block of that series, which the member holds.
+  // Joins a channel with no known clock to the clock of its first streamed series,
+  // which the member holds until its catch-up read lands.
   private joinFirst(ch: channel.Key, series: Series[]): Member | undefined {
     if (!this.unclocked.has(ch)) return undefined;
     const clock = series.find((s) => s.clock !== 0)?.clock;

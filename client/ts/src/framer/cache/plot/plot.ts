@@ -820,7 +820,7 @@ export class Plot {
     const last = this.lastBlock(tr);
     const kept = this.floor()?.kept ?? TimeStamp.MIN;
     const stored = new TimeRange(TimeStamp.max(tr.start, kept), tr.end);
-    // A waiting join's catch-up read fills the blocks from its first held sample on.
+    // A waiting join's catch-up read fills the blocks from this one on.
     const joinFrom = this.streaming
       ? this.props.joins.catchUpFrom(this.key, now)
       : Infinity;
