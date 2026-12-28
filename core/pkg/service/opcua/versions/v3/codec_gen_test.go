@@ -49,6 +49,7 @@ var _ = Describe("Codec", func() {
 				Channel:  channel.Key(8),
 				Field:    "test_8",
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(12)}),
 			}),
 			Entry("zero values", v3.ReadChannel{
 				Key:      "",
@@ -60,6 +61,7 @@ var _ = Describe("Codec", func() {
 				Channel:  channel.Key(0),
 				Field:    "",
 				Scale:    nil,
+				Raw:      nil,
 			}),
 		)
 	})
@@ -93,12 +95,13 @@ var _ = Describe("Codec", func() {
 						Channel:  channel.Key(16),
 						Field:    "test_16",
 						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 					},
 				},
 				Time: new(v3.TimeNode{
-					NodeID:   "test_19",
-					NodeName: "test_20",
-					Field:    "test_21",
+					NodeID:   "test_21",
+					NodeName: "test_22",
+					Field:    "test_23",
 				}),
 				NaNFillEnabled: false,
 			}),
@@ -217,6 +220,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Channel:  channel.Key(8),
 		Field:    "test_8",
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(12)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -253,12 +257,13 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Channel:  channel.Key(16),
 				Field:    "test_16",
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 			},
 		},
 		Time: new(v3.TimeNode{
-			NodeID:   "test_19",
-			NodeName: "test_20",
-			Field:    "test_21",
+			NodeID:   "test_21",
+			NodeName: "test_22",
+			Field:    "test_23",
 		}),
 		NaNFillEnabled: false,
 	}
@@ -342,6 +347,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Channel:  channel.Key(8),
 			Field:    "test_8",
 			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Raw:      new(scale.RawReadings{Channel: channel.Key(12)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -360,6 +366,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Channel:  channel.Key(0),
 			Field:    "",
 			Scale:    nil,
+			Raw:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -410,12 +417,13 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Channel:  channel.Key(16),
 					Field:    "test_16",
 					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 				},
 			},
 			Time: new(v3.TimeNode{
-				NodeID:   "test_19",
-				NodeName: "test_20",
-				Field:    "test_21",
+				NodeID:   "test_21",
+				NodeName: "test_22",
+				Field:    "test_23",
 			}),
 			NaNFillEnabled: false,
 		}

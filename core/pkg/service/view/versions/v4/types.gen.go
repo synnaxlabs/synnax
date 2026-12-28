@@ -184,6 +184,9 @@ func (c ChannelView) Validate() error {
 	v := validate.New()
 	v.Ternaryf("grouping", !c.Grouping.IsValid(), "invalid grouping: %v", c.Grouping)
 	v.Exec(c.Base.Validate)
+	if c.Where != nil {
+		v.Exec(func() error { return validate.PathedError(c.Where.Validate(), "where") })
+	}
 	return v.Error()
 }
 

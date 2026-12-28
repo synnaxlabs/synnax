@@ -49,6 +49,8 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   /** Retrieves the record for a copy as JSON item. Without it, no item. */
   retrieve?: Tree.Retrieve;
   linkable?: boolean;
+  /** Lists what shows under the resource. Without it, the item does not expand. */
+  children?: Tree.Children;
   /** Shows where the resource sits, as a device row does. */
   location: StatusTreeItemLocation<R>;
   /** Whether nothing checks the resource, so its status holds in an outage. */
@@ -71,6 +73,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   taskItems = [],
   retrieve,
   linkable,
+  children,
   location,
   connectionless,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
@@ -174,6 +177,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     icon,
     typeName,
     linkable,
+    children,
     useRename: useRenameResource,
     Content,
     ContextMenu: TreeContextMenu,

@@ -9,15 +9,15 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { channel, logix, query, type scale } from "@synnaxlabs/client";
+import { channel, logix, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
-import { DataType, deep } from "@synnaxlabs/x";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, type ReactElement, useContext, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
@@ -48,8 +48,8 @@ interface FieldProps {
 }
 
 const TagField = ({ path }: FieldProps): ReactElement => {
-  const field = PForm.useField(path.tag);
-  PForm.useStatusDisplay(path.tag);
+  const field = Form.useField(path.tag);
+  Form.useStatusDisplay(path.tag);
   return (
     <Input.Item
       showLabel={false}
@@ -86,7 +86,7 @@ interface DataTypeFieldProps extends FieldProps {
  * it shows the data type of the channel, and a pick changes the channel itself.
  */
 const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
-  const field = PForm.useField(path.dataType);
+  const field = Form.useField(path.dataType);
   const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
   const { update } = PChannel.useEdit();
   const canUpdate = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
@@ -129,8 +129,11 @@ export interface CreateFormParams<C extends Channel> {
   side: Side<C>;
   createChannel: (channels: C[], copy?: string) => C;
   tareable?: boolean;
-  /** @returns the path of a channel's scale. Absent for a task that takes no scales. */
-  getScalePath?: (channel: deep.Path<C>) => deep.Target<scale.Key | undefined>;
+  /**
+   * @returns where a channel keeps its scale and saves its raw readings. Absent for a
+   * task that takes no scales.
+   */
+  getScaling?: (channel: deep.Path<C>) => Scale.Paths;
 }
 
 /** @returns the channel list of a task, with a tag and a data type for each channel. */
@@ -139,24 +142,18 @@ export const createForm = <C extends Channel>({
   side,
   createChannel,
   tareable,
-  getScalePath,
+  getScaling,
 }: CreateFormParams<C>): FC => {
   const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
     const entry = path[itemKey];
     const fields = deep.widen<Channel>(entry);
-    const channel = PForm.useFieldValue<C>(entry);
+    const channel = Form.useFieldValue<C>(entry);
     const planned = Task.usePlannedName(channel.key);
     const controller = useContext(ControllerContext);
     const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     const [open, setOpen] = useState(false);
-    const scalePath = Scale.shows(channel) ? getScalePath?.(entry) : undefined;
-    const { set } = PForm.useContext();
-    // A new channel keeps the fraction of its scaled values. The user can pick another
-    // data type after.
-    const handleScaled = () => {
-      if (bound === 0) set(fields.dataType, "float64");
-    };
+    const paths = Scale.shows(channel) ? getScaling?.(entry) : undefined;
     const item = (
       <Task.Views.ListChannelItem
         {...rest}
@@ -171,10 +168,10 @@ export const createForm = <C extends Channel>({
         <List.Cell>
           <DataTypeField path={fields} channel={bound} />
         </List.Cell>
-        {getScalePath != null && (
+        {getScaling != null && (
           <List.Cell>
-            {scalePath != null && (
-              <Scale.Toggle path={scalePath} open={open} onOpenChange={setOpen} />
+            {paths != null && (
+              <Scale.Toggle path={paths.path} open={open} onOpenChange={setOpen} />
             )}
           </List.Cell>
         )}
@@ -183,13 +180,18 @@ export const createForm = <C extends Channel>({
     return (
       <>
         {item}
-        {open && scalePath != null && (
+        {open && paths != null && (
           <Scale.Drawer
-            path={scalePath}
+            {...paths}
             channels={path}
             channel={side.get(channel)}
-            defaultName={planned ?? name ?? ""}
-            onScaled={handleScaled}
+            defaultName={
+              planned ??
+              (primitive.isNonZero(channel.name) ? channel.name : (name ?? ""))
+            }
+            tareable={tareable}
+            skipped={channel.disabled}
+            dataTypePath={bound === 0 ? fields.dataType : undefined}
           />
         )}
       </>
@@ -200,14 +202,14 @@ export const createForm = <C extends Channel>({
   const Content = ({
     device: controller,
   }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
-    const channels = PForm.useFieldValue<C[]>(path);
+    const channels = Form.useFieldValue<C[]>(path);
     const [plan] = Task.useChannelPlans(
       [{ key: controller.key, bindings: controller[side.bindings], channels }],
       (planner) => [planChannels(planner, controller, channels, side)],
     );
-    const ctx = PForm.useContext();
+    const ctx = Form.useContext();
     const client = Synnax.use();
-    const { push } = PForm.useFieldList(path);
+    const { push } = Form.useFieldList(path);
     // Another task's browser can still drag here in preview, so the list takes no drop.
     const isPreview = Task.useIsPreview();
     const newChannels = (tags: Controller.TagNode[]): C[] => {
@@ -269,7 +271,7 @@ export const createForm = <C extends Channel>({
             tareable={tareable}
             listItem={listItem}
             resolve={resolve}
-            columns={getScalePath == null ? COLUMNS : SCALED_COLUMNS}
+            columns={getScaling == null ? COLUMNS : SCALED_COLUMNS}
             checkable
             emptyContent={isPreview ? undefined : EMPTY_CONTENT}
             {...(isPreview ? {} : dropProps)}

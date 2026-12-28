@@ -52,9 +52,7 @@ type Change struct {
 // validate returns a validation error when c names no author, has no message, or holds
 // a bad path.
 func (c Change) validate() error {
-	v := validate.New()
-	v.NotEmptyString("author.name", cleanSignature(c.Author.Name))
-	v.NotEmptyString("message", strings.TrimSpace(c.Message))
+	v := checkText(c.Author, c.Message)
 	for _, p := range slices.Sorted(maps.Keys(c.Files)) {
 		v.Exec(func() error { return checkPath("files", p) })
 	}
@@ -62,6 +60,15 @@ func (c Change) validate() error {
 		v.Exec(func() error { return checkPath("removed", p) })
 	}
 	return v.Error()
+}
+
+// checkText returns a Validator that holds an error when author has no name or message
+// is empty.
+func checkText(author Author, message string) *validate.Validator {
+	v := validate.New()
+	v.NotEmptyString("author.name", cleanSignature(author.Name))
+	v.NotEmptyString("message", strings.TrimSpace(message))
+	return v
 }
 
 // checkPath returns a validation error on field unless p is a clean UTF-8 path below
@@ -130,22 +137,7 @@ func (w Writer) Commit(ctx context.Context, branch string, c Change) (Hash, erro
 	if base != nil && tree == base.Hash {
 		return head, nil
 	}
-	author := object.Signature{
-		Name:  cleanSignature(c.Author.Name),
-		Email: cleanSignature(c.Author.Email),
-		When:  w.clock.Now().UTC(),
-	}
-	hash, err := s.write(&object.Commit{
-		Author: author,
-		Committer: object.Signature{
-			Name:  coreName,
-			Email: coreEmail,
-			When:  author.When,
-		},
-		Message:      c.Message,
-		TreeHash:     tree,
-		ParentHashes: parents,
-	})
+	hash, err := w.writeCommit(ctx, c.Author, c.Message, tree, parents...)
 	if err != nil {
 		return "", err
 	}
@@ -154,6 +146,28 @@ func (w Writer) Commit(ctx context.Context, branch string, c Change) (Hash, erro
 		return "", err
 	}
 	return moved.Hash, nil
+}
+
+// writeCommit stores a commit that the Core makes for author, and returns its hash.
+func (w Writer) writeCommit(
+	ctx context.Context,
+	author Author,
+	message string,
+	tree plumbing.Hash,
+	parents ...plumbing.Hash,
+) (plumbing.Hash, error) {
+	when := w.clock.Now().UTC()
+	return w.store(ctx).write(&object.Commit{
+		Author: object.Signature{
+			Name:  cleanSignature(author.Name),
+			Email: cleanSignature(author.Email),
+			When:  when,
+		},
+		Committer:    object.Signature{Name: coreName, Email: coreEmail, When: when},
+		Message:      message,
+		TreeHash:     tree,
+		ParentHashes: parents,
+	})
 }
 
 // parent returns the head of branch, or no hash in an empty repository.

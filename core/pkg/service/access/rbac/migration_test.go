@@ -335,7 +335,7 @@ var _ = Describe("Built-in role keys", func() {
 		create := access.Request{
 			Subject: engineer.ResourceID(),
 			Action:  access.ActionCreate,
-			Objects: []resource.ID{{Type: resource.TypeCleanupRule}},
+			Objects: []resource.ID{{Type: resource.TypeRetentionRule}},
 		}
 		Expect(svc.NewEnforcer(db).Enforce(ctx, create)).To(Succeed())
 		create.Subject = operator.ResourceID()

@@ -197,16 +197,21 @@ const TaskListItem = ({
   const hasUpdatePermission = Access.useUpdateGranted(task.resourceID(itemKey));
   const canControl = Framer.useCanCommand();
   const details = task_?.status?.details;
-  let variant = Connection.useKnownStatus(task_?.status)?.variant;
+  const knownStatus = Connection.useKnownStatus(task_?.status);
+  let variant = knownStatus?.variant;
   const icon = getIcon(task_?.type ?? "");
-  const isLoading = task_?.status?.variant === "loading";
   const isRunning = details?.running === true;
+  // A deploy of a running task leaves Stop enabled, which cancels the deploy.
+  const isDeploying = PlatformTask.useDeploys().isActive(itemKey) && !isRunning;
+  const isLoading = task_?.status?.variant === "loading" || isDeploying;
   const isDrifted = task_ != null && task.drifted(task_.payload);
   const config = task_?.config;
   const dataSaving =
     config != null && typeof config === "object" && "dataSavingDisabled" in config
       ? config.dataSavingDisabled !== true
       : null;
+  const isSaving =
+    isRunning && knownStatus === task_?.status && dataSaving === true && !isDrifted;
   if (!isRunning && variant === "success") variant = "info";
   const handleStartStopClick = () => onStopStart(isRunning ? "stop" : "start", itemKey);
   const handleDataSavingClick = () =>
@@ -256,10 +261,7 @@ const TaskListItem = ({
           size="small"
           className={CSS.cls(
             CSS.BE("task", "data-saving"),
-            isRunning &&
-              dataSaving &&
-              !isDrifted &&
-              CSS.BEM("task", "data-saving", "active"),
+            isSaving && CSS.BEM("task", "data-saving", "active"),
           )}
           textColor={
             dataSaving ? "var(--pluto-primary-z)" : "var(--pluto-text-disabled)"

@@ -26,6 +26,7 @@ const TreeItem = Device.createStatusTreeItem({
   useDelete: Socket.useDelete,
   useRename: Socket.useRename,
   useConnectModal: Socket.useConnectModal,
+  children: Device.listChannels,
   location: {
     value: ({ local, remote }) =>
       remote == null
