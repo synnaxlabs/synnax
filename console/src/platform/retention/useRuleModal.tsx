@@ -29,7 +29,7 @@ import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { useCanEdit } from "@/platform/retention/access";
+import { useRights } from "@/platform/retention/access";
 import { type Effect, loadEffect, useSource } from "@/platform/retention/data";
 import { Form } from "@/platform/retention/Form";
 import { nameStart, Outcome } from "@/platform/retention/Outcome";
@@ -177,7 +177,8 @@ const RetentionRule = ({
 
   const { scope, error: scopeError } = useScope(target);
   const { own, above } = scope ?? {};
-  const canEdit = useCanEdit(target, own);
+  const { canSet, canRemove } = useRights(target, own);
+  const canEdit = canSet || canRemove;
   const current = edited ?? startOf(scope);
   const { follows } = current;
   const draft = follows && above != null ? draftOf(above.rule) : current.draft;
@@ -238,6 +239,7 @@ const RetentionRule = ({
     : own == null || hash(draftOf(own)) !== hash(draft);
   const isPicked =
     draft.keep == null || draft.exceptions.every((e) => e.ranges != null);
+  const canSave = follows ? canRemove : canSet;
   const isKnown = applied.keep == null || (plan.current && plan.error == null);
   const handleSave = (): void => {
     const { name } = target;
@@ -349,7 +351,12 @@ const RetentionRule = ({
           {canEdit && (
             <Button.Button
               variant="filled"
-              disabled={scope == null || !changed || !isPicked || !isKnown}
+              disabled={scope == null || !changed || !canSave || !isPicked || !isKnown}
+              tooltip={
+                changed && !canSave
+                  ? `Your role cannot ${follows ? "remove" : "change"} this rule`
+                  : undefined
+              }
               onClick={handleSave}
               command={Shortcut.SUBMIT_COMMAND}
               shortcut

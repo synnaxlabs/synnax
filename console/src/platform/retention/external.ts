@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { useCanEdit } from "@/platform/retention/access";
+export { useRights } from "@/platform/retention/access";
 export { nameKeep } from "@/platform/retention/rule";
 export * from "@/platform/retention/RuleMenuItem";
 export {

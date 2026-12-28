@@ -701,21 +701,41 @@ describe("useRuleModal", () => {
       expect((await findRule(target)).keep?.equals(TimeSpan.days(30))).toBe(true);
     });
 
-    it("should let a user change a rule with only the rights that it needs", async () => {
+    it("should let a user change a rule that the user may not remove", async () => {
       const target = await createChannel();
       const { key } = await createRule(target, { keep: TimeSpan.days(90) });
-      const rule = retention.resourceID(key);
       const user = await createSubject({
-        update: [target.id, rule],
-        delete: [framer.resourceID(target.id.key), rule],
+        update: [retention.resourceID(key)],
+        delete: [framer.resourceID(target.id.key)],
       });
       await open(target, { client: user });
+      await pick(AGE, "Never");
+      const remove = findButton("Remove rule");
+      expect(isDisabled(remove)).toBe(true);
+      fireEvent.pointerEnter(remove);
+      expect(await screen.findByText("Your role cannot remove this rule")).toBeTruthy();
       await pick(AGE, "30 days");
       await press("Save");
       await waitFor(async () => {
         const { keep } = await client.retentionRules.retrieve({ key });
         expect(keep?.equals(TimeSpan.days(30))).toBe(true);
       });
+    });
+
+    it("should let a user remove a rule that the user may not change", async () => {
+      const target = await createChannel();
+      const { key } = await createRule(target, { keep: TimeSpan.days(90) });
+      const user = await createSubject({
+        update: [target.id],
+        delete: [framer.resourceID(target.id.key), retention.resourceID(key)],
+      });
+      await open(target, { client: user });
+      await pick(AGE, "30 days");
+      expect(await screen.findByText("160 B")).toBeTruthy();
+      expect(isDisabled(findButton("Save"))).toBe(true);
+      await pick(AGE, "Never");
+      await press("Remove rule");
+      await waitFor(async () => expect(await rulesOf(target)).toHaveLength(0));
     });
 
     it("should only show no rule to a user who may not update the channel", async () => {
@@ -729,39 +749,26 @@ describe("useRuleModal", () => {
       expect(screen.queryByText("Create rule")).toBeNull();
     });
 
-    interface MissingRight {
-      right: string;
-      grants: (target: resource.ID, rule: resource.ID) => Grants;
-    }
-
-    it.each<MissingRight>([
-      {
-        right: "update the channel",
-        grants: (_, rule) => ({
-          update: [rule],
-          delete: [framer.TYPE_RESOURCE_ID, rule],
-        }),
-      },
-      {
-        right: "update the rule",
-        grants: (target, rule) => ({
-          update: [target],
-          delete: [framer.TYPE_RESOURCE_ID, rule],
-        }),
-      },
-      {
-        right: "delete the rule",
-        grants: (target, rule) => ({
-          update: [target, rule],
-          delete: [framer.TYPE_RESOURCE_ID],
-        }),
-      },
-    ])("should only show the rule to a user who may not $right", async ({ grants }) => {
+    it("should not remove a rule for a user who may not update the channel", async () => {
       const target = await createChannel();
       const { key } = await createRule(target, { keep: TimeSpan.days(90) });
+      const rule = retention.resourceID(key);
+      const user = await createSubject({
+        update: [rule],
+        delete: [framer.TYPE_RESOURCE_ID, rule],
+      });
+      await open(target, { client: user });
+      await pick(AGE, "Never");
+      expect(isDisabled(findButton("Remove rule"))).toBe(true);
+    });
+
+    it("should only show a rule to a user who may just create rules", async () => {
+      const target = await createChannel();
+      await createRule(target, { keep: TimeSpan.days(90) });
       const user = await createSubject({
         create: [retention.TYPE_RESOURCE_ID],
-        ...grants(target.id, retention.resourceID(key)),
+        update: [target.id],
+        delete: [framer.TYPE_RESOURCE_ID],
       });
       await open(target, { client: user });
       expect(findButton("Close")).toBeTruthy();
