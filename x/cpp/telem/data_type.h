@@ -46,7 +46,7 @@ const std::string VIDEO_T = DATA_TYPE_NAME_VIDEO;
 class DataType {
     /// @brief Holds the id of the data type
     std::string value;
-    size_t bytes_per_sample = 0;
+    std::uint32_t bytes_per_sample = 0;
     bool variable = false;
     DataTypeCode type_code = DataTypeCode::Unknown;
 
@@ -57,7 +57,7 @@ public:
     explicit DataType(std::string data_type): value(std::move(data_type)) {
         const auto it = TRAITS.find(this->value);
         if (it == TRAITS.end()) return;
-        this->bytes_per_sample = it->second.density;
+        this->bytes_per_sample = static_cast<std::uint32_t>(it->second.density);
         this->variable = it->second.variable;
         this->type_code = it->second.code;
     }
