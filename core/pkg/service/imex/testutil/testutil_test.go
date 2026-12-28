@@ -238,6 +238,7 @@ func (d devices) Decode(ctx context.Context, env imex.Envelope) (imex.Write, err
 var _ = Describe("Device imports", func() {
 	open := func(found bool) func(SpecContext) Devices {
 		return func(SpecContext) Devices {
+			GinkgoHelper()
 			id := resource.ID{Type: resource.TypeSerialPort, Key: uuid.New().String()}
 			return Devices{
 				Tx: DeferClose(db.OpenTx()),
