@@ -13,10 +13,9 @@ import { type channel, resource, type scale, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Scale } from "@synnaxlabs/pluto";
-import { type closedBounds, deep, strings, uuid } from "@synnaxlabs/x";
+import { type closedBounds, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -115,7 +114,6 @@ export const Section = ({
   scales,
 }: SectionProps): ReactElement => {
   const { set, remove } = Form.useContext();
-  const handleError = Status.useErrorHandler();
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
@@ -124,9 +122,8 @@ export const Section = ({
   const result = Scale.useResult(
     picked == null ? null : { key: picked, includeUses: true },
   );
-  const { updateAsync: create } = Scale.useCreate();
   // The scale that the user created here, as it was created.
-  const [created, setCreated] = useState<Scale.Draft & { key: scale.Key }>();
+  const [created, setCreated] = useState<scale.Scale>();
   const [discarded, setDiscarded] = useState<scale.Key>();
   const current = picked == null ? undefined : result.data;
   const handleChange = (next?: scale.Key): void => {
@@ -138,14 +135,16 @@ export const Section = ({
     if (next == null) remove(path);
     else set(path, next);
   };
-  const handleCreate = (term: string): void =>
-    handleError(async () => {
-      const name = term === "" ? (main?.name ?? defaultName) : term;
-      const next = { key: uuid.create(), ...Scale.createDraft(name, unit, range) };
-      if ((await create(next)) === false) return;
-      handleChange(next.key);
-      setCreated(next);
-    }, "Failed to create scale");
+  const { update: create } = Scale.useCreate({
+    afterSuccess: ({ data }) => {
+      handleChange(data.key);
+      setCreated(data);
+    },
+  });
+  const handleCreate = (term: string): void => {
+    const name = term === "" ? (main?.name ?? defaultName) : term;
+    create(Scale.createDraft(name, unit, range));
+  };
   let problem: Pick<Input.ItemProps, "helpText" | "status"> = {};
   if (picked != null && result.variant === "error")
     problem = { status: "error", helpText: result.status.message };

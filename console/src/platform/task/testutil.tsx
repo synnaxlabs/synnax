@@ -31,6 +31,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { latestSample } from "@synnaxlabs/pluto/ether";
 import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -66,6 +67,7 @@ import { Session } from "@/session";
 import {
   CaptureStatuses,
   createConsoleWrapper,
+  type CreateConsoleWrapperParams,
   createTestClientWithGrants,
   createTestStore,
   findDialogTriggerByText,
@@ -469,7 +471,10 @@ export const renderInTaskFormWithClient = async (
   return { ...result, store: resolvedStore, form: formRef, tabKey, panelKey, wrapper };
 };
 
-export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtError"> {
+export interface RenderTaskFormTabOptions
+  extends
+    Pick<RenderOptions, "onCaughtError">,
+    Pick<CreateConsoleWrapperParams, "telemetry"> {
   /** Client backing the Console wrapper; falls back to a shared test client. */
   client?: Client | null;
   /** Client the Console renders as; the panel and task are created with `client`. */
@@ -557,7 +562,13 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
+  const {
+    onStatuses,
+    forward,
+    onCaughtError,
+    analytics = Analytics.NOOP,
+    telemetry,
+  } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
@@ -569,7 +580,13 @@ const renderTaskFormTabSteps = async (
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
-  const { wrapper } = await createConsoleWrapper({ client: as, store });
+  const { wrapper } = await createConsoleWrapper({
+    client: as,
+    store,
+    // A running task shows the newest value of an input.
+    additionalRegistry: latestSample.REGISTRY,
+    telemetry,
+  });
   const tab: panel.Tab = {
     variant: "resource",
     key: uuid.create(),

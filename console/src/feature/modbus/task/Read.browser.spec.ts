@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -88,6 +89,36 @@ describe("Read", () => {
     await expectRedeployTooltip(
       "This task or its device changed since deploy. Redeploy to apply.",
     );
+  });
+
+  it("should save the scale of a register, and offer none for a coil", async () => {
+    const s = await createScale(client);
+    const dev = await createModbusServer(client);
+    const { holding_register: register, coil } = Modbus.Task.READ_CHANNEL_SCHEMAS;
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        register.parse({ type: "holding_register", key: id.create(), address: 0 }),
+        coil.parse({ type: "coil", key: id.create(), address: 1 }),
+      ],
+    });
+    await renderRead({ client, taskKey: draft.key });
+    // Only the input that reads a number offers a scale.
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    fireEvent.click(toggle);
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Modbus.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0]).toMatchObject({ scale: s.key });
+    });
+    expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
+    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

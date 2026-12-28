@@ -36,6 +36,7 @@ import {
   expectTagError,
 } from "@/feature/logix/testutil";
 import type { Task } from "@/platform/task";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -363,6 +364,31 @@ describe("Logix read task form", () => {
     await clickFailedDeploy(container);
     await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
     expect(await retrieveReads(controller.key)).toEqual([]);
+  });
+
+  it("should save the scale of a number tag, and offer none for a boolean", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel("Rate"),
+      createChannel("Open", { dataType: "boolean" }),
+    ]);
+    await renderRead(draft.key);
+    // Only the input that reads a number offers a scale.
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    fireEvent.click(toggle);
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].scale).toBe(s.key);
+    });
+    expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
+    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

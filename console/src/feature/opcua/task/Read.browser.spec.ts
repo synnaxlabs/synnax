@@ -39,6 +39,7 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   answerCommand,
@@ -283,6 +284,34 @@ describe("Read", () => {
     const long = createReadChannel({ dataType: "timestamp" });
     long.nodeName = `${long.nodeName}${"LongNodeName".repeat(12)}`;
     expect(await widthOf(long)).toBe(clock);
+  });
+
+  it("should save the scale of a number node, and offer none for a string", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [
+        createReadChannel(),
+        createReadChannel({ dataType: "string" }),
+      ]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    // Only the input that reads a number offers a scale.
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    fireEvent.click(toggle);
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: OPCUA.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].scale).toBe(s.key);
+    });
+    expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
+    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
