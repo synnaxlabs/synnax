@@ -93,7 +93,7 @@ var _ = Describe("Use", func() {
 		) {
 			other := scale.Scale{Name: "LC-203", InputUnit: "mV/V", Curve: line}
 			Expect(createOne(ctx, w, &other)).To(Succeed())
-			var want, got content.Hash = content.NewHash(), content.NewHash()
+			want, got := content.NewHash(), content.NewHash()
 			Expect(svc.Hash(ctx, tx, &want, other.Key, pt104.Key)).To(Succeed())
 			Expect(svc.HashReferences(usesOf)(ctx, tx, &config{uses: []scale.Use{
 				{Name: "port AIN1", Scale: other.Key},

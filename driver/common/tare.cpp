@@ -59,8 +59,10 @@ std::optional<double> finite_avg(const x::telem::Series &series) {
 /// @param series holds numbers.
 void subtract(x::telem::Series &series, const double offset) {
     const auto dt = series.data_type();
-    if (dt == x::telem::FLOAT64_T || dt == x::telem::FLOAT32_T)
-        return series.sub_inplace(offset);
+    if (dt == x::telem::FLOAT64_T || dt == x::telem::FLOAT32_T) {
+        series.sub_inplace(offset);
+        return;
+    }
     const auto values = x::telem::convert(series, x::telem::FLOAT64_T).first;
     values.sub_inplace(offset);
     series = x::telem::saturate(values, dt).first;
