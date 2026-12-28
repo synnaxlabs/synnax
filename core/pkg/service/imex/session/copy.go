@@ -705,12 +705,14 @@ func (w *copyWriter) createOne(rec fileRecord) (id resource.ID, whole bool, err 
 	}
 	w.out.Unmatched = append(w.out.Unmatched, unmatched...)
 	if rec.typ == resource.TypeArc {
-		env, err = w.withoutTask(rec, env)
-	} else if rec.typ == resource.TypeTask {
-		env, err = w.startOnce(rec, env, format)
+		if env, err = w.withoutTask(rec, env); err != nil {
+			return resource.ID{}, false, err
+		}
 	}
-	if err != nil {
-		return resource.ID{}, false, err
+	if rec.typ == resource.TypeTask {
+		if env, err = w.startOnce(rec, env, format); err != nil {
+			return resource.ID{}, false, err
+		}
 	}
 	id, err = w.write(rec, env, nil)
 	return id, whole, err
