@@ -71,12 +71,11 @@ other keys are not links, since each pass drops the ones that are gone.
 
 ```oracle
 Coverage struct {
-    key      CoverageKey = create { @key }
-    rule     Key                  { @ref kind place, on_delete cascade, unique }
-    starts   telem.TimeStamp      // No delete comes before it.
-    channels map<channel.Key, telem.TimeStamp> = {}  // When a pass found each.
-    kept     Kept[] = []
-    held     telem.TimeStamp?     // When a pass first found too much to delete.
+    rule     Key              { @key }  // It goes with its rule.
+    starts   telem.TimeStamp  // No delete comes before it.
+    channels map<channel.Key, telem.TimeStamp>  // When a pass found each.
+    kept     Kept[]
+    held     telem.TimeStamp? // When a pass first found too much to delete.
 }
 
 Kept struct {
@@ -100,7 +99,8 @@ and a folder in one parent, so two rules never tie. The other common answer, the
 shortest time wins (VictoriaMetrics, S3), cannot say "keep this one channel longer".
 
 `client.cleanup_rules.applied(channels)` returns the rule of each channel. The target of
-the rule says where it comes from. A channel with no rule is absent.
+the rule says where it comes from. A channel with no rule and a virtual channel, which
+stores no data, are absent.
 
 A range covers time, not channels, so "any range" also keeps the data of other rigs from
 that time. A label on the ranges of one rig, on the rule of its folder, separates them.
@@ -135,8 +135,9 @@ one snapshot. Then, for each rule, also one that has not started:
    stream sends, and names the task in the status. The hold ends when the stream has
    sent it, when the task is deleted, or when the disk is full.
 5. **It deletes** the due time in one call of `DeleteTimeRange` for each group of 500
-   channels, once the rule has started. A channel under the rule for less than 24 hours
-   is left out.
+   channels, once the rule has started. Before each group it reads the rule and the
+   ranges again, so an edit stops a long pass. A channel under the rule for less than 24
+   hours is left out.
 
 The first step finds each way to lose protection with no hook in another service: a
 range that is deleted or shortened, a label taken off a range, a channel that moves, a

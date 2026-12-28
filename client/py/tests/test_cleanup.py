@@ -43,8 +43,9 @@ class TestCleanupRules:
         assert rule.target == group.resource_id(folder.key)
         assert rule.keep == 30 * DAY
         assert rule.keep_longer == [cleanup.Protection()]
-        assert rule.starts > before + 23 * sy.TimeSpan.HOUR
         assert client.cleanup_rules.retrieve(key=rule.key) == rule
+        preview = client.cleanup_rules.preview(rule)
+        assert preview.starts > before + 23 * sy.TimeSpan.HOUR
 
     def test_create_for_channel(self, client: sy.Synnax) -> None:
         """Should create a rule for one channel from the channel or its resource ID."""
@@ -168,17 +169,45 @@ class TestCleanupRules:
 
     def test_dispatch_shorter(self, client: sy.Synnax, rule: cleanup.Rule) -> None:
         """Should set a shorter time, and move the start of the rule."""
+        before = client.cleanup_rules.preview(rule).starts
         payload = cleanup.SetPayload(path=["keep"], value=DAY)
         client.cleanup_rules.dispatch(rule.key, cleanup.set(payload))
         changed = client.cleanup_rules.retrieve(key=rule.key)
         assert changed.keep == DAY
-        assert changed.starts > rule.starts
+        assert client.cleanup_rules.preview(changed).starts > before
 
-    def test_dispatch_starts(self, client: sy.Synnax, rule: cleanup.Rule) -> None:
-        """Should refuse a start that a client sends."""
-        payload = cleanup.StartsChangedPayload(starts=sy.Timestamp(1))
-        with pytest.raises(sy.ValidationError):
-            client.cleanup_rules.dispatch(rule.key, cleanup.starts_changed(payload))
+    def test_applied(self, client: sy.Synnax) -> None:
+        """Should return the nearest rule of each channel that stores data."""
+        engine = client.projects.create(name=random_name())
+        folder = client.groups.create(
+            name=random_name(),
+            scope="channel",
+            parent=sy.project.resource_id(engine.key),
+        )
+        own, inside, virtual = client.channels.create(
+            [
+                sy.Channel(
+                    name=random_name(),
+                    data_type="float32",
+                    group=folder.key,
+                    virtual=is_virtual,
+                )
+                for is_virtual in (False, False, True)
+            ]
+        )
+        wide = client.cleanup_rules.create(target=engine, keep=30 * DAY)
+        assert client.cleanup_rules.applied(inside) == {inside.key: wide}
+        near = client.cleanup_rules.create(target=folder, keep=DAY)
+        nearest = client.cleanup_rules.create(target=own)
+        assert client.cleanup_rules.applied([own, inside.key, virtual]) == {
+            own.key: nearest,
+            inside.key: near,
+        }
+
+    def test_applied_missing(self, client: sy.Synnax) -> None:
+        """Should raise when a channel does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.cleanup_rules.applied(65535)
 
     def test_delete(self, client: sy.Synnax, rule: cleanup.Rule) -> None:
         """Should delete a rule, and ignore a rule that does not exist."""

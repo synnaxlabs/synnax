@@ -12,6 +12,7 @@ import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { channel } from "@/channel";
 import { createOf, encode, reduceAll } from "@/cleanup/actions";
 import {
   type Action,
@@ -50,6 +51,10 @@ export const DELETE_CHANNEL_NAME = "sy_cleanup_rule_delete";
 const createReqZ = z.object({ rules: ruleZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ rules: ruleZ.array() });
 const previewReqZ = z.object({ rule: ruleZ });
+const appliedReqZ = z.object({ keys: channel.keyZ.array() });
+const appliedResZ = z.object({
+  applied: z.object({ rule: ruleZ, channels: channel.keyZ.array() }).array(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -62,8 +67,8 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 /** Params for a cleanup rule retrieval, single or multiple. */
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 
-/** A cleanup rule to create. The Core sets when it starts. */
-export interface CreateInput extends Omit<New, "target" | "starts"> {
+/** A cleanup rule to create. */
+export interface CreateInput extends Omit<New, "target"> {
   /**
    * The project, channel folder, or channel whose data the rule cleans up. Null is the
    * whole Core.
@@ -175,6 +180,28 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
       { rule: parseInput(rule) },
       previewReqZ,
       previewZ,
+    );
+  }
+
+  /**
+   * Returns the cleanup rule that applies to each channel: its own, or else that of its
+   * folder, of a folder above, of its project, or of the whole Core. The `target` of the
+   * rule tells where it comes from. A channel with no rule and a virtual channel, which
+   * stores no data, are absent.
+   * @throws {NotFoundError} if a channel does not exist.
+   * @throws {AccessDeniedError} if the caller may not read a channel.
+   */
+  async applied(
+    channels: channel.Key | channel.Key[],
+  ): Promise<Map<channel.Key, Rule>> {
+    const { applied } = await this.cfg.unary.send(
+      "/cleanup/rule/applied",
+      { keys: array.toArray(channels) },
+      appliedReqZ,
+      appliedResZ,
+    );
+    return new Map(
+      applied.flatMap(({ rule, channels }) => channels.map((key) => [key, rule])),
     );
   }
 

@@ -38,11 +38,6 @@ const applyPath = (state: Draft<Rule>, action: patch.Action): HandlerResult =>
 
 const handlers: Handlers = {
   create: (state, { rule }) => actions.replace(state, rule),
-  // The Core moves the start of a rule, so an undo cannot move it back.
-  startsChanged: (state, { starts }) => {
-    state.starts = starts;
-    return { inverse: [], targets: ["starts"] };
-  },
   ...actions.createPathHandlers(applyPath),
 };
 
@@ -57,7 +52,7 @@ export const reduceAll = createReduceAll(handlers);
  * form that the Core stores.
  */
 export const encode = (state: Rule, action: Action): Action =>
-  action.type === "create" || action.type === "starts_changed"
+  action.type === "create"
     ? action
     : patch.camelToSnake(action, { schema: documentZ, data: state });
 

@@ -40,7 +40,7 @@ var (
 	grant apitestutil.GrantFunc
 	// apiSvc serves the routes that the API layer binds with no wrapper.
 	apiSvc *apicleanup.Service
-	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
+	// The rest run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apicleanup.CreateRequest, apicleanup.CreateResponse]
 	del      freighter.UnaryHandler[apicleanup.DeleteRequest, struct{}]
 	dispatch freighter.UnaryHandler[
@@ -50,6 +50,10 @@ var (
 	retrieve freighter.UnaryHandler[
 		apicleanup.RetrieveRequest,
 		apicleanup.RetrieveResponse,
+	]
+	applied freighter.UnaryHandler[
+		apicleanup.AppliedRequest,
+		apicleanup.AppliedResponse,
 	]
 )
 
@@ -70,4 +74,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
+	applied = bind.Read(binder, apiSvc.Applied)
 })

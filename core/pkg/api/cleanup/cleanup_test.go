@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -241,6 +242,47 @@ var _ = Describe("Retrieve", func() {
 		Expect(MustSucceed(retrieve(
 			AuthedCtx(ctx, u), apicleanup.RetrieveRequest{},
 		)).Rules).To(Equal([]cleanup.Rule{granted}))
+	})
+})
+
+var _ = Describe("Applied", func() {
+	var (
+		u      user.User
+		ch     channel.Key
+		stored cleanup.Rule
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = CreateUser(ctx, db, svc)
+		c := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		ch = c.Key()
+		stored = store(ctx, c.ResourceID())
+	})
+	appliedAs := func(
+		ctx context.Context,
+		keys ...channel.Key,
+	) (apicleanup.AppliedResponse, error) {
+		return applied(AuthedCtx(ctx, u), apicleanup.AppliedRequest{Keys: keys})
+	}
+
+	It("Should return the rule of a channel, and none that the user cannot retrieve",
+		func(ctx SpecContext) {
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), channel.ResourceID(ch))
+			Expect(MustSucceed(appliedAs(ctx, ch)).Applied).To(BeEmpty())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), stored.ResourceID())
+			Expect(MustSucceed(appliedAs(ctx, ch)).Applied).To(Equal([]runtime.Applied{
+				{Rule: stored, Channels: channel.Keys{ch}},
+			}))
+		})
+
+	It("Should refuse a channel that the user cannot retrieve", func(ctx SpecContext) {
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), allRules)
+		Expect(appliedAs(ctx, ch)).Error().To(MatchError(access.ErrDenied))
 	})
 })
 

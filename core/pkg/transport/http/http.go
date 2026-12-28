@@ -685,6 +685,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/cleanup/rule/preview",
 		),
+		CleanupRuleApplied: unary[cleanup.AppliedRequest, cleanup.AppliedResponse](
+			router,
+			"/api/v1/cleanup/rule/applied",
+		),
 
 		// CALCULATION
 		CalculationCreate: unary[

@@ -259,6 +259,76 @@ var _ = Describe("Late data", func() {
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		})
 
+	Describe("Unsent", func() {
+		// sent waits until the saved position is after the live samples.
+		sent := func(ctx context.Context) {
+			GinkgoHelper()
+			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+				"Details.Positions",
+				HaveExactElements(HaveField("Time", at(11)+1)),
+			))
+		}
+		unsent := func(tr telem.TimeRange) sift.Unsent {
+			return sift.Unsent{Task: t.Name, Channel: ch.Key(), TimeRange: tr}
+		}
+		tail := func() sift.Unsent {
+			return unsent((at(11) + 1).Range(telem.TimeStampMax))
+		}
+
+		It("Should return the time after the samples that Sift confirmed",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(f.Unsent(ctx)).To(HaveExactElements(tail()))
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(f.Unsent(ctx)).To(HaveExactElements(tail()))
+			})
+
+		It("Should return at once the late data of a stopped task",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				store(ctx, 5, 6, 7)
+				Eventually(f.Unsent).WithArguments(ctx).Should(HaveExactElements(
+					tail(), unsent(fill(ch.Key(), 5, 7).TimeRange),
+				))
+			})
+
+		It("Should return nothing for a task that never started",
+			func(ctx SpecContext) {
+				store(ctx, 5, 6, 7)
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
+		It("Should return nothing for a channel that the config leaves out",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				t.Config = toJSON(map[string]any{
+					"device":   dev.Key,
+					"asset":    "stand",
+					"channels": channel.Keys{createData(ctx).Key()},
+				})
+				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
+					To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
+		It("Should return nothing once a person deletes the saved progress",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).
+						Delete(ctx, sift.ProgressKey(t.Key))
+				})).To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+	})
+
 	It("Should send the samples stored between the saved position and the live one",
 		func(ctx SpecContext) {
 			// A second writer leaves a gap in storage for the late sample.

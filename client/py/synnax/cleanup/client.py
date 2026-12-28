@@ -49,6 +49,19 @@ class _PreviewRequest(BaseModel):
     rule: Rule
 
 
+class _AppliedRequest(BaseModel):
+    keys: list[channel.Key]
+
+
+class _Applied(BaseModel):
+    rule: Rule
+    channels: list[channel.Key]
+
+
+class _AppliedResponse(BaseModel):
+    applied: list[_Applied]
+
+
 def _target_id(target: Target) -> ID:
     if isinstance(target, project.Project):
         return project.resource_id(target.key)
@@ -186,6 +199,28 @@ class Client:
             rule = _create_rule(target, keep, keep_longer)
         req = _PreviewRequest(rule=_with_ranges_kept(rule))
         return self._client.send("/cleanup/rule/preview", req, Preview)
+
+    def applied(
+        self,
+        channels: channel.Key | channel.Channel | list[channel.Key | channel.Channel],
+    ) -> dict[channel.Key, Rule]:
+        """Returns the cleanup rule that applies to each channel: its own, or else that
+        of its folder, of a folder above, of its project, or of the whole Core. The
+        ``target`` of the rule tells where it comes from.
+
+        :param channels: A channel or its key, or a list of them.
+        :returns: The rule of each channel by the key of the channel. A channel with no
+            rule and a virtual channel, which stores no data, are absent.
+        :raises NotFoundError: If a channel does not exist.
+        :raises AccessDeniedError: If the caller may not read a channel.
+        """
+        keys = [
+            c.key if isinstance(c, channel.Channel) else c for c in normalize(channels)
+        ]
+        res = self._client.send(
+            "/cleanup/rule/applied", _AppliedRequest(keys=keys), _AppliedResponse
+        )
+        return {key: a.rule for a in res.applied for key in a.channels}
 
     @overload
     def retrieve(

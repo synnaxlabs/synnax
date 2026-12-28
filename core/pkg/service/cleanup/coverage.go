@@ -91,15 +91,19 @@ func (s *Service) storedCoverage(
 // does not exist.
 func (w Writer) SetCoverage(ctx context.Context, c Coverage) (Coverage, error) {
 	stored, err := w.svc.storedCoverage(ctx, w.tx, c.Rule)
-	if err == nil {
+	switch {
+	case err == nil:
 		c.Starts = stored.Starts
 		if equalCoverages(stored, c) {
 			return c, nil
 		}
-	} else if !errors.Is(err, query.ErrNotFound) {
-		return c, err
+	case !errors.Is(err, query.ErrNotFound):
+		return Coverage{}, err
 	}
-	return c, w.setCoverage(ctx, c)
+	if err = w.setCoverage(ctx, c); err != nil {
+		return Coverage{}, err
+	}
+	return c, nil
 }
 
 func (w Writer) setCoverage(ctx context.Context, c Coverage) error {

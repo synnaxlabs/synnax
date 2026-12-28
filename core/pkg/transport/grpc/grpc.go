@@ -482,6 +482,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		cleanup.PreviewRequest,
 		svccleanup.Preview,
 	]{}
+	t.CleanupRuleApplied = noop.UnaryServer[
+		cleanup.AppliedRequest,
+		cleanup.AppliedResponse,
+	]{}
 
 	// CALCULATION
 	t.CalculationCreate = noop.UnaryServer[

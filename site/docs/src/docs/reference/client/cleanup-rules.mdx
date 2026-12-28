@@ -129,6 +129,34 @@ channel, then of its folder, of each folder above, of the project, and of the wh
 Core. A nearer rule replaces the others, so it can keep one channel for longer or for
 less time than the rest of its folder.
 
+To see which rule applies to a channel, give its key. The `target` of the rule tells
+where it comes from.
+
+<Client.Tabs unavailable={{ console: "The Console cannot show cleanup rules." }}>
+
+  <Fragment slot="python">
+
+```python
+channel = client.channels.retrieve("vibration")
+rule = client.cleanup_rules.applied(channel).get(channel.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const channel = await client.channels.retrieve("vibration");
+const rule = (await client.cleanupRules.applied(channel.key)).get(channel.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The answer has no entry for a channel that no rule applies to. It also has none for a
+virtual channel, which stores no data.
+
 When you delete a folder, a channel, or a project, its rule goes too.
 
 <Divider.Divider x />

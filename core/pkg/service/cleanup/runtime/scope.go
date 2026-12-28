@@ -22,6 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
+// Applied is a rule with the channels that it applies to.
+type Applied struct {
+	// Rule is the rule.
+	Rule cleanup.Rule `json:"rule"`
+	// Channels are the keys of the channels.
+	Channels channel.Keys `json:"channels"`
+}
+
 // channelsOf returns the channels that store data and that each of rules applies to, by
 // the key of the rule. The nearest rule applies to a channel: its own, then that of its
 // folder, of each folder above, of its project, and of the whole Core. Of two rules
@@ -38,6 +46,58 @@ func (s *Service) channelsOf(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
+	return groupByRule(ctx, snap, rules, channels)
+}
+
+// Applied returns the rules that apply to the channels with the given keys, each with
+// its channels in the order of keys. A channel with no rule and a virtual channel,
+// which stores no data, are absent. Applied returns query.ErrNotFound when a channel
+// does not exist.
+func (s *Service) Applied(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...channel.Key,
+) ([]Applied, error) {
+	var (
+		channels []channel.Channel
+		rules    []cleanup.Rule
+	)
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	if err := s.cfg.Cleanup.NewRetrieve().
+		Entries(&rules).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	channels = lo.Reject(
+		channels,
+		func(ch channel.Channel, _ int) bool { return ch.Virtual },
+	)
+	of, err := groupByRule(ctx, snap, rules, channels)
+	if err != nil {
+		return nil, err
+	}
+	var applied []Applied
+	for _, r := range rules {
+		if keys := of[r.Key]; len(keys) > 0 {
+			applied = append(applied, Applied{Rule: r, Channels: keys})
+		}
+	}
+	return applied, nil
+}
+
+// groupByRule returns the channels that each of rules applies to, by the key of the
+// rule. Of two rules with one target, the last applies.
+func groupByRule(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	rules []cleanup.Rule,
+	channels []channel.Channel,
+) (map[cleanup.Key]channel.Keys, error) {
 	paths, err := channel.Paths(ctx, snap, channels)
 	if err != nil {
 		return nil, err

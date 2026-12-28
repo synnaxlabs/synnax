@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -255,6 +256,43 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	return res, nil
+}
+
+// AppliedRequest is a request for the rules that apply to channels.
+type AppliedRequest struct {
+	// Keys are the keys of the channels.
+	Keys channel.Keys `json:"keys"`
+}
+
+var _ bind.Named = AppliedRequest{}
+
+// Named implements bind.Named.
+func (r AppliedRequest) Named() []resource.ID {
+	return channel.ResourceIDsFromKeys(r.Keys)
+}
+
+// AppliedResponse is a response to an AppliedRequest.
+type AppliedResponse struct {
+	// Applied holds each rule with those of the channels that it applies to.
+	Applied []runtime.Applied `json:"applied"`
+}
+
+// Applied returns the rules that apply to the channels of req and that the subject can
+// retrieve. It returns query.ErrNotFound when a channel does not exist.
+func (s *Service) Applied(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req AppliedRequest,
+) (AppliedResponse, error) {
+	applied, err := s.runtime.Applied(ctx, snap, req.Keys...)
+	if err != nil {
+		return AppliedResponse{}, err
+	}
+	return AppliedResponse{
+		Applied: lo.Filter(applied, func(a runtime.Applied, _ int) bool {
+			return snap.Allowed(a.Rule.ResourceID())
+		}),
+	}, nil
 }
 
 // DeleteRequest is a request to delete cleanup rules.

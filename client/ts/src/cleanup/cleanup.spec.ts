@@ -54,8 +54,12 @@ describe("cleanup", () => {
       expect(rule.target).toEqual(target);
       expect(rule.keep).toEqual(TimeSpan.days(30));
       expect(rule.keepLonger).toEqual([{}]);
-      expect(rule.starts.after(before.add(TimeSpan.hours(23)))).toBe(true);
       expect(await client.cleanupRules.retrieve(rule.key)).toEqual(rule);
+      const { starts } = await client.cleanupRules.preview({
+        target,
+        keep: TimeSpan.days(30),
+      });
+      expect(starts.after(before.add(TimeSpan.hours(23)))).toBe(true);
     });
 
     it("should create the rules of a channel and a project", async () => {
@@ -167,14 +171,46 @@ describe("cleanup", () => {
     });
   });
 
+  describe("applied", () => {
+    it("should return the nearest rule of each channel that stores data", async () => {
+      const target = await createFolder();
+      const [own, inside, virtual] = await client.channels.create(
+        [false, false, true].map((virtual) => ({
+          name: `cleanup_${id.create()}`,
+          dataType: "float32",
+          group: target.key,
+          virtual,
+        })),
+      );
+      const near = await client.cleanupRules.create({ target });
+      const nearest = await client.cleanupRules.create({
+        target: channel.resourceID(own.key),
+      });
+      expect(await client.cleanupRules.applied(inside.key)).toEqual(
+        new Map([[inside.key, near]]),
+      );
+      expect(
+        await client.cleanupRules.applied([own.key, inside.key, virtual.key]),
+      ).toEqual(
+        new Map([
+          [own.key, nearest],
+          [inside.key, near],
+        ]),
+      );
+    });
+
+    it("should throw a NotFoundError for a channel that does not exist", async () => {
+      await expect(client.cleanupRules.applied(65535)).rejects.toThrow(NotFoundError);
+    });
+  });
+
   describe("dispatch", () => {
-    it("should shorten a rule and take its new start from the Core", async () => {
+    it("should shorten a rule in the cache and in the Core", async () => {
       const rule = await createRule();
       await client.cleanupRules.retrieve(rule.key);
       await client.cleanupRules.dispatch(rule.key, setKeep(TimeSpan.days(1)));
       const cached = await client.cleanupRules.retrieve(rule.key);
       expect(cached.keep).toEqual(TimeSpan.days(1));
-      expect(cached.starts.after(rule.starts)).toBe(true);
       const stored = await createTestClient().cleanupRules.retrieve(rule.key);
       expect(stored).toEqual(cached);
     });

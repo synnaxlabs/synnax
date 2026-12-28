@@ -14,13 +14,11 @@ from synnax.cleanup.actions_gen import (
     MovePayload,
     RemovePayload,
     SetPayload,
-    StartsChangedPayload,
     create,
     insert,
     move,
     remove,
     set,
-    starts_changed,
 )
 from synnax.cleanup.client import Client, Target
 from synnax.cleanup.types_gen import (
@@ -49,7 +47,6 @@ __all__ = [
     "RemovePayload",
     "Rule",
     "SetPayload",
-    "StartsChangedPayload",
     "Target",
     "Where",
     "WhereInput",
@@ -59,5 +56,4 @@ __all__ = [
     "remove",
     "resource_id",
     "set",
-    "starts_changed",
 ]

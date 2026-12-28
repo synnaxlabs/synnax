@@ -604,6 +604,11 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/cleanup/rule/preview",
 			),
+			Entry(
+				"unary cleanup rule applied",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/applied",
+			),
 		)
 
 		DescribeTable("Should not register a route for a deleted endpoint",

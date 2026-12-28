@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { cleanup } from "@/cleanup";
@@ -21,7 +21,6 @@ const createRule = (): cleanup.Rule =>
     target: group.resourceID(FOLDER),
     keep: TimeSpan.days(30),
     keepLonger: [{ keep: TimeSpan.days(365) }],
-    starts: new TimeStamp(5),
   });
 
 describe("cleanup.reduceAll", () => {
@@ -48,15 +47,6 @@ describe("cleanup.reduceAll", () => {
     expect(action).toMatchObject({ set: { path: ["keep_longer"] } });
     const { next } = cleanup.reduceAll(prev, [action]);
     expect(next.keepLonger).toEqual([{ label: LABEL }]);
-  });
-
-  it("should take the start that the Core sends, with no inverse", () => {
-    const starts = new TimeStamp(12);
-    const action = cleanup.startsChanged({ starts });
-    const { next, inverse } = cleanup.reduceAll(createRule(), [action]);
-    expect(next.starts).toEqual(starts);
-    expect(inverse).toEqual([]);
-    expect(cleanup.encode(createRule(), action)).toBe(action);
   });
 
   it("should hold a time that is too short, which the Core refuses", () => {

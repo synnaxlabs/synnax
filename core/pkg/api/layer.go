@@ -307,6 +307,8 @@ type Transport struct {
 	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, struct{}]
 	// CleanupRulePreview returns what a cleanup rule would delete.
 	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
+	// CleanupRuleApplied returns the cleanup rules that apply to channels.
+	CleanupRuleApplied freighter.UnaryServer[cleanup.AppliedRequest, cleanup.AppliedResponse]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -918,6 +920,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.CleanupRuleDelete,
 		t.CleanupRuleDispatch,
 		t.CleanupRulePreview,
+		t.CleanupRuleApplied,
 
 		// CALCULATION
 		t.CalculationCreate,
@@ -1387,6 +1390,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.CleanupRuleDelete.BindHandler(bind.Write(l.binder, l.Cleanup.Delete))
 	t.CleanupRuleDispatch.BindHandler(bind.Write(l.binder, l.Cleanup.Dispatch))
 	t.CleanupRulePreview.BindHandler(l.Cleanup.Preview)
+	bind.Retrieve(l.binder, t.CleanupRuleApplied, l.Cleanup.Applied)
 
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
