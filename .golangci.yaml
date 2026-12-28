@@ -102,8 +102,9 @@ linters:
             - "$all"
             - "!**/core/pkg/service/link/**"
             - "!**/core/pkg/service/layer.go"
-            - "!**/core/pkg/api/link/*.go"
+            - "!**/core/pkg/api/link/**"
             - "!**/core/pkg/api/errors.go"
+            - "!**/core/pkg/transport/http/link_backup_test.go"
           deny:
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link"
               desc: a feature must not know of links, so take what it needs as an input
