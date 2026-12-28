@@ -588,6 +588,27 @@ var _ = Describe("Cutover", func() {
 				To(Equal([]channel.Key{float[0], 0}))
 		})
 
+		It("Should keep two enabled entries on one channel", func(ctx SpecContext) {
+			key := uuid.New()
+			putRead(ctx, labjackv3.ReadConfig{
+				Key: key, Device: serial, Channels: []labjackv3.ReadChannel{
+					in("AIN0", float[3], false), in("AIN3", float[3], false),
+				},
+			})
+			openObserved(ctx)
+			var c labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(c.Channels).To(HaveLen(2))
+			for _, ch := range c.Channels {
+				Expect(ch.Base().Channel).To(Equal(float[3]))
+				Expect(ch.Base().Disabled).To(BeFalse())
+			}
+		})
+
 		It("Should give nothing to a task on another device", func(ctx SpecContext) {
 			Expect(read(ctx, "470010002", in("AIN0", 0, false))).
 				To(Equal([]channel.Key{0}))

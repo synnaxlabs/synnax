@@ -476,6 +476,27 @@ var _ = Describe("Service", func() {
 				))
 			})
 
+			It("Should refuse a task that is stored so only at its deploy", func(
+				ctx SpecContext,
+			) {
+				key := createChannel(ctx, channel.Channel{}).Key()
+				t := readTask(
+					dev,
+					analog("a", "AIN0", entry{"channel": key}),
+					analog("b", "AIN2", entry{"channel": key}),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return tasks.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				Expect(keyAt(t, "a", "channel")).To(Equal(key))
+				Expect(keyAt(t, "b", "channel")).To(Equal(key))
+				Expect(apply(ctx, t.Key)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("config.channels.0.channel")),
+					MatchError(ContainSubstring("config.channels.1.channel")),
+				))
+			})
+
 			It("Should refuse two enabled outputs on one state channel", func(
 				ctx SpecContext,
 			) {
