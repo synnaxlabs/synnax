@@ -41,9 +41,6 @@ struct ScanConfig;
 struct CommandedAOChannel;
 struct DigitalReadConfig;
 struct DigitalWriteConfig;
-struct BridgePolynomial;
-struct Table;
-struct TwoPointLin;
 struct CurrentExcitation;
 struct VoltageExcitation;
 struct Bridge;
@@ -61,9 +58,6 @@ constexpr const char *EXCITATION_SOURCE_NONE = "None";
 constexpr const char *BRIDGE_CONFIG_FULL_BRIDGE = "FullBridge";
 constexpr const char *BRIDGE_CONFIG_HALF_BRIDGE = "HalfBridge";
 constexpr const char *BRIDGE_CONFIG_QUARTER_BRIDGE = "QuarterBridge";
-
-constexpr const char *ELECTRICAL_UNITS_M_VOLTS_PER_VOLT = "mVoltsPerVolt";
-constexpr const char *ELECTRICAL_UNITS_VOLTS_PER_VOLT = "VoltsPerVolt";
 
 constexpr const char *RESISTANCE_CONFIG_WIRE_2 = "2Wire";
 constexpr const char *RESISTANCE_CONFIG_WIRE_3 = "3Wire";
@@ -114,21 +108,15 @@ constexpr const char *FORCE_UNITS_NEWTONS = "Newtons";
 constexpr const char *FORCE_UNITS_POUNDS = "Pounds";
 constexpr const char *FORCE_UNITS_KILOGRAM_FORCE = "KilogramForce";
 
+constexpr const char *ELECTRICAL_UNITS_M_VOLTS_PER_VOLT = "mVoltsPerVolt";
+constexpr const char *ELECTRICAL_UNITS_VOLTS_PER_VOLT = "VoltsPerVolt";
+
 constexpr const char *SHUNT_RESISTOR_LOCATION_DEFAULT = "Default";
 constexpr const char *SHUNT_RESISTOR_LOCATION_INTERNAL = "Internal";
 constexpr const char *SHUNT_RESISTOR_LOCATION_EXTERNAL = "External";
 
 constexpr const char *FORCE_SENSITIVITY_UNITS_M_VOLTS_PER_NEWTON = "mVoltsPerNewton";
 constexpr const char *FORCE_SENSITIVITY_UNITS_M_VOLTS_PER_POUND = "mVoltsPerPound";
-
-constexpr const char *PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH = "PoundsPerSquareInch";
-constexpr const char *PRESSURE_UNITS_PASCALS = "Pascals";
-constexpr const char *PRESSURE_UNITS_BAR = "Bar";
-
-constexpr const char *TORQUE_UNITS_NEWTON_METERS = "NewtonMeters";
-constexpr const char *TORQUE_UNITS_INCH_OUNCES = "InchOunces";
-constexpr const char *TORQUE_UNITS_INCH_POUNDS = "InchPounds";
-constexpr const char *TORQUE_UNITS_FOOT_POUNDS = "FootPounds";
 
 constexpr const char *TEMPERATURE_UNITS_DEG_C = "DegC";
 constexpr const char *TEMPERATURE_UNITS_DEG_F = "DegF";
@@ -528,54 +516,6 @@ using Scale = std::
 Scale parse_scale(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Scale &value);
 
-/// @brief BridgePolynomial scales bridge electrical output to physical units with a
-/// polynomial.
-struct BridgePolynomial {
-    /// @brief forward_coeffs are the coefficients mapping electrical to physical
-    /// values.
-    std::vector<double> forward_coeffs = {};
-    /// @brief reverse_coeffs are the coefficients mapping physical to electrical
-    /// values.
-    std::vector<double> reverse_coeffs = {};
-    /// @brief electrical_units are the electrical output units of the bridge.
-    std::string electrical_units = ELECTRICAL_UNITS_M_VOLTS_PER_VOLT;
-
-    static BridgePolynomial parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Table scales bridge electrical output to physical units with a lookup table.
-struct Table {
-    /// @brief electrical_vals are the electrical breakpoints of the calibration table.
-    std::vector<double> electrical_vals = {};
-    /// @brief electrical_units are the units of the electrical breakpoints.
-    std::string electrical_units = ELECTRICAL_UNITS_M_VOLTS_PER_VOLT;
-    /// @brief physical_vals are the physical values corresponding to each electrical
-    /// breakpoint.
-    std::vector<double> physical_vals = {};
-
-    static Table parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief TwoPointLin scales bridge electrical output to physical units between two
-/// calibration points.
-struct TwoPointLin {
-    /// @brief first_electrical_val is the first electrical calibration point.
-    double first_electrical_val = 0;
-    /// @brief second_electrical_val is the second electrical calibration point.
-    double second_electrical_val = 1;
-    /// @brief electrical_units are the units of the electrical calibration points.
-    std::string electrical_units = ELECTRICAL_UNITS_M_VOLTS_PER_VOLT;
-    /// @brief first_physical_val is the physical value at the first electrical point.
-    double first_physical_val = 0;
-    /// @brief second_physical_val is the physical value at the second electrical point.
-    double second_physical_val = 1;
-
-    static TwoPointLin parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief CurrentExcitation configures the current excitation supplied to a sensor.
 struct CurrentExcitation {
     /// @brief current_excit_source selects the source of the current excitation signal.
@@ -694,40 +634,6 @@ struct AICurrentChannel : public BaseAIChannel, public MinMaxVal, public Termina
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief AIForceBridgeTableChannel reads force from a bridge with a calibration table.
-struct AIForceBridgeTableChannel : public BaseAIChannel,
-                                   public MinMaxVal,
-                                   public Bridge,
-                                   public VoltageExcitation,
-                                   public Table {
-    std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE;
-    /// @brief units are the units of the force measurement.
-    std::string units = FORCE_UNITS_NEWTONS;
-    /// @brief physical_units are the physical units of the calibration table.
-    std::string physical_units = FORCE_UNITS_NEWTONS;
-
-    static AIForceBridgeTableChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point
-/// linear calibration.
-struct AIForceBridgeTwoPointLinChannel : public BaseAIChannel,
-                                         public MinMaxVal,
-                                         public Bridge,
-                                         public VoltageExcitation,
-                                         public TwoPointLin {
-    std::string
-        type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN;
-    /// @brief units are the units of the force measurement.
-    std::string units = FORCE_UNITS_NEWTONS;
-    /// @brief physical_units are the physical units of the two-point calibration.
-    std::string physical_units = FORCE_UNITS_NEWTONS;
-
-    static AIForceBridgeTwoPointLinChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief AIForceIEPEChannel reads force from an IEPE sensor.
 struct AIForceIEPEChannel : public BaseAIChannel,
                             public MinMaxVal,
@@ -755,41 +661,6 @@ struct AIMicrophoneChannel : public BaseAIChannel,
     double max_snd_press_level = 0;
 
     static AIMicrophoneChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AIPressureBridgeTableChannel reads pressure from a bridge with a calibration
-/// table.
-struct AIPressureBridgeTableChannel : public BaseAIChannel,
-                                      public MinMaxVal,
-                                      public Bridge,
-                                      public VoltageExcitation,
-                                      public Table {
-    std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE;
-    /// @brief units are the units of the pressure measurement.
-    std::string units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-    /// @brief physical_units are the physical units of the calibration table.
-    std::string physical_units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-
-    static AIPressureBridgeTableChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with
-/// two-point linear calibration.
-struct AIPressureBridgeTwoPointLinChannel : public BaseAIChannel,
-                                            public MinMaxVal,
-                                            public Bridge,
-                                            public VoltageExcitation,
-                                            public TwoPointLin {
-    std::string
-        type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN;
-    /// @brief units are the units of the pressure measurement.
-    std::string units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-    /// @brief physical_units are the physical units of the two-point calibration.
-    std::string physical_units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-
-    static AIPressureBridgeTwoPointLinChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -881,41 +752,6 @@ struct AIThermocoupleChannel : public BaseAIChannel, public MinMaxVal {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief AITorqueBridgeTableChannel reads torque from a bridge with a calibration
-/// table.
-struct AITorqueBridgeTableChannel : public BaseAIChannel,
-                                    public MinMaxVal,
-                                    public Bridge,
-                                    public VoltageExcitation,
-                                    public Table {
-    std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE;
-    /// @brief units are the units of the torque measurement.
-    std::string units = TORQUE_UNITS_NEWTON_METERS;
-    /// @brief physical_units are the physical units of the calibration table.
-    std::string physical_units = TORQUE_UNITS_NEWTON_METERS;
-
-    static AITorqueBridgeTableChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point
-/// linear calibration.
-struct AITorqueBridgeTwoPointLinChannel : public BaseAIChannel,
-                                          public MinMaxVal,
-                                          public Bridge,
-                                          public VoltageExcitation,
-                                          public TwoPointLin {
-    std::string
-        type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN;
-    /// @brief units are the units of the torque measurement.
-    std::string units = TORQUE_UNITS_NEWTON_METERS;
-    /// @brief physical_units are the physical units of the two-point calibration.
-    std::string physical_units = TORQUE_UNITS_NEWTON_METERS;
-
-    static AITorqueBridgeTwoPointLinChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief AIVelocityIEPEChannel reads velocity from an IEPE sensor.
 struct AIVelocityIEPEChannel : public BaseAIChannel,
                                public MinMaxVal,
@@ -990,23 +826,6 @@ struct AICurrentRMSChannel : public BaseAIChannel, public MinMaxVal, public Term
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief AIForceBridgePolynomialChannel reads force from a bridge with polynomial
-/// calibration.
-struct AIForceBridgePolynomialChannel : public BaseAIChannel,
-                                        public MinMaxVal,
-                                        public Bridge,
-                                        public VoltageExcitation,
-                                        public BridgePolynomial {
-    std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL;
-    /// @brief units are the units of the force measurement.
-    std::string units = FORCE_UNITS_NEWTONS;
-    /// @brief physical_units are the physical units of the polynomial calibration.
-    std::string physical_units = FORCE_UNITS_NEWTONS;
-
-    static AIForceBridgePolynomialChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief AIFreqVoltageChannel reads frequency from a voltage signal.
 struct AIFreqVoltageChannel : public BaseAIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE;
@@ -1016,24 +835,6 @@ struct AIFreqVoltageChannel : public BaseAIChannel, public MinMaxVal {
     double hysteresis = 0;
 
     static AIFreqVoltageChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AIPressureBridgePolynomialChannel reads pressure from a bridge with
-/// polynomial calibration.
-struct AIPressureBridgePolynomialChannel : public BaseAIChannel,
-                                           public MinMaxVal,
-                                           public Bridge,
-                                           public VoltageExcitation,
-                                           public BridgePolynomial {
-    std::string
-        type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL;
-    /// @brief units are the units of the pressure measurement.
-    std::string units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-    /// @brief physical_units are the physical units of the polynomial calibration.
-    std::string physical_units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
-
-    static AIPressureBridgePolynomialChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -1077,24 +878,6 @@ struct AIThermistorVExChannel : public BaseAIChannel,
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
-/// calibration.
-struct AITorqueBridgePolynomialChannel : public BaseAIChannel,
-                                         public MinMaxVal,
-                                         public Bridge,
-                                         public VoltageExcitation,
-                                         public BridgePolynomial {
-    std::string
-        type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL;
-    /// @brief units are the units of the torque measurement.
-    std::string units = TORQUE_UNITS_NEWTON_METERS;
-    /// @brief physical_units are the physical units of the polynomial calibration.
-    std::string physical_units = TORQUE_UNITS_NEWTON_METERS;
-
-    static AITorqueBridgePolynomialChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief AIVoltageRMSChannel reads RMS voltage.
 struct AIVoltageRMSChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS;
@@ -1126,30 +909,21 @@ using AIChannel = std::variant<
     AIAccelChannel,
     AIBridgeChannel,
     AICurrentChannel,
-    AIForceBridgeTableChannel,
-    AIForceBridgeTwoPointLinChannel,
     AIForceIEPEChannel,
     AIMicrophoneChannel,
-    AIPressureBridgeTableChannel,
-    AIPressureBridgeTwoPointLinChannel,
     AIResistanceChannel,
     AIRTDChannel,
     AIStrainGaugeChannel,
     AITempBuiltinChannel,
     AIThermocoupleChannel,
-    AITorqueBridgeTableChannel,
-    AITorqueBridgeTwoPointLinChannel,
     AIVelocityIEPEChannel,
     AIAccel4WireDCVoltageChannel,
     AIAccelChargeChannel,
     AIChargeChannel,
     AICurrentRMSChannel,
-    AIForceBridgePolynomialChannel,
     AIFreqVoltageChannel,
-    AIPressureBridgePolynomialChannel,
     AIThermistorIExChannel,
     AIThermistorVExChannel,
-    AITorqueBridgePolynomialChannel,
     AIVoltageRMSChannel,
     AIVoltageWithExcitChannel>;
 

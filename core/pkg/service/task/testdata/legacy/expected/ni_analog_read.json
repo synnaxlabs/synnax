@@ -112,20 +112,35 @@
       "channel": 1050,
       "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
-      "electrical_units": "VoltsPerVolt",
-      "electrical_vals": [-1.5, 0.5, 2.5],
       "key": "ch-ai-force-bridge-table",
       "name": "fixture_ai_force_bridge_table",
       "nominal_bridge_resistance": 120.5,
-      "physical_units": "KilogramForce",
-      "physical_vals": [-10.5, 5.5, 20.5],
       "port": 7,
       "range": {
-        "lower": -50.5,
-        "upper": 50.5
+        "lower": -1.5,
+        "upper": 2.5
       },
-      "type": "ai_force_bridge_table",
-      "units": "Pounds",
+      "scale": {
+        "breakpoints": [
+          {
+            "pre_scaled": -1.5,
+            "scaled": -23.148537529412145
+          },
+          {
+            "pre_scaled": 0.5,
+            "scaled": 12.125424420168265
+          },
+          {
+            "pre_scaled": 2.5,
+            "scaled": 45.1947637478999
+          }
+        ],
+        "input_unit": "V/V",
+        "output_unit": "lb",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
       "voltage_excit_source": "Internal",
       "voltage_excit_val": 5.25
     },
@@ -134,29 +149,29 @@
       "channel": 1060,
       "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
-      "electrical_units": "mVoltsPerVolt",
-      "first_electrical_val": -2.5,
-      "first_physical_val": -20.5,
       "key": "ch-ai-force-bridge-2pt",
       "name": "fixture_ai_force_bridge_two_point_lin",
       "nominal_bridge_resistance": 350.25,
-      "physical_units": "Pounds",
       "port": 8,
       "range": {
-        "lower": -66.8888888889,
-        "upper": 67.3333333333
+        "lower": -1.85732004897,
+        "upper": 1.69260417671
       },
       "scale": {
-        "input_unit": "N",
-        "offset": -0.25,
+        "input_unit": "mV/V",
         "output_unit": "kN-custom",
-        "slope": 1.125,
-        "type": "linear"
+        "pre_scaled": {
+          "lower": -2.5,
+          "upper": 3.5
+        },
+        "scaled": {
+          "lower": -102.83711100194526,
+          "upper": 152.3796041736259
+        },
+        "type": "map"
       },
-      "second_electrical_val": 3.5,
-      "second_physical_val": 30.5,
-      "type": "ai_force_bridge_two_point_lin",
-      "units": "Newtons",
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
       "voltage_excit_source": "External",
       "voltage_excit_val": 10.5
     },
@@ -257,20 +272,35 @@
       "channel": 1120,
       "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
-      "electrical_units": "mVoltsPerVolt",
-      "electrical_vals": [-0.5, 1.5, 3.5],
       "key": "ch-ai-pressure-bridge-table",
       "name": "fixture_ai_pressure_bridge_table",
       "nominal_bridge_resistance": 120.25,
-      "physical_units": "PoundsPerSquareInch",
-      "physical_vals": [-5.5, 15.5, 35.5],
       "port": 14,
       "range": {
-        "lower": -15.5,
-        "upper": 315.5
+        "lower": -0.5,
+        "upper": 3.5
       },
-      "type": "ai_pressure_bridge_table",
-      "units": "Bar",
+      "scale": {
+        "breakpoints": [
+          {
+            "pre_scaled": -0.5,
+            "scaled": -0.3792116511242599
+          },
+          {
+            "pre_scaled": 1.5,
+            "scaled": 1.0686873804410961
+          },
+          {
+            "pre_scaled": 3.5,
+            "scaled": 2.4476388390747683
+          }
+        ],
+        "input_unit": "mV/V",
+        "output_unit": "bar",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
       "voltage_excit_source": "Internal",
       "voltage_excit_val": 3.3
     },
@@ -279,22 +309,29 @@
       "channel": 1130,
       "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
-      "electrical_units": "VoltsPerVolt",
-      "first_electrical_val": -1.25,
-      "first_physical_val": -3.25,
       "key": "ch-ai-pressure-bridge-2pt",
       "name": "fixture_ai_pressure_bridge_two_point_lin",
       "nominal_bridge_resistance": 350.75,
-      "physical_units": "Bar",
       "port": 15,
       "range": {
-        "lower": -1.5,
-        "upper": 8.5
+        "lower": -0.052637105263,
+        "upper": -0.052600263158
       },
-      "second_electrical_val": 2.25,
-      "second_physical_val": 6.25,
-      "type": "ai_pressure_bridge_two_point_lin",
-      "units": "Pascals",
+      "scale": {
+        "input_unit": "V/V",
+        "output_unit": "Pa",
+        "pre_scaled": {
+          "lower": -1.25,
+          "upper": 2.25
+        },
+        "scaled": {
+          "lower": -325000,
+          "upper": 625000
+        },
+        "type": "map"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
       "voltage_excit_source": "External",
       "voltage_excit_val": 12.5
     },
@@ -328,20 +365,35 @@
       "channel": 1160,
       "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": true,
-      "electrical_units": "VoltsPerVolt",
-      "electrical_vals": [-2.5, 0.25, 2.75],
       "key": "ch-ai-torque-bridge-table",
       "name": "fixture_ai_torque_bridge_table",
       "nominal_bridge_resistance": 350.5,
-      "physical_units": "FootPounds",
-      "physical_vals": [-45.5, 4.5, 50.5],
       "port": 18,
       "range": {
-        "lower": -90.5,
-        "upper": 90.5
+        "lower": -0.023424479167,
+        "upper": 0.028424479167
       },
-      "type": "ai_torque_bridge_table",
-      "units": "InchOunces",
+      "scale": {
+        "breakpoints": [
+          {
+            "pre_scaled": -2.5,
+            "scaled": -8736
+          },
+          {
+            "pre_scaled": 0.25,
+            "scaled": 864
+          },
+          {
+            "pre_scaled": 2.75,
+            "scaled": 9696
+          }
+        ],
+        "input_unit": "V/V",
+        "output_unit": "in·oz",
+        "type": "table"
+      },
+      "type": "ai_bridge",
+      "units": "VoltsPerVolt",
       "voltage_excit_source": "Internal",
       "voltage_excit_val": 10.25
     },
@@ -350,22 +402,29 @@
       "channel": 1170,
       "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": false,
-      "electrical_units": "mVoltsPerVolt",
-      "first_electrical_val": -0.75,
-      "first_physical_val": -6.75,
       "key": "ch-ai-torque-bridge-2pt",
       "name": "fixture_ai_torque_bridge_two_point_lin",
       "nominal_bridge_resistance": 1000.5,
-      "physical_units": "InchPounds",
       "port": 19,
       "range": {
-        "lower": -12.5,
-        "upper": 12.5
+        "lower": -12.292702488,
+        "upper": 12.292702488
       },
-      "second_electrical_val": 1.75,
-      "second_physical_val": 15.75,
-      "type": "ai_torque_bridge_two_point_lin",
-      "units": "NewtonMeters",
+      "scale": {
+        "input_unit": "mV/V",
+        "output_unit": "N·m",
+        "pre_scaled": {
+          "lower": -0.75,
+          "upper": 1.75
+        },
+        "scaled": {
+          "lower": -0.7626475959364127,
+          "upper": 1.779511057184963
+        },
+        "type": "map"
+      },
+      "type": "ai_bridge",
+      "units": "mVoltsPerVolt",
       "voltage_excit_source": "External",
       "voltage_excit_val": 5.75
     },

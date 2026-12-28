@@ -287,6 +287,16 @@ var legacyCollapsed = map[string]string{
 	"scaled_max":      "scaled",
 	"pre_scaled_vals": "breakpoints",
 	"scaled_vals":     "breakpoints",
+	// The calibration of a bridge becomes its scale, and the bridge reads in the
+	// electrical units of the calibration.
+	"electrical_vals":       "scale",
+	"electrical_units":      "units",
+	"physical_vals":         "scale",
+	"physical_units":        "scale",
+	"first_electrical_val":  "scale",
+	"second_electrical_val": "scale",
+	"first_physical_val":    "scale",
+	"second_physical_val":   "scale",
 }
 
 // legacyLifted maps a legacy config-level key to the list whose elements carry it in
@@ -363,6 +373,11 @@ func expectNoDroppedKey(
 	v, sk := leg[k], snakeKey(k)
 	if av, ok := act[sk]; ok {
 		expectNoDroppedKeys(path+"."+k, v, av, discarded)
+		return
+	}
+	// The custom scale of a calibrated bridge joins the calibration in one curve.
+	if variant, ok := leg["type"].(string); ok && sk == "custom_scale" &&
+		strings.Contains(variant, "_bridge_") && act["scale"] != nil {
 		return
 	}
 	if renamed, ok := legacyRenames[sk]; ok {

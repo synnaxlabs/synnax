@@ -32,13 +32,6 @@ export interface BridgeConfigZ extends BridgeConfigZSchema {}
 export const bridgeConfigZ: BridgeConfigZ = bridgeConfigZSchema;
 export type BridgeConfig = z.infer<typeof bridgeConfigZ>;
 
-export const ELECTRICAL_UNITS = ["mVoltsPerVolt", "VoltsPerVolt"] as const;
-const electricalUnitsZSchema = z.enum(ELECTRICAL_UNITS);
-type ElectricalUnitsZSchema = typeof electricalUnitsZSchema;
-export interface ElectricalUnitsZ extends ElectricalUnitsZSchema {}
-export const electricalUnitsZ: ElectricalUnitsZ = electricalUnitsZSchema;
-export type ElectricalUnits = z.infer<typeof electricalUnitsZ>;
-
 export const RESISTANCE_CONFIGS = ["2Wire", "3Wire", "4Wire"] as const;
 const resistanceConfigZSchema = z.enum(RESISTANCE_CONFIGS);
 type ResistanceConfigZSchema = typeof resistanceConfigZSchema;
@@ -120,6 +113,13 @@ export interface ForceUnitsZ extends ForceUnitsZSchema {}
 export const forceUnitsZ: ForceUnitsZ = forceUnitsZSchema;
 export type ForceUnits = z.infer<typeof forceUnitsZ>;
 
+export const ELECTRICAL_UNITS = ["mVoltsPerVolt", "VoltsPerVolt"] as const;
+const electricalUnitsZSchema = z.enum(ELECTRICAL_UNITS);
+type ElectricalUnitsZSchema = typeof electricalUnitsZSchema;
+export interface ElectricalUnitsZ extends ElectricalUnitsZSchema {}
+export const electricalUnitsZ: ElectricalUnitsZ = electricalUnitsZSchema;
+export type ElectricalUnits = z.infer<typeof electricalUnitsZ>;
+
 export const SHUNT_RESISTOR_LOCATIONS = ["Default", "Internal", "External"] as const;
 const shuntResistorLocationZSchema = z.enum(SHUNT_RESISTOR_LOCATIONS);
 type ShuntResistorLocationZSchema = typeof shuntResistorLocationZSchema;
@@ -135,25 +135,6 @@ export interface ForceSensitivityUnitsZ extends ForceSensitivityUnitsZSchema {}
 export const forceSensitivityUnitsZ: ForceSensitivityUnitsZ =
   forceSensitivityUnitsZSchema;
 export type ForceSensitivityUnits = z.infer<typeof forceSensitivityUnitsZ>;
-
-export const PRESSURE_UNITS = ["PoundsPerSquareInch", "Pascals", "Bar"] as const;
-const pressureUnitsZSchema = z.enum(PRESSURE_UNITS);
-type PressureUnitsZSchema = typeof pressureUnitsZSchema;
-export interface PressureUnitsZ extends PressureUnitsZSchema {}
-export const pressureUnitsZ: PressureUnitsZ = pressureUnitsZSchema;
-export type PressureUnits = z.infer<typeof pressureUnitsZ>;
-
-export const TORQUE_UNITS = [
-  "NewtonMeters",
-  "InchOunces",
-  "InchPounds",
-  "FootPounds",
-] as const;
-const torqueUnitsZSchema = z.enum(TORQUE_UNITS);
-type TorqueUnitsZSchema = typeof torqueUnitsZSchema;
-export interface TorqueUnitsZ extends TorqueUnitsZSchema {}
-export const torqueUnitsZ: TorqueUnitsZ = torqueUnitsZSchema;
-export type TorqueUnits = z.infer<typeof torqueUnitsZ>;
 
 export const TEMPERATURE_UNITS = ["DegC", "DegF", "Kelvins", "DegR"] as const;
 const temperatureUnitsZSchema = z.enum(TEMPERATURE_UNITS);
@@ -375,27 +356,6 @@ export interface BridgeZ extends BridgeZSchema {}
 /** Bridge configures the wiring and nominal resistance of a bridge-based sensor. */
 export const bridgeZ: BridgeZ = bridgeZSchema;
 export interface Bridge extends z.infer<typeof bridgeZ> {}
-const bridgePolynomialZSchema = z.object({
-  /** forwardCoeffs are the coefficients mapping electrical to physical values. */
-  forwardCoeffs: z
-    .number()
-    .array()
-    .default(() => []),
-  /** reverseCoeffs are the coefficients mapping physical to electrical values. */
-  reverseCoeffs: z
-    .number()
-    .array()
-    .default(() => []),
-  /** electricalUnits are the electrical output units of the bridge. */
-  electricalUnits: electricalUnitsZ.default("mVoltsPerVolt"),
-});
-type BridgePolynomialZSchema = typeof bridgePolynomialZSchema;
-export interface BridgePolynomialZ extends BridgePolynomialZSchema {}
-/**
- * BridgePolynomial scales bridge electrical output to physical units with a polynomial.
- */
-export const bridgePolynomialZ: BridgePolynomialZ = bridgePolynomialZSchema;
-export interface BridgePolynomial extends z.infer<typeof bridgePolynomialZ> {}
 const resistanceZSchema = z.object({
   /**
    * resistanceConfig selects the number of wires used for the resistance measurement.
@@ -407,47 +367,6 @@ export interface ResistanceZ extends ResistanceZSchema {}
 /** Resistance configures the wiring of a resistance measurement. */
 export const resistanceZ: ResistanceZ = resistanceZSchema;
 export interface Resistance extends z.infer<typeof resistanceZ> {}
-const tableZSchema = z.object({
-  /** electricalVals are the electrical breakpoints of the calibration table. */
-  electricalVals: z
-    .number()
-    .array()
-    .default(() => []),
-  /** electricalUnits are the units of the electrical breakpoints. */
-  electricalUnits: electricalUnitsZ.default("mVoltsPerVolt"),
-  /**
-   * physicalVals are the physical values corresponding to each electrical breakpoint.
-   */
-  physicalVals: z
-    .number()
-    .array()
-    .default(() => []),
-});
-type TableZSchema = typeof tableZSchema;
-export interface TableZ extends TableZSchema {}
-/** Table scales bridge electrical output to physical units with a lookup table. */
-export const tableZ: TableZ = tableZSchema;
-export interface Table extends z.infer<typeof tableZ> {}
-const twoPointLinZSchema = z.object({
-  /** firstElectricalVal is the first electrical calibration point. */
-  firstElectricalVal: z.number().default(0),
-  /** secondElectricalVal is the second electrical calibration point. */
-  secondElectricalVal: z.number().default(1),
-  /** electricalUnits are the units of the electrical calibration points. */
-  electricalUnits: electricalUnitsZ.default("mVoltsPerVolt"),
-  /** firstPhysicalVal is the physical value at the first electrical point. */
-  firstPhysicalVal: z.number().default(0),
-  /** secondPhysicalVal is the physical value at the second electrical point. */
-  secondPhysicalVal: z.number().default(1),
-});
-type TwoPointLinZSchema = typeof twoPointLinZSchema;
-export interface TwoPointLinZ extends TwoPointLinZSchema {}
-/**
- * TwoPointLin scales bridge electrical output to physical units between two calibration
- * points.
- */
-export const twoPointLinZ: TwoPointLinZ = twoPointLinZSchema;
-export interface TwoPointLin extends z.infer<typeof twoPointLinZ> {}
 const baseAIChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
@@ -1159,52 +1078,6 @@ export interface AICurrentChannelZ extends AICurrentChannelZSchema {}
 export const aiCurrentChannelZ: AICurrentChannelZ = aiCurrentChannelZSchema;
 export interface AICurrentChannel extends z.infer<typeof aiCurrentChannelZ> {}
 
-const aiForceBridgeTableChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(tableZ.shape)
-  .extend({
-    type: z.literal("ai_force_bridge_table"),
-    /** units are the units of the force measurement. */
-    units: forceUnitsZ.default("Newtons"),
-    /** physicalUnits are the physical units of the calibration table. */
-    physicalUnits: forceUnitsZ.default("Newtons"),
-  });
-type AIForceBridgeTableChannelZSchema = typeof aiForceBridgeTableChannelZSchema;
-export interface AIForceBridgeTableChannelZ extends AIForceBridgeTableChannelZSchema {}
-/** AIForceBridgeTableChannel reads force from a bridge with a calibration table. */
-export const aiForceBridgeTableChannelZ: AIForceBridgeTableChannelZ =
-  aiForceBridgeTableChannelZSchema;
-export interface AIForceBridgeTableChannel extends z.infer<
-  typeof aiForceBridgeTableChannelZ
-> {}
-
-const aiForceBridgeTwoPointLinChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(twoPointLinZ.shape)
-  .extend({
-    type: z.literal("ai_force_bridge_two_point_lin"),
-    /** units are the units of the force measurement. */
-    units: forceUnitsZ.default("Newtons"),
-    /** physicalUnits are the physical units of the two-point calibration. */
-    physicalUnits: forceUnitsZ.default("Newtons"),
-  });
-type AIForceBridgeTwoPointLinChannelZSchema =
-  typeof aiForceBridgeTwoPointLinChannelZSchema;
-export interface AIForceBridgeTwoPointLinChannelZ extends AIForceBridgeTwoPointLinChannelZSchema {}
-/**
- * AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
- * calibration.
- */
-export const aiForceBridgeTwoPointLinChannelZ: AIForceBridgeTwoPointLinChannelZ =
-  aiForceBridgeTwoPointLinChannelZSchema;
-export interface AIForceBridgeTwoPointLinChannel extends z.infer<
-  typeof aiForceBridgeTwoPointLinChannelZ
-> {}
-
 const aiForceIEPEChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
@@ -1238,54 +1111,6 @@ export interface AIMicrophoneChannelZ extends AIMicrophoneChannelZSchema {}
 /** AIMicrophoneChannel reads sound pressure from a microphone. */
 export const aiMicrophoneChannelZ: AIMicrophoneChannelZ = aiMicrophoneChannelZSchema;
 export interface AIMicrophoneChannel extends z.infer<typeof aiMicrophoneChannelZ> {}
-
-const aiPressureBridgeTableChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(tableZ.shape)
-  .extend({
-    type: z.literal("ai_pressure_bridge_table"),
-    /** units are the units of the pressure measurement. */
-    units: pressureUnitsZ.default("PoundsPerSquareInch"),
-    /** physicalUnits are the physical units of the calibration table. */
-    physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
-  });
-type AIPressureBridgeTableChannelZSchema = typeof aiPressureBridgeTableChannelZSchema;
-export interface AIPressureBridgeTableChannelZ extends AIPressureBridgeTableChannelZSchema {}
-/**
- * AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
- */
-export const aiPressureBridgeTableChannelZ: AIPressureBridgeTableChannelZ =
-  aiPressureBridgeTableChannelZSchema;
-export interface AIPressureBridgeTableChannel extends z.infer<
-  typeof aiPressureBridgeTableChannelZ
-> {}
-
-const aiPressureBridgeTwoPointLinChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(twoPointLinZ.shape)
-  .extend({
-    type: z.literal("ai_pressure_bridge_two_point_lin"),
-    /** units are the units of the pressure measurement. */
-    units: pressureUnitsZ.default("PoundsPerSquareInch"),
-    /** physicalUnits are the physical units of the two-point calibration. */
-    physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
-  });
-type AIPressureBridgeTwoPointLinChannelZSchema =
-  typeof aiPressureBridgeTwoPointLinChannelZSchema;
-export interface AIPressureBridgeTwoPointLinChannelZ extends AIPressureBridgeTwoPointLinChannelZSchema {}
-/**
- * AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
- * calibration.
- */
-export const aiPressureBridgeTwoPointLinChannelZ: AIPressureBridgeTwoPointLinChannelZ =
-  aiPressureBridgeTwoPointLinChannelZSchema;
-export interface AIPressureBridgeTwoPointLinChannel extends z.infer<
-  typeof aiPressureBridgeTwoPointLinChannelZ
-> {}
 
 const aiResistanceChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1369,52 +1194,6 @@ export interface AIThermocoupleChannelZ extends AIThermocoupleChannelZSchema {}
 export const aiThermocoupleChannelZ: AIThermocoupleChannelZ =
   aiThermocoupleChannelZSchema;
 export interface AIThermocoupleChannel extends z.infer<typeof aiThermocoupleChannelZ> {}
-
-const aiTorqueBridgeTableChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(tableZ.shape)
-  .extend({
-    type: z.literal("ai_torque_bridge_table"),
-    /** units are the units of the torque measurement. */
-    units: torqueUnitsZ.default("NewtonMeters"),
-    /** physicalUnits are the physical units of the calibration table. */
-    physicalUnits: torqueUnitsZ.default("NewtonMeters"),
-  });
-type AITorqueBridgeTableChannelZSchema = typeof aiTorqueBridgeTableChannelZSchema;
-export interface AITorqueBridgeTableChannelZ extends AITorqueBridgeTableChannelZSchema {}
-/** AITorqueBridgeTableChannel reads torque from a bridge with a calibration table. */
-export const aiTorqueBridgeTableChannelZ: AITorqueBridgeTableChannelZ =
-  aiTorqueBridgeTableChannelZSchema;
-export interface AITorqueBridgeTableChannel extends z.infer<
-  typeof aiTorqueBridgeTableChannelZ
-> {}
-
-const aiTorqueBridgeTwoPointLinChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(twoPointLinZ.shape)
-  .extend({
-    type: z.literal("ai_torque_bridge_two_point_lin"),
-    /** units are the units of the torque measurement. */
-    units: torqueUnitsZ.default("NewtonMeters"),
-    /** physicalUnits are the physical units of the two-point calibration. */
-    physicalUnits: torqueUnitsZ.default("NewtonMeters"),
-  });
-type AITorqueBridgeTwoPointLinChannelZSchema =
-  typeof aiTorqueBridgeTwoPointLinChannelZSchema;
-export interface AITorqueBridgeTwoPointLinChannelZ extends AITorqueBridgeTwoPointLinChannelZSchema {}
-/**
- * AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
- * calibration.
- */
-export const aiTorqueBridgeTwoPointLinChannelZ: AITorqueBridgeTwoPointLinChannelZ =
-  aiTorqueBridgeTwoPointLinChannelZSchema;
-export interface AITorqueBridgeTwoPointLinChannel extends z.infer<
-  typeof aiTorqueBridgeTwoPointLinChannelZ
-> {}
 
 const aiVelocityIEPEChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1513,30 +1292,6 @@ export interface AICurrentRMSChannelZ extends AICurrentRMSChannelZSchema {}
 export const aiCurrentRMSChannelZ: AICurrentRMSChannelZ = aiCurrentRMSChannelZSchema;
 export interface AICurrentRMSChannel extends z.infer<typeof aiCurrentRMSChannelZ> {}
 
-const aiForceBridgePolynomialChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(bridgePolynomialZ.shape)
-  .extend({
-    type: z.literal("ai_force_bridge_polynomial"),
-    /** units are the units of the force measurement. */
-    units: forceUnitsZ.default("Newtons"),
-    /** physicalUnits are the physical units of the polynomial calibration. */
-    physicalUnits: forceUnitsZ.default("Newtons"),
-  });
-type AIForceBridgePolynomialChannelZSchema =
-  typeof aiForceBridgePolynomialChannelZSchema;
-export interface AIForceBridgePolynomialChannelZ extends AIForceBridgePolynomialChannelZSchema {}
-/**
- * AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
- */
-export const aiForceBridgePolynomialChannelZ: AIForceBridgePolynomialChannelZ =
-  aiForceBridgePolynomialChannelZSchema;
-export interface AIForceBridgePolynomialChannel extends z.infer<
-  typeof aiForceBridgePolynomialChannelZ
-> {}
-
 const aiFreqVoltageChannelZSchema = baseAIChannelZ.extend(minMaxValZ.shape).extend({
   type: z.literal("ai_freq_voltage"),
   /** thresholdLevel is the voltage level at which a cycle is counted. */
@@ -1549,31 +1304,6 @@ export interface AIFreqVoltageChannelZ extends AIFreqVoltageChannelZSchema {}
 /** AIFreqVoltageChannel reads frequency from a voltage signal. */
 export const aiFreqVoltageChannelZ: AIFreqVoltageChannelZ = aiFreqVoltageChannelZSchema;
 export interface AIFreqVoltageChannel extends z.infer<typeof aiFreqVoltageChannelZ> {}
-
-const aiPressureBridgePolynomialChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(bridgePolynomialZ.shape)
-  .extend({
-    type: z.literal("ai_pressure_bridge_polynomial"),
-    /** units are the units of the pressure measurement. */
-    units: pressureUnitsZ.default("PoundsPerSquareInch"),
-    /** physicalUnits are the physical units of the polynomial calibration. */
-    physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
-  });
-type AIPressureBridgePolynomialChannelZSchema =
-  typeof aiPressureBridgePolynomialChannelZSchema;
-export interface AIPressureBridgePolynomialChannelZ extends AIPressureBridgePolynomialChannelZSchema {}
-/**
- * AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
- * calibration.
- */
-export const aiPressureBridgePolynomialChannelZ: AIPressureBridgePolynomialChannelZ =
-  aiPressureBridgePolynomialChannelZSchema;
-export interface AIPressureBridgePolynomialChannel extends z.infer<
-  typeof aiPressureBridgePolynomialChannelZ
-> {}
 
 const aiThermistorIExChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1625,31 +1355,6 @@ export interface AIThermistorVExChannel extends z.infer<
   typeof aiThermistorVExChannelZ
 > {}
 
-const aiTorqueBridgePolynomialChannelZSchema = baseAIChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(bridgeZ.shape)
-  .extend(voltageExcitationZ.shape)
-  .extend(bridgePolynomialZ.shape)
-  .extend({
-    type: z.literal("ai_torque_bridge_polynomial"),
-    /** units are the units of the torque measurement. */
-    units: torqueUnitsZ.default("NewtonMeters"),
-    /** physicalUnits are the physical units of the polynomial calibration. */
-    physicalUnits: torqueUnitsZ.default("NewtonMeters"),
-  });
-type AITorqueBridgePolynomialChannelZSchema =
-  typeof aiTorqueBridgePolynomialChannelZSchema;
-export interface AITorqueBridgePolynomialChannelZ extends AITorqueBridgePolynomialChannelZSchema {}
-/**
- * AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
- * calibration.
- */
-export const aiTorqueBridgePolynomialChannelZ: AITorqueBridgePolynomialChannelZ =
-  aiTorqueBridgePolynomialChannelZSchema;
-export interface AITorqueBridgePolynomialChannel extends z.infer<
-  typeof aiTorqueBridgePolynomialChannelZ
-> {}
-
 const aiVoltageRMSChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
@@ -1690,30 +1395,21 @@ const aiChannelZSchema = z.discriminatedUnion("type", [
   z.lazy(() => aiAccelChannelZ),
   z.lazy(() => aiBridgeChannelZ),
   z.lazy(() => aiCurrentChannelZ),
-  z.lazy(() => aiForceBridgeTableChannelZ),
-  z.lazy(() => aiForceBridgeTwoPointLinChannelZ),
   z.lazy(() => aiForceIEPEChannelZ),
   z.lazy(() => aiMicrophoneChannelZ),
-  z.lazy(() => aiPressureBridgeTableChannelZ),
-  z.lazy(() => aiPressureBridgeTwoPointLinChannelZ),
   z.lazy(() => aiResistanceChannelZ),
   z.lazy(() => aiRTDChannelZ),
   z.lazy(() => aiStrainGaugeChannelZ),
   z.lazy(() => aiTempBuiltinChannelZ),
   z.lazy(() => aiThermocoupleChannelZ),
-  z.lazy(() => aiTorqueBridgeTableChannelZ),
-  z.lazy(() => aiTorqueBridgeTwoPointLinChannelZ),
   z.lazy(() => aiVelocityIEPEChannelZ),
   z.lazy(() => aiAccel4WireDCVoltageChannelZ),
   z.lazy(() => aiAccelChargeChannelZ),
   z.lazy(() => aiChargeChannelZ),
   z.lazy(() => aiCurrentRMSChannelZ),
-  z.lazy(() => aiForceBridgePolynomialChannelZ),
   z.lazy(() => aiFreqVoltageChannelZ),
-  z.lazy(() => aiPressureBridgePolynomialChannelZ),
   z.lazy(() => aiThermistorIExChannelZ),
   z.lazy(() => aiThermistorVExChannelZ),
-  z.lazy(() => aiTorqueBridgePolynomialChannelZ),
   z.lazy(() => aiVoltageRMSChannelZ),
   z.lazy(() => aiVoltageWithExcitChannelZ),
 ]);
@@ -1729,30 +1425,21 @@ export type AIChannel =
   | AIAccelChannel
   | AIBridgeChannel
   | AICurrentChannel
-  | AIForceBridgeTableChannel
-  | AIForceBridgeTwoPointLinChannel
   | AIForceIEPEChannel
   | AIMicrophoneChannel
-  | AIPressureBridgeTableChannel
-  | AIPressureBridgeTwoPointLinChannel
   | AIResistanceChannel
   | AIRTDChannel
   | AIStrainGaugeChannel
   | AITempBuiltinChannel
   | AIThermocoupleChannel
-  | AITorqueBridgeTableChannel
-  | AITorqueBridgeTwoPointLinChannel
   | AIVelocityIEPEChannel
   | AIAccel4WireDCVoltageChannel
   | AIAccelChargeChannel
   | AIChargeChannel
   | AICurrentRMSChannel
-  | AIForceBridgePolynomialChannel
   | AIFreqVoltageChannel
-  | AIPressureBridgePolynomialChannel
   | AIThermistorIExChannel
   | AIThermistorVExChannel
-  | AITorqueBridgePolynomialChannel
   | AIVoltageRMSChannel
   | AIVoltageWithExcitChannel;
 
@@ -1763,30 +1450,21 @@ export const AI_CHANNEL_SCHEMAS: {
   ai_accel: aiAccelChannelZ,
   ai_bridge: aiBridgeChannelZ,
   ai_current: aiCurrentChannelZ,
-  ai_force_bridge_table: aiForceBridgeTableChannelZ,
-  ai_force_bridge_two_point_lin: aiForceBridgeTwoPointLinChannelZ,
   ai_force_iepe: aiForceIEPEChannelZ,
   ai_microphone: aiMicrophoneChannelZ,
-  ai_pressure_bridge_table: aiPressureBridgeTableChannelZ,
-  ai_pressure_bridge_two_point_lin: aiPressureBridgeTwoPointLinChannelZ,
   ai_resistance: aiResistanceChannelZ,
   ai_rtd: aiRTDChannelZ,
   ai_strain_gauge: aiStrainGaugeChannelZ,
   ai_temp_builtin: aiTempBuiltinChannelZ,
   ai_thermocouple: aiThermocoupleChannelZ,
-  ai_torque_bridge_table: aiTorqueBridgeTableChannelZ,
-  ai_torque_bridge_two_point_lin: aiTorqueBridgeTwoPointLinChannelZ,
   ai_velocity_iepe: aiVelocityIEPEChannelZ,
   ai_accel_4_wire_dc_voltage: aiAccel4WireDCVoltageChannelZ,
   ai_accel_charge: aiAccelChargeChannelZ,
   ai_charge: aiChargeChannelZ,
   ai_current_rms: aiCurrentRMSChannelZ,
-  ai_force_bridge_polynomial: aiForceBridgePolynomialChannelZ,
   ai_freq_voltage: aiFreqVoltageChannelZ,
-  ai_pressure_bridge_polynomial: aiPressureBridgePolynomialChannelZ,
   ai_thermistor_iex: aiThermistorIExChannelZ,
   ai_thermistor_vex: aiThermistorVExChannelZ,
-  ai_torque_bridge_polynomial: aiTorqueBridgePolynomialChannelZ,
   ai_voltage_rms: aiVoltageRMSChannelZ,
   ai_voltage_with_excit: aiVoltageWithExcitChannelZ,
 };

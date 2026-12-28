@@ -117,31 +117,6 @@ inline x::json::json Bridge::to_json() const {
     return j;
 }
 
-inline BridgePolynomial BridgePolynomial::parse(x::json::Parser parser) {
-    return BridgePolynomial{
-        .forward_coeffs = parser.field<std::vector<double>>(
-            "forward_coeffs",
-            std::vector<double>{}
-        ),
-        .reverse_coeffs = parser.field<std::vector<double>>(
-            "reverse_coeffs",
-            std::vector<double>{}
-        ),
-        .electrical_units = parser.field<std::string>(
-            "electrical_units",
-            "mVoltsPerVolt"
-        ),
-    };
-}
-
-inline x::json::json BridgePolynomial::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["forward_coeffs"] = this->forward_coeffs;
-    j["reverse_coeffs"] = this->reverse_coeffs;
-    j["electrical_units"] = this->electrical_units;
-    return j;
-}
-
 inline Resistance Resistance::parse(x::json::Parser parser) {
     return Resistance{
         .resistance_config = parser.field<std::string>("resistance_config", "2Wire"),
@@ -151,54 +126,6 @@ inline Resistance Resistance::parse(x::json::Parser parser) {
 inline x::json::json Resistance::to_json() const {
     x::json::json j = x::json::json::object();
     j["resistance_config"] = this->resistance_config;
-    return j;
-}
-
-inline Table Table::parse(x::json::Parser parser) {
-    return Table{
-        .electrical_vals = parser.field<std::vector<double>>(
-            "electrical_vals",
-            std::vector<double>{}
-        ),
-        .electrical_units = parser.field<std::string>(
-            "electrical_units",
-            "mVoltsPerVolt"
-        ),
-        .physical_vals = parser.field<std::vector<double>>(
-            "physical_vals",
-            std::vector<double>{}
-        ),
-    };
-}
-
-inline x::json::json Table::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["electrical_vals"] = this->electrical_vals;
-    j["electrical_units"] = this->electrical_units;
-    j["physical_vals"] = this->physical_vals;
-    return j;
-}
-
-inline TwoPointLin TwoPointLin::parse(x::json::Parser parser) {
-    return TwoPointLin{
-        .first_electrical_val = parser.field<double>("first_electrical_val", 0),
-        .second_electrical_val = parser.field<double>("second_electrical_val", 1),
-        .electrical_units = parser.field<std::string>(
-            "electrical_units",
-            "mVoltsPerVolt"
-        ),
-        .first_physical_val = parser.field<double>("first_physical_val", 0),
-        .second_physical_val = parser.field<double>("second_physical_val", 1),
-    };
-}
-
-inline x::json::json TwoPointLin::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["first_electrical_val"] = this->first_electrical_val;
-    j["second_electrical_val"] = this->second_electrical_val;
-    j["electrical_units"] = this->electrical_units;
-    j["first_physical_val"] = this->first_physical_val;
-    j["second_physical_val"] = this->second_physical_val;
     return j;
 }
 
@@ -859,65 +786,6 @@ inline x::json::json AICurrentChannel::to_json() const {
     return j;
 }
 
-inline AIForceBridgeTableChannel
-AIForceBridgeTableChannel::parse(x::json::Parser parser) {
-    AIForceBridgeTableChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<Table &>(result) = Table::parse(parser);
-    result.units = parser.field<std::string>("units", "Newtons");
-    result.physical_units = parser.field<std::string>("physical_units", "Newtons");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIForceBridgeTableChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AIForceBridgeTwoPointLinChannel
-AIForceBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
-    AIForceBridgeTwoPointLinChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    result.units = parser.field<std::string>("units", "Newtons");
-    result.physical_units = parser.field<std::string>("physical_units", "Newtons");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIForceBridgeTwoPointLinChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = TwoPointLin::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
-    j["type"] = this->type;
-    return j;
-}
-
 inline AIForceIEPEChannel AIForceIEPEChannel::parse(x::json::Parser parser) {
     AIForceIEPEChannel result;
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
@@ -970,71 +838,6 @@ inline x::json::json AIMicrophoneChannel::to_json() const {
         j.update(parent);
     j["mic_sensitivity"] = this->mic_sensitivity;
     j["max_snd_press_level"] = this->max_snd_press_level;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AIPressureBridgeTableChannel
-AIPressureBridgeTableChannel::parse(x::json::Parser parser) {
-    AIPressureBridgeTableChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<Table &>(result) = Table::parse(parser);
-    result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
-    result.physical_units = parser.field<std::string>(
-        "physical_units",
-        "PoundsPerSquareInch"
-    );
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIPressureBridgeTableChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AIPressureBridgeTwoPointLinChannel
-AIPressureBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
-    AIPressureBridgeTwoPointLinChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
-    result.physical_units = parser.field<std::string>(
-        "physical_units",
-        "PoundsPerSquareInch"
-    );
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIPressureBridgeTwoPointLinChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = TwoPointLin::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
     j["type"] = this->type;
     return j;
 }
@@ -1170,65 +973,6 @@ inline x::json::json AIThermocoupleChannel::to_json() const {
     j["units"] = this->units;
     j["thermocouple_type"] = this->thermocouple_type;
     j["cjc"] = ::synnax::ni::to_json(this->cjc);
-    j["type"] = this->type;
-    return j;
-}
-
-inline AITorqueBridgeTableChannel
-AITorqueBridgeTableChannel::parse(x::json::Parser parser) {
-    AITorqueBridgeTableChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<Table &>(result) = Table::parse(parser);
-    result.units = parser.field<std::string>("units", "NewtonMeters");
-    result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AITorqueBridgeTableChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AITorqueBridgeTwoPointLinChannel
-AITorqueBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
-    AITorqueBridgeTwoPointLinChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    result.units = parser.field<std::string>("units", "NewtonMeters");
-    result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AITorqueBridgeTwoPointLinChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = TwoPointLin::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
     j["type"] = this->type;
     return j;
 }
@@ -1376,36 +1120,6 @@ inline x::json::json AICurrentRMSChannel::to_json() const {
     return j;
 }
 
-inline AIForceBridgePolynomialChannel
-AIForceBridgePolynomialChannel::parse(x::json::Parser parser) {
-    AIForceBridgePolynomialChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    result.units = parser.field<std::string>("units", "Newtons");
-    result.physical_units = parser.field<std::string>("physical_units", "Newtons");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIForceBridgePolynomialChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
-    j["type"] = this->type;
-    return j;
-}
-
 inline AIFreqVoltageChannel AIFreqVoltageChannel::parse(x::json::Parser parser) {
     AIFreqVoltageChannel result;
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
@@ -1423,39 +1137,6 @@ inline x::json::json AIFreqVoltageChannel::to_json() const {
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["threshold_level"] = this->threshold_level;
     j["hysteresis"] = this->hysteresis;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AIPressureBridgePolynomialChannel
-AIPressureBridgePolynomialChannel::parse(x::json::Parser parser) {
-    AIPressureBridgePolynomialChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
-    result.physical_units = parser.field<std::string>(
-        "physical_units",
-        "PoundsPerSquareInch"
-    );
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AIPressureBridgePolynomialChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
     j["type"] = this->type;
     return j;
 }
@@ -1518,36 +1199,6 @@ inline x::json::json AIThermistorVExChannel::to_json() const {
     j["b"] = this->b;
     j["c"] = this->c;
     j["r1"] = this->r1;
-    j["type"] = this->type;
-    return j;
-}
-
-inline AITorqueBridgePolynomialChannel
-AITorqueBridgePolynomialChannel::parse(x::json::Parser parser) {
-    AITorqueBridgePolynomialChannel result;
-    static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
-    static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<Bridge &>(result) = Bridge::parse(parser);
-    static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    result.units = parser.field<std::string>("units", "NewtonMeters");
-    result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json AITorqueBridgePolynomialChannel::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
-        j.update(parent);
-    j["units"] = this->units;
-    j["physical_units"] = this->physical_units;
     j["type"] = this->type;
     return j;
 }
@@ -2060,25 +1711,13 @@ inline AIChannel parse_ai_channel(x::json::Parser parser) {
     if (discriminator == "ai_accel") return AIAccelChannel::parse(parser);
     if (discriminator == "ai_bridge") return AIBridgeChannel::parse(parser);
     if (discriminator == "ai_current") return AICurrentChannel::parse(parser);
-    if (discriminator == "ai_force_bridge_table")
-        return AIForceBridgeTableChannel::parse(parser);
-    if (discriminator == "ai_force_bridge_two_point_lin")
-        return AIForceBridgeTwoPointLinChannel::parse(parser);
     if (discriminator == "ai_force_iepe") return AIForceIEPEChannel::parse(parser);
     if (discriminator == "ai_microphone") return AIMicrophoneChannel::parse(parser);
-    if (discriminator == "ai_pressure_bridge_table")
-        return AIPressureBridgeTableChannel::parse(parser);
-    if (discriminator == "ai_pressure_bridge_two_point_lin")
-        return AIPressureBridgeTwoPointLinChannel::parse(parser);
     if (discriminator == "ai_resistance") return AIResistanceChannel::parse(parser);
     if (discriminator == "ai_rtd") return AIRTDChannel::parse(parser);
     if (discriminator == "ai_strain_gauge") return AIStrainGaugeChannel::parse(parser);
     if (discriminator == "ai_temp_builtin") return AITempBuiltinChannel::parse(parser);
     if (discriminator == "ai_thermocouple") return AIThermocoupleChannel::parse(parser);
-    if (discriminator == "ai_torque_bridge_table")
-        return AITorqueBridgeTableChannel::parse(parser);
-    if (discriminator == "ai_torque_bridge_two_point_lin")
-        return AITorqueBridgeTwoPointLinChannel::parse(parser);
     if (discriminator == "ai_velocity_iepe")
         return AIVelocityIEPEChannel::parse(parser);
     if (discriminator == "ai_accel_4_wire_dc_voltage")
@@ -2086,17 +1725,11 @@ inline AIChannel parse_ai_channel(x::json::Parser parser) {
     if (discriminator == "ai_accel_charge") return AIAccelChargeChannel::parse(parser);
     if (discriminator == "ai_charge") return AIChargeChannel::parse(parser);
     if (discriminator == "ai_current_rms") return AICurrentRMSChannel::parse(parser);
-    if (discriminator == "ai_force_bridge_polynomial")
-        return AIForceBridgePolynomialChannel::parse(parser);
     if (discriminator == "ai_freq_voltage") return AIFreqVoltageChannel::parse(parser);
-    if (discriminator == "ai_pressure_bridge_polynomial")
-        return AIPressureBridgePolynomialChannel::parse(parser);
     if (discriminator == "ai_thermistor_iex")
         return AIThermistorIExChannel::parse(parser);
     if (discriminator == "ai_thermistor_vex")
         return AIThermistorVExChannel::parse(parser);
-    if (discriminator == "ai_torque_bridge_polynomial")
-        return AITorqueBridgePolynomialChannel::parse(parser);
     if (discriminator == "ai_voltage_rms") return AIVoltageRMSChannel::parse(parser);
     if (discriminator == "ai_voltage_with_excit")
         return AIVoltageWithExcitChannel::parse(parser);
