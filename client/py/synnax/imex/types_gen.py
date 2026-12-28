@@ -40,8 +40,7 @@ class ExportedFiles(BaseModel):
 
     Attributes:
         files: Maps the path of each file from the root of the tree to its text.
-        unnamed: Are the links that the files leave out. An apply to the same Core keeps
-            them.
+        unnamed: Are the links that the files leave out.
     """
 
     files: dict[str, str] = Field(default_factory=dict)
