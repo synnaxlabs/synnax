@@ -12,6 +12,7 @@ package session_test
 import (
 	"cmp"
 	"context"
+	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -90,9 +91,7 @@ var _ = Describe("Files of an older version", func() {
 		return res
 	}
 	// unitOf returns the unit of p with files, by their path in the folder of p.
-	unitOf := func(
-		ctx SpecContext, p project.Project, files map[string]string,
-	) session.Unit {
+	unitOf := func(p project.Project, files map[string]string) session.Unit {
 		GinkgoHelper()
 		all := map[string]string{
 			standFolder + "/project.json": `{"version":4,"type":"project",` +
@@ -124,9 +123,10 @@ var _ = Describe("Files of an older version", func() {
 		// Only one rack takes an Arc, so the apply picks that one by itself.
 		racks := make([][]impact.UnitPick, len(units))
 		for at, content := range LoadBundle(dir) {
-			i, rest := 0, at
-			if in, ok := strings.CutPrefix(at, standFolder+"/"); ok {
-				i, rest = 1, in
+			i := 0
+			rest, inStand := strings.CutPrefix(at, standFolder+"/")
+			if inStand {
+				i = 1
 			}
 			units[i].Files[at] = string(content)
 			top, _, _ := strings.Cut(rest, "/")
@@ -168,7 +168,7 @@ var _ = Describe("Files of an older version", func() {
 
 		It("Should give a record the newest form of its file", func(ctx SpecContext) {
 			p := c.createProject(ctx, "Stand 3")
-			unit := unitOf(ctx, p, map[string]string{
+			unit := unitOf(p, map[string]string{
 				"lineplots/pressure.json": `{"version":11,"type":"lineplot",` +
 					`"name":"Pressure","rules":[{"key":"limit","label":"Limit",` +
 					`"axis":"y1","position":4,"color":` + red + `}]}`,
@@ -189,7 +189,7 @@ var _ = Describe("Files of an older version", func() {
 			ctx SpecContext,
 		) {
 			p := c.createProject(ctx, "Stand 3")
-			unit := unitOf(ctx, p, map[string]string{
+			unit := unitOf(p, map[string]string{
 				"lineplots/pressure.json": `{"version":11,"type":"lineplot",` +
 					`"name":"Pressure","rules":[{"axis":"y1","position":4,"color":` +
 					red + `}]}`,
@@ -208,7 +208,7 @@ var _ = Describe("Files of an older version", func() {
 	) {
 		p := c.createProject(ctx, "Stand 3")
 		plot := `{"version":11,"type":"lineplot","name":"Pressure"}`
-		unit := unitOf(ctx, p, map[string]string{"lineplots/pressure.json": plot})
+		unit := unitOf(p, map[string]string{"lineplots/pressure.json": plot})
 		apply(ctx, unit)
 		files := texts(c.files(ctx, p.ResourceID(), nil, resource.TypeLineplot))
 		text := files[standFolder+"/lineplots/pressure.json"]
@@ -216,7 +216,7 @@ var _ = Describe("Files of an older version", func() {
 		text = regexp.MustCompile(`"tick_spacing":75,?`).ReplaceAllString(text, "")
 		text = strings.ReplaceAll(text, ",}", "}")
 		for _, unit := range []session.Unit{
-			unit, unitOf(ctx, p, map[string]string{"lineplots/pressure.json": text}),
+			unit, unitOf(p, map[string]string{"lineplots/pressure.json": text}),
 		} {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
@@ -241,7 +241,7 @@ var _ = Describe("Files of an older version", func() {
 		)[standFolder+"/logs/events.json"]
 		Expect(text).To(ContainSubstring("pressure"))
 		Expect(text).ToNot(ContainSubstring("Alarm red"))
-		unit := unitOf(ctx, p, map[string]string{"logs/events.json": text})
+		unit := unitOf(p, map[string]string{"logs/events.json": text})
 		Expect(MustSucceed(plan(
 			ctx, unit, session.UnitOptions{Retrievable: readable},
 		)).Lines).To(BeEmpty())
@@ -250,7 +250,7 @@ var _ = Describe("Files of an older version", func() {
 	DescribeTable("Should refuse", func(ctx SpecContext, at, text, message string) {
 		p := c.createProject(ctx, "Stand 3")
 		Expect(plan(
-			ctx, unitOf(ctx, p, map[string]string{at: text}), session.UnitOptions{},
+			ctx, unitOf(p, map[string]string{at: text}), session.UnitOptions{},
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(standFolder+"/"+at+": "+message)),
@@ -261,8 +261,8 @@ var _ = Describe("Files of an older version", func() {
 			"chanels: a file of type log has no such field"),
 		Entry("a misspelled field in a list", "lineplots/pressure.json",
 			`{"version":11,"type":"lineplot","name":"Pressure","rules":[`+
-				`{"axis":"y1","position":4},{"axis":"y1","postion":4}]}`,
-			"rules.1.postion: a file of type lineplot has no such field"),
+				`{"axis":"y1","position":4},{"axis":"y1","positions":4}]}`,
+			"rules.1.positions: a file of type lineplot has no such field"),
 		Entry("a field of another kind of the same entry", "schematics/overview.json",
 			`{"version":14,"type":"schematic","name":"Overview","nodes":[`+
 				`{"key":"box","config":{"variant":"box","channel":"pressure"}}]}`,
@@ -284,7 +284,7 @@ var _ = Describe("Files of an older version", func() {
 		DescribeTable("Should apply the file, and export it as a file of today", func(
 			ctx SpecContext, typ resource.Type, at, fixture string,
 		) {
-			text := string(MustSucceed(os.ReadFile(path.Join("..", "..", fixture))))
+			text := string(MustSucceed(fs.ReadFile(os.DirFS("../.."), fixture)))
 			unit := session.Unit{
 				Files: map[string]string{at: text}, Commit: firstCommit,
 			}
@@ -293,7 +293,7 @@ var _ = Describe("Files of an older version", func() {
 			if inStand {
 				p := c.createProject(ctx, "Stand 3")
 				owner = p.ResourceID()
-				unit = unitOf(ctx, p, map[string]string{rest: text})
+				unit = unitOf(p, map[string]string{rest: text})
 			}
 			var picks []impact.UnitPick
 			if typ == resource.TypeTask {
@@ -359,9 +359,9 @@ var _ = Describe("Files of an older version", func() {
 		) {
 			released := func(name string) string {
 				GinkgoHelper()
-				return string(MustSucceed(os.ReadFile(path.Join(
-					"../../schematic/testdata/released/v0.62.0", name,
-				))))
+				return string(MustSucceed(fs.ReadFile(
+					os.DirFS("../../schematic/testdata/released/v0.62.0"), name,
+				)))
 			}
 			// An upgrade gives a custom actuator an enumeration that paints it. The
 			// file names the symbol by its key.
@@ -400,7 +400,7 @@ var _ = Describe("Files of an older version", func() {
 				return c.Schematic.Symbol.NewWriter(tx).Create(ctx, &vent)
 			})
 			p := c.createProject(ctx, "Stand 3")
-			apply(ctx, unitOf(ctx, p, map[string]string{
+			apply(ctx, unitOf(p, map[string]string{
 				"schematics/equipment.json": strings.ReplaceAll(
 					released("equipment.json"),
 					"9287f219-b51f-42ef-b572-da6e885cd1a7",
@@ -435,18 +435,12 @@ var _ = Describe("Files of an older version", func() {
 				})
 			}
 			panel := nodes("Valve panel A")
-			Expect(panel["ind-state"]).To(BeAssignableToTypeOf(
-				schematic.ReadoutNodeConfig{},
-			))
-			Expect(
-				entries(panel["ind-state"].(schematic.ReadoutNodeConfig).Enumeration),
-			).
-				To(ConsistOf("Empty", "Full"))
-			Expect(panel["sel-mode"]).To(BeAssignableToTypeOf(
-				schematic.SelectNodeConfig{},
-			))
-			Expect(entries(panel["sel-mode"].(schematic.SelectNodeConfig).Enumeration)).
-				To(ConsistOf("Off", "Auto", "Manual"))
+			state, ok := panel["ind-state"].(schematic.ReadoutNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(entries(state.Enumeration)).To(ConsistOf("Empty", "Full"))
+			mode, ok := panel["sel-mode"].(schematic.SelectNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(entries(mode.Enumeration)).To(ConsistOf("Off", "Auto", "Manual"))
 			equipment := nodes("Equipment")
 			drawn := symbol.RefVariant(symbol.CustomRef{Key: vent.Key})
 			Expect(equipment["n084"]).To(HaveField("Spec.Variant", drawn))
@@ -466,7 +460,7 @@ var _ = Describe("Files of an older version", func() {
 			text := string(MustSucceed(os.ReadFile(
 				"../../task/testdata/released/v0.62.0/http_read.json",
 			)))
-			unit := unitOf(ctx, p, map[string]string{"tasks/http read.json": text})
+			unit := unitOf(p, map[string]string{"tasks/http read.json": text})
 			apply(ctx, unit, impact.UnitPick{
 				Path: "tasks/http read.json", Rack: new(embeddedRack),
 			})

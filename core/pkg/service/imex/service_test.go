@@ -755,7 +755,7 @@ var _ = Describe("Service", func() {
 			env := sampleEnvelope("Lifted", resource.TypeChannel)
 			env.Version = 1
 			lifted := MustSucceed(svc.Lift(ctx, env))
-			Expect(lifted.Version).To(Equal(imex.Version(testVersion)))
+			Expect(lifted.Version).To(Equal(testVersion))
 			Expect(lifted.Name).To(Equal("Lifted"))
 			Expect(ts.Retrieve(ctx, "Lifted")).Error().To(MatchError(query.ErrNotFound))
 		})
