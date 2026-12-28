@@ -75,7 +75,7 @@ func (s *Service) enterAsGuest(
 	for {
 		g, isNew, replaced := p.guests.join(session.Key, scope)
 		if replaced != nil {
-			s.logOut(p, replaced)
+			s.logOut(p, replaced.session)
 		}
 		if isNew {
 			g.session, g.err = s.openGuest(p, scope)
@@ -122,11 +122,11 @@ func (s *Service) leaveAsGuest(
 	if p.guests.leave(g, func() xtime.Timer {
 		return s.cfg.Clock.RunAt(s.cfg.Clock.Now().Add(guestIdleTime), func() {
 			if p.guests.dropIdle(key, g) {
-				s.logOut(p, g)
+				s.logOut(p, g.session)
 			}
 		})
 	}) {
-		s.logOut(p, g)
+		s.logOut(p, g.session)
 	}
 }
 
@@ -328,10 +328,10 @@ func (s *Service) checkGuest(ctx context.Context, p *peer, g *guest) error {
 	)
 }
 
-// logOut ends the session of g on the other Core. A session that it cannot end stops
+// logOut ends session on the other Core of p. A session that it cannot end stops
 // after the idle timeout of the other Core.
-func (s *Service) logOut(p *peer, g *guest) {
-	if g.session.token == "" {
+func (s *Service) logOut(p *peer, session openedSession) {
+	if session.token == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
@@ -341,8 +341,8 @@ func (s *Service) logOut(p *peer, g *guest) {
 		_, err = client.Send[logoutRequest, struct{}](
 			ctx,
 			logoutPath,
-			g.session.token,
-			logoutRequest{Keys: []auth.SessionKey{g.session.key}},
+			session.token,
+			logoutRequest{Keys: []auth.SessionKey{session.key}},
 		)
 	}
 	if err != nil && !isRefusedToken(err) {

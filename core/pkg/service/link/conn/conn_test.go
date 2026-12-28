@@ -301,15 +301,13 @@ var _ = Describe("Conn", func() {
 			l.rate.Store(megabits * 1e6 / 8)
 			l.delay.Store(int64(50 * time.Millisecond))
 			const size = 4096
-			oldest := make(chan time.Duration, 2)
 			var senders sync.WaitGroup
 			carry := func(from, to *conn.Conn) {
 				senders.Go(func() { sendTimes(from, size, 0) })
 				senders.Go(func() {
 					defer GinkgoRecover()
-					ages, err := receiveAges(to, size)
+					_, err := receiveAges(to, size)
 					Expect(err).ToNot(MatchError(conn.ErrStale))
-					oldest <- slices.Max(append(ages, 0))
 				})
 			}
 			carry(dialed, accepted)
@@ -322,12 +320,6 @@ var _ = Describe("Conn", func() {
 			Consistently(ended).WithTimeout(6 * time.Second).ShouldNot(Receive())
 			Expect(dialed.Close()).To(Succeed())
 			senders.Wait()
-			var age time.Duration
-			Expect(oldest).To(Receive(&age))
-			GinkgoWriter.Printf(
-				"RESULT %d Mbit/s, full both ways: %v: oldest byte %v\n",
-				megabits, isFullBothWays, age,
-			)
 		},
 		Entry("2 Mbit/s, full one way", int64(2), false),
 		Entry("2 Mbit/s, full both ways", int64(2), true),

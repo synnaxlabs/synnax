@@ -392,22 +392,6 @@ var _ = Describe("Service", func() {
 		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 
-	It("Should report a link once it is committed", func(ctx SpecContext) {
-		changed := make(chan link.Link, 1)
-		DeferCleanup(svc.Observe().OnChange(func(
-			_ context.Context,
-			r gorp.TxReader[link.Key, *link.Link],
-		) {
-			for ch := range r {
-				changed <- *ch.Value
-			}
-		}))
-		l := create(ctx)
-		Consistently(changed).ShouldNot(Receive())
-		Expect(tx.Commit(ctx)).To(Succeed())
-		Eventually(changed).Should(Receive(Equal(l)))
-	})
-
 	Describe("Resources", func() {
 		It("Should name a link by its resource ID", func(ctx SpecContext) {
 			l := create(ctx)

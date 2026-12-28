@@ -10,9 +10,13 @@
 package link
 
 import (
+	"context"
+	"io"
+	"net"
 	"strings"
 
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -27,6 +31,8 @@ var (
 )
 
 var (
+	// errConnecting is the cause of a link that this Core has not opened yet.
+	errConnecting = errors.New("this Core has not connected yet")
 	// errWaiting is the cause of a link that the other Core opens and has not opened.
 	errWaiting = errors.New("the other Core has not connected yet")
 	// errNameless is returned while this Core has no name to log in with.
@@ -49,9 +55,26 @@ func newReleaseError(name, theirs, ours string) error {
 	)
 }
 
+// describe returns why a link to the Core with the given name is not connected, and
+// what to do now.
+func describe(cause error, name string) string {
+	failed, isNet := errors.AsType[*net.OpError](cause)
+	var why string
+	switch {
+	case errors.Is(cause, auth.ErrInvalidCredentials):
+		why = name + " refused the API key of this link. Give the link a new secret."
+	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
+		why = name + " does not answer. Check that it is on and can be reached."
+	case isNet, errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):
+		why = "The connection to " + name + " ended. It opens again on its own."
+	default:
+		return cause.Error()
+	}
+	return why + " (" + cause.Error() + ")"
+}
+
 // interruptedError is a freighter.ErrInterrupted that names the Core that may have
-// acted
-// on the call.
+// acted on the call.
 type interruptedError struct{ name string }
 
 // Error implements error.

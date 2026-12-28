@@ -11,6 +11,7 @@ package link_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -38,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,11 +48,22 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const (
-	token = "a-token"
-	// maxWait is the longest wait before a Core dials again.
-	maxWait = 10 * time.Second
-)
+// maxWait is the longest wait before a Core dials again.
+const maxWait = 10 * time.Second
+
+// unreadableKV is a kv.DB whose reads fail while failing is true.
+type unreadableKV struct {
+	kv.DB
+	failing atomic.Bool
+}
+
+// OpenIterator implements kv.DB.
+func (d *unreadableKV) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if d.failing.Load() {
+		return nil, errors.New("the disk is gone")
+	}
+	return d.DB.OpenIterator(opts)
+}
 
 // cuttable is a net.Listener whose connections cut can end.
 type cuttable struct {
@@ -100,6 +113,7 @@ func (c *gatedClock) Now() time.Time {
 type runningCore struct {
 	services
 	db     *gorp.DB
+	disk   *unreadableKV
 	status *status.Service
 	access *rbac.Service
 	server *httptest.Server
@@ -108,6 +122,11 @@ type runningCore struct {
 	user   user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
+	// apiKey is the key that the Core accepts.
+	apiKey string
+	// logins counts the logins, and token is the one that the last login got.
+	logins atomic.Int32
+	token  atomic.Pointer[string]
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
@@ -124,7 +143,8 @@ type runningCore struct {
 // openCore opens a Core with the given name. Its routes run until the spec ends.
 func openCore(ctx SpecContext, name string) *runningCore {
 	GinkgoHelper()
-	db := DeferClose(gorp.Wrap(memkv.New()))
+	disk := &unreadableKV{DB: memkv.New()}
+	db := DeferClose(gorp.Wrap(disk))
 	StartRun(db.Run)
 	channeltestutil.OpenGroups(ctx, db)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
@@ -141,6 +161,8 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		}),
 		clock:  clock,
 		db:     db,
+		disk:   disk,
+		apiKey: "key",
 		status: stat,
 		access: acc.RBAC,
 		user:   uuid.New(),
@@ -149,6 +171,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		held:   make(chan struct{}, 1),
 	}
 	c.version.Store(new(version.Get()))
+	c.token.Store(new("none"))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
@@ -217,16 +240,18 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		Scope *auth.Scope `json:"scope"`
 	}
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
-	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != "key" ||
+	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != c.apiKey ||
 		c.guests.refused() {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
-	session, opened := map[string]any{}, token
+	session, opened := map[string]any{}, ""
 	if strings.Contains(req.Scope.Name, ", through ") {
 		session["key"], opened = c.guests.open(*req.Scope)
 	} else {
 		c.scope.Store(req.Scope)
+		opened = fmt.Sprintf("token-%d", c.logins.Add(1))
+		c.token.Store(&opened)
 	}
 	if c.scoped {
 		session["scope"] = req.Scope
@@ -235,7 +260,7 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+token {
+	if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
 		c.refuse(w, auth.ErrInvalidToken)
 		return
 	}
@@ -445,6 +470,91 @@ var _ = Describe("Connections", func() {
 					b.clock.Advance(wait)
 				}
 			})
+
+		It("Should log in once for all its tries", func(ctx SpecContext) {
+			b.dial(ctx, a, "Core A", true)
+			b.keep()
+			for range 4 {
+				b.clock.Advance(waitOf())
+			}
+			Expect(a.logins.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should end the login that shows which Core opened the link",
+			func(ctx SpecContext) {
+				toB := a.answer(ctx)
+				a.keep()
+				b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+				Expect(b.logins.Load()).To(BeEquivalentTo(1))
+				Expect(b.token.Load()).To(HaveValue(Equal("none")))
+			})
+
+		It("Should log in again when the other Core ended its session",
+			func(ctx SpecContext) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				a.token.Store(new("none"))
+				a.line.cut()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+				Eventually(func() (link.Status, error) {
+					b.clock.Advance(maxWait)
+					return b.statusOf(ctx, key)
+				}).Should(beConnected())
+				Expect(a.logins.Load()).To(BeEquivalentTo(2))
+			})
+
+		It("Should connect once it can read the links again", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.disk.failing.Store(true)
+			b.keep()
+			Expect(waitOf()).To(Equal(time.Second))
+			b.disk.failing.Store(false)
+			b.clock.Advance(time.Second)
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+		})
+
+		It(
+			"Should not stay connected in its status while a new address does not answer",
+			func(ctx SpecContext) {
+				silent := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+					Path:  []string{"route", "address"},
+					Value: MustSucceed(xnet.Parse(silent.Addr().String())),
+				}))
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beDown("this Core has not connected yet"))
+			},
+		)
+
+		DescribeTable("Should say what to do about a link that is down",
+			func(ctx SpecContext, prepare, fail func(), description string) {
+				prepare()
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				if fail != nil {
+					Eventually(b.statusOf).WithArguments(ctx, key).
+						Should(beConnected())
+					fail()
+				}
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beDown(description))
+			},
+			Entry("when the other Core refuses the key",
+				func() { a.apiKey = "another key" }, nil,
+				"Core A refused the API key of this link. Give the link a new secret."),
+			Entry("when the other Core is off",
+				func() { a.server.Close() }, nil,
+				"Core A does not answer. Check that it is on and can be reached."),
+			Entry("when the connection ends",
+				func() {}, func() { a.line.cut() },
+				"The connection to Core A ended. It opens again on its own."),
+		)
 
 		DescribeTable("Should connect again after the connection ends",
 			func(ctx SpecContext, lived, wait time.Duration) {
