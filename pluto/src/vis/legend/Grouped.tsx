@@ -84,6 +84,7 @@ export const Grouped = ({
   position,
   onPositionChange,
   nested = false,
+  className,
   ...rest
 }: GroupedProps): ReactElement | null => {
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -97,6 +98,7 @@ export const Grouped = ({
       gap="small"
       background={background}
       className={CSS.cls(
+        className,
         CSS.B("legend-grouped"),
         nested && CSS.BM("legend-grouped", "nested"),
       )}

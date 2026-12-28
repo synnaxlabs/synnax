@@ -121,7 +121,7 @@ var _ = Describe("Writer", func() {
 		It("Should refuse an enumeration whose key exists", func(ctx SpecContext) {
 			e := breaker()
 			Expect(createOne(ctx, w, &e)).To(Succeed())
-			again := enumeration.Enumeration{Key: e.Key, Name: "Valve"}
+			again := enumeration.Enumeration{Key: e.Key, Name: "Vent"}
 			Expect(createOne(ctx, w, &again)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("enumeration %s already exists", e.Key)),
@@ -131,7 +131,7 @@ var _ = Describe("Writer", func() {
 
 	Describe("CreateMany", func() {
 		It("Should create each enumeration with a new key", func(ctx SpecContext) {
-			enumerations := []enumeration.Enumeration{breaker(), {Name: "Valve"}}
+			enumerations := []enumeration.Enumeration{breaker(), {Name: "Vent"}}
 			Expect(w.CreateMany(ctx, enumerations)).To(Succeed())
 			for _, e := range enumerations {
 				Expect(e.Key).ToNot(Equal(uuid.Nil()))
@@ -144,7 +144,7 @@ var _ = Describe("Writer", func() {
 			enumerations := []enumeration.Enumeration{
 				breaker(),
 				{},
-				{Name: "Valve"},
+				{Name: "Vent"},
 			}
 			Expect(w.CreateMany(ctx, enumerations)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -246,14 +246,14 @@ var _ = Describe("Writer", func() {
 		It("Should delete the first enumeration and keep the other", func(
 			ctx SpecContext,
 		) {
-			from, to := breaker(), enumeration.Enumeration{Name: "Valve"}
+			from, to := breaker(), enumeration.Enumeration{Name: "Vent"}
 			Expect(createOne(ctx, w, &from)).To(Succeed())
 			Expect(createOne(ctx, w, &to)).To(Succeed())
 			Expect(w.Replace(ctx, from.Key, to.Key)).To(Succeed())
 			Expect(svc.NewRetrieve().
 				Where(enumeration.MatchKeys(from.Key)).
 				Exists(ctx, tx)).To(BeFalse())
-			Expect(retrieve(ctx, to.Key).Name).To(Equal("Valve"))
+			Expect(retrieve(ctx, to.Key).Name).To(Equal("Vent"))
 		})
 		It("Should refuse a built-in enumeration", func(ctx SpecContext) {
 			to := breaker()
@@ -283,7 +283,7 @@ var _ = Describe("Writer", func() {
 
 	Describe("Delete", func() {
 		It("Should delete the enumerations", func(ctx SpecContext) {
-			a, b := breaker(), enumeration.Enumeration{Name: "Valve"}
+			a, b := breaker(), enumeration.Enumeration{Name: "Vent"}
 			Expect(createOne(ctx, w, &a)).To(Succeed())
 			Expect(createOne(ctx, w, &b)).To(Succeed())
 			Expect(w.Delete(ctx, a.Key, b.Key)).To(Succeed())

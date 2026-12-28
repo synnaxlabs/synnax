@@ -25,6 +25,7 @@
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/wasm/module.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/strings/state.h"
 
 namespace arc::runtime::wasm {
@@ -131,6 +132,7 @@ class Node : public node::Node {
     std::vector<SampleReader> readers;
     std::vector<SampleWriter> writers;
     std::shared_ptr<stl::strings::State> str_state;
+    std::shared_ptr<stl::channels::State> channels;
     /// @brief gives the outputs the bounds of the input that stamps them. See
     /// ModuleConfig::inputs_joined.
     bool inputs_joined;
@@ -155,14 +157,14 @@ public:
         const ir::Node &node,
         state::Node &&state,
         Module::Function func,
-        std::shared_ptr<stl::strings::State> str_state,
-        const bool inputs_joined = false
+        const Module &mod
     ):
         ir(node),
         state(std::move(state)),
         func(std::move(func)),
-        str_state(std::move(str_state)),
-        inputs_joined(inputs_joined) {
+        str_state(mod.strings()),
+        channels(mod.channels()),
+        inputs_joined(mod.inputs_joined()) {
         const auto &func_ir = prog.function(node.type);
         this->inputs.resize(node.inputs.size());
         this->offsets.resize(node.outputs.size());
@@ -193,7 +195,7 @@ public:
     /// write that did not convert to its channel's data type.
     x::errors::Error next(node::Context &ctx) override {
         const auto err = this->run(ctx);
-        if (const auto write_err = this->state.take_write_error())
+        if (const auto write_err = this->channels->take_write_error())
             ctx.report_error(write_err);
         return err;
     }
@@ -319,7 +321,7 @@ private:
             clock_first = ctx.reserve_stamps(static_cast<size_t>(max_length));
 
         this->state.set_current_node_key(this->ir.key);
-        this->state.set_reserve_stamps(ctx.reserve_stamps);
+        this->channels->set_reserve_stamps(ctx.reserve_stamps);
 
         bool trapped = false;
         bool batched = false;

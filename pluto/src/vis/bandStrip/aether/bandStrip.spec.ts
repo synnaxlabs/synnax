@@ -180,7 +180,9 @@ describe("BandStrip", () => {
       expect(draw()?.color).toBe(
         color.hex(color.over(RED, gray.l1, strength * bandStrip.FLASH_OPACITY)),
       );
-      expect(setup(75, { scale: { bands }, stale: true }).draw()?.color).toBe(
+      const { strip, draw: drawStale } = setup(75, { scale: { bands } });
+      strip.setState((p) => ({ ...p, stale: true }));
+      expect(drawStale()?.color).toBe(
         color.hex(color.over(RED, gray.l1, strength * 0.4)),
       );
     });
@@ -197,7 +199,8 @@ describe("BandStrip", () => {
     });
 
     it("should hold still and fade while stale", () => {
-      const { clock, recorder, draw } = setup(110, { stale: true });
+      const { clock, recorder, draw, strip } = setup(110);
+      strip.setState((p) => ({ ...p, stale: true }));
       const faded = color.hex(color.over(RED, gray.l1, 0.4));
       expect(draw()?.color).toBe(faded);
       recorder.clear();

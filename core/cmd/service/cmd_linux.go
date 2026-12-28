@@ -91,6 +91,7 @@ func NewCmd() *cobra.Command {
 			Args: cobra.NoArgs,
 			RunE: runStatus,
 		},
+		newSupportFileCmd(),
 	)
 	return group
 }
@@ -139,29 +140,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	default:
 		c.Printf("Status:  %s\n", info.State)
 	}
-	c.Println()
-	c.Println("Configuration:")
-	c.Printf("  Config file:  %s\n", info.ConfigPath)
-	switch {
-	case info.ConfigError != nil:
-		c.Printf("  (Error reading config: %v)\n", info.ConfigError)
-	case info.DataDir == "" && info.LogFile == "":
-		c.Println("  (No config file found)")
-	default:
-		if info.DataDir != "" {
-			c.Printf("  Data dir:     %s\n", info.DataDir)
-		}
-		if info.LogFile != "" {
-			c.Printf("  Log file:     %s\n", info.LogFile)
-		}
-		if info.CertsDir != "" {
-			c.Printf("  Certs dir:    %s\n", info.CertsDir)
-		}
-		if info.Listen != "" {
-			c.Printf("  Listen:       %s\n", info.Listen)
-		}
-		c.Printf("  Insecure:     %t\n", info.Insecure)
-	}
+	formatConfig(c, info.configInfo)
 	if !info.Installed || info.ProcessID > 0 {
 		return
 	}

@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -258,6 +259,7 @@ import {
   SiPagerduty,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";
@@ -272,7 +274,15 @@ import {
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderBottom,
   TbBorderCornerSquare,
+  TbBorderHorizontal,
+  TbBorderLeft,
+  TbBorderNone,
+  TbBorderOuter,
+  TbBorderRight,
+  TbBorderTop,
+  TbBorderVertical,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -298,6 +308,7 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbRuler2,
   TbShape,
   TbStack2,
   TbStack2Filled,
@@ -528,6 +539,7 @@ export const Logo = {
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Rockwell: wrapSVGIcon(SiRockwellautomation, "logo-rockwell"),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
   Windows: wrapSVGIcon(FaWindows, "logo-windows"),
@@ -579,10 +591,22 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
+/** Each icon is a block of cells that shows the lines it names. */
+export const Border = {
+  None: wrapSVGIcon(TbBorderNone, "border-none"),
+  Outside: wrapSVGIcon(TbBorderOuter, "border-outside"),
+  BetweenRows: wrapSVGIcon(TbBorderHorizontal, "border-between-rows"),
+  BetweenColumns: wrapSVGIcon(TbBorderVertical, "border-between-columns"),
+  Top: wrapSVGIcon(TbBorderTop, "border-top"),
+  Bottom: wrapSVGIcon(TbBorderBottom, "border-bottom"),
+  Left: wrapSVGIcon(TbBorderLeft, "border-left"),
+  Right: wrapSVGIcon(TbBorderRight, "border-right"),
+};
 export const Insert = {
   Row: {
     Above: wrapSVGIcon(TbRowInsertTop, "insert-row-above"),
@@ -725,6 +749,7 @@ export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");
+export const Scale = wrapSVGIcon(TbRuler2, "scale");
 export const Linear = wrapSVGIcon(MdOutlineLinearScale, "linear");
 export const None = wrapSVGIcon(TbCircleDashed, "none");
 export const Arc = wrapSVGIcon(TbChartArcs, "arc");
@@ -807,6 +832,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  UsedBy,
   Bolt,
   Download,
   DownloadData,
@@ -934,6 +960,7 @@ const icons = {
   New,
   Constant,
   Enumeration,
+  Scale,
   Terminal,
   TerminalOutline,
   Arc,

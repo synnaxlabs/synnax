@@ -36,6 +36,17 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// port.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
+/// @brief SCAN_TASK_TYPE is the type of the task that lists the serial ports of the
+/// host.
+const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+const std::string SCAN_TASK_NAME = "Serial Scanner";
+
+/// @brief LIST_PORTS_CMD_TYPE is the command that makes the scan task list the serial
+/// ports of the host.
+const std::string LIST_PORTS_CMD_TYPE = "list_ports";
+
 /// @brief reads the serial port with key through client.
 /// @returns VALIDATION when key is not a UUID, and NOT_FOUND when no port has the key.
 std::pair<Device, x::errors::Error>
@@ -46,7 +57,7 @@ retrieve(const synnax::Synnax &client, const std::string &key);
 /// Core.
 transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device &dev);
 
-/// @brief creates the factory of the tasks that read and send ICD messages on serial
-/// ports. The tasks on one port share it.
+/// @brief creates the factory of the serial tasks, and adds the scan task to the rack.
+/// The tasks that read and send ICD messages on one port share it.
 std::unique_ptr<task::Factory> create_factory();
 }

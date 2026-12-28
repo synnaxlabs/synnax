@@ -127,7 +127,8 @@ schematic. Each channel adds a symbol that shows it:
 - A numeric, `string`, `json`, or `bytes` channel -> a **Readout**.
 - A `<name>_cmd` and a `<name>_state` channel of the same data type, dragged together ->
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
-  writes to the `_cmd` channel and shows the `_state` channel.
+  writes to the `_cmd` channel and shows the `_state` channel. With no `<name>_state`
+  channel in the drag, a `<name>` channel takes its place.
 
 `timestamp`, `uuid`, and `video` channels add no symbol. Each symbol takes the name of
 its channel, and a pair takes `<name>`. The first symbol goes with its top left corner
@@ -158,7 +159,10 @@ a different symbol to draw a connection line.
 With editing on:
 
 - Drag a line to slide the part under the pointer. The line is selected when you let go.
-  A click only selects it.
+  A click selects it and moves nothing.
+- Click a part or a corner of a line, then press the arrow keys to move it in small
+  steps. Its handle fills in to show what the keys move. A part moves only sideways. The
+  steps are the same as [for a symbol](#snap-to-the-grid).
 - Hold **Alt** (**Option** on macOS) and drag a line to draw a branch out of it.
 - Drop a new line on a handle that holds a line to join that line through a new tee,
   just out from the handle. A handle holds one line. In an older schematic, a handle can

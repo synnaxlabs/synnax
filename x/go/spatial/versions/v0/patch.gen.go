@@ -70,6 +70,12 @@ func (e *Endpoints) Patch(c patch.Cursor) error {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (e *Endpoints) HashContent(h *content.Hash) {
+	h.Float(e.Lower)
+	h.Float(e.Upper)
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (lxy *LocationXY) Patch(c patch.Cursor) error {
 	switch c.Segment() {

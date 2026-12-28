@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status as Base } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
-const VARIANTS: [Base.Variant, string][] = [
+const VARIANTS: [Status.Variant, string][] = [
   ["success", "Success"],
   ["error", "Error"],
   ["warning", "Warning"],
@@ -22,8 +22,8 @@ const VARIANTS: [Base.Variant, string][] = [
 
 /** One select item per status variant, each with its indicator and name. */
 export const VARIANT_ITEMS: ReactElement[] = VARIANTS.map(([variant, name]) => (
-  <Select.Item<Base.Variant> key={variant} itemKey={variant}>
-    <Base.Indicator variant={variant} />
+  <Select.Item<Status.Variant> key={variant} itemKey={variant}>
+    <Status.Indicator variant={variant} />
     {name}
   </Select.Item>
 ));

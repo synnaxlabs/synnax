@@ -257,6 +257,7 @@ message StatusDetails {
 
 // Device is a LabJack T-series device.
 message Device {
+  reserved 11;
   // key uniquely identifies the device.
   string key = 1;
   // rack is the key of the rack the device is connected to.
@@ -344,6 +345,7 @@ message GroupKeyList {
 
 // Where is a filter that selects LabJack devices.
 message Where {
+  reserved 11;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/bus/tasks.h"
 #include "driver/icd/retrieve.h"
 
@@ -21,7 +23,7 @@ Source::Source(
     Acquire acquire,
     std::unique_ptr<Holders::Claim> claim,
     Receiver receiver,
-    std::vector<synnax::channel::Channel> bound,
+    std::vector<common::Input> bound,
     const bool data_saving_disabled
 ):
     acquire(std::move(acquire)),
@@ -38,7 +40,7 @@ synnax::framer::WriterConfig Source::writer_config() const {
     };
 }
 
-std::vector<synnax::channel::Channel> Source::channels() const {
+std::vector<common::Input> Source::inputs() const {
     return this->bound;
 }
 
@@ -97,10 +99,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
     auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
-    std::vector<synnax::channel::Channel> bound;
-    bound.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        bound.push_back(ch);
+    auto bound = resources.inputs_of(entries);
+    if (const auto err = common::bind_curves(ctx->client->scales, bound))
+        return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::ReadTask>(

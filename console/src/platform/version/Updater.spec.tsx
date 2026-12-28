@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
@@ -42,7 +43,6 @@ import {
   mockLatestCore,
   mockUpdater,
   renderProvider,
-  RESOURCE_ID,
 } from "@/platform/version/testutil";
 import { Session } from "@/session";
 import { awaitGranted, createTestClientWithGrants, getIconButton } from "@/testutil";
@@ -289,7 +289,7 @@ describe("version Provider", () => {
 
   describe("newest release", () => {
     const createGranted = async () =>
-      await createTestClientWithGrants(client, { update: [RESOURCE_ID] });
+      await createTestClientWithGrants(client, { update: [installation.RESOURCE_ID] });
 
     it("should offer a release past the minor of the Core to a granted user", async () => {
       mockUpdater({ served: "1.5.0", latest: "1.6.0" });
@@ -334,7 +334,7 @@ describe("version Provider", () => {
     it("should not check the newest release against a dev Core", async () => {
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       const granted = await createGranted();
-      await awaitGranted(granted, RESOURCE_ID, "update");
+      await awaitGranted(granted, installation.RESOURCE_ID, "update");
       const { result } = await renderCheck({ client: granted, coreVersion: "0.0.0" });
       await waitFor(() => expect(callsOf(ipc, "updater_check")).toHaveLength(1));
       await waitFor(() => expect(result.current).toEqual(NONE));

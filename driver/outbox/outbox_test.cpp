@@ -444,6 +444,53 @@ TEST_F(OutboxTest, SendsCallsAfterReopen) {
     ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first", "second"}));
 }
 
+/// @brief it should send a set whose message is not valid UTF-8 after a reopen, with
+/// U+FFFD in place of each invalid byte.
+TEST_F(OutboxTest, SendsInvalidUTF8AfterReopen) {
+    {
+        const auto outbox = this->open_unreachable();
+        ASSERT_NIL(outbox->set_status(set_of("Bad \xFF", "pump"), nullptr));
+    }
+    const auto transport = transport_of({x::errors::NIL});
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EQ(messages_of(*transport), std::vector<std::string>{"Bad \xEF\xBF\xBD"});
+}
+
+/// @brief it should refuse a set whose key or variant is not valid UTF-8, and open
+/// again with the calls it holds.
+TEST_F(OutboxTest, RefusesSetWithInvalidUTF8Key) {
+    {
+        const auto outbox = this->open_unreachable();
+        ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+        ASSERT_OCCURRED_AS(
+            outbox->set_status(set_of("msg", "pump \xFF"), nullptr),
+            x::errors::VALIDATION
+        );
+        auto req = set_of("msg");
+        req.set_variant("info\xFF");
+        ASSERT_OCCURRED_AS(outbox->set_status(req, nullptr), x::errors::VALIDATION);
+    }
+    const auto transport = transport_of({x::errors::NIL});
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EQ(messages_of(*transport), std::vector<std::string>{"first"});
+}
+
+/// @brief it should refuse the create of a range whose name is not valid UTF-8, and
+/// open again with the calls it holds.
+TEST_F(OutboxTest, RefusesRangeWithInvalidUTF8Name) {
+    {
+        const auto outbox = this->open_blocked({});
+        ASSERT_NIL(outbox->create_range(full_range(), nullptr));
+        auto range = full_range();
+        range.name = "run \xFF";
+        ASSERT_OCCURRED_AS(outbox->create_range(range, nullptr), x::errors::VALIDATION);
+    }
+    const auto outbox = this->open_blocked({});
+    EXPECT_EQ(outbox->size(), 1);
+}
+
 /// @brief it should keep a call whose send the stop of the Driver cancelled, and send
 /// it after a reopen.
 TEST_F(OutboxTest, SendsACancelledCallAfterReopen) {

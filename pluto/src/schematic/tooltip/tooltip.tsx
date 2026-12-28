@@ -16,10 +16,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
-import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
+  type PropsWithChildren,
   type ReactElement,
   type ReactNode,
   use,
@@ -39,34 +40,48 @@ export const ReadoutText = ({ label }: { label: string }): ReactElement => (
   </Text.Text>
 );
 
-/**
- * Hides the hover tooltip of a schematic. The schematic gives it, and it returns a
- * destructor that shows the tooltip again.
- */
-export type Hide = () => destructor.Destructor;
+// hide hides the hover tooltip, and returns a destructor that shows it again.
+const HideContext = createContext<(() => destructor.Destructor) | null>(null);
+HideContext.displayName = "Tooltip.HideContext";
 
-/** Gives the nodes of a schematic the {@link Hide} of its hover tooltip. */
-export const HideProvider = createContext<Hide | null>(null);
-HideProvider.displayName = "Tooltip.HideProvider";
+const HiddenContext = createContext(false);
+HiddenContext.displayName = "Tooltip.HiddenContext";
+
+/** Provider lets the parts of a schematic hide its hover tooltip. */
+export const Provider = ({ children }: PropsWithChildren): ReactElement => {
+  const [hiders, setHiders] = useState(0);
+  const hide = (): destructor.Destructor => {
+    setHiders((n) => n + 1);
+    return () => setHiders((n) => n - 1);
+  };
+  return (
+    <HideContext value={hide}>
+      <HiddenContext value={hiders > 0}>{children}</HiddenContext>
+    </HideContext>
+  );
+};
 
 /**
  * Hides the hover tooltip of the schematic around the caller while hidden is true, such
  * as while a node shows a menu where the tooltip would cover it.
  */
 export const useHidden = (hidden: boolean): void => {
-  const hide = use(HideProvider);
+  const hide = use(HideContext);
   useEffect(() => {
     if (!hidden || hide == null) return;
     return hide();
   }, [hidden, hide]);
 };
 
+/** useIsHidden returns whether a part of the schematic hides its hover tooltip. */
+export const useIsHidden = (): boolean => use(HiddenContext);
+
 export interface PanelProps {
   anchor: HTMLElement;
   config: Node.Config;
 }
 
-const LOCATION: Base.FrameProps["location"] = { x: "center", y: "bottom" };
+const LOCATION: Tooltip.FrameProps["location"] = { x: "center", y: "bottom" };
 const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
@@ -124,7 +139,7 @@ interface SampleAgeProps {
 
 // Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
 const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
-  const time = LatestSample.use({ channel });
+  const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(
@@ -149,7 +164,7 @@ const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
 
 /** Shows a symbol's configuration beside its element. */
 export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
-  const { delay, isWarm, markClosed } = Base.useConfig();
+  const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (isWarm()) return setVisible(true);
@@ -239,7 +254,7 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
     <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
   );
   return (
-    <Base.Frame
+    <Tooltip.Frame
       anchor={anchor}
       location={LOCATION}
       className={CSS.B("schematic-tooltip")}
@@ -261,6 +276,6 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
           <SampleAge key={followed.key} channel={followed.key} />
         </>
       )}
-    </Base.Frame>
+    </Tooltip.Frame>
   );
 };

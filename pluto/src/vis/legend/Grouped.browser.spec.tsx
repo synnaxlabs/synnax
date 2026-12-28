@@ -150,6 +150,14 @@ describe("Legend.Grouped", () => {
     );
   });
 
+  it("should keep the class name of the caller", async () => {
+    const { container } = await renderThemed(
+      <Legend.Grouped data={DATA} className="x" />,
+    );
+    const legend = container.querySelector(`.${CSS.B("legend-grouped")}`);
+    expect(legend?.classList.contains("x")).toBe(true);
+  });
+
   it("should leave space between the divider and the groups on each side", async () => {
     const { divider, above, below } = await renderGrouped();
     const line = divider.getBoundingClientRect();

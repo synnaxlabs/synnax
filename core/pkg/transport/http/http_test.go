@@ -165,12 +165,37 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
+				"unary installation log retrieve",
+				http.MethodPost,
+				"/api/v1/installation/log/retrieve",
+			),
+			Entry(
+				"unary installation support file",
+				http.MethodPost,
+				"/api/v1/installation/support-file",
+			),
+			Entry(
+				"unary installation restart",
+				http.MethodPost,
+				"/api/v1/installation/restart",
+			),
+			Entry(
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
+			Entry(
+				"unary frame time ranges",
+				http.MethodPost,
+				"/api/v1/frame/times-with-data",
+			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
@@ -228,6 +253,16 @@ var _ = Describe("HTTP", func() {
 				"unary MQTT broker retrieve",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
+				"unary Logix controller create",
+				http.MethodPost,
+				"/api/v1/logix/controller/create",
+			),
+			Entry(
+				"unary Logix controller retrieve",
+				http.MethodPost,
+				"/api/v1/logix/controller/retrieve",
 			),
 			Entry(
 				"unary Modbus server create",
@@ -457,6 +492,31 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -497,6 +557,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
+				"unary Logix controller dispatch",
+				http.MethodPost,
+				"/api/v1/logix/controller/dispatch",
+			),
+			Entry(
+				"unary Logix controller delete",
+				http.MethodPost,
+				"/api/v1/logix/controller/delete",
+			),
+			Entry(
 				"unary Modbus server dispatch",
 				http.MethodPost,
 				"/api/v1/modbus/server/dispatch",
@@ -528,6 +598,21 @@ var _ = Describe("HTTP", func() {
 				"unary certificate create",
 				http.MethodPost,
 				"/api/v1/certificate/create",
+			),
+			Entry(
+				"unary cleanup rule create",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/create",
+			),
+			Entry(
+				"unary cleanup rule preview",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/preview",
+			),
+			Entry(
+				"unary cleanup rule applied",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/applied",
 			),
 		)
 
@@ -747,6 +832,11 @@ var _ = Describe("HTTP", func() {
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
+			),
+			Entry(
+				"installation retrieve",
+				"/api/v1/installation/retrieve",
+				func() any { return struct{}{} },
 			),
 			Entry(
 				"license activate",
