@@ -121,6 +121,17 @@ var _ = Describe("LiftInline", func() {
 		}))
 	})
 
+	It("Should keep the units that a scale names over the unit of its input", func(
+		ctx SpecContext,
+	) {
+		lift(ctx, channels, []scale.Inline{
+			{Channel: "a", Curve: &line, InputUnit: "A", OutputUnit: "psi"},
+		}, &input{key: "a", unit: "V"})
+		Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
+			HaveField("InputUnit", "A"), HaveField("OutputUnit", "psi"),
+		)))
+	})
+
 	It("Should name a record after the task without a channel, and number a taken name",
 		func(ctx SpecContext) {
 			a, b := &input{key: "a"}, &input{key: "b"}

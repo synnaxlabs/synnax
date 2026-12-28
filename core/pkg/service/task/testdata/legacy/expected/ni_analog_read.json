@@ -3,21 +3,21 @@
   "channels": [
     {
       "channel": 1010,
-      "custom_scale": {
-        "pre_scaled_units": "Volts",
-        "scaled_units": "psi-custom",
-        "slope": 2.5,
-        "type": "linear",
-        "y_intercept": 0.75
-      },
       "device": "493d336d-3b9c-564c-9af3-57003f53033c",
       "disabled": false,
       "key": "ch-ai-voltage",
       "name": "fixture_ai_voltage",
       "port": 3,
       "range": {
-        "lower": -4.5,
-        "upper": 9.25
+        "lower": -2.1,
+        "upper": 3.4
+      },
+      "scale": {
+        "input_unit": "V",
+        "offset": 0.75,
+        "output_unit": "psi-custom",
+        "slope": 2.5,
+        "type": "linear"
       },
       "terminal_config": "NRSE",
       "type": "ai_voltage"
@@ -26,36 +26,37 @@
       "channel": 1020,
       "current_excit_source": "External",
       "current_excit_val": 0.0021,
-      "custom_scale": {
-        "pre_scaled_max": 5.5,
-        "pre_scaled_min": -5.5,
-        "pre_scaled_units": "g",
-        "scaled_max": 100.5,
-        "scaled_min": -100.5,
-        "scaled_units": "accel-custom",
-        "type": "map"
-      },
       "device": "493d336d-3b9c-564c-9af3-57003f53033c",
       "disabled": false,
       "key": "ch-ai-accel",
       "name": "fixture_ai_accel",
       "port": 4,
       "range": {
-        "lower": -2.5,
-        "upper": 2.5
+        "lower": -0.1368159204,
+        "upper": 0.1368159204
+      },
+      "scale": {
+        "input_unit": "g",
+        "output_unit": "accel-custom",
+        "pre_scaled": {
+          "lower": -5.5,
+          "upper": 5.5
+        },
+        "scaled": {
+          "lower": -100.5,
+          "upper": 100.5
+        },
+        "type": "map"
       },
       "sensitivity": 101.5,
       "sensitivity_units": "VoltsPerG",
       "terminal_config": "PseudoDiff",
       "type": "ai_accel",
-      "units": "MetersPerSecondSquared"
+      "units": "g"
     },
     {
       "bridge_config": "HalfBridge",
       "channel": 1030,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
       "disabled": true,
       "key": "ch-ai-bridge",
@@ -73,13 +74,6 @@
     },
     {
       "channel": 1040,
-      "custom_scale": {
-        "pre_scaled_units": "Amps",
-        "pre_scaled_vals": [0.001, 0.002, 0.004],
-        "scaled_units": "amps-custom",
-        "scaled_vals": [1.5, 3.5, 7.5],
-        "type": "table"
-      },
       "device": "140b05e5-0ac8-5706-8fbc-97534e3ff95e",
       "disabled": false,
       "ext_shunt_resistor_val": 249.5,
@@ -87,8 +81,27 @@
       "name": "fixture_ai_current",
       "port": 6,
       "range": {
-        "lower": -0.02,
-        "upper": 0.02
+        "lower": 0,
+        "upper": 1
+      },
+      "scale": {
+        "breakpoints": [
+          {
+            "pre_scaled": 0.001,
+            "scaled": 1.5
+          },
+          {
+            "pre_scaled": 0.002,
+            "scaled": 3.5
+          },
+          {
+            "pre_scaled": 0.004,
+            "scaled": 7.5
+          }
+        ],
+        "input_unit": "A",
+        "output_unit": "amps-custom",
+        "type": "table"
       },
       "shunt_resistor_loc": "External",
       "terminal_config": "Diff",
@@ -97,9 +110,6 @@
     {
       "bridge_config": "QuarterBridge",
       "channel": 1050,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
       "electrical_units": "VoltsPerVolt",
@@ -122,13 +132,6 @@
     {
       "bridge_config": "FullBridge",
       "channel": 1060,
-      "custom_scale": {
-        "pre_scaled_units": "Newtons",
-        "scaled_units": "kN-custom",
-        "slope": 1.125,
-        "type": "linear",
-        "y_intercept": -0.25
-      },
       "device": "9abf2985-ec11-5cac-993f-f48635f33e8f",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
@@ -140,8 +143,15 @@
       "physical_units": "Pounds",
       "port": 8,
       "range": {
-        "lower": -75.5,
-        "upper": 75.5
+        "lower": -66.8888888889,
+        "upper": 67.3333333333
+      },
+      "scale": {
+        "input_unit": "N",
+        "offset": -0.25,
+        "output_unit": "kN-custom",
+        "slope": 1.125,
+        "type": "linear"
       },
       "second_electrical_val": 3.5,
       "second_physical_val": 30.5,
@@ -171,9 +181,6 @@
     },
     {
       "channel": 1080,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "292091d0-34ad-5bb8-9ac1-223f249d9f59",
       "disabled": false,
       "gage_factor": 2.115,
@@ -216,9 +223,6 @@
       "channel": 1100,
       "current_excit_source": "Internal",
       "current_excit_val": 0.004,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
       "disabled": false,
       "key": "ch-ai-force-iepe",
@@ -238,9 +242,6 @@
       "channel": 1110,
       "current_excit_source": "External",
       "current_excit_val": 0.0042,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "e55e6049-46a1-57ea-b736-dd7a26229a17",
       "disabled": true,
       "key": "ch-ai-microphone",
@@ -254,9 +255,6 @@
     {
       "bridge_config": "HalfBridge",
       "channel": 1120,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
@@ -279,9 +277,6 @@
     {
       "bridge_config": "QuarterBridge",
       "channel": 1130,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "6900b4b8-c231-5efa-85be-5f59f3c757cf",
       "disabled": false,
       "electrical_units": "VoltsPerVolt",
@@ -307,9 +302,6 @@
       "channel": 1140,
       "current_excit_source": "Internal",
       "current_excit_val": 0.0005,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "46bfc42e-5631-5236-9a5d-b9d9434175ae",
       "disabled": false,
       "key": "ch-ai-resistance",
@@ -334,9 +326,6 @@
     {
       "bridge_config": "FullBridge",
       "channel": 1160,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": true,
       "electrical_units": "VoltsPerVolt",
@@ -359,9 +348,6 @@
     {
       "bridge_config": "HalfBridge",
       "channel": 1170,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "1372074e-e73e-52e5-bf1d-f748a665312c",
       "disabled": false,
       "electrical_units": "mVoltsPerVolt",
@@ -387,9 +373,6 @@
       "channel": 1180,
       "current_excit_source": "External",
       "current_excit_val": 0.0021,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "7e811508-1221-599a-b5cc-76b6e0e2e475",
       "disabled": false,
       "key": "ch-ai-velocity-iepe",

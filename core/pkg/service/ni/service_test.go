@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -37,9 +38,10 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat  *status.Service
-		svc   *ni.Service
-		tasks *tasktestutil.Tasks
+		stat   *status.Service
+		scales *scale.Service
+		svc    *ni.Service
+		tasks  *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
 		MustOpen(
@@ -50,9 +52,11 @@ var _ = Describe("Service", func() {
 		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -65,13 +69,14 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*ni.ServiceConfig)) {
-				cfg := ni.ServiceConfig{DB: db, Status: stat}
+				cfg := ni.ServiceConfig{DB: db, Status: stat, Scale: scales}
 				unset(&cfg)
 				Expect(ni.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
 			Entry("db", "db", func(c *ni.ServiceConfig) { c.DB = nil }),
 			Entry("status", "status", func(c *ni.ServiceConfig) { c.Status = nil }),
+			Entry("scale", "scale", func(c *ni.ServiceConfig) { c.Scale = nil }),
 		)
 
 		It("Should open the chassis and device services", func() {
@@ -183,9 +188,9 @@ var _ = Describe("Service", func() {
 		It("Should keep a deliberate zero on a grouped default", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{
 				"channels": []any{map[string]any{
-					"type":  "ai_voltage",
+					"type":  "ao_voltage",
 					"range": map[string]any{"lower": -10, "upper": 0},
 					"custom_scale": map[string]any{
 						"type":       "map",
@@ -194,7 +199,7 @@ var _ = Describe("Service", func() {
 					},
 				}},
 			}))
-			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
+			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
 			ch := channel(data)
 			Expect(ch["range"]).To(SatisfyAll(
 				HaveKeyWithValue("lower", BeNumerically("==", -10)),
@@ -487,10 +492,10 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Explicit zeros", func() {
 		It("Should keep a linear custom scale slope of 0", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{
 				"channels": []any{map[string]any{
-					"type": "ai_voltage",
-					"key":  "ai",
+					"type": "ao_voltage",
+					"key":  "ao",
 					"custom_scale": map[string]any{
 						"type":        "linear",
 						"slope":       0,
@@ -498,7 +503,7 @@ var _ = Describe("Service", func() {
 					},
 				}},
 			}))
-			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
+			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
 			Expect(channel(data)["custom_scale"]).
 				To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
 		})

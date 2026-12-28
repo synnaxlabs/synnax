@@ -177,8 +177,7 @@ func scaledCounterInputs(c *CounterReadConfig) []scale.Input {
 
 // hashScales returns the config.ServiceConfig.HashReferences of a config of type C. It
 // writes what hashDevices writes, and then what each scale of an enabled input does to
-// a
-// reading. inputsOf returns the enabled inputs of a config that use a scale.
+// a reading. inputsOf returns the enabled inputs of a config that use a scale.
 func (s *Service) hashScales[C any](
 	hashDevices func(context.Context, gorp.Snapshot, *C, *content.Hash) error,
 	inputsOf func(*C) []scale.Input,
@@ -199,8 +198,7 @@ func (s *Service) hashScales[C any](
 }
 
 // checkScales returns the config.ServiceConfig.CheckReferences of a config of type C.
-// It
-// fails when an enabled input reads in another unit than its scale takes. inputsOf
+// It fails when an enabled input reads in another unit than its scale takes. inputsOf
 // returns the enabled inputs of a config that use a scale.
 func (s *Service) checkScales[C any](
 	inputsOf func(*C) []scale.Input,

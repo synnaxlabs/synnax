@@ -12,7 +12,6 @@ package v4
 import (
 	"math"
 	"reflect"
-	"strconv"
 
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
@@ -182,19 +181,26 @@ func (s inputScale) readingRange(old any) (spatial.ClosedBounds, bool) {
 		)
 		lower, upper = ends[0], ends[1]
 	}
-	lower, upper = roundOff(lower), roundOff(upper)
 	r := spatial.ClosedBounds{Lower: min(lower, upper), Upper: max(lower, upper)}
+	if r.Validate() != nil {
+		return spatial.ClosedBounds{}, false
+	}
+	// The error of the math could put a bound that is at the end of a device range past
+	// it.
+	digits := math.Pow10(
+		11 - int(math.Log10(max(math.Abs(r.Lower), math.Abs(r.Upper)))),
+	)
+	r.Lower, r.Upper = roundTo(r.Lower, digits), roundTo(r.Upper, digits)
 	return r, r.Validate() == nil
 }
 
-// roundOff returns v without the error of the math that made it, so that a bound at the
-// end of a device range does not land past it.
-func roundOff(v float64) float64 {
-	rounded, err := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 12, 64), 64)
-	if err != nil {
-		return v
+// roundTo returns v rounded to one part of digits.
+func roundTo(v, digits float64) float64 {
+	if rounded := math.Round(v*digits) / digits; rounded != 0 {
+		return rounded
 	}
-	return rounded
+	// A negative zero reads as -0 in a form.
+	return 0
 }
 
 // readingsWithin returns the lowest and the highest reading between the first and the

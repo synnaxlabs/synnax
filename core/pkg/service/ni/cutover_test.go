@@ -33,6 +33,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -54,6 +55,7 @@ var _ = Describe("Cutover", func() {
 		channels *channel.Service
 		devices  *legacy.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
@@ -63,6 +65,7 @@ var _ = Describe("Cutover", func() {
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 	})
 
 	// Opening the legacy service runs the legacy device migrations, so a spec can store
@@ -113,9 +116,11 @@ var _ = Describe("Cutover", func() {
 	openNI := func(ctx context.Context) *ni.Service {
 		GinkgoHelper()
 		return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: stat,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  stat,
+			Scale:   scales,
+			Legacy:  devices,
+			Channel: channels,
 		}))
 	}
 
@@ -488,7 +493,9 @@ var _ = Describe("Cutover", func() {
 			return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:              node.DB,
 				Status:          stat,
+				Scale:           scales,
 				Legacy:          devices,
+				Channel:         channels,
 				Instrumentation: ins,
 			}))
 		}
@@ -697,6 +704,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:         rackKey,
@@ -835,9 +843,11 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
 		first := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: stat,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  stat,
+			Scale:   scales,
+			Legacy:  devices,
+			Channel: channels,
 		}))
 		Expect(first.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
@@ -901,6 +911,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := chassis.Chassis{
 			Rack:         rackKey,
@@ -938,6 +949,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := chassis.Chassis{
 			Rack:         rackKey,
@@ -1013,6 +1025,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:         other.Key,
