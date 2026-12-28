@@ -50,6 +50,7 @@ apiport
 apiproject
 apirack
 apiranger
+apiremote
 apiresource
 apirole
 apiscale
@@ -121,6 +122,7 @@ buildpack
 buildtools
 bustestutil
 bwrap
+cacheinfo
 cacheonly
 cafile
 calcgraph
@@ -129,6 +131,7 @@ calctestutil
 callees
 canable
 canbus
+canbusversions
 canfd
 cangaroo
 canid
@@ -145,6 +148,7 @@ centiday
 centidays
 centisecond
 centiseconds
+certificateversions
 certtestutil
 cesiumtestutil
 cespare
@@ -232,6 +236,7 @@ deinterleaves
 deinterleaving
 deleters
 demated
+demuxer
 denvr
 dependee
 depender
@@ -292,7 +297,9 @@ errvar
 ethcat
 ethercat
 ethercatmaster
+ethercatmasterversions
 ethercatslave
+ethercatslaveversions
 etimes
 excit
 expandednodeid
@@ -349,10 +356,14 @@ ghcup
 ginkgohelper
 ginkgosuite
 gitdir
+githttp
 githubcli
+gitremote
+gitremoteversions
 gleak
 globex
 glog
+glpat
 goacme
 goback
 gocognit
@@ -422,14 +433,17 @@ hotspots
 hresult
 htmls
 httprequest
+httpserverversions
 httptestutil
 httpv
 icds
 icdtestutil
 icdv
+icdversions
 ICONSTOP
 idents
 IDOK
+idxfile
 iepe
 imager
 imds
@@ -457,6 +471,7 @@ jsontext
 jsonv
 kadm
 kafkacluster
+kafkaclusterversions
 kafkav
 kafkaversions
 kbit
@@ -474,12 +489,15 @@ kiloseconds
 kolkata
 kvaser
 kvfs
+labelversions
 labjack
 labjackdevice
+labjackdeviceversions
 lastexitcode
 launchpadcontent
 legacydevice
 legacydevicev
+legacydeviceversions
 legacyv
 lerp
 libayatana
@@ -511,6 +529,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logversions
 logv
 lookback
 lreal
@@ -551,12 +570,14 @@ mmin
 mochi
 modbus
 modbusserver
+modbusserverversions
 modbustestutil
 modeless
 modicon
 monostate
 mosquitto
 mqttbroker
+mqttbrokerversions
 mqtts
 mqttv
 msgpcode
@@ -578,9 +599,11 @@ nethttp
 netsh
 networkidle
 nichassis
+nichassisversions
 nico
 nidaqmx
 nidevice
+nideviceversions
 nilable
 nilinuxrt
 nisyscfg
@@ -600,6 +623,7 @@ nonroot
 norecursedirs
 noservice
 nosniff
+nosystem
 notef
 npcap
 nport
@@ -625,6 +649,7 @@ onln
 onsi
 opcua
 opcuaserver
+opcuaserverversions
 opcuatls
 opcuav
 operationlimits
@@ -633,6 +658,8 @@ oracleparser
 orientable
 overlayable
 owrite
+packfile
+packp
 pagerdutyv
 paho
 panelv
@@ -665,6 +692,7 @@ pingv
 pirani
 piwheels
 pjdotson
+pktline
 plctag
 plottable
 plugindomain
@@ -701,6 +729,7 @@ racktestutil
 rackversions
 randn
 rangerv
+rangerversions
 rawfile
 rbactestutil
 rcgen
@@ -750,11 +779,13 @@ roleversions
 rotameter
 rsaoaep
 rsapss
+rsasha
 rtol
 rtph
 rtprio
 rtrimstr
 rtspcamera
+rtspcameraversions
 rtsps
 runsv
 rustls
@@ -784,15 +815,19 @@ seldon
 selectables
 sels
 selsrc
+serialportversions
 servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicetls
 setpoints
 shapekind
 shiki
 shirou
 shownormal
+siftenvironment
+siftenvironmentversions
 siftstack
 siifind
 siigetbyte
@@ -890,6 +925,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcpserverversions
 tcrc
 tdms
 teardowns
@@ -905,6 +941,7 @@ testpackage
 testpass
 testpaths
 testutil
+testuuidentry
 tetratelabs
 textutil
 thans
@@ -940,6 +977,7 @@ typeutil
 typev
 udint
 udpsocket
+udpsocketversions
 ufeff
 uform
 ulint
@@ -1022,6 +1060,8 @@ valuerank
 vcan
 versionless
 versiontest
+videoversions
+viewversions
 vmihailenco
 vmsgpack
 vsym
@@ -1032,6 +1072,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+websocketserverversions
 welcomefinishpage
 werror
 wordmark
