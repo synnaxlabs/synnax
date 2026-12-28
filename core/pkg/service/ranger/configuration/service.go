@@ -14,16 +14,19 @@ package configuration
 import (
 	"cmp"
 	"context"
+	"path"
 	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -44,6 +47,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Commit *commit.Service
+	// Remote stores the Git repository that the Core follows, and the folder of the
+	// configuration in it.
+	//
+	// [REQUIRED]
+	Remote *remote.Service
 	// Clock gives the time of each attach.
 	//
 	// [OPTIONAL] - Defaults to the system clock.
@@ -57,6 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Commit = override.Nil(c.Commit, other.Commit)
+	c.Remote = override.Nil(c.Remote, other.Remote)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
@@ -67,6 +76,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("project", c.Project)
 	v.NotNil("commit", c.Commit)
+	v.NotNil("remote", c.Remote)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
@@ -99,6 +109,7 @@ func (s *Service) Attach(
 	var (
 		commits  []commit.Commit
 		projects []project.Project
+		followed remote.Remote
 	)
 	if err := s.cfg.Commit.NewRetrieve().Entries(&commits).Exec(ctx, tx); err != nil {
 		return nil, err
@@ -115,12 +126,19 @@ func (s *Service) Attach(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
+	// A Core can apply a commit but follow no repository. It then cannot know where the
+	// configuration is in the repository, so the folders start at the configuration.
+	if err := s.cfg.Remote.NewRetrieve().
+		Entry(&followed).
+		Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
+		return nil, err
+	}
 	if err := s.cfg.Ranger.NewWriter(tx).AttachConfiguration(
 		ctx,
 		key,
 		ranger.Configuration{
 			Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
-			Commits: unitCommits(commits),
+			Commits: unitCommits(commits, followed.Folder),
 		},
 	); err != nil {
 		return nil, err
@@ -128,11 +146,16 @@ func (s *Service) Attach(
 	return warnings(projects, commits), nil
 }
 
-// unitCommits returns the commits as a range stores them, in the order of their
-// folders, so the Global tier comes first.
-func unitCommits(commits []commit.Commit) []ranger.UnitCommit {
+// unitCommits returns the commits as a range stores them, with the folder of each unit
+// from the root of the repository, which holds the configuration in folder. They are in
+// the order of their folders, so the Global tier comes first.
+func unitCommits(commits []commit.Commit, folder string) []ranger.UnitCommit {
 	units := lo.Map(commits, func(c commit.Commit, _ int) ranger.UnitCommit {
-		return ranger.UnitCommit{Project: c.Project, Hash: c.Hash, Path: c.Path}
+		return ranger.UnitCommit{
+			Project: c.Project,
+			Hash:    c.Hash,
+			Path:    path.Join(folder, c.Path),
+		}
 	})
 	slices.SortFunc(units, func(a, b ranger.UnitCommit) int {
 		return cmp.Compare(a.Path, b.Path)

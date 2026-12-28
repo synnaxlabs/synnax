@@ -18,10 +18,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,6 +61,32 @@ func setCommit(ctx context.Context, c commit.Commit) {
 	})).To(Succeed())
 }
 
+// follow makes the Core follow a repository that holds the configuration in folder.
+func follow(ctx context.Context, folder string) {
+	GinkgoHelper()
+	token := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: "Git token"},
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return secretSvc.NewWriter(tx).Create(ctx, &token, []byte("token"))
+	})).To(Succeed())
+	r := remote.Remote{
+		URL:    "https://127.0.0.1:9/fridge/rig.git",
+		Branch: "main",
+		Folder: folder,
+		Auth: remote.Auth{Variant: remote.TokenAuth{
+			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+				Variant: tls.SystemRootsServerTrust{},
+			}},
+			Username: "rig",
+			Token:    token.Base().Key,
+		}},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return remoteSvc.NewWriter(tx).Create(ctx, &r)
+	})).To(Succeed())
+}
+
 func attach(
 	ctx context.Context,
 	key ranger.Key,
@@ -89,6 +118,7 @@ var _ = Describe("ServiceConfig", func() {
 			Ranger:  rangerSvc,
 			Project: projectSvc,
 			Commit:  commitSvc,
+			Remote:  remoteSvc,
 			Clock:   clock,
 		}
 	}
@@ -119,6 +149,11 @@ var _ = Describe("ServiceConfig", func() {
 				"commit: must be non-nil",
 			),
 			Entry(
+				"remote",
+				func(c *configuration.ServiceConfig) { c.Remote = nil },
+				"remote: must be non-nil",
+			),
+			Entry(
 				"clock",
 				func(c *configuration.ServiceConfig) { c.Clock = nil },
 				"clock: must be non-nil",
@@ -145,6 +180,7 @@ var _ = Describe("NewService", func() {
 			Ranger:  rangerSvc,
 			Project: projectSvc,
 			Commit:  commitSvc,
+			Remote:  remoteSvc,
 		}))
 		setCommit(ctx, commit.Commit{Hash: hashA})
 		key := createRange(ctx)
@@ -183,6 +219,25 @@ var _ = Describe("Attach", func() {
 				{Project: stand3, Hash: hashB, Path: "projects/stand_3"},
 			},
 		})))
+	})
+
+	It("Should store the folder of each unit from the root of the repository", func(
+		ctx SpecContext,
+	) {
+		follow(ctx, "synnax/config")
+		stand3 := createProject(ctx, "Stand 3")
+		setCommit(ctx, commit.Commit{Hash: hashA})
+		setCommit(ctx, commit.Commit{
+			Project: stand3,
+			Hash:    hashB,
+			Path:    "projects/stand_3",
+		})
+		key := createRange(ctx)
+		Expect(attach(ctx, key)).To(BeEmpty())
+		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
+			{Hash: hashA, Path: "synnax/config"},
+			{Project: stand3, Hash: hashB, Path: "synnax/config/projects/stand_3"},
+		}))
 	})
 
 	It("Should warn of each unit that has applied no commit", func(ctx SpecContext) {

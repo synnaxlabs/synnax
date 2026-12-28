@@ -1304,13 +1304,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Commit) {
 		return nil, err
 	}
-	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		Ranger:  l.Ranger,
-		Project: l.Project,
-		Commit:  l.Commit,
-	}); !ok(err, nil) {
-		return nil, err
-	}
 	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
 		Instrumentation: cfg.Child("git"),
 		DB:              cfg.Distribution.DB,
@@ -1468,6 +1461,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Rack:            coreRack.Key,
 		Signals:         l.Signals,
 	}); !ok(err, l.GitRemote) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Ranger:  l.Ranger,
+		Project: l.Project,
+		Commit:  l.Commit,
+		Remote:  l.GitRemote,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
