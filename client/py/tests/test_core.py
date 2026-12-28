@@ -1,0 +1,38 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from uuid import uuid4
+
+import pytest
+
+import synnax as sy
+from tests.user import create_user, log_in
+
+
+class TestCoreClient:
+    """Tests for the client of the name of the Core."""
+
+    def test_rename(self, client: sy.Synnax, fresh_client: sy.Synnax) -> None:
+        """Should show the name in the connection state of each client."""
+        name = f"Core {uuid4()}"
+        client.core.rename(name)
+        assert fresh_client.connectivity.check().core_name == name
+
+    @pytest.mark.parametrize("name", ["", "a" * 257])
+    def test_refused_name(self, client: sy.Synnax, name: str) -> None:
+        """Should refuse a name that is empty or too long."""
+        with pytest.raises(sy.ValidationError):
+            client.core.rename(name)
+
+    def test_denied(self, client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse a caller with no right to update the Core."""
+        username = str(uuid4())
+        create_user(client, username, "test", empty_role.key)
+        with pytest.raises(sy.AccessDenied):
+            log_in(username, "test").core.rename("Core B")

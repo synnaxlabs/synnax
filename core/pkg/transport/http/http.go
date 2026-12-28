@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
+	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -255,6 +256,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
+		),
+
+		// CORE
+		CoreRename: unary[core.RenameRequest, struct{}](
+			router,
+			"/api/v1/core/rename",
 		),
 
 		// LICENSE

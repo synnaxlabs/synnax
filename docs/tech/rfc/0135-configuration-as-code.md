@@ -148,9 +148,10 @@ projects/stand_3/panels/operations.json
   `builtin` and matches by it, so a renamed one is not created twice. A built-in color
   stays global. Built-in roles and policies are not in the tree, since the Core refuses
   a change to them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
-- **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
-  panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
-  built-in channels, built-in roles and policies, and the hardware facts of §4.3.
+- **Not in the tree**: The name of the Core, racks, ranges, statuses, users, API keys,
+  secret values, draft panels, saved filters of a list (`schemas/synnax/view.oracle`),
+  internal tasks, built-in channels, built-in roles and policies, and the hardware facts
+  of §4.3.
 
 ### 4.1 Projects and tiers
 

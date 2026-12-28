@@ -1,0 +1,65 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package core_test
+
+import (
+	"context"
+	"testing"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apicore "github.com/synnaxlabs/synnax/pkg/api/core"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestCore(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "API Core Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db         *gorp.DB
+	coreSvc    *core.Service
+	createUser func(context.Context, string, string) user.User
+	grant      func(context.Context, user.Key, access.Action, resource.ID)
+	// rename handles the route as the API layer binds it.
+	rename freighter.UnaryHandler[apicore.RenameRequest, struct{}]
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	services := authtestutil.Open(
+		ctx,
+		auth.Credentials{Username: "api-core-suite-root", Password: "p"},
+	)
+	db = services.DB
+	createUser, grant = services.CreateUser, services.Grant
+	coreSvc = MustOpen(core.OpenService(ctx, core.ServiceConfig{
+		DB:  db,
+		Key: uuid.New(),
+	}))
+	svc := MustSucceed(apicore.NewService(apicore.ServiceConfig{
+		Core: coreSvc,
+		RBAC: services.RBAC,
+	}))
+	rename = bind.WriteUnchecked(db, svc.Rename)
+})

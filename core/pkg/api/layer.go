@@ -43,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
+	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -178,6 +179,9 @@ type Transport struct {
 	ChannelDispatch freighter.UnaryServer[channel.DispatchRequest, channel.DispatchResponse]
 	// CONNECTIVITY
 	ConnectivityCheck freighter.UnaryServer[connectivity.CheckRequest, connectivity.CheckResponse]
+	// CORE
+	// CoreRename gives the Core a name.
+	CoreRename freighter.UnaryServer[core.RenameRequest, struct{}]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
@@ -591,6 +595,7 @@ type Layer struct {
 	Impact       *apiimpact.Service
 	Control      *control.Service
 	Connectivity *connectivity.Service
+	Core         *core.Service
 	License      *license.Service
 	Installation *installation.Service
 	Resource     *apiresource.Service
@@ -742,6 +747,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
+
+		// CORE
+		t.CoreRename,
 
 		// AVATAR
 		t.AvatarSet,
@@ -1142,6 +1150,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.AvatarRemove.BindHandler(bind.Write(l.binder, l.Avatar.Remove))
 	t.AvatarReset.BindHandler(bind.Write(l.binder, l.Avatar.Reset))
 	bind.Retrieve(l.binder, t.AvatarRetrieve, l.Avatar.Retrieve)
+
+	// CORE
+	t.CoreRename.BindHandler(bind.WriteUnchecked(db, l.Core.Rename))
 
 	// LICENSE
 	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
@@ -1774,9 +1785,18 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Connectivity, err = connectivity.NewService(connectivity.ServiceConfig{
-		Identity:   cfg.Distribution.Identity,
-		License:    cfg.Service.License,
-		Replayable: l.binder.Replayable,
+		DB:              cfg.Distribution.DB,
+		Identity:        cfg.Distribution.Identity,
+		Core:            cfg.Service.Core,
+		License:         cfg.Service.License,
+		Replayable:      l.binder.Replayable,
+		Instrumentation: cfg.Instrumentation,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Core, err = core.NewService(core.ServiceConfig{
+		Core: cfg.Service.Core,
+		RBAC: cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
