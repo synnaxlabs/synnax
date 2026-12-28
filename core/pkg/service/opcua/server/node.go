@@ -25,6 +25,9 @@ import (
 // coreNamespace is the URI of namespace 0, whose node IDs carry no namespace.
 const coreNamespace = "http://opcfoundation.org/UA/"
 
+// namespaceEscaper encodes the characters of a namespace URI that would end it early.
+var namespaceEscaper = strings.NewReplacer("%", "%25", ";", "%3B")
+
 // normalizeNode returns id in the form the Driver writes: nsu=<uri>;<type>=<identifier>
 // with ';' and '%' in the URI percent-encoded, or <type>=<identifier> alone in
 // namespace 0. It returns a validation error for a malformed ID and for an ID that
@@ -45,8 +48,7 @@ func normalizeNode(id string) (string, error) {
 	if namespace == "" || namespace == coreNamespace {
 		return body, nil
 	}
-	encoded := strings.NewReplacer("%", "%25", ";", "%3B").Replace(namespace)
-	return "nsu=" + encoded + ";" + body, nil
+	return "nsu=" + namespaceEscaper.Replace(namespace) + ";" + body, nil
 }
 
 // splitNamespace returns the decoded namespace URI of id, empty for namespace 0, and

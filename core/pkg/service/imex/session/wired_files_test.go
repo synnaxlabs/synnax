@@ -782,9 +782,9 @@ var _ = Describe("Wired task files", func() {
 			)).To(Succeed())
 			var id resource.ID
 			b.write(ctx, func(tx gorp.Tx) (err error) {
-				id, err = b.ImEx.Import(
-					ctx, tx, env, imex.ImportOptions{RenameIfTaken: true},
-				)
+				id, err = b.ImEx.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: project.ResourceID(b.proj), RenameIfTaken: true,
+				})
 				return err
 			})
 			var t task.Task
