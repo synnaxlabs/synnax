@@ -316,27 +316,40 @@ func (s *Source) add(
 	}
 	rd.end = len(s.groups)
 	if rm.Time != nil {
-		for g := rd.first; g < rd.end; g++ {
-			grp := &s.groups[g]
-			if grp.Virtual {
-				continue
-			}
-			if timeAt < 0 {
-				timeAt = len(bindings)
-				bindings = append(
-					bindings,
-					codec.Binding{Field: *rm.Time, DataType: telem.TimestampT},
-				)
-				rd.groups = append(rd.groups, -1)
-			}
-			grp.Stamped, grp.stamp = true, timeAt
-		}
+		bindings = s.stampGroups(&rd, *rm.Time, timeAt, bindings)
 	}
 	for g := rd.first; g < rd.end; g++ {
 		s.groups[g].data = make([][]byte, len(s.groups[g].bindings))
 	}
 	s.reads[r] = rd
 	return bindings, nil
+}
+
+// stampGroups makes the time field of rd time each stored group of rd. timeAt is the
+// position in bindings of the first binding of the field, or -1 for none. It returns
+// bindings, with a binding of the field added when a group needs one that is not there.
+func (s *Source) stampGroups(
+	rd *sourceRead,
+	field icd.FieldKey,
+	timeAt int,
+	bindings []codec.Binding,
+) []codec.Binding {
+	for g := rd.first; g < rd.end; g++ {
+		grp := &s.groups[g]
+		if grp.Virtual {
+			continue
+		}
+		if timeAt < 0 {
+			timeAt = len(bindings)
+			bindings = append(
+				bindings,
+				codec.Binding{Field: field, DataType: telem.TimestampT},
+			)
+			rd.groups = append(rd.groups, -1)
+		}
+		grp.Stamped, grp.stamp = true, timeAt
+	}
+	return bindings
 }
 
 // boundChannel returns the channel with key, which takes the values of the input that
