@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -362,26 +363,42 @@ var _ = Describe("Files of an older version", func() {
 					"../../schematic/testdata/released/v0.62.0", name,
 				))))
 			}
-			state := func(key, name, paint string) string {
-				return `{"key":"` + key + `","name":"` + name + `","regions":[{` +
-					`"key":"body","name":"Body","selectors":[".body"],` +
-					`"stroke_color":"` + paint + `","fill_color":"` + paint + `"}]}`
-			}
-			apply(ctx, session.Unit{
-				Files: map[string]string{
-					"symbols/vent valve.json": `{"version":3,` +
-						`"type":"schematic_symbol","name":"Vent valve","data":{` +
-						`"svg":"<svg><rect class=\"body\"/></svg>",` +
-						`"variant":"actuator","handles":[],"scale":1,"states":[` +
-						state("base", "Base", "#111111") + `,` +
-						state("active", "Active", "#222222") + `]}}`,
+			// An upgrade gives a custom actuator an enumeration that paints it. The
+			// file names the symbol by its key.
+			painted := []enumeration.Enumeration{{
+				Name: "Vent valve",
+				Entries: []enumeration.Entry{
+					{Key: "off", Value: 0, Name: "Base"},
+					{Key: "on", Value: 1, Name: "Active"},
 				},
-				Commit: firstCommit,
+			}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Enumeration.NewWriter(tx).CreateMany(ctx, painted)
 			})
-			var vent symbol.Symbol
-			Expect(c.Schematic.Symbol.NewRetrieve().
-				Entry(&vent).
-				Exec(ctx, c.db)).To(Succeed())
+			paint := &symbol.Paint{Variant: symbol.EntryPaint{State: "active"}}
+			vent := symbol.Symbol{
+				Name: "Vent valve",
+				Data: symbolv5.Actuate(symbol.Spec{
+					Scale: 1,
+					Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
+						Markup: `<svg><rect class="body"/></svg>`,
+					}},
+					Parts: []symbol.Part{{
+						Key: "body", Name: "Body", Selectors: []string{".body"},
+					}},
+					States: []symbol.State{{Variant: symbol.EnumerationState{
+						Key:         "active",
+						Name:        "Active",
+						Enumeration: &painted[0].Key,
+					}}},
+					Looks: []symbol.Look{{
+						Key: "body", Part: new("body"), Stroke: paint, Fill: paint,
+					}},
+				}),
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Schematic.Symbol.NewWriter(tx).Create(ctx, &vent)
+			})
 			p := c.createProject(ctx, "Stand 3")
 			apply(ctx, unitOf(ctx, p, map[string]string{
 				"schematics/equipment.json": strings.ReplaceAll(
