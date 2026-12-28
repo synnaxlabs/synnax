@@ -441,6 +441,7 @@ cc_library(
         "//client/cpp/task",
         "//driver/bus:device",
         "//driver/bus:factory",
+        "//driver/bus:inputs",
         "//driver/bus:receiver",
         "//driver/common",
         "//driver/common:input",

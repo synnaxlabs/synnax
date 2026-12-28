@@ -79,20 +79,20 @@ func (x *ResourceIdList) GetValues() []*pb.ID {
 	return nil
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 type Scale struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the scale.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the scale.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// input_unit is the unit of the readings that the scale takes, such as V.
-	InputUnit string `protobuf:"bytes,3,opt,name=input_unit,json=inputUnit,proto3" json:"input_unit,omitempty"`
-	// output_unit is the unit of the values that the scale gives, such as psi.
-	OutputUnit string `protobuf:"bytes,4,opt,name=output_unit,json=outputUnit,proto3" json:"output_unit,omitempty"`
-	// curve turns a reading into a value.
+	// raw_unit is the unit of the raw readings that the scale takes, such as V.
+	RawUnit string `protobuf:"bytes,3,opt,name=raw_unit,json=rawUnit,proto3" json:"raw_unit,omitempty"`
+	// scaled_unit is the unit of the scaled values that the scale gives, such as psi.
+	ScaledUnit string `protobuf:"bytes,4,opt,name=scaled_unit,json=scaledUnit,proto3" json:"scaled_unit,omitempty"`
+	// curve turns a raw reading into a scaled value.
 	Curve *pb1.Curve `protobuf:"bytes,5,opt,name=curve,proto3" json:"curve,omitempty"`
 	// serial_number is the serial number of the sensor. Empty when it has none.
 	SerialNumber string `protobuf:"bytes,6,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
@@ -151,16 +151,16 @@ func (x *Scale) GetName() string {
 	return ""
 }
 
-func (x *Scale) GetInputUnit() string {
+func (x *Scale) GetRawUnit() string {
 	if x != nil {
-		return x.InputUnit
+		return x.RawUnit
 	}
 	return ""
 }
 
-func (x *Scale) GetOutputUnit() string {
+func (x *Scale) GetScaledUnit() string {
 	if x != nil {
-		return x.OutputUnit
+		return x.ScaledUnit
 	}
 	return ""
 }
@@ -426,11 +426,11 @@ func (x *Where) GetName() *pb2.String {
 	return nil
 }
 
-// RawReadings says where a task saves the readings of an input, before the scale and
-// the tare.
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
 type RawReadings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// channel is the channel that the readings are written to. Zero until it exists.
+	// channel is the channel that the raw readings are written to. Zero until it exists.
 	Channel       uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -479,14 +479,13 @@ const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\n" +
 	"%core/pkg/service/scale/pb/scale.proto\x12\x10service.scale.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x19x/go/curve/pb/curve.proto\x1a\x1bx/go/filter/pb/filter.proto\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xca\x02\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xc6\x02\n" +
 	"\x05Scale\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
-	"\n" +
-	"input_unit\x18\x03 \x01(\tR\tinputUnit\x12\x1f\n" +
-	"\voutput_unit\x18\x04 \x01(\tR\n" +
-	"outputUnit\x12'\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
+	"\braw_unit\x18\x03 \x01(\tR\arawUnit\x12\x1f\n" +
+	"\vscaled_unit\x18\x04 \x01(\tR\n" +
+	"scaledUnit\x12'\n" +
 	"\x05curve\x18\x05 \x01(\v2\x11.x.curve.pb.CurveR\x05curve\x12#\n" +
 	"\rserial_number\x18\x06 \x01(\tR\fserialNumber\x12#\n" +
 	"\n" +

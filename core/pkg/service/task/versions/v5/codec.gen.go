@@ -14,10 +14,47 @@ package v5
 import (
 	"encoding/json/v2"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Tare) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(t.Channel))
+	w.Float64(float64(t.Offset))
+	w.String(t.Input)
+	w.Int64(int64(t.Time))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Tare) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		t.Channel = channel.Key(rawV)
+	}
+	if t.Offset, err = r.Float64(); err != nil {
+		return err
+	}
+	if t.Input, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		t.Time = telem.TimeStamp(rawV)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Task) EncodeOrc(w *orc.Writer) error {
@@ -38,6 +75,15 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 		w.WriteWithLen(b)
 	}
 	w.String(t.ConfigHash)
+	w.Bool(t.Tares != nil)
+	if t.Tares != nil {
+		w.Uint32(uint32(len(t.Tares)))
+		for i := range t.Tares {
+			if err := t.Tares[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	w.Bool(t.Internal)
 	if t.Project != nil {
 		w.Bool(true)
@@ -88,6 +134,24 @@ func (t *Task) DecodeOrc(r *orc.Reader) error {
 	}
 	if t.ConfigHash, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			t.Tares = make([]Tare, n)
+			for i := range t.Tares {
+				if err = t.Tares[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if t.Internal, err = r.Bool(); err != nil {
 		return err

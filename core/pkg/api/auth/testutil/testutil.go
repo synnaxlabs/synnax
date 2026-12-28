@@ -103,6 +103,7 @@ func (s Services) NewBinder() *bind.Service {
 		DB:                s.DB,
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
+		Credentials:       apiauth.CredentialTables(),
 	}))
 }
 

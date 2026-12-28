@@ -17,7 +17,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -63,7 +64,7 @@ func invertedStep(reverse []float64, limits v3.MinMaxVal) step {
 		Upper: max(limits.MinVal, limits.MaxVal),
 	})
 	readings := slices.Clone(values)
-	curve.Evaluate(
+	live.Evaluate(
 		curve.Curve{Variant: curve.PolynomialCurve{Coeffs: reverse}}, readings,
 	)
 	if readings[0] > readings[len(readings)-1] {
@@ -91,7 +92,7 @@ func (s step) invert(lower, upper float64) (lowest, highest float64, ok bool) {
 		if len(s.reverse) == 0 {
 			return 0, 0, false
 		}
-		curve.Evaluate(
+		live.Evaluate(
 			curve.Curve{Variant: curve.PolynomialCurve{Coeffs: s.reverse}}, ends,
 		)
 	default:
@@ -152,13 +153,13 @@ func readingsWithin(
 	}
 	for i, p := range points {
 		if lower <= p.Scaled && p.Scaled <= upper {
-			include(p.PreScaled)
+			include(p.Raw)
 		}
 		prev := points[max(i-1, 0)]
 		for _, end := range []float64{lower, upper} {
 			if (prev.Scaled < end) != (p.Scaled < end) {
 				part := (end - prev.Scaled) / (p.Scaled - prev.Scaled)
-				include(prev.PreScaled + part*(p.PreScaled-prev.PreScaled))
+				include(prev.Raw + part*(p.Raw-prev.Raw))
 			}
 		}
 	}
@@ -200,10 +201,10 @@ func lineOf(c curve.Curve) (curve.LinearCurve, bool) {
 		return v, true
 	case curve.MapCurve:
 		slope := (v.Scaled.Upper - v.Scaled.Lower) /
-			(v.PreScaled.Upper - v.PreScaled.Lower)
+			(v.Raw.Upper - v.Raw.Lower)
 		return curve.LinearCurve{
 			Slope:  slope,
-			Offset: v.Scaled.Lower - slope*v.PreScaled.Lower,
+			Offset: v.Scaled.Lower - slope*v.Raw.Lower,
 		}, true
 	case curve.PolynomialCurve:
 		if len(v.Coeffs) == 2 {
@@ -248,7 +249,7 @@ func afterLine(line curve.LinearCurve, c curve.Curve) curve.Curve {
 		points := lo.Map(
 			v.Breakpoints,
 			func(p curve.Breakpoint, _ int) curve.Breakpoint {
-				p.PreScaled = (p.PreScaled - line.Offset) / line.Slope
+				p.Raw = (p.Raw - line.Offset) / line.Slope
 				return p
 			},
 		)
@@ -278,13 +279,13 @@ const samplePoints = 1000
 // readings is not.
 func sample(first, second curve.Curve, readings spatial.ClosedBounds) curve.Curve {
 	if t, ok := first.Variant.(curve.TableCurve); ok && readings.Validate() == nil {
-		readings.Lower = t.Breakpoints[0].PreScaled
-		readings.Upper = t.Breakpoints[len(t.Breakpoints)-1].PreScaled
+		readings.Lower = t.Breakpoints[0].Raw
+		readings.Upper = t.Breakpoints[len(t.Breakpoints)-1].Raw
 	}
 	at := samplesOf(readings)
 	values := slices.Clone(at)
-	curve.Evaluate(first, values)
-	curve.Evaluate(second, values)
+	live.Evaluate(first, values)
+	live.Evaluate(second, values)
 	return newTable(at, values)
 }
 
@@ -305,7 +306,7 @@ func newTable(readings, values []float64) curve.Curve {
 	return curve.Curve{Variant: curve.TableCurve{Breakpoints: lo.Map(
 		readings,
 		func(reading float64, i int) curve.Breakpoint {
-			return curve.Breakpoint{PreScaled: reading, Scaled: values[i]}
+			return curve.Breakpoint{Raw: reading, Scaled: values[i]}
 		},
 	)}}
 }

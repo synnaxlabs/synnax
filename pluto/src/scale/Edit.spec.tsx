@@ -22,11 +22,11 @@ const client = createTestClient();
 const createScale = async (extra: Partial<scale.New> = {}): Promise<scale.Key> => {
   const { key } = await client.scales.create({
     name: `scale-${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 500 },
     },
     ...extra,
@@ -71,14 +71,14 @@ describe("Scale.Editor", () => {
   const renderEditor = async (key: scale.Key): Promise<void> => {
     await renderAs(key, wrapper);
     // The fields stay read-only until the Core answers what the user can edit.
-    await screen.findByLabelText("Unit of the reading");
+    await screen.findByLabelText("Raw unit");
   };
 
   it("should save the units", async () => {
     const key = await createScale();
     await renderEditor(key);
-    commit("Unit of the value", "bar");
-    await waitFor(async () => expect((await stored(key)).outputUnit).toBe("bar"));
+    commit("Scaled unit", "bar");
+    await waitFor(async () => expect((await stored(key)).scaledUnit).toBe("bar"));
   });
 
   it("should save the serial number", async () => {
@@ -91,11 +91,11 @@ describe("Scale.Editor", () => {
   it("should save a new value at a point", async () => {
     const key = await createScale();
     await renderEditor(key);
-    commit("Value at point 2", "450");
+    commit("Scaled at point 2", "450");
     await waitFor(async () =>
       expect((await stored(key)).curve).toEqual({
         type: "map",
-        preScaled: { lower: 0.5, upper: 4.5 },
+        raw: { lower: 0.5, upper: 4.5 },
         scaled: { lower: 0, upper: 450 },
       }),
     );
@@ -104,25 +104,25 @@ describe("Scale.Editor", () => {
   it("should store the points in order of reading and keep the lines in place", async () => {
     const key = await createScale();
     await renderEditor(key);
-    commit("Reading at point 1", "9");
+    commit("Raw at point 1", "9");
     await waitFor(async () =>
       expect((await stored(key)).curve).toEqual({
         type: "map",
-        preScaled: { lower: 4.5, upper: 9 },
+        raw: { lower: 4.5, upper: 9 },
         scaled: { lower: 500, upper: 0 },
       }),
     );
-    expect(input("Reading at point 1").value).toBe("9");
-    expect(input("Reading at point 2").value).toBe("4.5");
+    expect(input("Raw at point 1").value).toBe("9");
+    expect(input("Raw at point 2").value).toBe("4.5");
   });
 
   it("should refuse two points with one reading and keep the stored curve", async () => {
     const key = await createScale();
     await renderEditor(key);
     const { curve } = await stored(key);
-    commit("Reading at point 1", "4.5");
+    commit("Raw at point 1", "4.5");
     expect(
-      await screen.findByText("The two points must have different readings"),
+      await screen.findByText("The two points must have different raw readings"),
     ).toBeTruthy();
     expect((await stored(key)).curve).toEqual(curve);
   });
@@ -155,8 +155,8 @@ describe("Scale.Editor", () => {
       expect((await stored(key)).curve).toEqual({
         type: "table",
         breakpoints: [
-          { preScaled: 0.5, scaled: 0 },
-          { preScaled: 4.5, scaled: 500 },
+          { raw: 0.5, scaled: 0 },
+          { raw: 4.5, scaled: 500 },
         ],
       }),
     );
@@ -167,9 +167,9 @@ describe("Scale.Editor", () => {
       curve: {
         type: "table",
         breakpoints: [
-          { preScaled: 0, scaled: 0 },
-          { preScaled: 1, scaled: 20 },
-          { preScaled: 2, scaled: 50 },
+          { raw: 0, scaled: 0 },
+          { raw: 1, scaled: 20 },
+          { raw: 2, scaled: 50 },
         ],
       },
     });
@@ -178,7 +178,7 @@ describe("Scale.Editor", () => {
     await waitFor(async () =>
       expect((await stored(key)).curve).toEqual({
         type: "map",
-        preScaled: { lower: 0, upper: 2 },
+        raw: { lower: 0, upper: 2 },
         scaled: { lower: 0, upper: 50 },
       }),
     );
@@ -188,9 +188,9 @@ describe("Scale.Editor", () => {
     const curve: scale.New["curve"] = {
       type: "table",
       breakpoints: [
-        { preScaled: 0, scaled: 0 },
-        { preScaled: 1, scaled: 20 },
-        { preScaled: 2, scaled: 50 },
+        { raw: 0, scaled: 0 },
+        { raw: 1, scaled: 20 },
+        { raw: 2, scaled: 50 },
       ],
     };
     const key = await createScale({ curve });
@@ -216,7 +216,7 @@ describe("Scale.Editor", () => {
     await waitFor(async () =>
       expect((await stored(key)).curve).toEqual({
         type: "map",
-        preScaled: { lower: 0, upper: 10 },
+        raw: { lower: 0, upper: 10 },
         scaled: { lower: 0, upper: 1250 },
       }),
     );
@@ -224,12 +224,12 @@ describe("Scale.Editor", () => {
 
   it("should name the unit of a slope only with both units", async () => {
     const key = await createScale({
-      inputUnit: "",
+      rawUnit: "",
       curve: { type: "linear", slope: 125, offset: 0 },
     });
     await renderEditor(key);
     expect(screen.queryByText(/per/)).toBeNull();
-    commit("Unit of the reading", "V");
+    commit("Raw unit", "V");
     expect(await screen.findByText("psi per V")).toBeTruthy();
   });
 
@@ -237,15 +237,15 @@ describe("Scale.Editor", () => {
     const curve: scale.New["curve"] = {
       type: "table",
       breakpoints: [
-        { preScaled: 0, scaled: 0 },
-        { preScaled: 1, scaled: 20 },
+        { raw: 0, scaled: 0 },
+        { raw: 1, scaled: 20 },
       ],
     };
     const key = await createScale({ curve });
     await renderEditor(key);
-    commit("Reading (V) 1", "5");
+    commit("Raw (V) 1", "5");
     expect(
-      await screen.findByText("Each reading must be higher than the one before it"),
+      await screen.findByText("Each raw reading must be higher than the one before it"),
     ).toBeTruthy();
     expect((await stored(key)).curve).toEqual(curve);
   });
@@ -255,8 +255,8 @@ describe("Scale.Editor", () => {
       curve: {
         type: "table",
         breakpoints: [
-          { preScaled: 0, scaled: 0 },
-          { preScaled: 1, scaled: 20 },
+          { raw: 0, scaled: 0 },
+          { raw: 1, scaled: 20 },
         ],
       },
     });
