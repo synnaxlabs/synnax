@@ -134,7 +134,7 @@ var _ = Describe("Check: the diagnostics of a block document", func() {
 		Entry(
 			"multi-byte characters before a syntax error on the last line",
 			"a := ox\nb := \"é😀\" )",
-			blockCheckRange(1, 10, 1, 11),
+			blockCheckRange(1, 11, 1, 12),
 		),
 		Entry("an unknown name on the first line", "return nope * 2",
 			blockCheckRange(0, 7, 0, 11)),

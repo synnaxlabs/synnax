@@ -111,7 +111,8 @@ class StationCase(HardwareCase):
                 name=f"HITL CAN {backend} {bitrate}",
                 adapter=self.adapters[backend],
                 bitrate=bitrate,
-            )
+            ),
+            rename_if_taken=True,
         )
         self.track_test_can_buses([bus.key])
         return bus
@@ -141,7 +142,9 @@ class StationCase(HardwareCase):
                 identifier=sy.icd.CANIdentifier(id=identifier), fields=fields
             ),
         )
-        icd = self.client.icds.create(sy.ICD(name=name, messages=[message]))
+        icd = self.client.icds.create(
+            sy.ICD(name=name, messages=[message]), rename_if_taken=True
+        )
         self.track_test_icds([icd])
         return Counter(
             icd=icd,

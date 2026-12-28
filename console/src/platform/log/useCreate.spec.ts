@@ -29,7 +29,6 @@ describeUseCreate("log useCreate", {
   retrieve: async (client, key) => await client.logs.retrieve(key),
   resourceID: log.resourceID,
   defaultName: "Log",
-  selectsProject: true,
 });
 
 describe("log useCreate session seeding", () => {

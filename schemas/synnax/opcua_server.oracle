@@ -59,7 +59,12 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value "is the secret that holds the password. Absent for no password."
+            @doc value     """
+                is the secret that holds the password. Absent for no password.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "logs in with a user name and password."
@@ -70,6 +75,9 @@ Auth union on type {
                 is the user certificate to log in with. It holds a private key and is
                 not the certificate that secures the channel.
             """
+            @ref kind          use
+            @ref on_delete     restrict
+            @ref same          rack
             @validate required
         }
 
@@ -90,6 +98,9 @@ Trust union on type {
     pinned {
         certificate certificate.Key {
             @doc value         "is the only server certificate that the Driver trusts."
+            @ref kind          use
+            @ref on_delete     restrict
+            @ref same          rack
             @validate required
         }
 
@@ -108,10 +119,13 @@ SecuredChannel struct {
         @doc value "is the security policy."
     }
     client_certificate certificate.Key? {
-        @doc value """
+        @doc value     """
             is the certificate that the Driver presents. Absent for the Driver
             certificate.
         """
+        @ref kind      use
+        @ref on_delete restrict
+        @ref same      rack
     }
     server_trust       Trust = first_use {
         @doc value "is which server certificates the Driver trusts."
@@ -282,7 +296,9 @@ Server struct {
         @doc value         "is a human-readable name for the server."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -328,6 +344,7 @@ Server struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

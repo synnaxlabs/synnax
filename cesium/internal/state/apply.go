@@ -35,6 +35,8 @@ type core struct {
 	threshold float32
 	block     int64
 	pointers  int
+	// takesOld is true when a rewrite takes a version 0 segment that has its checks.
+	takesOld bool
 	// candidates holds the segments that pass the candidate test, with what a rewrite
 	// of each does.
 	candidates map[uint64]candidacy
@@ -87,6 +89,7 @@ func newCore(cfg Config) *core {
 		versions:   cfg.Versions,
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
+		takesOld:   cfg.Version0Rewritable,
 		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
 		candidates: map[uint64]candidacy{},

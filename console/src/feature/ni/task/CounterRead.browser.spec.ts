@@ -61,7 +61,10 @@ const ZERO_DRAFT: task.New<NI.Task.CounterReadSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderCounterRead = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],

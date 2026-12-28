@@ -75,7 +75,7 @@ func (createRequestTranslator) Backward(
 	if err != nil {
 		return chassis.CreateRequest{}, err
 	}
-	return chassis.CreateRequest{Chassis: list}, nil
+	return chassis.CreateRequest{Chassis: list, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(

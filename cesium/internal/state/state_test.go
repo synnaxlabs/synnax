@@ -20,6 +20,19 @@ import (
 )
 
 var _ = Describe("Pointer", func() {
+	DescribeTable("Should report whether a sample of the pointer is at an alignment",
+		func(at telem.Alignment, held bool) {
+			p := state.Pointer{Alignment: telem.NewAlignment(2, 5), Samples: 3}
+			Expect(p.Holds(at)).To(Equal(held))
+		},
+		Entry("before the first sample", telem.NewAlignment(2, 4), false),
+		Entry("at the first sample", telem.NewAlignment(2, 5), true),
+		Entry("at the last sample", telem.NewAlignment(2, 7), true),
+		Entry("after the last sample", telem.NewAlignment(2, 8), false),
+		Entry("in an earlier domain", telem.NewAlignment(1, 6), false),
+		Entry("in a later domain", telem.NewAlignment(3, 6), false),
+	)
+
 	DescribeTable("Should start the time range of a pointer after the one before it",
 		func(alignment telem.Alignment, start telem.TimeStamp) {
 			prev := state.Pointer{
@@ -69,6 +82,29 @@ var _ = Describe("Channel", func() {
 			{ID: 6},
 		}))
 	})
+
+	DescribeTable(
+		"Should report whether a part can hold a live record of the key",
+		func(ch *state.Channel, part uint64, may bool) {
+			Expect(ch.MayHold(part)).To(Equal(may))
+		},
+		Entry("with no channel", nil, uint64(3), false),
+		Entry("with no part", &state.Channel{}, uint64(0), false),
+		Entry(
+			"below the oldest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(2),
+			false,
+		),
+		Entry("at the oldest", &state.Channel{Oldest: 3, Newest: 5}, uint64(3), true),
+		Entry("at the newest", &state.Channel{Oldest: 3, Newest: 5}, uint64(5), true),
+		Entry(
+			"above the newest",
+			&state.Channel{Oldest: 3, Newest: 5},
+			uint64(6),
+			false,
+		),
+	)
 
 	Describe("Time order", func() {
 		// Pointer 20..22 goes on with the alignment of 10..12, so its range starts at

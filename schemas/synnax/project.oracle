@@ -25,7 +25,8 @@ Project struct {
         @key
     }
     name string {
-        @doc value    "is a human-readable name for the project."
+        @doc value     "is a human-readable name for the project."
+        @index sibling
         @index sorted
         @search
     }

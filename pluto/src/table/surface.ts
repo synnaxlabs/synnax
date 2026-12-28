@@ -71,7 +71,7 @@ export const useSurface = ({
   });
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
-  // Each cell sends its box in a layout effect, so its place goes out with it.
+  // Each cell sends its row and column in a layout effect, so their sizes go with it.
   useLayoutEffect(() => setState((s) => ({ ...s, rows, columns })), [rows, columns]);
 
   // The browser reports a size right before it paints. React renders a store change

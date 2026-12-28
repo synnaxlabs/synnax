@@ -71,6 +71,9 @@ class ImportChange(BaseModel):
             file holds no name.
         parent: Is the record to create the imported record under.
         group: Is the group to put the imported record in.
+        rename_if_taken: Is whether a record whose name is taken gets the first free
+            number, such as ``"Overview (1)"``. When False, a taken name fails the
+            import.
     """
 
     type: Literal["import"] = "import"
@@ -78,6 +81,7 @@ class ImportChange(BaseModel):
     filename: str
     parent: resource.ID | None = None
     group: group_.Key | None = None
+    rename_if_taken: bool = False
 
 
 def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -159,16 +163,24 @@ def import_file(
     filename: str | None = None,
     parent: resource.ID | None = None,
     group: group_.Key | None = None,
+    rename_if_taken: bool = False,
 ) -> ImportChange:
     """Returns the change that imports the file at the path file, named filename, or
     the base name of file for None. Its plan holds one entry for each raw channel key in
     the file: the entry of a live channel keeps the link, or drops it when the file's
     type can drop a link, and shows the path of the channel; the entry of a key of no
-    channel drops the link, or detaches it for a task.
+    channel drops the link, or detaches it for a task. With rename_if_taken, a record
+    whose name is taken gets the first free number.
     """
     if filename is None:
         filename = os.path.basename(os.fspath(file))
-    return ImportChange(file=file, filename=filename, parent=parent, group=group)
+    return ImportChange(
+        file=file,
+        filename=filename,
+        parent=parent,
+        group=group,
+        rename_if_taken=rename_if_taken,
+    )
 
 
 def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -239,6 +251,7 @@ class Client:
                 filename=change.filename,
                 parent=change.parent,
                 group=change.group,
+                rename_if_taken=change.rename_if_taken,
                 picks=_import_picks(picks),
             )
             return self._upload("/impact/import/plan", change.file, params)
@@ -266,6 +279,7 @@ class Client:
                 filename=change.filename,
                 parent=change.parent,
                 group=change.group,
+                rename_if_taken=change.rename_if_taken,
                 picks=_import_picks(picks),
                 token=token,
             )

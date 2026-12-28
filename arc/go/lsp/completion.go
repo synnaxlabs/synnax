@@ -257,7 +257,7 @@ var completions = []completionInfo{
 	{
 		Label:    "ghz",
 		Detail:   "Gigahertz",
-		Doc:      "1000000 hertz",
+		Doc:      "1000000000 hertz",
 		Insert:   "ghz",
 		Kind:     protocol.CompletionItemKindUnit,
 		Category: categoryUnit | categoryValue,
@@ -442,7 +442,13 @@ func (s *Server) Completion(
 	}
 	prefix := line[start:col]
 
-	items := s.getCompletionItems(ctx, doc, prefix, params.Position)
+	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
+	lines := strings.Split(displayContent, "\n")
+	for _, item := range items {
+		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
+			edit.Range = utf16Range(lines, edit.Range)
+		}
+	}
 
 	return &protocol.CompletionList{
 		IsIncomplete: false,
@@ -463,19 +469,14 @@ func (s *Server) getCompletionItems(
 		return []protocol.CompletionItem{}
 	}
 
-	if completionCtx == contextImportPath {
-		// The modules that a document can import depend on the record that it edits.
-		root, _, err := s.documentRoot(ctx, doc.URI)
-		if err != nil {
-			s.cfg.L.Error("failed to build the root of an import path", zap.Error(err))
-			return []protocol.CompletionItem{}
-		}
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
+	// The names that a document can use depend on the record that it edits.
+	root, _, err := s.documentRoot(ctx, doc.URI)
+	if err != nil {
+		s.cfg.L.Error("failed to build the root of a completion", zap.Error(err))
+		return []protocol.CompletionItem{}
 	}
-
-	var root *symbol.Symbol
-	if s.cfg.NewRoot != nil {
-		root = s.cfg.NewRoot()
+	if completionCtx == contextImportPath {
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	if completionCtx == contextAuthorityEntry {
@@ -676,8 +677,9 @@ func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
 			offset += len(line)
 			continue
 		}
-		col := lsp.CharacterToByte(line, pos.Character)
-		if col == 0 || col > len(line) || line[col-1] != '.' {
+		runes := []rune(line)
+		col := len(string(runes[:min(int(pos.Character), len(runes))]))
+		if col == 0 || line[col-1] != '.' {
 			return "", false
 		}
 		return content[:offset+col-1] + content[offset+col:], true

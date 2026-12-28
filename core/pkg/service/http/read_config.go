@@ -146,10 +146,12 @@ func (r readResolver) lift(
 
 // create stores the enumerations and the ICD of l.
 func (r readResolver) create(ctx context.Context, tx gorp.Tx, l liftedRead) error {
-	if err := r.enumerations.NewWriter(tx).CreateMany(ctx, l.enumerations); err != nil {
+	if err := r.enumerations.NewWriter(tx).
+		WithRenameIfTaken(true).
+		CreateMany(ctx, l.enumerations); err != nil {
 		return err
 	}
-	return r.icds.NewWriter(tx).Create(ctx, &l.ICD)
+	return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &l.ICD)
 }
 
 // unreadWarning returns a warning that names each field of resolved.Further, which the
