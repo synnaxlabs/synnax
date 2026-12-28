@@ -36,6 +36,12 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	Links: []imex.Link{
 		{Path: "device", Type: "labjack_device"},
 		{Path: "channels.*.channel", Type: "channel"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"analog", "thermocouple"},
+		},
 	},
 	Decode: decodeReadConfig,
 }
@@ -87,6 +93,12 @@ var WriteConfigLadder = imex.Ladder[WriteConfig]{
 		{Path: "device", Type: "labjack_device"},
 		{Path: "channels.*.cmd_channel", Type: "channel"},
 		{Path: "channels.*.state_channel", Type: "channel"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"analog"},
+		},
 	},
 	Decode: decodeWriteConfig,
 }
