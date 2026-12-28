@@ -12,6 +12,8 @@ package segment_test
 import (
 	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -56,6 +58,15 @@ var _ = Describe("Handle", func() {
 			write := func(h *segment.Handle, name string) {
 				GinkgoHelper()
 				Expect(h.WriteAt([]byte(name), 0)).To(Equal(len(name)))
+			}
+
+			// refuse expects a write of h to return failed, the error of its first
+			// sync.
+			refuse := func(h *segment.Handle, failed error) {
+				GinkgoHelper()
+				n, err := h.WriteAt([]byte("x"), 0)
+				Expect(n).To(BeZero())
+				Expect(err).To(BeIdenticalTo(failed))
 			}
 
 			read := func(h *segment.Handle, n int) string {
@@ -166,8 +177,7 @@ var _ = Describe("Handle", func() {
 					fs.FailSync("1.seg", nil)
 					for range 3 {
 						Expect(syncOf(h)).To(BeIdenticalTo(failed))
-						Expect(h.WriteAt([]byte("x"), 0)).Error().
-							To(BeIdenticalTo(failed))
+						refuse(h, failed)
 					}
 					Expect(fs.Ops()).To(Equal([]string{"open 1.seg"}))
 					Expect(h.Close()).To(Succeed())
@@ -288,10 +298,56 @@ var _ = Describe("Handle", func() {
 					Expect(failed).To(MatchError(errInjected))
 					Eventually(second).WithTimeout(syncTimeout).
 						Should(Receive(BeIdenticalTo(failed)))
-					Expect(h.WriteAt([]byte("x"), 0)).Error().
-						To(BeIdenticalTo(failed))
+					refuse(h, failed)
 					Expect(fs.Ops()).ToNot(ContainElement("sync 1.seg"))
 					Expect(h.Close()).To(Succeed())
+				},
+			)
+
+			// Only a race of the waiting syncs with the mark finds a mark that comes
+			// too
+			// late, so the spec tries often, and the reads keep the lock of the budget
+			// busy.
+			It("Should not sync a handle again when many syncs wait for a failed one",
+				func() {
+					busy := MustSucceed(newBudget(2).Create(fs, "busy.seg"))
+					write(busy, "busy.seg")
+					var stop atomic.Bool
+					var reads, syncs sync.WaitGroup
+					DeferCleanup(func() {
+						stop.Store(true)
+						reads.Wait()
+						Expect(busy.Close()).To(Succeed())
+					})
+					for range 4 {
+						reads.Go(func() {
+							defer GinkgoRecover()
+							for !stop.Load() {
+								Expect(read(busy, 8)).To(Equal("busy.seg"))
+							}
+						})
+					}
+					for i := range 64 {
+						name := fmt.Sprintf("%d.seg", i)
+						h := MustSucceed(b.Create(fs, name))
+						write(h, name)
+						fs.FailSync(name, errInjected)
+						release := fs.Hold()
+						errs := make([]error, 4)
+						for j := range errs {
+							syncs.Go(func() { errs[j] = syncOf(h) })
+						}
+						Eventually(fs.Held()).WithTimeout(syncTimeout).
+							Should(Receive(Equal(name)))
+						fs.FailSync(name, nil)
+						fs.Unhold()
+						close(release)
+						syncs.Wait()
+						Expect(errs[0]).To(MatchError(errInjected))
+						Expect(errs).To(HaveEach(BeIdenticalTo(errs[0])))
+						Expect(fs.Ops()).ToNot(ContainElement("sync " + name))
+						Expect(h.Close()).To(Succeed())
+					}
 				},
 			)
 
