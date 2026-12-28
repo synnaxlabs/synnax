@@ -35,6 +35,8 @@ export interface ButtonsProps<K extends record.Key = record.Key>
       | "selectedFirst"
       | "pinned"
       | "cursor"
+      | "onReselect"
+      | "replaceOnSingle"
     > {
   /** Whether the buttons ignore clicks and keys. */
   disabled?: boolean;
