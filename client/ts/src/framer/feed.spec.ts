@@ -508,7 +508,8 @@ describe("Feed", () => {
     ];
     const sub = fresh.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
     try {
-      // The first reads land before the writes, so the outputs come from the stream.
+      // The first reads land before the writes, so the outputs come from the stream and
+      // from the catch-up read that its first output starts.
       expect(await loaded(sub, calc.key)).toEqual([]);
       await write(
         b,
