@@ -1354,7 +1354,7 @@ func (i *Iterator) joinAfter(
 // reduced, as a series of the clock and time range of like.
 func (i *Iterator) readPart(
 	ctx context.Context,
-	cursor domain.Cursor,
+	cursor domain.Range,
 	like telem.Series,
 	lo, hi int64,
 	window telem.TimeRange,

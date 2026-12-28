@@ -163,7 +163,7 @@ func walkTo(iter domain.Cursor, s Sample, forward bool) (int64, bool) {
 
 // positionOf returns the position of s in the current domain of iter, or false when
 // that domain does not hold s.
-func positionOf(iter domain.Cursor, s Sample) (int64, bool) {
+func positionOf(iter domain.Range, s Sample) (int64, bool) {
 	first := iter.Alignment()
 	pos := int64(s.Alignment.SampleIndex()) - int64(first.SampleIndex())
 	return pos, first.DomainIndex() == s.Alignment.DomainIndex() &&

@@ -166,7 +166,7 @@ func seekEnd(
 // reader on failure, as r is closed either way.
 func reopenReader(
 	ctx context.Context,
-	iter domain.Cursor,
+	iter domain.Range,
 	r domain.RangeReader,
 ) (domain.RangeReader, error) {
 	if err := r.Close(); err != nil {
@@ -220,7 +220,7 @@ func appendSegments(
 // after ts.
 func (i *Domain) position(
 	ctx context.Context,
-	iter domain.Cursor,
+	iter domain.Range,
 	ts telem.TimeStamp,
 ) (pos int64, err error) {
 	r, err := iter.OpenReader(ctx)
@@ -262,7 +262,7 @@ func (i *Domain) EndAfter(
 // count still owed after the domain's samples.
 func (i *Domain) endInDomain(
 	ctx context.Context,
-	iter domain.Cursor,
+	iter domain.Range,
 	ref telem.TimeStamp,
 	n int64,
 ) (end telem.TimeStamp, found bool, remaining int64, err error) {

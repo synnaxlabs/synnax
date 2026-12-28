@@ -17,29 +17,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Cursor moves over the committed ranges of one channel in time order.
-type Cursor interface {
-	// SetBounds sets the bounds of the cursor and invalidates it.
-	SetBounds(bounds telem.TimeRange)
-	// SeekFirst moves to the first range in the bounds.
-	SeekFirst(ctx context.Context) bool
-	// SeekLast moves to the last range in the bounds.
-	SeekLast(ctx context.Context) bool
-	// SeekLE moves to the range that holds stamp, or else to the last range that ends
-	// before it.
-	SeekLE(ctx context.Context, stamp telem.TimeStamp) bool
-	// SeekGE moves to the range that holds stamp, or else to the first range that
-	// starts after it.
-	SeekGE(ctx context.Context, stamp telem.TimeStamp) bool
-	// Next moves to the next range, and returns false past the last.
-	Next() bool
-	// Prev moves to the previous range, and returns false before the first.
-	Prev() bool
-	// Valid returns true when the cursor is at a range in its bounds.
-	Valid() bool
-	// Current returns true when the cursor is valid and steps in the newest state of
-	// its channel, so a Next or Prev misses no range that a commit added or grew.
-	Current() bool
+// Range describes the committed range that a Cursor is at.
+type Range interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// First returns the stamp of the first sample of the current range, which is the
@@ -69,6 +48,33 @@ type Cursor interface {
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
+}
+
+// Cursor moves over the committed ranges of one channel in time order, and is the Range
+// that it is at.
+type Cursor interface {
+	Range
+	// SetBounds sets the bounds of the cursor and invalidates it.
+	SetBounds(bounds telem.TimeRange)
+	// SeekFirst moves to the first range in the bounds.
+	SeekFirst(ctx context.Context) bool
+	// SeekLast moves to the last range in the bounds.
+	SeekLast(ctx context.Context) bool
+	// SeekLE moves to the range that holds stamp, or else to the last range that ends
+	// before it.
+	SeekLE(ctx context.Context, stamp telem.TimeStamp) bool
+	// SeekGE moves to the range that holds stamp, or else to the first range that
+	// starts after it.
+	SeekGE(ctx context.Context, stamp telem.TimeStamp) bool
+	// Next moves to the next range, and returns false past the last.
+	Next() bool
+	// Prev moves to the previous range, and returns false before the first.
+	Prev() bool
+	// Valid returns true when the cursor is at a range in its bounds.
+	Valid() bool
+	// Current returns true when the cursor is valid and steps in the newest state of
+	// its channel, so a Next or Prev misses no range that a commit added or grew.
+	Current() bool
 	// Error returns the error that stopped a move, until SetBounds clears it.
 	Error() error
 	// Close closes the cursor.

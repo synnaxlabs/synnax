@@ -1017,7 +1017,7 @@ TEST(RefInputTest, ReportsFalseForDataInputsAndOutOfRangeIndexes) {
     EXPECT_TRUE(reader.ref_input(9) == nullptr);
 }
 
-/// @brief absorb_inputs should mark inputs consumed at the current source revision.
+/// @brief it should mark inputs consumed at the current source revision.
 TEST(AbsorbInputsTest, MarksInputsConsumedAtTheCurrentSourceRevision) {
     const auto s = new_linked_state();
     const auto src = ASSERT_NIL_P(s->node("src"));
