@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/curve/curve.h"
 #include "x/cpp/curve/json.gen.h"
 #include "x/cpp/curve/proto.gen.h"
 #include "x/cpp/json/json.h"
@@ -31,6 +35,16 @@ void expect_round_trip(const x::json::json &j) {
     const auto pb = ASSERT_NIL_P(to_proto(c));
     const auto decoded = ASSERT_NIL_P(curve_from_proto(pb));
     EXPECT_EQ(to_json(decoded), j);
+}
+
+/// @brief returns the numbers of j, which holds NaN as null.
+std::vector<double> samples(const x::json::json &j) {
+    std::vector<double> out;
+    for (const auto &v: j)
+        out.push_back(
+            v.is_null() ? std::numeric_limits<double>::quiet_NaN() : v.get<double>()
+        );
+    return out;
 }
 }
 
@@ -84,5 +98,28 @@ TEST(Curve, RejectsUnknownType) {
     x::json::Parser parser(x::json::json{{"type", "cubic"}});
     parse_curve(parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should give the test values that the Core also gives.
+TEST(Curve, GivesSharedValues) {
+    std::ifstream file("x/go/curve/testdata/values.json");
+    ASSERT_TRUE(file.good());
+    const auto cases = x::json::json::parse(file);
+    ASSERT_FALSE(cases.empty());
+    for (const auto &c: cases) {
+        const auto name = c["name"].get<std::string>();
+        x::json::Parser parser(c["curve"]);
+        const auto curve = parse_curve(parser);
+        ASSERT_NIL(parser.error());
+        auto got = samples(c["readings"]);
+        evaluate(curve, got);
+        const auto want = samples(c["values"]);
+        ASSERT_EQ(got.size(), want.size()) << name;
+        for (std::size_t i = 0; i < want.size(); i++)
+            if (std::isnan(want[i]))
+                EXPECT_TRUE(std::isnan(got[i])) << name << " at " << i;
+            else
+                EXPECT_NEAR(got[i], want[i], 1e-9) << name << " at " << i;
+    }
 }
 }

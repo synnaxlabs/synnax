@@ -623,12 +623,11 @@ func wholeSamples(b []byte) int {
 // holdsSegment reports whether the state holds segment id of key. After a register, the
 // file of a segment that the state holds stays until the unregister.
 func holdsSegment(e *store.Engine, key channel.Key, id uint64) bool {
-	chs := []*state.Channel{nil}
-	e.State.Load([]uint32{key}, chs)
-	if chs[0] == nil {
+	ch := e.LoadChannel(key)
+	if ch == nil {
 		return false
 	}
-	for seg := range chs[0].All() {
+	for seg := range ch.All() {
 		if seg.ID == id {
 			return true
 		}

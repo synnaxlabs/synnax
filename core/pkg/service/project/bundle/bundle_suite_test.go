@@ -40,6 +40,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -171,6 +172,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: MustOpen(
 			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
 		),
+		Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{

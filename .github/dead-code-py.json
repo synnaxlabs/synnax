@@ -7,6 +7,11 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
+  "client/py/synnax/cleanup/client.py": [
+    "unused variable 'has_target'",
+    "unused variable 'has_target'",
+    "unused variable 'has_target'"
+  ],
   "client/py/synnax/color/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",

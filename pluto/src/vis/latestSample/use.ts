@@ -8,24 +8,30 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import type { TimeStamp } from "@synnaxlabs/x";
+import type { TimeSpan } from "@synnaxlabs/x";
 
 import { Aether } from "@/aether";
 import { telem } from "@/telem/aether";
 import { latestSample } from "@/vis/latestSample/aether";
 
+/** Read on the mounting render only. Remount under a React key to change one. */
 export interface UseProps extends Aether.ComponentProps {
-  /** Read on the mounting render only. Remount under a React key to change it. */
   channel: channel.Key;
+  /** The least sample time between two updates. Defaults to one second. */
+  interval?: TimeSpan;
 }
 
-/** @returns the time of the channel's newest sample, null until one is known. */
-export const use = ({ aetherKey, channel }: UseProps): TimeStamp | null => {
-  const [, { time }] = Aether.use({
+/** @returns the channel's newest sample, null until one is known. */
+export const use = ({
+  aetherKey,
+  channel,
+  interval,
+}: UseProps): latestSample.Sample | null => {
+  const [, { sample }] = Aether.use({
     aetherKey,
     type: latestSample.LatestSample.TYPE,
     schema: latestSample.stateZ,
-    initialState: { source: telem.streamChannelValue({ channel }) },
+    initialState: { source: telem.streamChannelValue({ channel }), interval },
   });
-  return time;
+  return sample;
 };
