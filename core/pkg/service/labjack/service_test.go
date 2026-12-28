@@ -10,6 +10,7 @@
 package labjack_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"math/rand/v2"
 	"uuid"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
@@ -30,12 +32,13 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -45,6 +48,7 @@ var _ = Describe("Service", func() {
 	var (
 		svc        *labjack.Service
 		channelSvc *channel.Service
+		scales     *scale.Service
 		tasks      *tasktestutil.Tasks
 		dev        device.Device
 		// legacyKeys holds the legacy key of each model's device by model name. Each
@@ -58,9 +62,11 @@ var _ = Describe("Service", func() {
 			NameRules: channeltestutil.NameRules(),
 		}))
 		channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scales,
 		}))
 		models := []device.Device{
 			{
@@ -81,8 +87,10 @@ var _ = Describe("Service", func() {
 		}
 		legacyKeys = map[string]string{}
 		for i := range models {
-			legacyKeys[models[i].Name] = uuid.New().String()
-			models[i].Key = legacy.TypedKey(legacyKeys[models[i].Name])
+			model := models[i].Name
+			legacyKeys[model] = uuid.New().String()
+			models[i].Key = legacy.TypedKey(legacyKeys[model])
+			models[i].Name = model + " " + uuid.New().String()
 			models[i].Rack = rackSvc.EmbeddedKey
 			models[i].Serial = rand.Uint32()
 			models[i].Connection = device.ConnectionUSB
@@ -105,7 +113,7 @@ var _ = Describe("Service", func() {
 		}))
 		dev = device.Device{
 			Rack:       rackSvc.EmbeddedKey,
-			Name:       "T7",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
@@ -131,6 +139,7 @@ var _ = Describe("Service", func() {
 				"status",
 				func(c *labjack.ServiceConfig) { c.Status = nil },
 			),
+			Entry("scale", "scale", func(c *labjack.ServiceConfig) { c.Scale = nil }),
 		)
 
 		It("Should reject a legacy service without a channel service", func(
@@ -147,6 +156,104 @@ var _ = Describe("Service", func() {
 
 		It("Should open the device service", func() {
 			Expect(svc.Devices).ToNot(BeNil())
+		})
+	})
+
+	Describe("Scales", func() {
+		var pt104 scale.Key
+		BeforeEach(func(ctx SpecContext) {
+			pt104 = MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+		})
+		set := func(ctx context.Context, value any, path ...string) {
+			GinkgoHelper()
+			Expect(scaletestutil.Set(ctx, db, scales, pt104, value, path...)).
+				To(Succeed())
+		}
+		analog := func(disabled bool) map[string]any {
+			return map[string]any{
+				"key": "ai", "type": "analog", "port": "AIN0", "range": 10,
+				"scale": pt104, "disabled": disabled,
+			}
+		}
+		thermocouple := func(disabled bool) map[string]any {
+			return map[string]any{
+				"key": "tc", "type": "thermocouple", "port": "AIN2", "units": "C",
+				"scale": pt104, "disabled": disabled,
+			}
+		}
+		create := func(ctx context.Context, chs ...any) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": dev.Key.String(), "channels": chs,
+			}))
+		}
+
+		It("Should change the config hash with the curve that an enabled channel uses",
+			func(ctx SpecContext) {
+				used, unused := create(ctx, analog(false)), create(ctx, analog(true))
+				before := MustSucceed(svc.Read.Hash(ctx, db, used))
+				beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+				set(ctx, "Renamed "+uuid.New().String(), "name")
+				Expect(svc.Read.Hash(ctx, db, used)).To(Equal(before))
+				set(ctx, 250, "curve", "slope")
+				Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			},
+		)
+
+		It("Should let a task start whose channels read in the unit of their scale",
+			func(ctx SpecContext) {
+				key := create(ctx, analog(false), thermocouple(true))
+				Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+			},
+		)
+
+		It("Should refuse the start of a task that reads in another unit", func(
+			ctx SpecContext,
+		) {
+			tc := thermocouple(false)
+			tc["units"] = "K"
+			key := create(ctx, tc)
+			Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("port AIN2 is in K, but its scale")),
+			))
+			set(ctx, "K", "input_unit")
+			Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+		})
+
+		Describe("Outputs", func() {
+			createOutput := func(ctx context.Context, disabled bool) task.Key {
+				GinkgoHelper()
+				return MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"device": dev.Key.String(), "channels": []any{map[string]any{
+						"key": "ao", "type": "analog", "port": "DAC0",
+						"scale": pt104, "disabled": disabled,
+					}},
+				}))
+			}
+
+			It("Should change the config hash with the curve that an enabled channel "+
+				"uses", func(ctx SpecContext) {
+				used, unused := createOutput(ctx, false), createOutput(ctx, true)
+				before := MustSucceed(svc.Write.Hash(ctx, db, used))
+				beforeUnused := MustSucceed(svc.Write.Hash(ctx, db, unused))
+				set(ctx, 250, "curve", "slope")
+				Expect(svc.Write.Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(svc.Write.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			})
+
+			It("Should refuse the start of a task that writes in another unit", func(
+				ctx SpecContext,
+			) {
+				key := createOutput(ctx, false)
+				Expect(svc.Write.Check(ctx, db, key)).To(Succeed())
+				set(ctx, "K", "input_unit")
+				Expect(svc.Write.Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("port DAC0 is in V, but its scale")),
+				))
+			})
 		})
 	})
 
@@ -178,7 +285,6 @@ var _ = Describe("Service", func() {
 					"key":     "chan-1",
 					"port":    "AIN0",
 					"channel": ch,
-					"scale":   map[string]any{"type": "none"},
 				}},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -287,11 +393,9 @@ var _ = Describe("Service", func() {
 				"channels": []any{
 					map[string]any{
 						"type": "analog", "key": "a", "port": "AIN0",
-						"scale": map[string]any{"type": "none"},
 					},
 					map[string]any{
 						"type": "analog", "key": "b", "port": "AIN1", "disabled": true,
-						"scale": map[string]any{"type": "none"},
 					},
 				},
 			}
@@ -333,7 +437,6 @@ var _ = Describe("Service", func() {
 					"device": legacyKeys["T7"],
 					"channels": []any{map[string]any{
 						"type": "analog", "key": "ai", "port": "AIN0", "range": 20,
-						"scale": map[string]any{"type": "none"},
 					}},
 				},
 			)).Normalize(ctx, db))
@@ -341,6 +444,57 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("range", BeNumerically("==", 10)),
 			))
 		})
+
+		DescribeTable(
+			"Should fit an import to the model of its device",
+			func(ctx SpecContext, version imex.Version) {
+				key := legacyKeys["T8"]
+				if version == versions.Latest {
+					key = legacy.TypedKey(key).String()
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device": key,
+						"channels": []any{map[string]any{
+							"type": "analog", "key": "ai", "port": "AIN0",
+							"range": 10, "neg_chan": 1,
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("range", BeNumerically("==", 11)),
+					Not(HaveKey("neg_chan")),
+				)))
+			},
+			Entry("a v2 export", v2.Version),
+			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable(
+			"Should drop a thermocouple channel of a T4 on import",
+			func(ctx SpecContext, version imex.Version) {
+				key := legacyKeys["T4"]
+				if version == versions.Latest {
+					key = legacy.TypedKey(key).String()
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device": key,
+						"channels": []any{
+							map[string]any{
+								"type": "thermocouple", "key": "tc", "port": "AIN0",
+							},
+							map[string]any{
+								"type": "digital", "key": "di", "port": "DIO4",
+							},
+						},
+					},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(HaveKeyWithValue("key", "di")))
+			},
+			Entry("a v2 export", v2.Version),
+			Entry("a current export", versions.Latest),
+		)
 
 		DescribeTable(
 			"Should clear a device that the Core does not hold on import",
@@ -355,6 +509,30 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a v2 legacy key", v2.Version),
 			Entry("a typed key", versions.Latest),
+		)
+
+		DescribeTable(
+			"Should fit an import whose device the Core does not hold to a T7",
+			func(ctx SpecContext, version imex.Version, rng, expected float64) {
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device":      uuid.New().String(),
+						"stream_rate": 10,
+						"channels": []any{map[string]any{
+							"type": "analog", "key": "ai", "port": "AIN0",
+							"range": rng,
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(out).ToNot(HaveKey("device"))
+				Expect(out["channels"]).To(ConsistOf(
+					HaveKeyWithValue("range", BeNumerically("==", expected)),
+				))
+			},
+			Entry("a v2 export between ranges", v2.Version, 4.5, 10.0),
+			Entry("a current export between ranges", versions.Latest, 4.5, 10.0),
+			Entry("a current export above the widest range",
+				versions.Latest, 11.0, 10.0),
 		)
 
 		It("Should keep a device that the Core holds on import", func(
@@ -471,9 +649,10 @@ var _ = Describe("Service", func() {
 				}))
 				freshDevices := MustSucceed(device.OpenService(
 					ctx,
-					device.ServiceConfig{DB: fresh, Status: freshStatus},
+					hardware.Config{DB: fresh, Status: freshStatus},
 				))
 				const t7Legacy, goneLegacy = "470010001", "470010002"
+				const t8Legacy, t4Legacy = "470010003", "470010004"
 				t7 := device.Device{
 					Key:        legacy.TypedKey(t7Legacy),
 					Name:       "T7",
@@ -483,8 +662,23 @@ var _ = Describe("Service", func() {
 					Model:      device.ModelT7,
 					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
+				t8, t4 := t7, t7
+				t8.Key, t8.Name, t8.Serial = legacy.TypedKey(t8Legacy), "T8", 470010003
+				t8.Model, t8.Ports = device.ModelT8, device.Ports{
+					Variant: device.T8Ports{},
+				}
+				t4.Key, t4.Name, t4.Serial = legacy.TypedKey(t4Legacy), "T4", 470010004
+				t4.Model, t4.Ports = device.ModelT4, device.Ports{
+					Variant: device.T4Ports{},
+				}
 				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
-					return freshDevices.NewWriter(tx).Create(ctx, &t7)
+					w := freshDevices.NewWriter(tx)
+					for _, d := range []*device.Device{&t7, &t8, &t4} {
+						if err := w.Create(ctx, d); err != nil {
+							return err
+						}
+					}
+					return nil
 				})).To(Succeed())
 				Expect(freshDevices.Close()).To(Succeed())
 				analog := v2.ReadChannel{Variant: v2.AnalogReadChannel{
@@ -503,8 +697,35 @@ var _ = Describe("Service", func() {
 					Device:   goneLegacy,
 					Channels: []v2.ReadChannel{analog},
 				}
+				defaultAnalog := analog
+				defaultAnalog.Variant = v2.AnalogReadChannel{
+					Key: "ai", Port: "AIN0",
+					Range:   10,
+					NegChan: 1,
+					Scale:   task.Scale{Variant: task.NoneScale{}},
+				}
+				onT8 := v2.ReadConfig{
+					Key:      uuid.New(),
+					Device:   t8Legacy,
+					Channels: []v2.ReadChannel{defaultAnalog},
+				}
+				onT4 := v2.ReadConfig{
+					Key:    uuid.New(),
+					Device: t4Legacy,
+					Channels: []v2.ReadChannel{
+						{Variant: v2.ThermocoupleReadChannel{
+							BaseReadChannel: v2.BaseReadChannel{
+								Key:  "tc",
+								Port: "AIN0",
+							},
+							NegChan: 199,
+							Scale:   task.Scale{Variant: task.NoneScale{}},
+						}},
+						defaultAnalog,
+					},
+				}
 				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
-					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
+					Entries(&[]*v2.ReadConfig{&stored, &orphan, &onT8, &onT4}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -519,8 +740,12 @@ var _ = Describe("Service", func() {
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
 					Status: freshStatus,
+					Scale: MustOpen(
+						scale.OpenService(ctx, scale.ServiceConfig{DB: fresh}),
+					),
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
+					GinkgoHelper()
 					var got labjack.ReadConfig
 					Expect(
 						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
@@ -535,10 +760,22 @@ var _ = Describe("Service", func() {
 				Expect(got.Channels[0].Variant).To(
 					HaveField("Range", BeNumerically("==", 10)),
 				)
+				By("Fitting a config on a T8 to the ranges of a T8")
+				Expect(retrieve(onT8.Key).Channels).To(ConsistOf(HaveField(
+					"Variant", SatisfyAll(
+						HaveField("Range", BeNumerically("==", 11)),
+						HaveField("NegChan", BeNil()),
+					),
+				)))
+				By("Dropping the thermocouple channel of a config on a T4")
+				Expect(retrieve(onT4.Key).Channels).To(ConsistOf(
+					HaveField("Variant", HaveField("Key", "ai")),
+				))
 				By("Clearing the device of a config whose device has no typed row")
 				Expect(retrieve(orphan.Key).Device).To(BeNil())
 				By("Keying and clearing the devices of write configs the same way")
 				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
+					GinkgoHelper()
 					var got labjack.WriteConfig
 					Expect(
 						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
@@ -556,9 +793,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should lift a v2 negative channel",
 			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
-				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
-					"type": "none",
-				}
+				ch["type"], ch["key"] = "analog", "ai"
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
 				)).Normalize(ctx, db))
@@ -576,9 +811,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reconcile a stored channel that breaks the channel rules",
 			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
-				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
-					"type": "none",
-				}
+				ch["type"], ch["key"] = "analog", "ai"
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
 				)).Normalize(ctx, db))
@@ -626,68 +859,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 	Describe("Explicit zeros", func() {
-		analog := func(scale map[string]any) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{
-				"device": dev.Key.String(),
-				"channels": []any{map[string]any{
-					"type":  "analog",
-					"key":   "ai",
-					"port":  "AIN0",
-					"scale": scale,
-				}},
-			}
-		}
-		linear := func(slope float64) map[string]any {
-			return map[string]any{"type": "linear", "slope": slope, "offset": 5}
-		}
-		scaleOf := func(data msgpack.EncodedJSON) map[string]any {
-			GinkgoHelper()
-			channels, ok := data["channels"].([]any)
-			Expect(ok).To(BeTrue())
-			Expect(channels).To(HaveLen(1))
-			channel, ok := channels[0].(map[string]any)
-			Expect(ok).To(BeTrue())
-			scale, ok := channel["scale"].(map[string]any)
-			Expect(ok).To(BeTrue())
-			return scale
-		}
-		edit := func(ctx SpecContext, key uuid.UUID, a patch.Action) {
-			GinkgoHelper()
-			c := MustSucceed(patch.Begin(a)).Next()
-			rec, _ := MustSucceed2(svc.Read.Edit(ctx, db, key, "", []patch.Cursor{c}))
-			Expect(rec.Write(ctx, db)).To(Succeed())
-		}
-		slopePath := []string{"config", "channels", "ai", "scale", "slope"}
-
-		It("Should keep a linear scale slope of 0 on create", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(0))))
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
-		It("Should keep a linear scale slope of 0 on edit", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(2))))
-			edit(ctx, key, patch.Set{Path: slopePath, Value: 0.0})
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
-		It("Should give a removed linear scale slope its default", func(
-			ctx SpecContext,
-		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, analog(linear(2))))
-			edit(ctx, key, patch.Remove{Path: slopePath[:4], Key: "slope"})
-			data := MustSucceed(svc.Read.Read(ctx, db, key))
-			Expect(scaleOf(data)).To(HaveKeyWithValue("slope", BeNumerically("==", 1)))
-		})
-
-		It("Should keep a linear scale slope of 0 on import", func(ctx SpecContext) {
-			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
-				analog(linear(0)),
-			)).Normalize(ctx, db))
-			Expect(scaleOf(out)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
-
 		It("Should keep a thermocouple CJC slope of 0", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": dev.Key.String(),
@@ -696,7 +867,6 @@ var _ = Describe("Service", func() {
 					"key":       "tc",
 					"port":      "AIN0",
 					"cjc_slope": 0,
-					"scale":     map[string]any{"type": "none"},
 				}},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -789,4 +959,76 @@ var _ = Describe("Service", func() {
 			"state_rate",
 		),
 	)
+
+	Describe("Points", func() {
+		var channels channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 4),
+			)
+		})
+
+		It("Should return the port that a read task reads each channel from", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{
+					map[string]any{
+						"type":    "analog",
+						"port":    "AIN0",
+						"channel": channels[0],
+					},
+					map[string]any{
+						"type":    "thermocouple",
+						"port":    "AIN2",
+						"channel": channels[1],
+					},
+					map[string]any{
+						"type":     "digital",
+						"port":     "DIO4",
+						"channel":  channels[2],
+						"disabled": true,
+					},
+					map[string]any{"type": "digital", "port": "DIO5"},
+				},
+			}))
+			id := device.ResourceID(dev.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "AIN0"},
+				{Channel: channels[1], Device: id, Address: "AIN2"},
+				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
+				{Device: id, Address: "DIO5"},
+			}))
+		})
+
+		It("Should return the port that a write task drives for the command channel "+
+			"and the state channel", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{
+					map[string]any{
+						"type":          "analog",
+						"port":          "DAC0",
+						"cmd_channel":   channels[0],
+						"state_channel": channels[1],
+					},
+					map[string]any{
+						"type":          "digital",
+						"port":          "DIO4",
+						"cmd_channel":   channels[2],
+						"state_channel": channels[3],
+						"disabled":      true,
+					},
+				},
+			}))
+			id := device.ResourceID(dev.Key)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "DAC0"},
+				{Channel: channels[1], Device: id, Address: "DAC0"},
+				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
+				{Channel: channels[3], Device: id, Address: "DIO4", Disabled: true},
+			}))
+		})
+	})
 })

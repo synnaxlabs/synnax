@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type location, record } from "@synnaxlabs/x";
 
-import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import agitator from "@/schematic/node/iso/Agitator.svg?raw";
 import angledReliefValve from "@/schematic/node/iso/AngledReliefValve.svg?raw";
 import angledSpringLoadedReliefValve from "@/schematic/node/iso/AngledSpringLoadedReliefValve.svg?raw";
@@ -96,7 +96,8 @@ import vent from "@/schematic/node/iso/Vent.svg?raw";
 /** Point is a handle: its key, its place as fractions of the drawing, and its side. */
 type Point = [key: string, x: number, y: number, side: location.Outer];
 
-interface Drawn extends Omit<CreateParams, "handles"> {
+interface Drawn
+  extends Omit<CreateParams, "handles">, Pick<Custom.Definition, "name" | "label"> {
   handles: Point[];
 }
 
@@ -125,12 +126,21 @@ const NORMALLY_OPEN_PARTS: schematic.symbol.Part[] = [
 ];
 
 /**
- * DRAWN maps the name of each drawn ISO symbol to its drawing, its family, and its
- * handles. Each keeps the handle keys of the drawing it comes from.
+ * DRAWN holds the drawing, the family, and the handles of each drawn ISO symbol by its
+ * name. Each keeps the handle keys and the names of the drawing it comes from, with no
+ * "ISO", since the set names it. The flame arrestor loses "Standard", and the manual
+ * regulator says what it is beside the manual valve.
  */
 const DRAWN: Record<string, Drawn> = {
-  iso_agitator: { svg: agitator, family: "pump", handles: [["4", 0.5, 0.01, "top"]] },
+  iso_agitator: {
+    name: "Agitator",
+    svg: agitator,
+    family: "pump",
+    handles: [["4", 0.5, 0.01, "top"]],
+  },
   iso_angled_relief_valve: {
+    name: "Angled relief",
+    label: "Angled relief valve",
     svg: angledReliefValve,
     family: "valve",
     handles: [
@@ -139,6 +149,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_angled_spring_loaded_relief_valve: {
+    name: "Angled spring loaded relief",
+    label: "Angled spring loaded relief valve",
     padding: { left: 1, right: 1, top: 2, bottom: 1 },
     svg: angledSpringLoadedReliefValve,
     family: "valve",
@@ -148,6 +160,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_angled_valve: {
+    name: "Angled",
+    label: "Angled valve",
     svg: angledValve,
     family: "valve",
     handles: [
@@ -156,6 +170,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_ball_valve: {
+    name: "Ball",
+    label: "Ball valve",
     svg: ballValve,
     family: "valve",
     handles: [
@@ -164,6 +180,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_breather_valve: {
+    name: "Breather",
+    label: "Breather valve",
     svg: breatherValve,
     family: "valve",
     handles: [
@@ -172,11 +190,14 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_burst_disc: {
+    name: "Burst disc",
     padding: { left: 2, right: 2, top: 2, bottom: 2 },
     svg: burstDisc,
     handles: [["1", 0.111111, 0.5, "left"]],
   },
   iso_butterfly_valve_one: {
+    name: "Butterfly (remote)",
+    label: "Butterfly valve (remote)",
     svg: butterflyValveOne,
     family: "valve",
     handles: [
@@ -185,6 +206,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_butterfly_valve_two: {
+    name: "Butterfly (manual)",
+    label: "Butterfly valve (manual)",
     svg: butterflyValveTwo,
     family: "valve",
     handles: [
@@ -192,35 +215,64 @@ const DRAWN: Record<string, Drawn> = {
       ["2", 0.977011, 0.5, "right"],
     ],
   },
-  iso_cap: { svg: cap, scale: 0.6, handles: [["1", 0.5, 0.5, "left"]] },
-  iso_cavity_pump: { svg: cavityPump, family: "pump", handles: casing(0.03125) },
+  iso_cap: { name: "Cap", svg: cap, scale: 0.6, handles: [["1", 0.5, 0.5, "left"]] },
+  iso_cavity_pump: {
+    name: "Cavity",
+    label: "Cavity pump",
+    svg: cavityPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
   iso_centrifugal_compressor: {
+    name: "Centrifugal compressor",
     svg: centrifugalCompressor,
     family: "pump",
     handles: casing(0.0455),
   },
   iso_check_valve: {
+    name: "Check",
+    label: "Check valve",
     svg: checkValve,
     handles: [
       ["1", 0.083333, 0.5, "left"],
       ["2", 0.964286, 0.5, "right"],
     ],
   },
-  iso_compressor: { svg: compressor, family: "pump", handles: casing(0.0455) },
+  iso_compressor: {
+    name: "Compressor",
+    svg: compressor,
+    family: "pump",
+    handles: casing(0.0455),
+  },
   iso_cross_beam_agitator: {
+    name: "Cross beam agitator",
     padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: crossBeamAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
   },
-  iso_diaphragm_pump: { svg: diaphragmPump, family: "pump", handles: casing(0.03125) },
-  iso_ejection_pump: { svg: ejectionPump, family: "pump", handles: casing(0.03125) },
+  iso_diaphragm_pump: {
+    name: "Diaphragm pump",
+    svg: diaphragmPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
+  iso_ejection_pump: {
+    name: "Ejection",
+    label: "Ejection pump",
+    svg: ejectionPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
   iso_ejector_compressor: {
+    name: "Ejector compressor",
     svg: ejectorCompressor,
     family: "pump",
     handles: casing(0.0455),
   },
   iso_electric_regulator: {
+    name: "Electric",
+    label: "Electric regulator",
     svg: electricRegulator,
     handles: [
       ["1", 0.0229885, 0.69565, "left"],
@@ -231,6 +283,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_electric_regulator_motorized: {
+    name: "Motorized",
+    label: "Electric regulator motorized",
     svg: electricRegulatorMotorized,
     handles: [
       ["2", 0.356321, 0.1372549, "left"],
@@ -243,6 +297,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_filter: {
+    name: "Filter",
     svg: filter,
     handles: [
       ["1", 0.05, 0.5, "left"],
@@ -250,6 +305,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flame_arrestor: {
+    name: "Flame arrestor",
     svg: flameArrestor,
     handles: [
       ["1", 0.07575, 0.5, "left"],
@@ -257,6 +313,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flame_arrestor_detonation: {
+    name: "Detonation-proof",
+    label: "Flame arrestor (detonation-proof)",
     svg: flameArrestorDetonation,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -264,6 +322,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flame_arrestor_explosion: {
+    name: "Explosion-proof",
+    label: "Flame arrestor (explosion-proof)",
     svg: flameArrestorExplosion,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -271,6 +331,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flame_arrestor_fire_res: {
+    name: "Fire resistant",
+    label: "Flame arrestor (fire resistant)",
     svg: flameArrestorFireRes,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -278,6 +340,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flame_arrestor_fire_res_detonation: {
+    name: "Fire resistant and detonation-proof",
+    label: "Flame arrestor (fire resistant and detonation-proof)",
     svg: flameArrestorFireResDetonation,
     handles: [
       ["1", 0.03333, 0.5, "left"],
@@ -285,12 +349,14 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_flat_blade_agitator: {
+    name: "Flat blade agitator",
     padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: flatBladeAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
   },
   iso_flow_straightener: {
+    name: "Flow straightener",
     svg: flowStraightener,
     handles: [
       ["1", 0.03, 0.5, "left"],
@@ -299,18 +365,57 @@ const DRAWN: Record<string, Drawn> = {
       ["4", 0.5, 0.93, "bottom"],
     ],
   },
-  iso_flowmeter_coriolis: { svg: flowmeterCoriolis, handles: METER },
-  iso_flowmeter_electromagnetic: { svg: flowmeterElectromagnetic, handles: METER },
-  iso_flowmeter_float_sensor: { svg: flowmeterFloatSensor, handles: METER },
-  iso_flowmeter_general: { svg: flowmeterGeneral, handles: METER },
-  iso_flowmeter_nozzle: { svg: flowmeterNozzle, handles: METER },
-  iso_flowmeter_orifice: { svg: flowmeterOrifice, handles: METER },
+  iso_flowmeter_coriolis: {
+    name: "Coriolis",
+    label: "Coriolis flowmeter",
+    svg: flowmeterCoriolis,
+    handles: METER,
+  },
+  iso_flowmeter_electromagnetic: {
+    name: "Electromagnetic",
+    label: "Electromagnetic flowmeter",
+    svg: flowmeterElectromagnetic,
+    handles: METER,
+  },
+  iso_flowmeter_float_sensor: {
+    name: "Float sensor",
+    label: "Float sensor flowmeter",
+    svg: flowmeterFloatSensor,
+    handles: METER,
+  },
+  iso_flowmeter_general: {
+    name: "General",
+    label: "General flowmeter",
+    svg: flowmeterGeneral,
+    handles: METER,
+  },
+  iso_flowmeter_nozzle: {
+    name: "Nozzle",
+    label: "Nozzle flowmeter",
+    svg: flowmeterNozzle,
+    handles: METER,
+  },
+  iso_flowmeter_orifice: {
+    name: "Orifice",
+    label: "Orifice flowmeter",
+    svg: flowmeterOrifice,
+    handles: METER,
+  },
   iso_flowmeter_positive_displacement: {
+    name: "Positive displacement",
+    label: "Positive displacement flowmeter",
     svg: flowmeterPositiveDisplacement,
     handles: METER,
   },
-  iso_flowmeter_pulse: { svg: flowmeterPulse, handles: METER },
+  iso_flowmeter_pulse: {
+    name: "Pulse",
+    label: "Pulse flowmeter",
+    svg: flowmeterPulse,
+    handles: METER,
+  },
   iso_flowmeter_ring_piston: {
+    name: "Ring piston",
+    label: "Ring piston flowmeter",
     svg: flowmeterRingPiston,
     handles: [
       ["1", 0.016667, 0.5, "left"],
@@ -319,9 +424,21 @@ const DRAWN: Record<string, Drawn> = {
       ["4", 0.5, 0.94386, "bottom"],
     ],
   },
-  iso_flowmeter_turbine: { svg: flowmeterTurbine, handles: METER },
-  iso_flowmeter_variable_area: { svg: flowmeterVariableArea, handles: METER },
+  iso_flowmeter_turbine: {
+    name: "Turbine",
+    label: "Turbine flowmeter",
+    svg: flowmeterTurbine,
+    handles: METER,
+  },
+  iso_flowmeter_variable_area: {
+    name: "Variable area",
+    label: "Variable area flowmeter",
+    svg: flowmeterVariableArea,
+    handles: METER,
+  },
   iso_flowmeter_venturi: {
+    name: "Venturi",
+    label: "Venturi flowmeter",
     svg: flowmeterVenturi,
     handles: [
       ["1", 0.04, 0.5, "left"],
@@ -331,6 +448,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_four_way_valve: {
+    name: "Four way",
+    label: "Four way valve",
     svg: fourWayValve,
     family: "valve",
     handles: [
@@ -341,6 +460,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_gate_valve: {
+    name: "Gate",
+    label: "Gate valve",
     svg: gateValve,
     family: "valve",
     handles: [
@@ -349,6 +470,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_heat_exchanger_general: {
+    name: "Heat exchanger",
+    label: "General heat exchanger",
     svg: heatExchangerGeneral,
     handles: [
       ["1", 0.04545, 0.5, "left"],
@@ -358,6 +481,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_heat_exchanger_m: {
+    name: "M-type heat exchanger",
+    label: "M heat exchanger",
     svg: heatExchangerM,
     handles: [
       ["1", 0.89, 0.2727, "right"],
@@ -368,6 +493,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_heat_exchanger_straight_tube: {
+    name: "Straight tube heat exchanger",
     svg: heatExchangerStraightTube,
     handles: [
       ["1", 0.09, 0.0625, "top"],
@@ -379,6 +505,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_heater_element: {
+    name: "Heater",
+    label: "Heater element",
     svg: heaterElement,
     handles: [
       ["3", 0.119, 0.0555555556, "top"],
@@ -386,17 +514,21 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_helical_agitator: {
+    name: "Helical agitator",
     padding: { left: 3, right: 3, top: 0, bottom: 0 },
     svg: helicalAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
   },
   iso_liquid_ring_compressor: {
+    name: "Liquid ring compressor",
     svg: liquidRingCompressor,
     family: "pump",
     handles: casing(0.0455),
   },
   iso_manual_valve: {
+    name: "Manual",
+    label: "Manual valve",
     svg: manualValve,
     family: "valve",
     handles: [
@@ -405,6 +537,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_needle_valve: {
+    name: "Needle",
+    label: "Needle valve",
     svg: needleValve,
     family: "valve",
     handles: [
@@ -413,6 +547,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_normally_open_solenoid_valve: {
+    name: "Normally open solenoid",
     svg: solenoidValve,
     family: "normallyOpenValve",
     parts: NORMALLY_OPEN_PARTS,
@@ -426,6 +561,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_nozzle: {
+    name: "Nozzle",
     svg: nozzle,
     handles: [
       ["1", 0.1875, 0.1746, "left"],
@@ -434,6 +570,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_orifice: {
+    name: "Orifice",
     svg: orifice,
     handles: [
       ["1", 0.028571, 0.5, "left"],
@@ -441,6 +578,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_orifice_plate: {
+    name: "Plate",
+    label: "Orifice plate",
     svg: orificePlate,
     handles: [
       ["1", 0.03125, 0.5, "left"],
@@ -448,19 +587,28 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_paddle_agitator: {
+    name: "Paddle agitator",
     padding: { left: 1, right: 2, top: 0, bottom: 2 },
     svg: paddleAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
   },
-  iso_piston_pump: { svg: pistonPump, family: "pump", handles: casing(0.03125) },
+  iso_piston_pump: {
+    name: "Piston",
+    label: "Piston pump",
+    svg: pistonPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
   iso_propeller_agitator: {
+    name: "Propeller agitator",
     svg: propellerAgitator,
     family: "pump",
     handles: [["4", 0.51, 0.02, "top"]],
   },
-  iso_pump: { svg: pump, family: "pump", handles: casing(0.03125) },
+  iso_pump: { name: "Pump", svg: pump, family: "pump", handles: casing(0.03125) },
   iso_regulator: {
+    name: "Regulator",
     padding: { left: 3, right: 0, top: 3, bottom: 6 },
     svg: regulator,
     handles: [
@@ -470,6 +618,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_regulator_manual: {
+    name: "Manual regulator",
     svg: regulatorManual,
     handles: [
       ["1", 0.5, 0.022989, "top"],
@@ -478,6 +627,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_relief_valve: {
+    name: "Relief",
+    label: "Relief valve",
     svg: reliefValve,
     family: "valve",
     handles: [
@@ -486,11 +637,13 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_roller_vane_compressor: {
+    name: "Roller vane compressor",
     svg: rollerVaneCompressor,
     family: "pump",
     handles: casing(0.0455),
   },
   iso_rotary_mixer: {
+    name: "Rotary mixer",
     svg: rotaryMixer,
     family: "pump",
     handles: [
@@ -498,8 +651,15 @@ const DRAWN: Record<string, Drawn> = {
       ["2", 0.975, 0.484849, "right"],
     ],
   },
-  iso_screw_pump: { svg: screwPump, family: "pump", handles: casing(0.03125) },
+  iso_screw_pump: {
+    name: "Screw",
+    label: "Screw pump",
+    svg: screwPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
   iso_solenoid_valve: {
+    name: "Solenoid",
     svg: solenoidValve,
     family: "valve",
     handles: [
@@ -512,6 +672,8 @@ const DRAWN: Record<string, Drawn> = {
   },
   // Its two ports sit on the axis of its body.
   iso_spring_loaded_relief_valve: {
+    name: "Spring loaded relief",
+    label: "Spring loaded relief valve",
     svg: springLoadedReliefValve,
     family: "valve",
     handles: [
@@ -520,6 +682,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_static_mixer: {
+    name: "Static mixer",
     svg: staticMixer,
     handles: [
       ["1", 0.015152, 0.5, "left"],
@@ -529,6 +692,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_strainer: {
+    name: "Strainer",
     svg: strainer,
     handles: [
       ["1", 0.0606, 0.5, "left"],
@@ -536,6 +700,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_strainer_cone: {
+    name: "Cone",
+    label: "Strainer cone",
     svg: strainerCone,
     handles: [
       ["1", 0.0606, 0.5, "left"],
@@ -543,6 +709,8 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_three_way_ball_valve: {
+    name: "Three-way ball",
+    label: "Three-way ball valve",
     svg: threeWayBallValve,
     family: "valve",
     handles: [
@@ -552,6 +720,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_three_way_valve: {
+    name: "Three way",
     svg: threeWayValve,
     family: "valve",
     handles: [
@@ -562,6 +731,7 @@ const DRAWN: Record<string, Drawn> = {
   },
   // The thruster reads the switch enumeration and takes no click, as Pluto's did.
   iso_thruster: {
+    name: "Thruster",
     svg: thruster,
     family: "switch",
     interactions: [],
@@ -573,12 +743,21 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_turbo_compressor: {
+    name: "Turbo compressor",
     svg: turboCompressor,
     family: "pump",
     handles: casing(0.0455),
   },
-  iso_vacuum_pump: { svg: vacuumPump, family: "pump", handles: casing(0.03125) },
+  iso_vacuum_pump: {
+    name: "Vacuum",
+    label: "Vacuum pump",
+    svg: vacuumPump,
+    family: "pump",
+    handles: casing(0.03125),
+  },
   iso_valve: {
+    name: "Generic",
+    label: "Valve",
     svg: valve,
     family: "valve",
     handles: [
@@ -587,6 +766,7 @@ const DRAWN: Record<string, Drawn> = {
     ],
   },
   iso_vent: {
+    name: "Vent",
     padding: { left: 3, right: 2, top: 1, bottom: 1 },
     svg: vent,
     handles: [
@@ -596,21 +776,26 @@ const DRAWN: Record<string, Drawn> = {
   },
 };
 
-/**
- * VESSELS are the vessels the ISO set adds, in the units of built-in drawings: a tank
- * with round corners, and a cylinder that stands up or lies down, with 2:1 domes.
- */
-const VESSELS = {
-  iso_tank: createVessel({ width: 128, height: 168, rx: 12, ry: 12 }),
-  iso_cylinder: createVessel({ width: 128, height: 168, rx: 64, ry: 32 }),
-  iso_horizontal_cylinder: createVessel({ width: 240, height: 112, rx: 28, ry: 56 }),
-};
-
-/** BUILTINS maps the name of each ISO symbol to its spec. */
-export const BUILTINS: Record<string, schematic.symbol.Spec> = {
-  ...VESSELS,
-  ...record.map(DRAWN, ({ handles, ...rest }) =>
-    create({
+/** DEFINITIONS holds each ISO symbol by its name. The vessels are drawn here: a tank
+ * with round corners, and a cylinder that stands up or lies down, with 2:1 domes. */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  iso_tank: {
+    name: "Tank",
+    spec: createVessel({ width: 128, height: 168, rx: 12, ry: 12 }),
+  },
+  iso_cylinder: {
+    name: "Cylinder",
+    spec: createVessel({ width: 128, height: 168, rx: 64, ry: 32 }),
+  },
+  iso_horizontal_cylinder: {
+    name: "Horizontal cylinder",
+    label: "Cylinder",
+    spec: createVessel({ width: 240, height: 112, rx: 28, ry: 56 }),
+  },
+  ...record.map(DRAWN, ({ name, label, handles, ...rest }) => ({
+    name,
+    label,
+    spec: create({
       ...rest,
       handles: handles.map(([key, x, y, orientation]) => ({
         key,
@@ -618,152 +803,5 @@ export const BUILTINS: Record<string, schematic.symbol.Spec> = {
         orientation,
       })),
     }),
-  ),
-};
-
-/**
- * NAMES maps the name of each ISO symbol to its names: the names of the drawing it
- * comes from, with no "ISO", since the set names it. The flame arrestor loses
- * "Standard", and the manual regulator says what it is beside the manual valve.
- */
-export const NAMES: Record<string, Names> = {
-  iso_tank: { name: "Tank", label: "Tank" },
-  iso_cylinder: { name: "Cylinder", label: "Cylinder" },
-  iso_horizontal_cylinder: { name: "Horizontal cylinder", label: "Cylinder" },
-  iso_angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },
-  iso_angled_spring_loaded_relief_valve: {
-    name: "Angled spring loaded relief",
-    label: "Angled spring loaded relief valve",
-  },
-  iso_angled_valve: { name: "Angled", label: "Angled valve" },
-  iso_ball_valve: { name: "Ball", label: "Ball valve" },
-  iso_breather_valve: { name: "Breather", label: "Breather valve" },
-  iso_butterfly_valve_two: {
-    name: "Butterfly (manual)",
-    label: "Butterfly valve (manual)",
-  },
-  iso_butterfly_valve_one: {
-    name: "Butterfly (remote)",
-    label: "Butterfly valve (remote)",
-  },
-  iso_check_valve: { name: "Check", label: "Check valve" },
-  iso_electric_regulator: { name: "Electric", label: "Electric regulator" },
-  iso_electric_regulator_motorized: {
-    name: "Motorized",
-    label: "Electric regulator motorized",
-  },
-  iso_four_way_valve: { name: "Four way", label: "Four way valve" },
-  iso_gate_valve: { name: "Gate", label: "Gate valve" },
-  iso_regulator_manual: { name: "Manual regulator", label: "Manual regulator" },
-  iso_manual_valve: { name: "Manual", label: "Manual valve" },
-  iso_needle_valve: { name: "Needle", label: "Needle valve" },
-  iso_normally_open_solenoid_valve: {
-    name: "Normally open solenoid",
-    label: "Normally open solenoid",
-  },
-  iso_regulator: { name: "Regulator", label: "Regulator" },
-  iso_relief_valve: { name: "Relief", label: "Relief valve" },
-  iso_solenoid_valve: { name: "Solenoid", label: "Solenoid" },
-  iso_spring_loaded_relief_valve: {
-    name: "Spring loaded relief",
-    label: "Spring loaded relief valve",
-  },
-  iso_three_way_valve: { name: "Three way", label: "Three way" },
-  iso_three_way_ball_valve: { name: "Three-way ball", label: "Three-way ball valve" },
-  iso_valve: { name: "Generic", label: "Valve" },
-  iso_cavity_pump: { name: "Cavity", label: "Cavity pump" },
-  iso_centrifugal_compressor: {
-    name: "Centrifugal compressor",
-    label: "Centrifugal compressor",
-  },
-  iso_compressor: { name: "Compressor", label: "Compressor" },
-  iso_diaphragm_pump: { name: "Diaphragm pump", label: "Diaphragm pump" },
-  iso_ejection_pump: { name: "Ejection", label: "Ejection pump" },
-  iso_ejector_compressor: { name: "Ejector compressor", label: "Ejector compressor" },
-  iso_liquid_ring_compressor: {
-    name: "Liquid ring compressor",
-    label: "Liquid ring compressor",
-  },
-  iso_piston_pump: { name: "Piston", label: "Piston pump" },
-  iso_pump: { name: "Pump", label: "Pump" },
-  iso_roller_vane_compressor: {
-    name: "Roller vane compressor",
-    label: "Roller vane compressor",
-  },
-  iso_screw_pump: { name: "Screw", label: "Screw pump" },
-  iso_turbo_compressor: { name: "Turbo compressor", label: "Turbo compressor" },
-  iso_vacuum_pump: { name: "Vacuum", label: "Vacuum pump" },
-  iso_agitator: { name: "Agitator", label: "Agitator" },
-  iso_cross_beam_agitator: {
-    name: "Cross beam agitator",
-    label: "Cross beam agitator",
-  },
-  iso_flat_blade_agitator: {
-    name: "Flat blade agitator",
-    label: "Flat blade agitator",
-  },
-  iso_heat_exchanger_general: {
-    name: "Heat exchanger",
-    label: "General heat exchanger",
-  },
-  iso_helical_agitator: { name: "Helical agitator", label: "Helical agitator" },
-  iso_heat_exchanger_m: { name: "M-type heat exchanger", label: "M heat exchanger" },
-  iso_paddle_agitator: { name: "Paddle agitator", label: "Paddle agitator" },
-  iso_propeller_agitator: { name: "Propeller agitator", label: "Propeller agitator" },
-  iso_rotary_mixer: { name: "Rotary mixer", label: "Rotary mixer" },
-  iso_static_mixer: { name: "Static mixer", label: "Static mixer" },
-  iso_heat_exchanger_straight_tube: {
-    name: "Straight tube heat exchanger",
-    label: "Straight tube heat exchanger",
-  },
-  iso_flowmeter_coriolis: { name: "Coriolis", label: "Coriolis flowmeter" },
-  iso_flowmeter_electromagnetic: {
-    name: "Electromagnetic",
-    label: "Electromagnetic flowmeter",
-  },
-  iso_flowmeter_float_sensor: { name: "Float sensor", label: "Float sensor flowmeter" },
-  iso_flowmeter_general: { name: "General", label: "General flowmeter" },
-  iso_flowmeter_nozzle: { name: "Nozzle", label: "Nozzle flowmeter" },
-  iso_flowmeter_orifice: { name: "Orifice", label: "Orifice flowmeter" },
-  iso_flowmeter_positive_displacement: {
-    name: "Positive displacement",
-    label: "Positive displacement flowmeter",
-  },
-  iso_flowmeter_pulse: { name: "Pulse", label: "Pulse flowmeter" },
-  iso_flowmeter_ring_piston: { name: "Ring piston", label: "Ring piston flowmeter" },
-  iso_flowmeter_turbine: { name: "Turbine", label: "Turbine flowmeter" },
-  iso_flowmeter_variable_area: {
-    name: "Variable area",
-    label: "Variable area flowmeter",
-  },
-  iso_flowmeter_venturi: { name: "Venturi", label: "Venturi flowmeter" },
-  iso_cap: { name: "Cap", label: "Cap" },
-  iso_filter: { name: "Filter", label: "Filter" },
-  iso_flow_straightener: { name: "Flow straightener", label: "Flow straightener" },
-  iso_heater_element: { name: "Heater", label: "Heater element" },
-  iso_nozzle: { name: "Nozzle", label: "Nozzle" },
-  iso_orifice: { name: "Orifice", label: "Orifice" },
-  iso_orifice_plate: { name: "Plate", label: "Orifice plate" },
-  iso_strainer: { name: "Strainer", label: "Strainer" },
-  iso_strainer_cone: { name: "Cone", label: "Strainer cone" },
-  iso_thruster: { name: "Thruster", label: "Thruster" },
-  iso_vent: { name: "Vent", label: "Vent" },
-  iso_burst_disc: { name: "Burst disc", label: "Burst disc" },
-  iso_flame_arrestor: { name: "Flame arrestor", label: "Flame arrestor" },
-  iso_flame_arrestor_detonation: {
-    name: "Detonation-proof",
-    label: "Flame arrestor (detonation-proof)",
-  },
-  iso_flame_arrestor_explosion: {
-    name: "Explosion-proof",
-    label: "Flame arrestor (explosion-proof)",
-  },
-  iso_flame_arrestor_fire_res_detonation: {
-    name: "Fire resistant and detonation-proof",
-    label: "Flame arrestor (fire resistant and detonation-proof)",
-  },
-  iso_flame_arrestor_fire_res: {
-    name: "Fire resistant",
-    label: "Flame arrestor (fire resistant)",
-  },
+  })),
 };

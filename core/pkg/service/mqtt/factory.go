@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -452,11 +453,7 @@ func (f *Factory) retrieveChannels(
 			return nil, err
 		}
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(channels))
-	for _, ch := range channels {
-		byKey[ch.Key()] = ch
-	}
-	return byKey, nil
+	return lo.KeyBy(channels, channel.Channel.Key), nil
 }
 
 func (f *Factory) configureRead(
@@ -467,7 +464,7 @@ func (f *Factory) configureRead(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -481,20 +478,25 @@ func (f *Factory) configureRead(
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
 		framer:     f.cfg.Framer,
-		subject:    control.Subject{Key: t.Key.String(), Name: t.Name},
-		ins:        f.cfg.Child(t.Key.String()),
+		subject: control.Subject{
+			Name:   t.Name,
+			Source: framer.SubjectReference(t.ResourceID()),
+		},
+		ins: f.cfg.Child(t.Key.String()),
 	}
 	w := writers{stored: make(map[channel.Key]channel.Keys)}
+	var scaler *scale.Scaler
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
+		scaler = c.Scaler()
 		return src.addEntries(c, cfg.Entries, &w)
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	rt, err := f.openRead(t, src, w, cfg.DataSavingDisabled)
+	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }
 
@@ -502,6 +504,7 @@ func (f *Factory) openRead(
 	t task.Task,
 	src *readSource,
 	w writers,
+	scaler *scale.Scaler,
 	dataSavingDisabled bool,
 ) (autoStarter, error) {
 	mode := framer.WriterModePersistStream
@@ -520,6 +523,7 @@ func (f *Factory) openRead(
 		Channels:        w.keys,
 		TimeGroups:      w.timeGroups,
 		Task:            t,
+		Scaler:          scaler,
 		Mode:            mode,
 	})
 	if err != nil {
@@ -534,19 +538,15 @@ type writers struct {
 	// stored holds the channels whose stored samples hold the times of each group with
 	// a time, by its time key.
 	stored map[channel.Key]channel.Keys
-	// timeGroups holds the groups of stored channels with no index channel.
+	// timeGroups holds the channels of each group with a time.
 	timeGroups []channel.Keys
 }
 
-// add adds keys, the channels of one group with the index channel index, or zero for
-// none. timeKey is the time key of the group, or zero for a virtual group.
-func (w *writers) add(keys channel.Keys, index, timeKey channel.Key) {
+// add adds keys, the channels of one group. timeKey is the time key of the group, or
+// zero for a virtual group.
+func (w *writers) add(keys channel.Keys, timeKey channel.Key) {
 	w.keys = append(w.keys, keys...)
 	if timeKey == 0 {
-		return
-	}
-	if index != 0 {
-		w.stored[timeKey] = channel.Keys{index}
 		return
 	}
 	w.stored[timeKey] = keys
@@ -598,19 +598,18 @@ func (s *readSource) addEntry(
 		}
 		s.topics[topic.topic] = topic
 		for _, g := range topic.groups {
-			w.add(g.Keys(), g.Index, g.TimeKey())
+			w.add(g.Channels, g.TimeKey())
 		}
 		return nil
 	case SparkplugReadEntry:
 		if entry.Disabled {
 			return nil
 		}
-		path := []string{"entries", strconv.Itoa(i), "channel"}
-		ch, err := c.BindTag(entry.Channel, path)
+		ch, converter, err := c.BindTag(tagOf(i, entry))
 		if err != nil {
 			return err
 		}
-		tag, err := newReadTag(entry, ch)
+		tag, err := newReadTag(entry, ch, converter)
 		if err != nil {
 			return err
 		}
@@ -621,7 +620,7 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.tags[tag.tagID] = tag
-		w.add(tag.keys(), tag.index, tag.timeKey())
+		w.add(channel.Keys{tag.channel}, tag.timeKey())
 		return nil
 	case nil:
 		return validate.PathedError(
@@ -640,7 +639,7 @@ func (f *Factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -794,7 +793,7 @@ func (f *Factory) configureEdge(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -924,13 +923,13 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 			ins:              f.cfg.Instrumentation,
 			pool:             f.pool,
 			brokers:          f.brokers,
-			rack:             t.Rack,
+			rack:             *t.Rack,
 			operationTimeout: f.cfg.OperationTimeout,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          brokerResources(f.cfg.Brokers, t.Rack),
+		Resources:          brokerResources(f.cfg.Brokers, *t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

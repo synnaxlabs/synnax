@@ -275,6 +275,18 @@ TEST_F(RangesTest, WarnsOnBlankName) {
     EXPECT_EQ(calls[0].description, "The range name is empty. Dropped 1 range change.");
 }
 
+/// @brief it should warn, emit an empty key, and queue nothing for a name that is not
+/// valid UTF-8.
+TEST_F(RangesTest, WarnsOnInvalidUTF8Name) {
+    const auto f = create_spec().config({"run \xFF", "", ""});
+    const auto calls = this->run_reported(f, 1);
+    EXPECT_EQ(output_of(f), "");
+    EXPECT_EQ(this->outbox->size(), 0);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].message, "Failed to create range");
+    EXPECT_THAT(calls[0].description, ::testing::HasSubstr("is not valid UTF-8"));
+}
+
 /// @brief it should warn and drop a create the Core rejects.
 TEST_F(RangesTest, WarnsWhenCoreRejectsCreate) {
     const auto reports = std::make_shared<Reports>();

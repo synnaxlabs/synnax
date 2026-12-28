@@ -11,7 +11,9 @@ import { color, TimeStamp } from "@synnaxlabs/x";
 import { freeze } from "immer";
 import { describe, expect, it } from "vitest";
 
+import { actions } from "@/actions";
 import { lineplot } from "@/lineplot";
+import { query } from "@/query";
 import type { ranger } from "@/ranger";
 
 const PLOT = "11111111-2222-4333-8444-555555555555";
@@ -472,14 +474,48 @@ describe("lineplot reducer", () => {
       expect(targets).toEqual([]);
     });
 
-    it("should target only the channels that changed", () => {
+    it("should reorder the channels and their lines as the Core does", () => {
+      const state = apply(
+        createEmpty({ channels: { x1: 10, y1: [], y2: [], y3: [], y4: [] } }),
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      );
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }),
+      ]);
+      expect(next.channels.y1).toEqual([2, 1]);
+      expect(next.lines.map((l) => l.key)).toEqual([lk(2), lk(1)]);
+      expect(targets).toEqual(["channel:2", "channel:1", "order:y1"]);
+    });
+
+    it("should target a duplicate channel that is dropped", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      ]);
+      expect(next.channels.y1).toEqual([1, 2]);
+      expect(targets).toEqual(["channel:2", "order:y1"]);
+    });
+
+    it("should restore the previous channel order through its inverse", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
+      });
+      expect(
+        roundTrip(state, lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }))
+          .channels.y1,
+      ).toEqual([1, 2]);
+    });
+
+    it("should target the channels that changed and the order", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       const { targets } = lineplot.reduceAll(state, [
         lineplot.setChannels({ axisKey: "y1", channels: [2, 3] }),
       ]);
-      expect(targets).toEqual(["channel:1", "channel:3"]);
+      expect(targets).toEqual(["channel:1", "channel:3", "order:y1"]);
     });
 
     it("should round-trip the previous channel set through its inverse", () => {
@@ -525,6 +561,99 @@ describe("lineplot reducer", () => {
       );
       const dropped = restored.lines.find((l) => l.key === drop);
       expect(dropped?.color).toEqual(fixed("#00ff00"));
+    });
+  });
+
+  describe("undo beside another writer", () => {
+    const setup = (y1: number[]) => {
+      const onError = (exc: Error) => {
+        throw exc;
+      };
+      const docs = new query.Table<string, lineplot.LinePlot>({
+        name: "line plots",
+        onError,
+      });
+      const controller = new actions.Controller<
+        string,
+        lineplot.LinePlot,
+        lineplot.Action
+      >({
+        store: docs,
+        onError,
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        onMissed: () => () => {},
+        applied: async () => {},
+        reduce: lineplot.reduceAll,
+        send: async () => [],
+        kindOf: lineplot.kindOf,
+        createOf: () => undefined,
+      });
+      docs.set(
+        PLOT,
+        createEmpty({ channels: { x1: undefined, y1, y2: [], y3: [], y4: [] } }),
+      );
+      return {
+        controller,
+        y1: () => docs.get(PLOT)?.channels.y1,
+        edit: async (channels: number[]) =>
+          await controller.dispatch(PLOT, [
+            lineplot.setChannels({ axisKey: "y1", channels }),
+          ]),
+        remote: (action: lineplot.Action) =>
+          controller.applyRemote(PLOT, 1, "remote", [action]),
+      };
+    };
+
+    it.each([
+      ["adds", lineplot.addChannel({ axisKey: "y1", channel: 5 }), [2, 1, 3, 4, 5]],
+      ["removes", lineplot.removeChannel({ axisKey: "y1", channel: 4 }), [2, 1, 3]],
+      [
+        "sets",
+        lineplot.setChannels({ axisKey: "y1", channels: [2, 1, 3, 5] }),
+        [2, 1, 3, 5],
+      ],
+    ])(
+      "should keep channels that another writer %s after a reorder",
+      async (_, action, expected) => {
+        const { controller, edit, remote, y1 } = setup([1, 2, 3, 4]);
+        await edit([2, 1, 3, 4]);
+        remote(action);
+        await controller.undo(PLOT);
+        expect(y1()).toEqual(expected);
+      },
+    );
+
+    it.each([
+      ["a membership change", [1, 2, 3, 4], [1, 2, 3, 4, 6]],
+      ["a membership change with a reorder", [3, 1, 4], [3, 1, 4, 6]],
+    ])(
+      "should keep a channel that another writer adds after %s",
+      async (_, channels, expected) => {
+        const { controller, edit, remote, y1 } = setup([1, 2, 3]);
+        await edit(channels);
+        remote(lineplot.addChannel({ axisKey: "y1", channel: 6 }));
+        await controller.undo(PLOT);
+        expect(y1()).toEqual(expected);
+      },
+    );
+
+    it("should undo a reorder when another writer changes another axis", async () => {
+      const { controller, edit, remote, y1 } = setup([1, 2]);
+      await edit([2, 1]);
+      remote(lineplot.addChannel({ axisKey: "y2", channel: 5 }));
+      await controller.undo(PLOT);
+      expect(y1()).toEqual([1, 2]);
+    });
+
+    it("should still undo an added channel when another writer adds one", async () => {
+      const { controller, remote, y1 } = setup([1]);
+      await controller.dispatch(PLOT, [
+        lineplot.addChannel({ axisKey: "y1", channel: 2 }),
+      ]);
+      remote(lineplot.addChannel({ axisKey: "y1", channel: 3 }));
+      await controller.undo(PLOT);
+      expect(y1()).toEqual([1, 3]);
     });
   });
 

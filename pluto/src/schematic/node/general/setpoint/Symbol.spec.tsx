@@ -31,6 +31,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -68,6 +69,7 @@ describe("Setpoint.Symbol", () => {
       client: null,
       additionalRegistry: { [value.Value.TYPE]: Probe, ...setpoint.REGISTRY },
       telemFactories: [new telemTest.TestFactory()],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
     await act(async () => {
@@ -85,16 +87,19 @@ const StaleWrapper = createSynnaxWrapper({
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
 describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("should show the stale indicator on the control chip", async () => {
+  it("should show the stale indicator on the corner of the body", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-control-state")).not.toBeNull();
+    expect(
+      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+    ).not.toBeNull();
   });
 
   // The readback beside it reads a channel that sends, so the state channel is the only
@@ -109,6 +114,7 @@ describe("Setpoint.Symbol staleness", () => {
       client: null,
       additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
     const node = (nodeKey: string, stateChannel: channel.Key): ReactElement => (

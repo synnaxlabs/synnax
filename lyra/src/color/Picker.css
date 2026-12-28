@@ -109,20 +109,8 @@
         }
     }
 
-    .lyra-color-picker__plane,
-    .lyra-color-picker__slider {
-        position: relative;
-        touch-action: none;
-        user-select: none;
-        cursor: pointer;
-
-        &:focus-visible {
-            outline: 2px solid var(--pluto-primary-z);
-            outline-offset: var(--pluto-focus-ring-offset);
-        }
-    }
-
     .lyra-color-picker__plane {
+        position: relative;
         height: 22rem;
         border-radius: var(--pluto-border-radius-tiny);
         background:
@@ -130,16 +118,22 @@
             linear-gradient(to right, #fff, transparent),
             hsl(var(--pluto-color-picker-hue) 100% 50%);
         cursor: crosshair;
+        touch-action: none;
+        user-select: none;
     }
 
     .lyra-color-picker__slider {
+        --pluto-slider-track-size: 100%;
+
         height: 2rem;
-        border-radius: 1rem;
-        background: var(--pluto-color-picker-track);
     }
 
-    .lyra-color-picker__alpha {
-        background: var(--pluto-color-picker-track), var(--pluto-checkerboard);
+    .lyra-color-picker__plane,
+    .lyra-color-picker__slider {
+        &:focus-visible {
+            outline: 2px solid var(--pluto-primary-z);
+            outline-offset: var(--pluto-focus-ring-offset);
+        }
     }
 
     .lyra-color-picker__thumb {

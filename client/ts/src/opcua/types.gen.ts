@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { opcuaServer } from "@/opcua/server";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const baseChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
@@ -101,6 +102,7 @@ export const SAMPLING_SCHEMAS: {
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
   field: z.string().default(""),
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}
@@ -134,7 +136,7 @@ const readConfigZSchema = task.readConfigZ
         100000000,
     {
       path: ["sampleRate"],
-      message:
+      error:
         "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
     },
   );

@@ -83,52 +83,6 @@ class IntersectionObserverMock {
   disconnect = vi.fn();
 }
 
-// jsdom does not implement CSS.escape, which Pluto relies on to build id selectors
-// (e.g. Text.asyncEdit). Provide the standard CSSOM serialization algorithm.
-const cssEscape = (value: string): string => {
-  const string = String(value);
-  const { length } = string;
-  let result = "";
-  let index = -1;
-  const firstCodeUnit = string.charCodeAt(0);
-  while (++index < length) {
-    const codeUnit = string.charCodeAt(index);
-    if (codeUnit === 0x0000) {
-      result += "�";
-      continue;
-    }
-    if (
-      (codeUnit >= 0x0001 && codeUnit <= 0x001f) ||
-      codeUnit === 0x007f ||
-      (index === 0 && codeUnit >= 0x0030 && codeUnit <= 0x0039) ||
-      (index === 1 &&
-        codeUnit >= 0x0030 &&
-        codeUnit <= 0x0039 &&
-        firstCodeUnit === 0x002d)
-    ) {
-      result += `\\${codeUnit.toString(16)} `;
-      continue;
-    }
-    if (index === 0 && length === 1 && codeUnit === 0x002d) {
-      result += `\\${string.charAt(index)}`;
-      continue;
-    }
-    if (
-      codeUnit >= 0x0080 ||
-      codeUnit === 0x002d ||
-      codeUnit === 0x005f ||
-      (codeUnit >= 0x0030 && codeUnit <= 0x0039) ||
-      (codeUnit >= 0x0041 && codeUnit <= 0x005a) ||
-      (codeUnit >= 0x0061 && codeUnit <= 0x007a)
-    ) {
-      result += string.charAt(index);
-      continue;
-    }
-    result += `\\${string.charAt(index)}`;
-  }
-  return result;
-};
-
 preloadTimeLanguage();
 
 beforeAll(() => {
@@ -150,44 +104,9 @@ beforeAll(() => {
     configurable: true,
     get: () => RECT.height,
   });
-  if (typeof globalThis.CSS === "undefined")
-    vi.stubGlobal("CSS", { escape: cssEscape });
-  else if (typeof globalThis.CSS.escape !== "function")
-    globalThis.CSS.escape = cssEscape;
-  // jsdom's Blob does not implement arrayBuffer; file-import paths read it to decode
-  // file contents. Back it with the real bytes via FileReader.
-  if (typeof Blob.prototype.arrayBuffer !== "function")
-    Object.defineProperty(Blob.prototype, "arrayBuffer", {
-      configurable: true,
-      writable: true,
-      value(this: Blob): Promise<ArrayBuffer> {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as ArrayBuffer);
-          reader.onerror = () =>
-            reject(reader.error ?? new Error("failed to read blob"));
-          reader.readAsArrayBuffer(this);
-        });
-      },
-    });
   // jsdom has no canvas backend. Its getContext already returns null, but it logs "Not
   // implemented" on every call.
   HTMLCanvasElement.prototype.getContext = () => null;
-  // jsdom does not implement matchMedia; Lyra's Nebula listens for OS scheme changes.
-  // Every query reports no match and never changes.
-  if (typeof window.matchMedia !== "function")
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (media: string): MediaQueryList =>
-        Object.assign(new EventTarget(), {
-          media,
-          matches: false,
-          onchange: null,
-          addListener: () => {},
-          removeListener: () => {},
-        }),
-    });
   // jsdom has no font set. Fonts never load, so Lyra's tag step sees no load event.
   Object.defineProperty(document, "fonts", {
     value: new EventTarget(),

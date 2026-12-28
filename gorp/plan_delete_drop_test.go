@@ -164,11 +164,11 @@ var _ = Describe("Drop", func() {
 			GinkgoHelper()
 			Expect(tasks.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
 		}
-		retrieve = func(ctx SpecContext, k string) *dpTask {
+		retrieve = func(ctx SpecContext) *dpTask {
 			GinkgoHelper()
 			var t *dpTask
 			Expect(tasks.NewRetrieve().
-				Where(gorp.MatchKeys[string, *dpTask](k)).
+				Where(gorp.MatchKeys[string, *dpTask]("t")).
 				Entry(&t).
 				Exec(ctx, db)).To(Succeed())
 			return t
@@ -290,7 +290,7 @@ var _ = Describe("Drop", func() {
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).To(Succeed())
 				Expect(exists(ctx, 1)).To(BeFalse())
 				Expect(exists(ctx, 2)).To(BeTrue())
-				t := retrieve(ctx, "t")
+				t := retrieve(ctx)
 				Expect(t.Entries).To(Equal([]dpEntry{{Command: 3, State: 4}}))
 				Expect(t.Keys).To(Equal([]uint32{3}))
 			})
@@ -308,7 +308,7 @@ var _ = Describe("Drop", func() {
 				})
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).To(Succeed())
 				Expect(exists(ctx, 1)).To(BeFalse())
-				Expect(retrieve(ctx, "t").Linked).To(Equal([]gorp.Target{
+				Expect(retrieve(ctx).Linked).To(Equal([]gorp.Target{
 					gorp.NewTarget("channel", uint32(3)),
 				}))
 			},
@@ -323,7 +323,7 @@ var _ = Describe("Drop", func() {
 				})
 				Expect(deleteDropping(ctx, []uint32{1, 2}, pick(task("t")))).
 					To(Succeed())
-				Expect(retrieve(ctx, "t").Entries).
+				Expect(retrieve(ctx).Entries).
 					To(Equal([]dpEntry{{Command: 3, State: 4}}))
 			})
 
@@ -354,7 +354,7 @@ var _ = Describe("Drop", func() {
 					Reference: "keys",
 				}))
 			Expect(exists(ctx, 1)).To(BeTrue())
-			Expect(retrieve(ctx, "t").Keys).To(Equal([]uint32{1}))
+			Expect(retrieve(ctx).Keys).To(Equal([]uint32{1}))
 		})
 
 		It("Should fail and delete nothing when a picked holder holds a target "+
@@ -370,7 +370,7 @@ var _ = Describe("Drop", func() {
 				MatchError(ContainSubstring("through index, which cannot drop")),
 			))
 			Expect(exists(ctx, 1)).To(BeTrue())
-			Expect(retrieve(ctx, "t").Entries).To(Equal([]dpEntry{{Command: 1}}))
+			Expect(retrieve(ctx).Entries).To(Equal([]dpEntry{{Command: 1}}))
 			Expect(rewritten).To(BeEmpty())
 		})
 
@@ -399,7 +399,7 @@ var _ = Describe("Drop", func() {
 					"task t still holds channel 1 through plotted after its Detach",
 				)))
 				Expect(exists(ctx, 1)).To(BeTrue())
-				Expect(retrieve(ctx, "t").Plotted).To(Equal([]uint32{1}))
+				Expect(retrieve(ctx).Plotted).To(Equal([]uint32{1}))
 			})
 	})
 })

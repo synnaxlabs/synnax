@@ -252,6 +252,25 @@ type TextPayload = v1.TextPayload
 // JSONPayload is a payload of one JSON document.
 type JSONPayload = v1.JSONPayload
 
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+type HTTPParameterLocation = v1.HTTPParameterLocation
+
+const (
+	// HTTPParameterLocationHeader is a header of the request.
+	HTTPParameterLocationHeader HTTPParameterLocation = v1.HTTPParameterLocationHeader
+	// HTTPParameterLocationQuery is a query parameter of the request URL.
+	HTTPParameterLocationQuery HTTPParameterLocation = v1.HTTPParameterLocationQuery
+	// HTTPParameterLocationPath is the text between braces in the request path, which
+	// the request sends as one path segment.
+	HTTPParameterLocationPath HTTPParameterLocation = v1.HTTPParameterLocationPath
+)
+
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+type HTTPParameter = v1.HTTPParameter
+
+// HTTPRequest is the HTTP request whose body is a message.
+type HTTPRequest = v1.HTTPRequest
+
 // Message is the layout of one message a system sends or receives.
 type Message = v1.Message
 

@@ -83,56 +83,67 @@ func processUnion(
 		ud.DiscAlias = wire
 	}
 	for _, v := range form.Variants {
-		vd := unionVariantData{
-			ClassName: casing.VariantTypeName(ud.Name, v.Name),
-			Value:     v.Name,
-			Doc:       doc.Get(v.Domains),
-		}
-		inherited, declared := resolver.VariantBases(form, v, "py", table)
-		for _, ext := range inherited {
-			if parent, ok := ext.Resolve(table); ok {
-				vd.Parents = append(
-					vd.Parents,
-					buildExtendsExpr(ext, parent, table, data),
-				)
-			}
-		}
-		if payload, ok := v.Type.Resolve(table); ok {
-			if v.Inline {
-				pform := resolution.MustForm[resolution.StructForm](payload)
-				parents := resolution.InheritedFields(
-					append(slices.Clone(form.Extends), pform.Extends...), table,
-				)
-				for _, f := range append(slices.Clone(declared), pform.Fields...) {
-					if pf, ok := parents[f.Name]; ok {
-						f = resolution.MergeOverrideField(pf, f)
-					}
-					vd.Fields = append(vd.Fields,
-						processField(f, table, data, nil))
-				}
-			} else {
-				vd.Parents = append(
-					vd.Parents,
-					buildExtendsExpr(v.Type, payload, table, data),
-				)
-			}
-		}
-		hasAlias := ud.DiscAlias != "" || lo.SomeBy(
-			vd.Fields,
-			func(f fieldData) bool { return f.Alias != "" },
-		)
-		protected := lo.SomeBy(vd.Fields, func(f fieldData) bool {
-			return keywords.Protected(f.Name)
-		})
-		vd.ModelConfig = modelConfig(hasAlias, false, protected)
-		if vd.ModelConfig != "" {
-			data.imports.addPydantic("ConfigDict")
-		}
-		if len(vd.Parents) == 0 {
-			data.imports.addPydantic("BaseModel")
-			vd.Parents = append(vd.Parents, "BaseModel")
-		}
-		ud.Variants = append(ud.Variants, vd)
+		ud.Variants = append(ud.Variants, processVariant(ud, form, v, table, data))
 	}
 	return ud
+}
+
+// processVariant builds the template view for the variant v of the union ud.
+func processVariant(
+	ud unionData,
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	table *resolution.Table,
+	data *templateData,
+) unionVariantData {
+	vd := unionVariantData{
+		ClassName: casing.VariantTypeName(ud.Name, v.Name),
+		Value:     v.Name,
+		Doc:       doc.Get(v.Domains),
+	}
+	inherited, declared := resolver.VariantBases(form, v, "py", table)
+	for _, ext := range inherited {
+		if parent, ok := ext.Resolve(table); ok {
+			vd.Parents = append(
+				vd.Parents,
+				buildExtendsExpr(ext, parent, table, data),
+			)
+		}
+	}
+	if payload, ok := v.Type.Resolve(table); ok {
+		if v.Inline {
+			pform := resolution.MustForm[resolution.StructForm](payload)
+			parents := resolution.InheritedFields(
+				append(slices.Clone(form.Extends), pform.Extends...), table,
+			)
+			for _, f := range append(slices.Clone(declared), pform.Fields...) {
+				if pf, ok := parents[f.Name]; ok {
+					f = resolution.MergeOverrideField(pf, f)
+				}
+				vd.Fields = append(vd.Fields,
+					processField(f, table, data, nil))
+			}
+		} else {
+			vd.Parents = append(
+				vd.Parents,
+				buildExtendsExpr(v.Type, payload, table, data),
+			)
+		}
+	}
+	hasAlias := ud.DiscAlias != "" || lo.SomeBy(
+		vd.Fields,
+		func(f fieldData) bool { return f.Alias != "" },
+	)
+	protected := lo.SomeBy(vd.Fields, func(f fieldData) bool {
+		return keywords.Protected(f.Name)
+	})
+	vd.ModelConfig = modelConfig(hasAlias, false, protected)
+	if vd.ModelConfig != "" {
+		data.imports.addPydantic("ConfigDict")
+	}
+	if len(vd.Parents) == 0 {
+		data.imports.addPydantic("BaseModel")
+		vd.Parents = append(vd.Parents, "BaseModel")
+	}
+	return vd
 }

@@ -74,5 +74,5 @@ underneath**
   configs and Arc. Not to the wire API, a short form that must guess, or a short form in
   control whose defaults could move hardware.
 - Checked by: the plan and PR reviews. You MAY check a ladder of tasks in each language:
-  by name, several names, a regex, data type and index, OR across fields, and paging. A
-  big jump in lines or concepts between steps is a cliff.
+  by name, several names, a regex, data type and virtual, OR across fields, and paging.
+  A big jump in lines or concepts between steps is a cliff.

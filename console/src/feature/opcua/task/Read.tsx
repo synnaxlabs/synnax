@@ -19,10 +19,10 @@ import {
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select as PSelect } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
@@ -40,6 +40,7 @@ import {
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -80,7 +81,7 @@ const toChannel = ({ nodeId, nodeName, field }: opcua.TimeNode): ReadChannel =>
  * place of the entry, unless the list already reads it.
  */
 const useSetTime = (): ((entry: ReadChannel | null) => void) => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   return (entry) => {
     const channels = ctx.get(path.config.channels).value;
     const time = ctx.get(timePath, { optional: true })?.value;
@@ -103,8 +104,8 @@ const useSetTime = (): ((entry: ReadChannel | null) => void) => {
 const USE_AS_TIME_TOOLTIP = "Time every channel of the task by the value of this node";
 
 const UseAsTimeItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement | null => {
-  const ctx = PForm.useContext();
-  const dataType = PForm.useFieldValue(path.dataType, { optional: true });
+  const ctx = Form.useContext();
+  const dataType = Form.useFieldValue(path.dataType, { optional: true });
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   if (isPreview || !DataType.TIMESTAMP.equals(dataType ?? "")) return null;
@@ -128,9 +129,9 @@ const MOVE_TO_CHANNELS = "Move to channels";
 
 /** The node that gives the time of the task, or the Driver clock when it has none. */
 const TimeField = (): ReactElement => {
-  const time = PForm.useFieldValue(timePath, { optional: true });
-  const state = PForm.useFieldState(timePath, { optional: true });
-  PForm.useStatusDisplay(state == null ? null : timePath);
+  const time = Form.useFieldValue(timePath, { optional: true });
+  const state = Form.useFieldState(timePath, { optional: true });
+  Form.useStatusDisplay(state == null ? null : timePath);
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   const status = state?.status;
@@ -174,12 +175,12 @@ const TimeField = (): ReactElement => {
 };
 
 const Properties = (): ReactElement => {
-  const samplingType = PForm.useFieldValue(path.config.sampling.type);
+  const samplingType = Form.useFieldValue(path.config.sampling.type);
   return (
     <>
       <Device.Select />
       <Flex.Box x wrap>
-        <PForm.Field<opcua.Sampling>
+        <Form.Field<opcua.Sampling>
           label="Sampling mode"
           path={path.config.sampling}
           onChange={({ type }, { set }) => {
@@ -187,21 +188,21 @@ const Properties = (): ReactElement => {
           }}
         >
           {({ value, onChange }) => (
-            <PSelect.Buttons<opcua.SamplingType>
+            <Select.Buttons<opcua.SamplingType>
               value={value.type}
               onChange={(type: opcua.SamplingType) =>
                 onChange(type === "array" ? { type, size: 1 } : { type })
               }
             >
-              <PSelect.Item itemKey="unary">Scalar</PSelect.Item>
-              <PSelect.Item itemKey="array">Array</PSelect.Item>
-            </PSelect.Buttons>
+              <Select.Item itemKey="unary">Scalar</Select.Item>
+              <Select.Item itemKey="array">Array</Select.Item>
+            </Select.Buttons>
           )}
-        </PForm.Field>
+        </Form.Field>
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <PForm.NumericField
+          <Form.NumericField
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
@@ -229,6 +230,7 @@ const TaskForm: FC = createForm<ReadChannel>({
   convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
+  getScalePath: (channel) => channel.scale,
   children: timeItem,
   resolve,
   timed: true,
@@ -239,34 +241,20 @@ const channelName = ({ name, nodeName }: ReadChannel): string =>
   primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
 
 interface ReadPlan {
-  /** The index of the new channels, or 0 when deploying creates one. */
-  index: channel.Key;
   /** The channel that each enabled entry keeps, by key. */
   keeps: Map<string, channel.Key>;
   /** The name of the channel that deploying creates for each other entry, by key. */
   creates: Map<string, string>;
-  /** The name of the index that deploying creates, when index is 0 and it creates. */
-  indexName?: string;
-  /** An entry that keeps a channel of another index, with that channel. */
-  conflict?: { entry: ReadChannel; channel: channel.Channel };
 }
 
-// An entry whose own channel is an index channel times its index with the value of its
-// node, as a v0.62 task did. It keeps that channel with no binding, and never gives its
-// index to a new channel, which would then take the time of the node. Every other
-// entry keeps the channel that the server binds to its node. New channels take the
-// index of the first data channel of the task, else of the first data channel bound to
-// one of its nodes. The other reads of the server can belong to other tasks, so they
-// never give an index. A channel that the caller cannot retrieve is one of another
-// task, so it counts as gone.
+// An entry keeps the channel that the server binds to its node. A channel that the
+// caller cannot retrieve is one of another task, so it counts as gone.
 const planReads = (
   planner: Task.Planner,
-  { bindings, name: server }: Device.Target,
+  { bindings }: Device.Target,
   channels: ReadChannel[],
-  taskName: string,
 ): ReadPlan => {
   const enabled = channels.filter(({ disabled }) => !disabled);
-  const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
   const bound = new Map(
     enabled.map((c) => {
       const key = Device.readChannel(bindings, c);
@@ -277,27 +265,8 @@ const planReads = (
   planner.readNames(
     enabled.filter(({ name }) => !primitive.isNonZero(name)).map(channelName),
   );
-  const timesItself = (c: ReadChannel): boolean => own.get(c.key)?.isIndex === true;
-  const data = enabled.filter((c) => !timesItself(c));
-  const indexed = (ch: channel.Channel | null | undefined): ch is channel.Channel =>
-    ch != null && !ch.isIndex && primitive.isNonZero(ch.index);
-  const mine = data
-    .map((c) => {
-      const ch = bound.get(c.key);
-      return ch?.key === c.channel ? ch : null;
-    })
-    .find(indexed);
-  const other = data.map((c) => bound.get(c.key)).find(indexed);
-  const index =
-    mine != null
-      ? (planner.retrieve(mine.index)?.key ?? 0)
-      : (planner.retrieveVisible(other?.index ?? 0)?.key ?? 0);
-  const plan: ReadPlan = { index, keeps: new Map(), creates: new Map() };
+  const plan: ReadPlan = { keeps: new Map(), creates: new Map() };
   for (const c of enabled) {
-    if (timesItself(c)) {
-      plan.keeps.set(c.key, c.channel);
-      continue;
-    }
     const ch = bound.get(c.key);
     if (ch == null) {
       const name = primitive.isNonZero(c.name) ? c.name : planner.claim(channelName(c));
@@ -305,16 +274,7 @@ const planReads = (
       continue;
     }
     plan.keeps.set(c.key, ch.key);
-    // A virtual channel has no index.
-    if (plan.conflict == null && !ch.virtual && ch.index !== index)
-      plan.conflict = { entry: c, channel: ch };
   }
-  // A channel that holds the name could be the index of another task, so the task does
-  // not take it.
-  if (index === 0 && plan.creates.size > 0)
-    plan.indexName = planner.claim(
-      `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`,
-    );
   return plan;
 };
 
@@ -355,71 +315,41 @@ const refuseHiddenReads = async (
   );
 };
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
-  client,
-  config,
-  name,
-) => {
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
   const plan = await Task.planChannels(client, (planner) =>
-    planReads(planner, target, config.channels, name),
+    planReads(planner, target, config.channels),
   );
   await refuseHiddenReads(client, target, config.channels, plan);
-  if (plan.conflict != null) {
-    const { entry, channel: ch } = plan.conflict;
-    throw new Error(
-      `Channel ${entry.nodeName} already exists as ${ch.name}. Move all channels from ${name} to the task that reads ${ch.name}.`,
-    );
-  }
   const toCreate = config.channels.filter(
     (c) => !c.disabled && plan.creates.has(c.key),
   );
-  let { index } = plan;
-  let createdIndex: channel.Key | undefined;
-  if (toCreate.length > 0 && plan.indexName != null) {
-    const created = await client.channels.create({
-      name: plan.indexName,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    index = created.key;
-    createdIndex = index;
-  }
-  const createdKeys: channel.Key[] = [];
   const keys = new Map(plan.keeps);
-  try {
-    if (toCreate.length > 0) {
-      const channels = await client.channels.create(
-        toCreate.map((c) => ({
-          name: plan.creates.get(c.key) ?? channelName(c),
-          dataType: c.dataType,
-          index,
-        })),
-      );
-      createdKeys.push(...channels.map(({ key }) => key));
-      channels.forEach(({ key }, i) => {
-        keys.set(toCreate[i].key, key);
-        Device.bindRead(target.bindings, toCreate[i], key);
-      });
-    }
+  await Task.withNewChannels(client, async (create) => {
+    const channels = await create(
+      toCreate.map((c) => ({
+        name: plan.creates.get(c.key) ?? channelName(c),
+        dataType: Scale.newChannelDataType(c),
+      })),
+    );
+    channels.forEach(({ key }, i) => {
+      keys.set(toCreate[i].key, key);
+      Device.bindRead(target.bindings, toCreate[i], key);
+    });
     config.channels = config.channels.map((c) =>
       c.disabled ? c : { ...c, channel: keys.get(c.key) ?? 0 },
     );
     await Device.writeBindings(client, target.key, before, target.bindings);
-  } catch (e) {
-    // Left in place, the new channels would take their names from a retry. If the
-    // bindings landed before the error reached us, the Core refuses to delete the
-    // channels they bind, so the next deploy finds them. The index goes last, as the
-    // Core keeps an index while a channel uses it.
-    if (createdIndex != null) createdKeys.push(createdIndex);
-    if (createdKeys.length > 0)
-      await client.channels.delete(createdKeys).catch(console.error);
-    throw errors.fromUnknown(e);
-  }
+  });
   return [config, target.rack];
 };
+
+const useRedeployTooltip = (): string =>
+  Task.redeployTooltip(
+    Scale.useRedeployParts(Scale.keysOf(Form.useFieldValue(path.config.channels))),
+  );
 
 export const Read = Task.wrapForm({
   type: "opc_read",
@@ -428,4 +358,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  useRedeployTooltip,
 });

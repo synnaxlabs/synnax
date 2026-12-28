@@ -70,6 +70,15 @@ public:
         Authorities &authorities
     ) = 0;
 
+    /// @brief takes a frame that the writer is done with, which can still hold its
+    /// old series. Called on the pipeline thread after each write. A source whose
+    /// frames come from another thread can send used back to that thread.
+    /// @returns the empty frame that the next read fills.
+    [[nodiscard]] virtual x::telem::Frame reuse(x::telem::Frame used) {
+        used.clear();
+        return used;
+    }
+
     /// @brief communicates an error encountered by the acquisition pipeline that
     /// caused it to shut down or occurred during commanded shutdown. It is also called
     /// when the pipeline stops because a call to read() returns an error.
@@ -105,12 +114,12 @@ public:
     /// close the writer and conditionally trigger a retry (see the close method).
     [[nodiscard]] virtual x::errors::Error write(const x::telem::Frame &fr) = 0;
 
-    /// @brief writes fr and leaves it empty, so a writer that keeps the frame can take
-    /// its series instead of copying them. Leaves fr unchanged on error.
-    [[nodiscard]] virtual x::errors::Error write_and_clear(x::telem::Frame &fr) {
-        if (auto err = this->write(fr)) return err;
-        fr.clear();
-        return x::errors::NIL;
+    /// @brief writes fr, and leaves in it a frame that the writer is done with. That
+    /// frame can still hold its old series, so the caller chooses the thread that
+    /// frees them, and must clear fr before it fills it again. A writer that keeps fr
+    /// can take it instead of copying it. Leaves fr unchanged on error.
+    [[nodiscard]] virtual x::errors::Error write_and_swap(x::telem::Frame &fr) {
+        return this->write(fr);
     }
 
     /// @brief writes a frame whose write failed on an earlier writer of the same
@@ -132,6 +141,10 @@ public:
     /// @returns x::errors::UNAUTHORIZED when the writer lacked control of a channel, so
     /// the Core may have dropped frames. The writer stays open.
     [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
+
+    /// @returns true when the Core streamed a frame that the last commit covers and did
+    /// not store it, because its disk is full. The writer stays open.
+    [[nodiscard]] virtual bool unsaved() const { return false; }
 
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
@@ -213,6 +226,8 @@ public:
 class SynnaxWriter final : public pipeline::Writer {
     /// @brief the internal Synnax writer that this writer wraps.
     synnax::framer::Writer internal;
+    /// @brief CommitResult::unsaved of the last commit.
+    bool last_unsaved = false;
 
 public:
     explicit SynnaxWriter(synnax::framer::Writer internal);
@@ -226,6 +241,9 @@ public:
 
     /// @brief implements pipeline::Writer to commit the writes to Synnax.
     [[nodiscard]] x::errors::Error commit() override;
+
+    /// @brief implements pipeline::Writer to report a full disk.
+    [[nodiscard]] bool unsaved() const override { return this->last_unsaved; }
 
     /// @brief implements pipeline::Writer to close the writer.
     [[nodiscard]] x::errors::Error close() override;

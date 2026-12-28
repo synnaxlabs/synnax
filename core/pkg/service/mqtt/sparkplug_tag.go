@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -80,23 +81,27 @@ func (t tagID) validate() error {
 type readTag struct {
 	tagID
 	channel channel.Key
-	// index is the index channel of channel. Zero for a channel with none.
-	index channel.Key
 	// virtual is true when the Core does not store channel.
 	virtual  bool
 	dataType telem.DataType
+	// converter scales the values of the tag. It is nil for a tag with no scale.
+	converter *scale.Converter
 }
 
-// newReadTag validates entry, whose channel is ch.
-func newReadTag(entry SparkplugReadEntry, ch icdv0.Channel) (readTag, error) {
+// newReadTag validates entry, whose channel is ch and whose scale has converter.
+func newReadTag(
+	entry SparkplugReadEntry,
+	ch icdv0.Channel,
+	converter *scale.Converter,
+) (readTag, error) {
 	t := readTag{
-		node:     sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
-		device:   entry.Device,
-		name:     entry.Tag,
-		channel:  entry.Channel,
-		index:    ch.IndexKey,
-		virtual:  ch.Virtual,
-		dataType: ch.DataType,
+		node:      sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
+		device:    entry.Device,
+		name:      entry.Tag,
+		channel:   entry.Channel,
+		virtual:   ch.Virtual,
+		dataType:  ch.DataType,
+		converter: converter,
 	}
 	if err := t.validate(); err != nil {
 		return readTag{}, err
@@ -104,21 +109,26 @@ func newReadTag(entry SparkplugReadEntry, ch icdv0.Channel) (readTag, error) {
 	return t, nil
 }
 
-// timeKey returns the channel whose stored samples hold the times of the tag: its index
-// channel, or else its own channel. It returns zero for a virtual channel with no index
-// channel, which has no time.
-func (t readTag) timeKey() channel.Key {
-	if t.index != 0 || t.virtual {
-		return t.index
+// appendSample appends v, a value of the tag, to dst, an empty buffer, as one sample of
+// its channel.
+func (t readTag) appendSample(dst []byte, v sparkplug.Value) ([]byte, error) {
+	if t.converter == nil {
+		return sparkplug.AppendSample(dst, t.dataType, v)
 	}
-	return t.channel
+	reading, err := sparkplug.AppendSample(dst, telem.Float64T, v)
+	if err != nil {
+		return nil, err
+	}
+	return t.converter.Convert(reading), nil
 }
 
-func (t readTag) keys() channel.Keys {
-	if t.index == 0 {
-		return channel.Keys{t.channel}
+// timeKey returns the channel whose stored samples hold the times of the tag: its own
+// channel, or zero for a virtual channel, which has no time.
+func (t readTag) timeKey() channel.Key {
+	if t.virtual {
+		return 0
 	}
-	return channel.Keys{t.index, t.channel}
+	return t.channel
 }
 
 // takesTags reports whether a channel of type dt can take the values of a tag of some

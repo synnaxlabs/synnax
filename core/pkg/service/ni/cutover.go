@@ -10,12 +10,14 @@
 package ni
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"regexp"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -25,9 +27,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	devicev2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -35,8 +38,10 @@ import (
 // legacyMigration moves each NI device of the legacy device table into the chassis or
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
 // moved device keeps its status. Of the ports of a device that write into one channel,
-// the first in port number order keeps it. A device whose properties do not decode or
-// whose typed row is invalid is dropped. Every NI device leaves the legacy table.
+// the first in port number order keeps it. A device with no resource name takes its key
+// as one. A device whose properties do not decode, whose rack does not exist, whose
+// typed row is invalid, or that is simulated and shares its resource name on its rack
+// is dropped. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -50,8 +55,13 @@ func (s *Service) legacyMigration(
 				svc:      s,
 				statuses: statuses,
 				chassis:  make(map[legacy.Key]chassis.Key),
+				moved:    make(set.Set[uuid.UUID]),
+				renames:  new(legacy.Renames),
 			}
-			return c.run(ctx, devices)
+			if err := c.run(ctx, devices); err != nil {
+				return err
+			}
+			return c.renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -93,12 +103,18 @@ type legacyProperties struct {
 	Hardware jsontext.Value `json:"hardware"`
 }
 
+// sharedResourceName is the reason that drops the second of two simulated records.
+const sharedResourceName = "another simulated device of the rack has its resource name"
+
 type cutover struct {
 	tx       gorp.Tx
 	ins      alamos.Instrumentation
 	svc      *Service
 	statuses *status.Service
 	chassis  map[legacy.Key]chassis.Key
+	// moved holds the key of each record that the move made.
+	moved   set.Set[uuid.UUID]
+	renames *legacy.Renames
 }
 
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
@@ -118,13 +134,47 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	props := make([]legacyProperties, len(rows))
 	decoded := make([]bool, len(rows))
 	for i, d := range rows {
-		var err error
-		if props[i], err = decode(d.Properties); err != nil {
-			legacy.Drop(c.ins, d, err.Error())
+		if err := legacy.Decode(d, &props[i]); err != nil {
+			if err = c.drop(ctx, d, err.Error()); err != nil {
+				return err
+			}
 			continue
 		}
+		exists, err := gorp.NewRetrieve[rack.Key, *rack.Rack]().
+			Where(gorp.MatchKeys[rack.Key, *rack.Rack](d.Rack)).
+			Exists(ctx, c.tx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if err = c.drop(ctx, d, "its rack does not exist"); err != nil {
+				return err
+			}
+			continue
+		}
+		// The Python client of v0.62.1 stored no resource name.
+		props[i].ResourceName = cmp.Or(props[i].ResourceName, d.Key)
 		decoded[i] = true
 	}
+	if err := c.moveRows(ctx, rows, props, decoded); err != nil {
+		return err
+	}
+	for _, d := range rows {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveRows moves each of rows that decoded marks, whose properties props holds. The
+// chassis move first, since a module names its chassis.
+func (c cutover) moveRows(
+	ctx context.Context,
+	rows []legacy.Device,
+	props []legacyProperties,
+	decoded []bool,
+) error {
 	for i, d := range rows {
 		if decoded[i] && props[i].IsChassis {
 			if err := c.moveChassis(ctx, d, props[i]); err != nil {
@@ -139,24 +189,11 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			}
 		}
 	}
-	for _, d := range rows {
-		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-func decode(raw map[string]any) (legacyProperties, error) {
-	var p legacyProperties
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return p, err
-	}
-	if err = json.Unmarshal(b, &p); err != nil {
-		return legacyProperties{}, errors.Wrap(err, "properties do not decode")
-	}
-	return p, nil
+func (c cutover) drop(ctx context.Context, d legacy.Device, reason string) error {
+	return legacy.Drop(ctx, c.tx, c.ins, c.statuses, d, reason)
 }
 
 func serialOf(d legacy.Device, p legacyProperties) string {
@@ -179,28 +216,21 @@ func (c cutover) moveChassis(
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
-		legacy.Drop(c.ins, d, err.Error())
-		return nil
-	}
-	// Simulated hardware matches by resource name only on its own rack.
-	match := chassis.MatchSerials(next.Serial)
-	if next.Serial == "" {
-		match = chassis.And(
-			chassis.MatchResourceNames(next.ResourceName),
-			chassis.MatchRacks(next.Rack),
-			chassis.MatchSerials(""),
-		)
+		return c.drop(ctx, d, err.Error())
 	}
 	var found []chassis.Chassis
 	if err := c.svc.Chassis.NewRetrieve().
-		Where(match).
+		Where(matchChassis(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Chassis.NewWriter(c.tx)
+	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true)
 	var modules []device.Device
 	if len(found) > 0 {
+		if c.moved.Contains(found[0].Key) {
+			return c.drop(ctx, d, sharedResourceName)
+		}
 		found[0].Name = next.Name
 		next = found[0]
 		var err error
@@ -221,12 +251,27 @@ func (c cutover) moveChassis(
 	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
+	c.moved.Add(next.Key)
 	return legacy.CarryStatus[chassis.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
+	)
+}
+
+// matchChassis matches the stored chassis that is the same hardware as c. Simulated
+// hardware has no serial, and matches by resource name only on its own rack.
+func matchChassis(c chassis.Chassis) chassis.Filter {
+	if c.Serial != "" {
+		return chassis.MatchSerials(c.Serial)
+	}
+	return chassis.And(
+		chassis.MatchResourceNames(c.ResourceName),
+		chassis.MatchRacks(c.Rack),
+		chassis.MatchSerials(""),
 	)
 }
 
@@ -295,11 +340,7 @@ func (c cutover) moveDevice(
 	d legacy.Device,
 	p legacyProperties,
 ) error {
-	next, err := typedDevice(d, p)
-	if err != nil {
-		legacy.Drop(c.ins, d, err.Error())
-		return nil
-	}
+	next, unknown := typedDevice(d, p)
 	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
 		if key, ok := c.chassis[*d.Parent]; ok {
@@ -321,27 +362,15 @@ func (c cutover) moveDevice(
 		devicev2.LogDroppedRepeat(c.ins, d.Key, d.Name, pc)
 	}
 	if err = next.Validate(); err != nil {
-		legacy.Drop(c.ins, d, err.Error())
-		return nil
+		return c.drop(ctx, d, err.Error())
 	}
-	var found []device.Device
-	if err := c.svc.Devices.NewRetrieve().
-		Where(sameHardware(next)).
-		Entries(&found).
-		Exec(ctx, c.tx); err != nil {
+	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
+	taken, err := c.replaceFound(ctx, w, &next)
+	if err != nil {
 		return err
 	}
-	w := c.svc.Devices.NewWriter(c.tx)
-	if len(found) > 0 {
-		if found[0].Hardware != nil {
-			next.Hardware = found[0].Hardware
-		}
-		if found[0].Alias != "" {
-			next.Alias = found[0].Alias
-		}
-		if err := w.Delete(ctx, found[0].Key); err != nil {
-			return err
-		}
+	if taken {
+		return c.drop(ctx, d, sharedResourceName)
 	}
 	holder := next.Rack.ResourceID()
 	if next.Chassis != nil {
@@ -356,9 +385,44 @@ func (c cutover) moveDevice(
 	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
+	c.moved.Add(next.Key)
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
+	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
+		return err
+	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
+}
+
+// replaceFound deletes the stored device with the hardware of next, if there is one,
+// and gives next its hardware and alias.
+func (c cutover) replaceFound(
+	ctx context.Context,
+	w device.Writer,
+	next *device.Device,
+) (taken bool, err error) {
+	var found []device.Device
+	if err = c.svc.Devices.NewRetrieve().
+		Where(sameHardware(*next)).
+		Entries(&found).
+		Exec(ctx, c.tx); err != nil {
+		return false, err
+	}
+	if len(found) == 0 {
+		return false, nil
+	}
+	if c.moved.Contains(found[0].Key) {
+		return true, nil
+	}
+	if found[0].Hardware != nil {
+		next.Hardware = found[0].Hardware
+	}
+	if found[0].Alias != "" {
+		next.Alias = found[0].Alias
+	}
+	return false, w.Delete(ctx, found[0].Key)
 }
 
 // sameHardware matches typed devices with the serial of d. Simulated hardware has no
@@ -384,7 +448,7 @@ func optional(k channel.Key) *channel.Key {
 func port(key string) (uint16, error) {
 	n, err := strconv.ParseUint(key, 10, 16)
 	if err != nil {
-		return 0, errors.Wrapf(validate.ErrValidation, "port %q is not a number", key)
+		return 0, validate.Errorf("a port is not a number")
 	}
 	return uint16(n), nil
 }
@@ -392,7 +456,7 @@ func port(key string) (uint16, error) {
 func line(key string) (uint16, uint8, error) {
 	p, l, ok := strings.Cut(key, "l")
 	if !ok {
-		return 0, 0, errors.Wrapf(validate.ErrValidation, "line %q has no port", key)
+		return 0, 0, validate.Errorf("a digital line has no port")
 	}
 	pn, err := port(p)
 	if err != nil {
@@ -400,18 +464,16 @@ func line(key string) (uint16, uint8, error) {
 	}
 	ln, err := strconv.ParseUint(l, 10, 8)
 	if err != nil {
-		return 0, 0, errors.Wrapf(
-			validate.ErrValidation,
-			"line %q is not a number",
-			key,
-		)
+		return 0, 0, validate.Errorf("a digital line is not a number")
 	}
 	return pn, uint8(ln), nil
 }
 
 // typedDevice converts the legacy device d with properties p into an NI device with no
-// key. An identifier that a 0.62 Core would refuse is cleared.
-func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
+// key. An identifier that a 0.62 Core would refuse is cleared. It also returns the
+// ports that it leaves out because their keys are not port numbers.
+func typedDevice(d legacy.Device, p legacyProperties) (device.Device, []string) {
+	var unknown []string
 	next := device.Device{
 		Rack:          d.Rack,
 		Name:          d.Name,
@@ -438,14 +500,16 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		}
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.AnalogInput.Channels[n] = ch
 	}
 	for k, pair := range p.AnalogOutput.Channels {
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.AnalogOutput[n] = device.AnalogOutputChannels{
 			Command: optional(pair.Command),
@@ -455,23 +519,23 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 	for k, ch := range p.CounterInput.Channels {
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.CounterInput[n] = device.CounterInputChannels{Channel: optional(ch)}
 	}
-	if err := digitalPorts(&next, p); err != nil {
-		return device.Device{}, err
-	}
-	return next, nil
+	return next, append(unknown, digitalPorts(&next, p)...)
 }
 
 // digitalPorts converts the digital lines of p onto next. Each legacy key is
-// <port>l<line>.
-func digitalPorts(next *device.Device, p legacyProperties) error {
+// <port>l<line>. It returns the keys that it leaves out because they have another form.
+func digitalPorts(next *device.Device, p legacyProperties) []string {
+	var unknown []string
 	for k, ch := range p.DigitalInput.Channels {
 		pn, ln, err := line(k)
 		if err != nil {
-			return err
+			unknown = append(unknown, k)
+			continue
 		}
 		in, ok := next.DigitalInput[pn]
 		if !ok {
@@ -487,7 +551,8 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		}
 		pn, ln, err := line(k)
 		if err != nil {
-			return err
+			unknown = append(unknown, k)
+			continue
 		}
 		out, ok := next.DigitalOutput[pn]
 		if !ok {
@@ -501,5 +566,5 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		}
 		next.DigitalOutput[pn] = out
 	}
-	return nil
+	return unknown
 }

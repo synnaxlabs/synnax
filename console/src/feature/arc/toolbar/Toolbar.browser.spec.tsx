@@ -66,7 +66,8 @@ const TAB_TYPES = [project.TYPE_RESOURCE_ID, panel.TYPE_RESOURCE_ID];
 
 // The toolbar lists every Arc and directory that its user can read, and other specs
 // leave theirs in the Arcs directory. With shown, the user reads only those records, so
-// the tree shows the same rows on any Core. A search narrows the rows by itself.
+// the tree shows the same rows on any Core. A search for a unique token narrows the
+// rows by itself.
 const renderToolbar = async (shown?: resource.ID[]): Promise<{ store: TestStore }> => {
   const proj = await client.projects.create({
     name: uniqueName("project"),
@@ -292,8 +293,9 @@ describe("arc/Toolbar search", () => {
   it("never finds the Arcs directory itself", async () => {
     const root = await client.arcs.directories.retrieveRoot();
     const name = `${root.name}_${uniqueToken()}`;
-    await client.arcs.directories.create({ parent: root.key, name });
-    await renderToolbar();
+    const dir = await client.arcs.directories.create({ parent: root.key, name });
+    await renderToolbar([clientArc.directory.resourceID(dir.key)]);
+    await findTreeRow(name);
     searchTree(root.name);
     await findTreeRow(itemName(name));
     const rows = [...document.querySelectorAll(".lyra-tree__item")];

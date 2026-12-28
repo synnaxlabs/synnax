@@ -25,7 +25,6 @@ import { userEvent } from "vitest/browser";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Channel } from "@/platform/channel";
-import { createTestIndexChannel } from "@/platform/channel/testutil";
 import {
   findButton,
   findLastButton,
@@ -37,7 +36,6 @@ import {
   CaptureStatuses,
   createTestClientWithGrants,
   pickOption,
-  queryIcon,
   resizePage,
 } from "@/testutil";
 
@@ -98,142 +96,73 @@ const clickCreate = async (): Promise<void> => {
 
 describe("useCreateModal", () => {
   describe("kind", () => {
-    it("should start as a data channel with no index", async () => {
+    it("should start as a data channel", async () => {
       await openModal();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
-      const trigger = screen.getByText("No index").closest("button");
-      if (trigger == null) throw new Error("no button shows the index");
-      expect(queryIcon(trigger, "none")).not.toBeNull();
-      expect(queryIcon(trigger, "channel")).toBeNull();
-      expect(queryIcon(trigger, "time")).toBeNull();
+      expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
     });
+  });
 
-    it("should hide the index field for an index channel", async () => {
-      await openModal();
-      selectKind("Index");
-      await waitFor(() => expect(screen.queryByText("No index")).toBeNull());
-    });
+  describe("data type", () => {
+    const openDataTypes = async (): Promise<void> => {
+      fireEvent.click(screen.getByRole("button", { name: "Data type float32" }));
+      await screen.findByText("Timestamp");
+    };
 
-    it("should hide the index field for a virtual channel", async () => {
-      await openModal();
-      selectKind("Virtual");
-      await waitFor(() => expect(screen.queryByText("No index")).toBeNull());
-    });
+    const pickDataType = async (name: string): Promise<void> => {
+      await openDataTypes();
+      fireEvent.click(await screen.findByText(name));
+      await screen.findByRole("button", { name: `Data type ${name}` });
+    };
 
-    it("should restore the default data type when leaving the index kind", async () => {
+    it.each([
+      { kind: "Data", virtual: false },
+      { kind: "Virtual", virtual: true },
+    ])("should create a video channel of the kind $kind", async ({ kind, virtual }) => {
       await openModal();
-      const name = uniqueName("virt");
+      const name = uniqueName("video");
       setName(name);
-      selectKind("Index");
-      selectKind("Virtual");
+      selectKind(kind);
+      await pickDataType("Video");
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.isIndex).toBe(false);
-        expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
+        expect(created.virtual).toBe(virtual);
+        expect(created.dataType.equals(DataType.VIDEO)).toBe(true);
+      });
+    });
+
+    it("should keep the data type when the kind changes", async () => {
+      await openModal();
+      const name = uniqueName("kept");
+      setName(name);
+      selectKind("Virtual");
+      await pickDataType("int16");
+      selectKind("Data");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(false);
+        expect(created.dataType.equals(DataType.INT16)).toBe(true);
       });
     });
   });
 
   describe("creation", () => {
-    it("should create an index channel and close the modal", async () => {
+    it("should create a stored data channel at the top and close the modal", async () => {
       await openModal();
-      const name = uniqueName("idx");
+      const name = uniqueName("stored");
       setName(name);
-      selectKind("Index");
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.isIndex).toBe(true);
-        expect(created.dataType.equals(DataType.TIMESTAMP)).toBe(true);
+        expect(created.virtual).toBe(false);
+        expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
+        expect(created.group).toBeUndefined();
       });
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
-    });
-
-    it("should create a data channel paired with the selected index", async () => {
-      const index = await createTestIndexChannel(client);
-      await openModal();
-      const name = uniqueName("data");
-      setName(name);
-      fireEvent.click(screen.getByText("No index"));
-      await pickOption(index.name, "Search channels...");
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(index.key);
-        expect(created.isIndex).toBe(false);
-      });
-    });
-
-    it("should create a stored data channel with no index", async () => {
-      await openModal();
-      const name = uniqueName("noidx");
-      setName(name);
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
-        expect(created.virtual).toBe(false);
-        expect(created.isIndex).toBe(false);
-      });
-    });
-
-    it("should create a data channel with no index after the index is cleared", async () => {
-      const index = await createTestIndexChannel(client);
-      await openModal();
-      const name = uniqueName("cleared");
-      setName(name);
-      fireEvent.click(screen.getByText("No index"));
-      await pickOption(index.name, "Search channels...");
-      const trigger = await waitFor(() => {
-        const button = screen.getByText(index.name).closest("button");
-        if (button == null) throw new Error("no button shows the index");
-        return button;
-      });
-      fireEvent.keyDown(trigger, { key: "Delete", code: "Delete" });
-      await waitFor(() => expect(screen.getByText("No index")).toBeTruthy());
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
-        expect(created.virtual).toBe(false);
-      });
-    });
-
-    it("should create a data channel with no index after No index is picked in a search", async () => {
-      const index = await createTestIndexChannel(client);
-      await openModal();
-      const name = uniqueName("picked");
-      setName(name);
-      fireEvent.click(screen.getByText("No index"));
-      await pickOption(index.name, "Search channels...");
-      fireEvent.click(await screen.findByText(index.name));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: index.name } });
-      fireEvent.click(await screen.findByRole("option", { name: "No index" }));
-      await waitFor(() => expect(screen.queryByText(index.name)).toBeNull());
-      expect(screen.getByText("No index")).toBeTruthy();
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
-        expect(created.virtual).toBe(false);
-      });
-    });
-
-    it("should create a virtual channel without an index", async () => {
-      await openModal();
-      const name = uniqueName("virt");
-      setName(name);
-      selectKind("Virtual");
-      await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.virtual).toBe(true);
-        expect(created.index).toEqual(0);
-      });
     });
 
     it("should store the description without its outer white space", async () => {
@@ -277,12 +206,12 @@ describe("useCreateModal", () => {
       await openModal();
       const name = uniqueName("more");
       setName(name);
-      selectKind("Index");
+      selectKind("Virtual");
       fireEvent.click(getSwitch("Create more"));
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.isIndex).toBe(true);
+        expect(created.virtual).toBe(true);
       });
       await waitFor(() => {
         expect(
@@ -294,55 +223,22 @@ describe("useCreateModal", () => {
   });
 
   describe("keys", () => {
-    const press = (target: Element, key: string): void => {
-      fireEvent.keyDown(target, { key, code: key });
-      fireEvent.keyUp(target, { key, code: key });
-    };
-
-    it("should keep the kind when the arrow keys and Enter pick an index", async () => {
-      const index = await createTestIndexChannel(client);
-      await openModal();
-      fireEvent.click(screen.getByText("No index"));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: index.name } });
-      const holder = search.closest<HTMLElement>('[role="dialog"]');
-      if (holder == null) throw new Error("no dialog holds the search");
-      // Until the search answers, the list shows its first page.
-      await waitFor(() => {
-        const options = within(within(holder).getByRole("listbox")).getAllByRole(
-          "option",
-        );
-        expect(options).toHaveLength(1);
-        expect(options[0].textContent).toContain(index.name);
-      });
-      press(search, "ArrowDown");
-      press(search, "Enter");
-      await waitFor(() => expect(screen.queryByText("No index")).toBeNull());
-      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
-      expect(screen.getByText(index.name)).toBeTruthy();
-    });
-
     it("should pick a kind once with Enter on its focused button", async () => {
       await openModal();
-      selectKind("Data");
-      const index = getKind("Index");
-      index.focus();
+      const virtual = getKind("Virtual");
+      virtual.focus();
       await userEvent.keyboard("{Enter}");
-      await waitFor(() => expect(index.getAttribute("aria-pressed")).toBe("true"));
+      await waitFor(() => expect(virtual.getAttribute("aria-pressed")).toBe("true"));
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("false");
-      expect(screen.queryByText("No index")).toBeNull();
     });
 
-    it("should keep the index when Enter lands on the kind that is already picked", async () => {
-      const index = await createTestIndexChannel(client);
+    it("should keep the kind when Enter lands on the kind that is already picked", async () => {
       await openModal();
-      fireEvent.click(screen.getByText("No index"));
-      await pickOption(index.name, "Search channels...");
       const data = getKind("Data");
       data.focus();
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(data.getAttribute("aria-pressed")).toBe("true"));
-      expect(screen.getByText(index.name)).toBeTruthy();
+      expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
     });
   });
 
@@ -382,16 +278,6 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
-    it("should create a channel at the top when no folder is picked", async () => {
-      await openModal();
-      const name = uniqueName("virt");
-      createVirtual(name);
-      await clickCreate();
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(name)).group).toBeUndefined(),
-      );
-    });
-
     it("should keep the folder for the next channel when create more is enabled", async () => {
       const folder = await createFolder();
       await openModal({ params: { group: folder.key } });
@@ -411,31 +297,48 @@ describe("useCreateModal", () => {
       await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
     });
 
-    it("should refuse a name that a channel in the folder holds and create nothing", async () => {
-      const folder = await createFolder();
-      const taken = await client.channels.create({
-        name: uniqueName("taken"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder.key,
-      });
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(taken.name);
-      await clickCreate();
-      await screen.findByText(
-        `A channel named ${taken.name} already exists in the same group`,
-      );
-      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
-      expect(document.activeElement).toBe(screen.getByPlaceholderText("Channel name"));
-      const named = await client.channels.retrieve({
-        where: { name: { eq: taken.name } },
-      });
-      expect(named.map(({ key }) => key)).toEqual([taken.key]);
-    });
+    it.each([
+      {
+        holder: "channel",
+        hold: async (name: string, folder: group.Group) =>
+          await client.channels.create({
+            name,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+            group: folder.key,
+          }),
+      },
+      {
+        holder: "group",
+        hold: async (name: string, folder: group.Group) =>
+          await client.groups.create({ name, parent: group.resourceID(folder.key) }),
+      },
+    ])(
+      "should refuse a name that a $holder in the folder holds and create nothing",
+      async ({ holder, hold }) => {
+        const folder = await createFolder();
+        const name = uniqueName("taken");
+        await hold(name, folder);
+        const named = async () =>
+          await client.channels.retrieve({ where: { name: { eq: name } } });
+        const before = (await named()).map(({ key }) => key);
+        let statuses: Status.NotificationSpec[] = [];
+        await openModal({
+          params: { group: folder.key },
+          onStatuses: (next) => (statuses = next),
+        });
+        createVirtual(name);
+        await clickCreate();
+        await screen.findByText(
+          `A ${holder} named ${name} already exists in the same group`,
+        );
+        expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        );
+        expect((await named()).map(({ key }) => key)).toEqual(before);
+      },
+    );
 
     const findFolder = async (name: string): Promise<group.Group> =>
       await waitFor(async () => {
@@ -548,31 +451,11 @@ describe("useCreateModal", () => {
         expect((await client.channels.retrieve(name)).group).toBeUndefined(),
       );
     });
-
-    it("should refuse a name that a folder beside the channel holds", async () => {
-      const folder = await createFolder();
-      const sibling = await client.groups.create({
-        name: uniqueName("sibling"),
-        parent: group.resourceID(folder.key),
-      });
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(sibling.name);
-      await clickCreate();
-      await screen.findByText(
-        `A group named ${sibling.name} already exists in the same group`,
-      );
-      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
-    });
   });
 
   describe("validation", () => {
     it("should keep the modal open and show an error when the name is empty", async () => {
       await openModal();
-      selectKind("Index");
       await clickCreate();
       await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();

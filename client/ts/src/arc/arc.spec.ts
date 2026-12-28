@@ -270,7 +270,6 @@ describe("arc", () => {
               running: false,
               cmd: "",
               configHash: "",
-              rack: 0,
               data: {},
             },
           }),
@@ -346,7 +345,7 @@ describe("arc", () => {
       expect(tsk?.type).toEqual("arc");
       expect(tsk?.config.arcKey).toEqual(created.key);
       expect(tsk?.config.hash).not.toEqual("");
-      expect(await client.arcs.task.retrieve(created.key)).not.toBeNull();
+      expect((await client.arcs.task.retrieve(created.key))?.key).toEqual(tsk?.key);
     });
 
     it("finds the task through the task client by its Arc", async () => {

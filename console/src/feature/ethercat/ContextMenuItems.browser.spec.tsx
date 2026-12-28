@@ -9,7 +9,7 @@
 
 import { ethercat, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -92,9 +92,9 @@ const renderContextMenu = async (slaves: ethercat.slave.Slave[]) => {
     result.rerender(
       <>
         {loaders}
-        <PMenu.Menu>
+        <Menu.Menu>
           <Items {...props} />
-        </PMenu.Menu>
+        </Menu.Menu>
         <Modals.Stack />
       </>,
     );
@@ -263,14 +263,18 @@ describe("EtherCAT device ContextMenuItems", () => {
   describe("several new slaves", () => {
     const renderNewSlaves = async () => {
       const master = await createBus();
-      const create = async (pdos: ethercat.slave.PDOs) =>
-        await createBusSlave(client, master, {
-          name: "IOLITEr 6xSTG",
-          identifier: "",
-          pdos,
-        });
-      const first = await create({ inputs: [STATUS_ENTRY], outputs: [] });
-      const second = await create(createPDOs());
+      const name = uniqueName("IOLITEr 6xSTG");
+      const first = await createBusSlave(client, master, {
+        name,
+        identifier: "",
+        pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+      });
+      // The Core gives the second module of one model this name.
+      const second = await createBusSlave(client, master, {
+        name: `${name} (1)`,
+        identifier: "",
+        pdos: createPDOs(),
+      });
       const { store } = await renderContextMenu([second, first]);
       return { first, second, store };
     };

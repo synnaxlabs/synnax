@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
+import { Releases } from "@/components/releases";
 import { renderWithReleases } from "@/testutil/releases";
 import type { Release } from "@/util/releases";
 
@@ -21,19 +21,21 @@ const RELEASES: Release[] = [
     prerelease: false,
     draft: false,
     published_at: "2026-11-12T05:57:37Z",
+    assets: [],
   },
   {
     tag_name: "core/v0.62.0-rc.1",
     prerelease: true,
     draft: false,
     published_at: "2026-11-20T05:57:37Z",
+    assets: [],
   },
 ];
 
 const CORE_TAG = "https://github.com/synnaxlabs/synnax/tree/core/v";
 
 const render = async (props: { version: string; date?: string }): Promise<string> =>
-  await renderWithReleases(Components.Release, RELEASES, { title: "Notes", ...props });
+  await renderWithReleases(Releases.Release, RELEASES, { title: "Notes", ...props });
 
 describe("Release", () => {
   it("should date the notes from the stable Core release", async () => {

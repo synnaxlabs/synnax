@@ -48,7 +48,6 @@
 #include "driver/modbus/modbus.h"
 #endif
 
-#include "driver/bypass/clocks.h"
 #include "driver/bypass/outage.h"
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
@@ -56,6 +55,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/logix/names.h"
 #include "driver/opcua/opcua.h"
 #include "driver/rack/status/status.h"
 #include "driver/serial/serial.h"
@@ -237,6 +237,7 @@ inline std::vector<std::string> built_integrations() {
         ethercat::INTEGRATION_NAME,
         http::INTEGRATION_NAME,
         file::INTEGRATION_NAME,
+        logix::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
         udp::INTEGRATION_NAME,
@@ -772,12 +773,6 @@ check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster);
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
-
-/// @brief opens the channel clocks in the data directory of cfg. Call it only while
-/// this Driver holds the outbox, so no other Driver saves the same file.
-/// @returns the clocks, or null when they cannot load. The bus then keeps the clocks
-/// only in memory.
-std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg);
 
 /// @brief the warning that the rack status shows while its task manager waits for the
 /// Core. Not safe for concurrent use.

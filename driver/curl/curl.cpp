@@ -21,6 +21,10 @@ namespace {
 /// unreserved marks, the sub-delimiters, ':', '@', and '/'.
 constexpr std::string_view PATH_MARKS = "-._~!$&'()*+,;=:@/";
 
+/// @brief the bytes other than letters and digits that one path segment holds as they
+/// are: PATH_MARKS without '/'.
+constexpr std::string_view SEGMENT_MARKS = "-._~!$&'()*+,;=:@";
+
 constexpr std::string_view HEX_DIGITS = "0123456789ABCDEF";
 
 bool is_alphanumeric(const char c) {
@@ -85,6 +89,22 @@ std::string encode_path(const std::string_view path) {
         const bool escape = c == '%' && i + 2 < path.size() && is_hex(path[i + 1]) &&
                             is_hex(path[i + 2]);
         if (escape || is_alphanumeric(c) || PATH_MARKS.contains(c)) {
+            encoded += c;
+            continue;
+        }
+        const auto byte = static_cast<unsigned char>(c);
+        encoded += '%';
+        encoded += HEX_DIGITS[byte >> 4];
+        encoded += HEX_DIGITS[byte & 0x0F];
+    }
+    return encoded;
+}
+
+std::string encode_segment(const std::string_view value) {
+    std::string encoded;
+    encoded.reserve(value.size());
+    for (const char c: value) {
+        if (is_alphanumeric(c) || SEGMENT_MARKS.contains(c)) {
             encoded += c;
             continue;
         }

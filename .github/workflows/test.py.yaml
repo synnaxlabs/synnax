@@ -275,16 +275,19 @@ jobs:
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
       # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
-      # have no wheel for it, so only the x64 row checks them when both run. The stubs
-      # of a floor can type an API in a different way, so a lowest run does not check.
+      # have no wheel for it, so only the x64 row checks them when both run. Both macOS
+      # rows use the same stubs too, and mypy has no compiled wheel for an Intel Mac, so
+      # only the ARM row checks them when both run. The stubs of a floor can type an API
+      # in a different way, so a lowest run does not check.
       - name: Check types
         id: types
         if:
           (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
+          (runner.os != 'macOS' || runner.arch != 'X64' || !inputs.macos) &&
           !inputs.lowest
-        # The step takes up to 25 minutes on macos-26-intel. A hang fails here, so the
-        # log names the step.
-        timeout-minutes: 35
+        # An Intel Mac takes up to 25 minutes, and the other rows take about one. A hang
+        # fails here, so the log names the step.
+        timeout-minutes: ${{ matrix.os == 'macos-26-intel' && 35 || 10 }}
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -305,7 +308,7 @@ jobs:
           read -ra directories <<< "$TYPE_CHECK_DIR"
           uv run mypy --platform win32 "${directories[@]}"
 
-      # An Intel Mac takes up to 22 minutes to check types, and a Core started before
+      # An Intel Mac can take up to 25 minutes to check types, and a Core started before
       # the check did not answer the first login in 5 seconds. The services start after
       # the check, and a newest run still starts them after a type error.
       - name: Start the native services
@@ -365,15 +368,18 @@ jobs:
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. A Windows row
-      # with a native Core takes almost 5 minutes, so native rows get 10. Only Python
-      # 3.15 measures coverage. A newest run still tests after a type error, as a new
-      # type stub must not hide a runtime break.
+      # with a native Core takes almost 5 minutes, so native rows get 10. On an
+      # Intel Mac such a row takes up to 10 minutes, so it gets 20. Only Python 3.15
+      # measures coverage. A newest run still tests after a type error, as a new type
+      # stub must not hide a runtime break.
       - name: Test
         if:
           inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
           (success() || !cancelled() && inputs.newest && steps.types.outcome ==
           'failure')
-        timeout-minutes: &timeout ${{ env.SERVICES == 'native' && 10 || 5 }}
+        timeout-minutes:
+          &timeout ${{ env.SERVICES == 'native' && (matrix.os == 'macos-26-intel' && 20
+          || 10) || 5 }}
         run: uv run pytest
 
       - name: Test with coverage

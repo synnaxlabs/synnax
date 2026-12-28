@@ -54,9 +54,9 @@ var _ = Describe("Errors", func() {
 				"calculations",
 				"0",
 			)
-			got := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+			got := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 			Expect(got).To(BeIdenticalTo(&diag))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
 		})
 		It("Should prefix every member of a joined error independently", func() {
@@ -79,7 +79,7 @@ var _ = Describe("Errors", func() {
 		})
 		DescribeTable("Segment case",
 			func(segment, expected string) {
-				pathErr := MustBeOk(errors.AsType[validate.PathError](
+				pathErr := MustBeOK(errors.AsType[validate.PathError](
 					validate.PathedError(errors.New("cat"), segment),
 				))
 				Expect(pathErr.Path).To(Equal([]string{expected}))

@@ -98,6 +98,8 @@ body {
 /* ── Feature Section ─────────────────────────────────────────── */
 
 .feature-section {
+    /* The outline of a panel can reach past the edge of a phone. */
+    overflow-x: clip;
     padding-top: var(--space-lg);
     padding-bottom: var(--space-lg);
     gap: var(--space-md);

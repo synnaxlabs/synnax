@@ -36,14 +36,12 @@ describe("state", () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "seattle", name: "seattle" },
+        controlSubject: { name: "seattle" },
       });
       try {
         await expect
-          .poll(() =>
-            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
-          )
-          .toEqual(["seattle"]);
+          .poll(() => (query.isLive(latest) ? latest.map((s) => s.subject) : undefined))
+          .toMatchObject([{ key: w.subjectKey, name: "seattle" }]);
       } finally {
         await w.close();
       }
@@ -53,14 +51,12 @@ describe("state", () => {
       const next = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "tacoma", name: "tacoma" },
+        controlSubject: { name: "tacoma" },
       });
       try {
         await expect
-          .poll(() =>
-            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
-          )
-          .toEqual(["tacoma"]);
+          .poll(() => (query.isLive(latest) ? latest.map((s) => s.subject) : undefined))
+          .toMatchObject([{ key: next.subjectKey, name: "tacoma" }]);
       } finally {
         await next.close();
       }

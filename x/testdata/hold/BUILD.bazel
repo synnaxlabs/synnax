@@ -10,8 +10,16 @@
 filegroup(
     name = "vectors",
     srcs = [
+        "lead.json",
+        "lead_live.json",
         "live.json",
         "vectors.json",
     ],
     visibility = ["//arc/cpp/stl/join:__pkg__"],
+)
+
+filegroup(
+    name = "loaded_stamps",
+    srcs = ["loaded_stamps.json"],
+    visibility = ["//driver/arc:__pkg__"],
 )

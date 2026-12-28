@@ -56,6 +56,7 @@ var _ = Describe("Deployed lists breaker 2", func() {
 		})
 		deploy(ctx, a)
 		deployed := func() [2][]channel.Key {
+			GinkgoHelper()
 			rec := MustSucceed(arcSvc.RetrieveDrift(ctx, db, key))[key]
 			return [2][]channel.Key{rec.Reads, rec.Writes}
 		}

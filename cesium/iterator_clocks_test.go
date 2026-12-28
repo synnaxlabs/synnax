@@ -56,21 +56,38 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			index:  telem.TimestampT,
 		}
 	})
+	openCfg := func(
+		ctx context.Context,
+		start telem.TimeStamp,
+		cfg cesium.WriterConfig,
+	) *cesium.Writer {
+		GinkgoHelper()
+		cfg.Types, cfg.Start, cfg.Inheriting = types, start*telem.SecondTS, true
+		return DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cfg)))
+	}
 	open := func(
 		ctx context.Context,
 		start telem.TimeStamp,
 		g cesium.Group,
 	) *cesium.Writer {
 		GinkgoHelper()
-		return DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:      types,
-			Groups:     []cesium.Group{g},
-			Start:      start * telem.SecondTS,
-			Inheriting: true,
-		})))
+		return openCfg(ctx, start, cesium.WriterConfig{Groups: []cesium.Group{g}})
 	}
-	// commit commits a sample of each of keys at each of stamps under the clock of w,
-	// or under no clock when w has TimeOf. Each value is its second.
+	// openOn opens a writer of clock and keys.
+	openOn := func(
+		ctx context.Context,
+		start telem.TimeStamp,
+		clock cesium.ChannelKey,
+		keys ...cesium.ChannelKey,
+	) *cesium.Writer {
+		GinkgoHelper()
+		return openCfg(ctx, start, cesium.WriterConfig{
+			Clock:    clock,
+			Channels: slices.Concat([]cesium.ChannelKey{clock}, keys),
+		})
+	}
+	// commit commits a sample of each of keys at each of stamps under clock, a clock of
+	// w. Each value is its second.
 	commit := func(
 		ctx context.Context,
 		w *cesium.Writer,
@@ -84,10 +101,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			values[i] = int64(at)
 		}
 		series := slices.Repeat([]telem.Series{telem.NewSeries(values)}, len(keys))
-		if clock != 0 {
-			keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
-			series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
-		}
+		keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
+		series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
 		mustCommit(ctx, w)
 	}
@@ -128,10 +143,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			commit(ctx, first, first.Clocks()[0], at(10, 11), data)
 			Expect(first.Close(ctx)).To(Succeed())
 			iter := readOf(db, index, data)
-			source := open(ctx, 30, cesium.Group{
-				Index: index,
-				Keys:  []cesium.ChannelKey{index, beside},
-			})
+			source := openOn(ctx, 30, index, beside)
 			commit(ctx, source, index, at(30, 31), beside)
 			w := open(ctx, 30, cesium.Group{
 				Keys:   []cesium.ChannelKey{data},
@@ -140,10 +152,10 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 					return source.SyncClock(ctx, index)
 				},
 			})
-			commit(ctx, w, 0, at(30, 31), data)
+			commit(ctx, w, w.Clocks()[0], at(30, 31), data)
 			return iter, index, func() {
 				commit(ctx, source, index, at(32, 33), beside)
-				commit(ctx, w, 0, at(32, 33), data)
+				commit(ctx, w, w.Clocks()[0], at(32, 33), data)
 			}
 		}),
 		Entry("when a writer on another picked clock takes it over", func(
@@ -217,10 +229,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 				stamps []telem.TimeStamp, keys ...cesium.ChannelKey,
 			) {
 				GinkgoHelper()
-				w := open(ctx, start, cesium.Group{
-					Index: clock,
-					Keys:  slices.Concat([]cesium.ChannelKey{clock}, keys),
-				})
+				w := openOn(ctx, start, clock, keys...)
 				commit(ctx, w, clock, stamps, keys...)
 				Expect(w.Close(ctx)).To(Succeed())
 			}
@@ -267,10 +276,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 				stamps ...telem.TimeStamp,
 			) {
 				GinkgoHelper()
-				w := open(ctx, start, cesium.Group{
-					Index: clock,
-					Keys:  []cesium.ChannelKey{clock, data},
-				})
+				w := openOn(ctx, start, clock, data)
 				commit(ctx, w, clock, stamps, data)
 				Expect(w.Close(ctx)).To(Succeed())
 			}
@@ -328,11 +334,9 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 					open: telem.TimestampT,
 					data: telem.Int64T, beside: telem.Int64T,
 				},
-				Groups: []cesium.Group{{
-					Index: clock,
-					Keys:  slices.Concat([]cesium.ChannelKey{clock}, keys),
-				}},
-				Start: start * telem.SecondTS,
+				Clock:    clock,
+				Channels: slices.Concat([]cesium.ChannelKey{clock}, keys),
+				Start:    start * telem.SecondTS,
 			}))
 			stamps := make([]telem.TimeStamp, len(seconds))
 			for i, second := range seconds {

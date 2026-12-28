@@ -23,14 +23,12 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -78,9 +76,7 @@ var _ = Describe("The end of a clock", func() {
 					default:
 					}
 				},
-				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
-					return []cesium.ChannelKey{uint32(clock)}, nil
-				},
+				ClockKeys: clockKeys(clock),
 			},
 		))
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
@@ -89,7 +85,6 @@ var _ = Describe("The end of a clock", func() {
 		ix := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		data := []channel.Channel{
 			{Name: channeltestutil.UniqueChannelName(), DataType: telem.Float64T},
@@ -101,7 +96,6 @@ var _ = Describe("The end of a clock", func() {
 				return err
 			}
 			for i := range data {
-				data[i].LocalIndex = ix.LocalKey
 				if err := w.Create(ctx, &data[i]); err != nil {
 					return err
 				}
@@ -213,26 +207,6 @@ var _ = Describe("The end of a clock", func() {
 			return nil
 		})).To(Succeed())
 	}
-	drops := func(ctx context.Context) []channel.PendingDrop {
-		GinkgoHelper()
-		var found []channel.PendingDrop
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return found
-	}
-	failed := func(ctx context.Context) []status.Status[any] {
-		GinkgoHelper()
-		var raised []status.Status[any]
-		Expect(
-			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
-				Exec(ctx, node.DB),
-		).To(Succeed())
-		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
-			return st.Message == "Failed to delete the data of deleted channels"
-		})
-	}
 
 	Describe("A delete of channels", func() {
 		It("Should keep the clock while a channel uses it, and delete it with the "+
@@ -240,7 +214,7 @@ var _ = Describe("The end of a clock", func() {
 			write(ctx, seconds(1, 2, 3), a, b)
 			svc, _ := start(ctx)
 			deleteChannels(ctx, svc, a)
-			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
 			removed(a)
 			Expect(isClock()).To(BeTrue())
 			Expect(values(ctx, b)).To(Equal([]float64{1, 2, 3}))
@@ -259,7 +233,7 @@ var _ = Describe("The end of a clock", func() {
 			Expect(values(ctx, b)).To(HaveLen(3))
 			svc, _ := start(ctx)
 			deleteChannels(ctx, svc, a, b)
-			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
 			removed(a, b)
 			ended()
 		})
@@ -268,39 +242,12 @@ var _ = Describe("The end of a clock", func() {
 			func(ctx SpecContext) {
 				ix := index
 				data := distchannel.NewKey(node.Identity.HostKey, 901)
-				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-					Groups: []cesium.Group{{
-						Index: uint32(ix),
-						Keys:  []cesium.ChannelKey{uint32(ix), uint32(data)},
-					}},
-					Types: cesiumtestutil.Types(
-						cesiumtestutil.Channel{
-							Key:      uint32(ix),
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesiumtestutil.Channel{
-							Key:      uint32(data),
-							Index:    uint32(ix),
-							DataType: telem.Float64T,
-						},
-					),
-					Start: telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{uint32(ix), uint32(data)},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV(1.0, 2.0, 3.0),
-					},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				writeTimed(ctx, node.Storage.TS, ix, data, telem.SecondTS)
 				drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{data}}
 				Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
 					Set(ctx, &drop)).To(Succeed())
 				start(ctx)
-				Expect(drops(ctx)).To(BeEmpty())
+				Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
 				removed(data)
 				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ix)))
 				Expect(MustSucceed(node.Storage.TS.Read(
@@ -310,31 +257,25 @@ var _ = Describe("The end of a clock", func() {
 				)).Get(uint32(ix)).Len()).To(Equal(int64(3)))
 			})
 
-		It("Should delete nothing and keep the note when the lookup of the clock's "+
-			"record fails, and end the clock at the next start", func(ctx SpecContext) {
+		It("Should delete nothing and keep the note when the lookup of what holds the "+
+			"clock fails, and end the clock at the next start", func(ctx SpecContext) {
 			write(ctx, seconds(1, 2, 3), a, b)
 			svc, stop := start(ctx)
 			deleteChannels(ctx, svc, a)
-			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
-			createStored(ctx, node.DB, channel.Channel{
-				Name:        channeltestutil.UniqueChannelName(),
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-			})
-			corruptChannel(ctx, node.DB, clock)
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
+			retired := gorp.WrapWriter[channel.Key, *channel.RetiredClock](node.DB)
+			Expect(retired.Set(ctx, &channel.RetiredClock{Key: clock})).To(Succeed())
+			corrupt[channel.RetiredClock](ctx, node.DB, clock)
 			deleteChannels(ctx, svc, b)
-			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
-			Expect(drops(ctx)).To(HaveLen(1))
+			Eventually(failedDrops).WithArguments(ctx, node.DB).Should(HaveLen(1))
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			Expect(isClock()).To(BeTrue())
 			stop()
-			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
-				Delete(ctx, clock)).To(Succeed())
+			Expect(retired.Delete(ctx, clock)).To(Succeed())
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
-			Expect(failed(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 			removed(b)
 			ended()
 		})
@@ -372,15 +313,15 @@ var _ = Describe("The end of a clock", func() {
 			// b.
 			svc, stop := start(ctx)
 			deleteChannels(ctx, svc, a, b)
-			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
-			Expect(drops(ctx)).To(HaveLen(1))
+			Eventually(failedDrops).WithArguments(ctx, node.DB).Should(HaveLen(1))
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 			removed(a)
 			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			stop()
 			tsFS.SetOptions()
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
-			Expect(failed(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(failedDrops(ctx, node.DB)).To(BeEmpty())
 			removed(a, b)
 			// The drop of a ended at the first start, so storage tries the removal of a
 			// again only at its next delete or its next Open. The clock waits for a.
@@ -403,10 +344,10 @@ var _ = Describe("The end of a clock", func() {
 			stopped := MustSucceed(channel.OpenService(ctx, cfg))
 			deleteChannels(ctx, stopped, a, b)
 			Expect(stopped.Close()).To(Succeed())
-			Expect(drops(ctx)).ToNot(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).ToNot(BeEmpty())
 			Expect(isClock()).To(BeTrue())
 			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
 			removed(a, b)
 			ended()
 		})
@@ -428,5 +369,196 @@ var _ = Describe("The end of a clock", func() {
 			removed(q)
 			ended()
 		})
+	})
+})
+
+// A group with no index continues the clock of its channels' kept data, unless the
+// channel service records that clock as a channel that can hold stamps of its own.
+var _ = Describe("Recorded clocks", func() {
+	fresh := distchannel.NewKey(7, 9)
+	var node testutil.Node
+	BeforeEach(func(ctx SpecContext) {
+		store := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{
+				TSFS:      xfs.NewMem(),
+				ClockKeys: clockKeys(fresh),
+			},
+		))
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+	})
+	// create creates an index channel and a data channel on it in one transaction.
+	create := func(ctx context.Context, svc *channel.Service) (index, data channel.Key) {
+		GinkgoHelper()
+		ix := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+		}
+		d := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.NewWriter(tx)
+			if err := w.Create(ctx, &ix); err != nil {
+				return err
+			}
+			return w.Create(ctx, &d)
+		})).To(Succeed())
+		return ix.Key(), d.Key()
+	}
+	write := func(ctx SpecContext, index, data channel.Key) {
+		GinkgoHelper()
+		writeTimed(ctx, node.Storage.TS, index, data, telem.SecondTS)
+	}
+
+	It("Should record an index channel that a create commits", func(ctx SpecContext) {
+		svc := openService(ctx, node)
+		index, data := create(ctx, svc)
+		write(ctx, index, data)
+		Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
+	})
+
+	It(
+		"Should record the index channels in the table when it opens",
+		func(ctx SpecContext) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			svc := MustSucceed(channel.OpenService(ctx, cfg))
+			index, data := create(ctx, svc)
+			Expect(svc.Close()).To(Succeed())
+			write(ctx, index, data)
+			node.Storage.TS.SetRecordedClocks(nil)
+			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
+		},
+	)
+
+	It(
+		"Should record both index channels of two concurrent creates",
+		func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			var (
+				wg      sync.WaitGroup
+				indexes [2]channel.Key
+				data    [2]channel.Key
+			)
+			for i := range indexes {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					indexes[i], data[i] = create(ctx, svc)
+				})
+			}
+			wg.Wait()
+			for i := range indexes {
+				write(ctx, indexes[i], data[i])
+				Expect(clockOf(ctx, node.Storage.TS, data[i])).To(Equal(fresh))
+			}
+		},
+	)
+
+	Describe("a channel of timestamps that is no index", func() {
+		var (
+			svc        *channel.Service
+			kept, data channel.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			svc = openService(ctx, node)
+			kept = createTyped(ctx, node.DB, svc, telem.TimestampT).Key()
+			data = createTyped(ctx, node.DB, svc, telem.Float64T).Key()
+			write(ctx, kept, data)
+			Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](node.DB).
+				Set(ctx, &channel.RetiredClock{
+					Key: kept, Users: channel.Keys{data},
+				})).To(Succeed())
+		})
+		// retype makes kept a channel of int64 and creates one of timestamps, which
+		// makes the service read the table again.
+		retype := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, kept, telem.Int64T)
+			})).To(Succeed())
+			createTyped(ctx, node.DB, svc, telem.TimestampT)
+		}
+
+		It("Should record one that a create commits", func(ctx SpecContext) {
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
+		})
+
+		It("Should record one that changes its data type", func(ctx SpecContext) {
+			retype(ctx)
+			Expect(clockOf(ctx, node.Storage.TS, data)).To(Equal(fresh))
+		})
+
+		DescribeTable("Should leave the stamps of its channels at a delete", func(
+			ctx SpecContext, change func(SpecContext),
+		) {
+			change(ctx)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, kept, false)
+			})).To(Succeed())
+			Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
+			read := MustSucceed(
+				node.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(data)),
+			)
+			Expect(read.Len()).To(Equal(int64(3)))
+		},
+			Entry("of one of timestamps", func(SpecContext) {}),
+			Entry("of one with a changed data type", retype),
+		)
+	})
+
+	It(
+		"Should stop recording an index channel that a delete takes",
+		func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			index, data := create(ctx, svc)
+			_, other := create(ctx, svc)
+			write(ctx, index, other)
+			Expect(clockOf(ctx, node.Storage.TS, other)).To(Equal(fresh))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Delete(ctx, data, false); err != nil {
+					return err
+				}
+				return w.Delete(ctx, index, false)
+			})).To(Succeed())
+			Expect(clockOf(ctx, node.Storage.TS, other)).To(Equal(index))
+		},
+	)
+
+	It("Should keep a clock with a channel record when the delete of its last user "+
+		"ends it", func(ctx SpecContext) {
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		svc := MustOpen(channel.OpenService(ctx, cfg))
+		data := createTyped(ctx, node.DB, svc, telem.Float64T)
+		Expect(writeSamples(ctx, node.Storage.TS, data.Key())).To(Equal(fresh))
+		Expect(node.Storage.TS.Clocks(
+			ctx,
+			[]cesium.ChannelKey{uint32(data.Key())},
+			telem.TimeRange{},
+		)).To(Equal([]cesium.ChannelKey{uint32(fresh)}))
+		// The record of the clock goes past the service, and before Run starts.
+		record := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			RawKey:   fresh,
+			DataType: telem.TimestampT,
+		}
+		Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+			Entry(&record).
+			Exec(ctx, node.DB)).To(Succeed())
+		StartRun(svc.Run)
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, data.Key(), false)
+		})).To(Succeed())
+		Eventually(pendingDrops).WithArguments(ctx, node.DB).Should(BeEmpty())
+		Eventually(node.Storage.TS.Keys).
+			ShouldNot(ContainElement(HaveField("Key", uint32(data.Key()))))
+		// The clock keeps its stamps with no user left.
+		Expect(node.Storage.TS.Keys()).To(ContainElement(SatisfyAll(
+			liveKey(fresh),
+			HaveField("Users", BeEmpty()),
+			HaveField("Size", BeNumerically(">", 0)),
+		)))
 	})
 })

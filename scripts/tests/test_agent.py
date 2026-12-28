@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeBlob, FakeGH, git, write_stubs
+from scripts_common import FakeBlob, FakeGH, git, write_stub, write_stubs
 
 from agent.agent import (
     APPLY,
@@ -826,10 +826,10 @@ class TestMain:
         ]
         fake = tmp_path / "slow-agent"
         lines = "\n".join(json.dumps(e) for e in events)
-        fake.write_text(
-            f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nprintf '{{\"type\"'\nsleep 30\n"
+        write_stub(
+            fake,
+            f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nprintf '{{\"type\"'\nsleep 30\n",
         )
-        fake.chmod(0o755)
         opts = Options(
             prompt="p", agent="claude", output="report", timeout_minutes=0.02
         )
@@ -906,17 +906,16 @@ class TestMain:
         self, repo: Path, tmp_path: Path, resume: list[str], runs: int
     ) -> None:
         calls = tmp_path / "calls"
-        fake = tmp_path / "early-agent"
-        fake.write_text(
+        fake = write_stub(
+            tmp_path / "early-agent",
             f"#!{sys.executable}\n"
             "import json, sys\n"
             f"with open({str(calls)!r}, 'a') as f:\n"
             "    call = {'argv': sys.argv[1:], 'stdin': sys.stdin.read()}\n"
             "    f.write(json.dumps(call) + '\\n')\n"
             "end = {'type': 'result', 'is_error': False, 'result': 'Done.'}\n"
-            "print(json.dumps(end))\n"
+            "print(json.dumps(end))\n",
         )
-        fake.chmod(0o755)
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         assert main([*args, "--output", "report", *resume]) == 0
         found = [json.loads(line) for line in calls.read_text().splitlines()]
@@ -939,16 +938,15 @@ class TestMain:
     ) -> None:
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        fake = tmp_path / "flaky-agent"
-        fake.write_text(
+        fake = write_stub(
+            tmp_path / "flaky-agent",
             f"#!{sys.executable}\n"
             "import json, sys\n"
             "failed = '--resume' in sys.argv\n"
             "end = {'type': 'result', 'is_error': failed, 'result': 'Opened #1.'}\n"
             "print(json.dumps(end))\n"
-            "sys.exit(1 if failed else 0)\n"
+            "sys.exit(1 if failed else 0)\n",
         )
-        fake.chmod(0o755)
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         assert main([*args, "--output", "report", "--resume-minutes", "30"]) == 0
         lines = output.read_text().splitlines()
@@ -960,13 +958,12 @@ class TestMain:
     ) -> None:
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        fake = tmp_path / "report-agent"
-        fake.write_text(
+        fake = write_stub(
+            tmp_path / "report-agent",
             "#!/bin/sh\n"
             'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
-            f"{RESULT} 'The log fetch timed out.'\n"
+            f"{RESULT} 'The log fetch timed out.'\n",
         )
-        fake.chmod(0o755)
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         assert main([*args, "--output", "report"]) == 0
         lines = output.read_text().splitlines()
@@ -978,14 +975,13 @@ class TestMain:
     ) -> None:
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        fake = tmp_path / "failing-agent"
-        fake.write_text(
+        fake = write_stub(
+            tmp_path / "failing-agent",
             "#!/bin/sh\n"
             'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
             """printf '{"type": "result", "is_error": true, "result": "x"}\\n'\n"""
-            "exit 1\n"
+            "exit 1\n",
         )
-        fake.chmod(0o755)
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         with pytest.raises(subprocess.CalledProcessError):
             main([*args, "--output", "report"])
@@ -1000,9 +996,9 @@ class TestMain:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        idle = tmp_path / "idle-agent"
-        idle.write_text(f"#!/bin/sh\n{RESULT} 'Nothing to fix.'\n")
-        idle.chmod(0o755)
+        idle = write_stub(
+            tmp_path / "idle-agent", f"#!/bin/sh\n{RESULT} 'Nothing to fix.'\n"
+        )
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
         argv = ["--prompt", "Fix it", "--agent", "claude", "--bin", str(idle)]
@@ -1020,15 +1016,14 @@ class TestMain:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Should deliver neither a commit nor an edit that the agent left."""
-        fake = tmp_path / "duplicate-agent"
-        fake.write_text(
+        fake = write_stub(
+            tmp_path / "duplicate-agent",
             "#!/bin/sh\n"
             "echo a > a.txt && git add a.txt && git commit -qm a\n"
             "echo b > b.txt\n"
             'printf 12 > "$AGENT_OUT_DIR/duplicate.txt"\n'
-            f"{RESULT} 'Stopped.'\n"
+            f"{RESULT} 'Stopped.'\n",
         )
-        fake.chmod(0o755)
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
         argv = ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
@@ -1217,9 +1212,7 @@ class TestTranscript:
     ) -> None:
         gpg, key = gpg_key
         monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
-        fake = tmp_path / "agent"
-        fake.write_text(f"#!/bin/sh\n{RESULT} 'Run done.'\n")
-        fake.chmod(0o755)
+        fake = write_stub(tmp_path / "agent", f"#!/bin/sh\n{RESULT} 'Run done.'\n")
         transcript = tmp_path / "transcript.asc"
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         args += ["--output", "report", "--resume-minutes", "30"]
@@ -1242,9 +1235,7 @@ class TestTranscript:
     ) -> None:
         gpg, key = gpg_key
         monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
-        fake = tmp_path / "agent"
-        fake.write_text(f"#!/bin/sh\n{RESULT} 'Lost.'\nexit 1\n")
-        fake.chmod(0o755)
+        fake = write_stub(tmp_path / "agent", f"#!/bin/sh\n{RESULT} 'Lost.'\nexit 1\n")
         transcript = tmp_path / "transcript.asc"
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         args += ["--output", "report"]
@@ -1264,8 +1255,7 @@ class TestTranscript:
     ) -> None:
         fake = tmp_path / "slow-agent"
         event = json.dumps({"type": "system", "subtype": "init"})
-        fake.write_text(f"#!/bin/sh\necho '{event}'\nsleep 30\n")
-        fake.chmod(0o755)
+        write_stub(fake, f"#!/bin/sh\necho '{event}'\nsleep 30\n")
         opts = Options(
             prompt="p", agent="claude", output="report", timeout_minutes=0.02
         )
@@ -1284,9 +1274,9 @@ class TestTranscript:
         self, repo: Path, tmp_path: Path
     ) -> None:
         started = tmp_path / "started"
-        fake = tmp_path / "agent"
-        fake.write_text(f"#!/bin/sh\ntouch {started}\n{RESULT} 'Done.'\n")
-        fake.chmod(0o755)
+        fake = write_stub(
+            tmp_path / "agent", f"#!/bin/sh\ntouch {started}\n{RESULT} 'Done.'\n"
+        )
         key = tmp_path / "key.asc"
         key.write_text("not a key\n")
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
@@ -1307,9 +1297,9 @@ class TestTranscript:
         _, key = gpg_key
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        fake = tmp_path / "agent"
-        fake.write_text(f"#!/bin/sh\nrm {key}\n{RESULT} 'Done.'\n")
-        fake.chmod(0o755)
+        fake = write_stub(
+            tmp_path / "agent", f"#!/bin/sh\nrm {key}\n{RESULT} 'Done.'\n"
+        )
         transcript = tmp_path / "transcript.asc"
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         args += ["--output", "report"]
@@ -1335,9 +1325,7 @@ class TestPrivateReport:
         gpg_key: tuple[list[str], Path],
     ) -> None:
         gpg, key = gpg_key
-        agent = tmp_path / "private-agent"
-        agent.write_text(PRIVATE_AGENT)
-        agent.chmod(0o755)
+        agent = write_stub(tmp_path / "private-agent", PRIVATE_AGENT)
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
         monkeypatch.setenv("STATE_FILE", str(tmp_path / "state"))
@@ -1376,9 +1364,7 @@ class TestPrivateReport:
         gpg_key: tuple[list[str], Path],
     ) -> None:
         gpg, key = gpg_key
-        agent = tmp_path / "private-agent"
-        agent.write_text(PRIVATE_FILE_AGENT)
-        agent.chmod(0o755)
+        agent = write_stub(tmp_path / "private-agent", PRIVATE_FILE_AGENT)
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
@@ -1404,9 +1390,7 @@ class TestPrivateReport:
         gpg_key: tuple[list[str], Path],
     ) -> None:
         gpg, key = gpg_key
-        agent = tmp_path / "private-agent"
-        agent.write_text(PRIVATE_FAILED_AGENT)
-        agent.chmod(0o755)
+        agent = write_stub(tmp_path / "private-agent", PRIVATE_FAILED_AGENT)
         output = tmp_path / "github_output"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
@@ -1682,8 +1666,7 @@ class TestAppToken:
     def test_should_give_gh_the_current_token(self, tmp_path: Path) -> None:
         real = tmp_path / "real"
         real.mkdir()
-        (real / "gh").write_text('#!/bin/sh\necho "$GH_TOKEN $*"\n')
-        (real / "gh").chmod(0o755)
+        write_stub((real / "gh"), '#!/bin/sh\necho "$GH_TOKEN $*"\n')
         token = tmp_path / "app" / "token"
         token.parent.mkdir()
         env = gh_auth({"PATH": f"{real}:/usr/bin:/bin"}, token=token)
@@ -1708,23 +1691,21 @@ class TestAppToken:
     ) -> None:
         real = tmp_path / "real"
         real.mkdir()
-        (real / "gh").write_text('#!/bin/sh\necho "$GH_TOKEN"\n')
-        (real / "gh").chmod(0o755)
+        write_stub((real / "gh"), '#!/bin/sh\necho "$GH_TOKEN"\n')
         monkeypatch.setenv("PATH", f"{real}:{os.environ['PATH']}")
         monkeypatch.setenv("GITHUB_API_URL", github.url)
         monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
         monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
-        agent = tmp_path / "gh-agent"
-        agent.write_text(
+        agent = write_stub(
+            tmp_path / "gh-agent",
             "#!/bin/sh\n"
             "git=$(printf 'protocol=https\\nhost=github.com\\n\\n' |"
             " GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null |"
             " grep password)\n"
-            f'{RESULT} "gh=$(gh auth token) git=$git"\n'
+            f'{RESULT} "gh=$(gh auth token) git=$git"\n',
         )
-        agent.chmod(0o755)
         read_end, write_end = os.pipe()
         os.write(write_end, key.read_bytes())
         os.close(write_end)
@@ -1739,14 +1720,13 @@ class TestAppToken:
 def change_agent(tmp_path: Path, script: str) -> list[str]:
     """A fake Claude Code that runs the shell script in the checkout, then writes the
     PR files of FAKE_AGENT and picks review/bot."""
-    fake = tmp_path / "change-agent"
-    fake.write_text(
+    fake = write_stub(
+        tmp_path / "change-agent",
         FAKE_AGENT.replace(
             'pathlib.Path("fixed.txt").write_text("fixed")',
             f"import subprocess\nsubprocess.run(['sh', '-ec', {script!r}], check=True)",
-        )
+        ),
     )
-    fake.chmod(0o755)
     return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
 
 
@@ -1883,9 +1863,10 @@ class TestHeldWorkflows:
         remote: Remote,
         gpg_key: tuple[list[str], Path],
     ) -> None:
-        hook = remote.origin / "hooks" / "pre-receive"
-        hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
-        hook.chmod(0o755)
+        write_stub(
+            remote.origin / "hooks" / "pre-receive",
+            "#!/bin/sh\necho refused >&2\nexit 1\n",
+        )
         argv = [*fake_agent(tmp_path), *patch_args(tmp_path, gpg_key[1])]
         with pytest.raises(subprocess.CalledProcessError):
             main(argv)
@@ -1902,6 +1883,7 @@ class TestHeldWorkflows:
             ),
             ("", "mkdir -p .github/scripts; echo x > .github/scripts/gh.py", HUMAN),
             ("", "mkdir -p .github/agents; echo x > .github/agents/setup.sh", HUMAN),
+            ("", "mkdir -p infra/agent-cli; echo x > infra/agent-cli/a.json", HUMAN),
             ("", "mkdir -p scripts/agent; echo x > scripts/agent/agent.py", HUMAN),
             ("", "mkdir -p .github/scripts; echo x > '.github/scripts/café.py'", HUMAN),
             (".github/scripts/gh.py", "git mv .github/scripts/gh.py gh.py", HUMAN),

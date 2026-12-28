@@ -10,13 +10,14 @@
 package impact_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -25,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,16 +42,11 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
-		proj = project.Project{Name: "refusal checks"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "refusal checks")
 		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
@@ -73,7 +68,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -243,6 +238,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			return top, g, dead, res, err
 		}
 		entriesOf := func(res apiimpact.Response) []impact.Entry {
+			GinkgoHelper()
 			switch v := res.Variant.(type) {
 			case apiimpact.DeleteGroupsResponse:
 				return v.Plan.Entries

@@ -12,6 +12,7 @@
 package task
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/filter"
@@ -51,48 +52,6 @@ type ReadConfig = versions.ReadConfig
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = versions.ScanConfig
 
-// Scale determines how the raw values of a hardware read channel are transformed to
-// engineering units.
-type Scale = versions.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = versions.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = versions.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = versions.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = versions.MapScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = versions.PolynomialScaleType
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = versions.TableScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = versions.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and offset.
-type LinearScale = versions.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = versions.MapScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = versions.PolynomialScale
-
-// TableScale maps raw values to engineering units by linear interpolation between the
-// breakpoints, and clips raw values outside the table to its first or last scaled
-// value.
-type TableScale = versions.TableScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = versions.NoneScale
-
 // Where is a filter that selects tasks.
 type Where struct {
 	// And matches when every child matches.
@@ -109,10 +68,14 @@ type Where struct {
 	Type *filter.String `json:"type,omitzero" msgpack:"type,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// OnRack matches the tasks on a rack, or the drafts on no rack when false.
+	OnRack *bool `json:"on_rack,omitzero" msgpack:"on_rack,omitempty"`
 	// Internal selects by internal.
 	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
 	// Arcs matches the tasks that run any of the Arcs with the given keys.
 	Arcs []uuid.UUID `json:"arcs,omitzero" msgpack:"arcs,omitempty"`
 	// ICDs matches the tasks that use any of the ICDs with the given keys.
 	ICDs []uuid.UUID `json:"icds,omitzero" msgpack:"icds,omitempty"`
+	// Projects matches the tasks in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
