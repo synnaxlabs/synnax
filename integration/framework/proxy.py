@@ -39,7 +39,8 @@ def _shutdown(s: socket.socket) -> None:
 class SeverableProxy:
     """TCP proxy in front of a Core so cases can simulate Core downtime without
     touching the Core itself. Point the client at ``port``, then ``sever()`` and
-    ``restore()`` the link, ``stall()`` and ``resume()`` it, or ``delay()`` it."""
+    ``restore()`` the link, ``stall()`` and ``resume()`` it, ``delay()`` it, or
+    ``limit()`` its speed."""
 
     def __init__(
         self,
@@ -61,6 +62,7 @@ class SeverableProxy:
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
         self._round_trip = 0.0
+        self._bytes_per_second = 0.0
         self._replies = 0
         self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
@@ -139,17 +141,23 @@ class SeverableProxy:
         # Each chunk with the time it is due. An empty chunk is the close of src.
         line: queue.Queue[tuple[float, bytes]] = queue.Queue(maxsize=1024)
         self._spawn(self._deliver, line, src, dst, replies)
+        # The time at which the last chunk has left a slow line.
+        sent = 0.0
         while True:
             try:
-                data = src.recv(65536)
+                # A slow line sends a big chunk in packets, not all of it at its end.
+                data = src.recv(65536 if self._bytes_per_second == 0 else 1460)
             except OSError:
                 data = b""
-            one_way = self._round_trip / 2
-            line.put((time.monotonic() + one_way, data))
+            one_way, speed = self._round_trip / 2, self._bytes_per_second
+            sent = max(sent, time.monotonic())
+            if speed > 0:
+                sent += len(data) / speed
+            line.put((sent + one_way, data))
             if not data:
                 return
             # With no delay, a slow dst or a stall must also slow src down.
-            if one_way == 0:
+            if one_way == 0 and speed == 0:
                 line.join()
 
     def _deliver(
@@ -202,6 +210,11 @@ class SeverableProxy:
         :param round_trip: The time to add to one round trip, half in each direction.
         """
         self._round_trip = sy.TimeSpan.from_seconds(round_trip).seconds
+
+    def limit(self, bytes_per_second: float) -> None:
+        """Send no more than this in each direction of each connection, as a slow line
+        does. A limit of zero ends it."""
+        self._bytes_per_second = bytes_per_second
 
     def stall(self) -> None:
         """Forward no byte and no close on any connection until resume, as a silent
