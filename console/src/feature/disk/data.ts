@@ -85,18 +85,18 @@ const createItems = (
     else keys.push(key);
   });
   const itemsIn = (key: string): Item[] =>
-    (inside.get(key) ?? []).map(createItem).sort(LARGEST_FIRST);
+    (inside.get(key) ?? [])
+      .map(createItem)
+      .filter(({ channels }) => channels.length > 0)
+      .sort(LARGEST_FIRST);
   const createItem = (key: string): Item => {
     const { id, name } = nodes.get(key)!;
-    if (id.type === "channel")
-      return {
-        key,
-        id,
-        name,
-        size: sizes.get(id.key) ?? 0,
-        channels: [Number(id.key)],
-        children: [],
-      };
+    if (id.type === "channel") {
+      const size = sizes.get(id.key);
+      // The Core leaves out a channel whose samples the user cannot read.
+      const channels = size == null ? [] : [Number(id.key)];
+      return { key, id, name, size: size ?? 0, channels, children: [] };
+    }
     const children = itemsIn(key);
     return {
       key,

@@ -52,7 +52,8 @@ choose**
 - The timeline colors the saved data by what the rule does to it: red goes, the primary
   color is newer than the limit, green is in any range, and a label keeps its own color.
   The line under each exception carries the same color and the size that it keeps.
-- A person drags the limit on the timeline. The time in the form follows, on whole days.
+- A person drags the limit on the timeline. The time in the form follows, on whole days,
+  or on whole hours when the timeline is zoomed in.
 - The result says how much goes and when: "232 MB will be deleted tomorrow at 14:44".
   Each range that loses data is in the list beside it.
 - The button says "Create rule", "Save", or "Remove rule". It stays disabled until the

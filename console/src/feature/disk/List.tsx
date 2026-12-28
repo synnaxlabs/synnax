@@ -294,6 +294,7 @@ const RuleCell = ({ tree, target }: RuleCellProps): ReactElement => {
   const applied = Retention.ruleOf(tree, target.id);
   const keep = applied?.rule.keep;
   const own = applied?.own ?? false;
+  const canEdit = Retention.useCanEdit(target, own ? applied?.rule : undefined);
   return (
     <div role="gridcell">
       <Button.Button
@@ -306,7 +307,7 @@ const RuleCell = ({ tree, target }: RuleCellProps): ReactElement => {
         <Text.Text color={own ? 11 : 8}>
           {keep == null ? "Never" : Retention.nameKeep(keep)}
         </Text.Text>
-        <Icon.Edit color={8} />
+        {canEdit && <Icon.Edit color={8} />}
       </Button.Button>
     </div>
   );

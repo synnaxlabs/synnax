@@ -16,6 +16,7 @@ import {
   ranger,
   resource,
   retention,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -38,6 +39,7 @@ import { createTestSavedData } from "@/platform/saved-data/testutil";
 import {
   CaptureStatuses,
   createTestClientWithGrants,
+  type Grants,
   pickOption,
   resizePage,
 } from "@/testutil";
@@ -457,6 +459,21 @@ describe("useRuleModal", () => {
     expect(surface.isConnected).toBe(true);
   });
 
+  it("should follow the size that the next pass deletes while it is open", async () => {
+    const folder = await createFolder();
+    const [{ between }, { ch }] = await Promise.all([
+      createTestSavedData(client, { group: folder.id.key }),
+      createTestSavedData(client, { group: folder.id.key }),
+    ]);
+    await open(folder);
+    await pick(AGE, "30 days");
+    expect(await screen.findByText("320 B")).toBeTruthy();
+    await createRule(targetOf(ch));
+    expect(await screen.findByText("160 B")).toBeTruthy();
+    await createTestRange(client, { timeRange: between(3, 5) });
+    expect(await screen.findByText("128 B")).toBeTruthy();
+  });
+
   it("should follow a change to the rule of the folder that the user picked", async () => {
     const folder = await createFolder();
     const { ch } = await createTestSavedData(client, { group: folder.id.key });
@@ -518,6 +535,19 @@ describe("useRuleModal", () => {
     );
     await waitFor(() => expect(triggers(AGE)[0].textContent).toContain("60 days"));
     expect(isDisabled(findButton("Save"))).toBe(true);
+  });
+
+  it("should offer to remove a rule that keeps all data only once it changes", async () => {
+    const { ch } = await createTestSavedData(client);
+    const target = targetOf(ch);
+    await createRule(target);
+    await open(target);
+    expect(await screen.findByText("Keeps all of this data.")).toBeTruthy();
+    expect(isDisabled(findButton("Save"))).toBe(true);
+    await pick(AGE, "30 days");
+    await pick(AGE, "Never");
+    await press("Remove rule");
+    await waitFor(async () => expect(await rulesOf(target)).toHaveLength(0));
   });
 
   it("should say that the channels hold no data, and still make a rule", async () => {
@@ -639,12 +669,112 @@ describe("useRuleModal", () => {
     expect(screen.queryByText("Failed to preview the rule")).toBeNull();
   });
 
+  describe("access", () => {
+    const READS = [
+      channel.TYPE_RESOURCE_ID,
+      group.TYPE_RESOURCE_ID,
+      label.TYPE_RESOURCE_ID,
+      project.TYPE_RESOURCE_ID,
+      ranger.TYPE_RESOURCE_ID,
+      retention.TYPE_RESOURCE_ID,
+      framer.TYPE_RESOURCE_ID,
+    ];
+
+    const createSubject = async (grants: Grants): Promise<Synnax> =>
+      await createTestClientWithGrants(client, { retrieve: READS, ...grants });
+
+    const createChannel = async (): Promise<Target & { id: resource.ID }> => {
+      const { ch } = await createTestSavedData(client);
+      return { id: channel.resourceID(ch.key), name: ch.name };
+    };
+
+    it("should let a user create a rule with only the rights that it needs", async () => {
+      const target = await createChannel();
+      const user = await createSubject({
+        create: [retention.TYPE_RESOURCE_ID],
+        update: [target.id],
+        delete: [framer.resourceID(target.id.key)],
+      });
+      await open(target, { client: user });
+      await pick(AGE, "30 days");
+      await press("Create rule");
+      expect((await findRule(target)).keep?.equals(TimeSpan.days(30))).toBe(true);
+    });
+
+    it("should let a user change a rule with only the rights that it needs", async () => {
+      const target = await createChannel();
+      const { key } = await createRule(target, { keep: TimeSpan.days(90) });
+      const rule = retention.resourceID(key);
+      const user = await createSubject({
+        update: [target.id, rule],
+        delete: [framer.resourceID(target.id.key), rule],
+      });
+      await open(target, { client: user });
+      await pick(AGE, "30 days");
+      await press("Save");
+      await waitFor(async () => {
+        const { keep } = await client.retentionRules.retrieve({ key });
+        expect(keep?.equals(TimeSpan.days(30))).toBe(true);
+      });
+    });
+
+    it("should only show no rule to a user who may not update the channel", async () => {
+      const target = await createChannel();
+      const user = await createSubject({
+        create: [retention.TYPE_RESOURCE_ID],
+        delete: [framer.TYPE_RESOURCE_ID],
+      });
+      await open(target, { client: user });
+      expect(findButton("Close")).toBeTruthy();
+      expect(screen.queryByText("Create rule")).toBeNull();
+    });
+
+    interface MissingRight {
+      right: string;
+      grants: (target: resource.ID, rule: resource.ID) => Grants;
+    }
+
+    it.each<MissingRight>([
+      {
+        right: "update the channel",
+        grants: (_, rule) => ({
+          update: [rule],
+          delete: [framer.TYPE_RESOURCE_ID, rule],
+        }),
+      },
+      {
+        right: "update the rule",
+        grants: (target, rule) => ({
+          update: [target],
+          delete: [framer.TYPE_RESOURCE_ID, rule],
+        }),
+      },
+      {
+        right: "delete the rule",
+        grants: (target, rule) => ({
+          update: [target, rule],
+          delete: [framer.TYPE_RESOURCE_ID],
+        }),
+      },
+    ])("should only show the rule to a user who may not $right", async ({ grants }) => {
+      const target = await createChannel();
+      const { key } = await createRule(target, { keep: TimeSpan.days(90) });
+      const user = await createSubject({
+        create: [retention.TYPE_RESOURCE_ID],
+        ...grants(target.id, retention.resourceID(key)),
+      });
+      await open(target, { client: user });
+      expect(findButton("Close")).toBeTruthy();
+      expect(screen.queryByText("Save")).toBeNull();
+    });
+  });
+
   describe("timeline", () => {
     const POINTER = { pointerId: 1, button: 0 };
 
     interface Limit {
-      /** Drags the limit to the part of the width from the left. */
-      drag: (part: number) => void;
+      /** Drags the limit to each part of the width from the left, in order. */
+      drag: (...parts: number[]) => void;
     }
 
     /** Creates a channel with a sample every 10 days in the last 100 days. */
@@ -680,11 +810,11 @@ describe("useRuleModal", () => {
         fireEvent.pointerMove(surface, at(part));
         if (screen.queryByText("Drag to change") == null) continue;
         return {
-          drag: (to) => {
+          drag: (...parts) => {
             fireEvent.pointerDown(surface, at(part));
-            fireEvent.pointerMove(surface, at((part + to) / 2));
-            fireEvent.pointerMove(surface, at(to));
-            fireEvent.pointerUp(surface, at(to));
+            fireEvent.pointerMove(surface, at((part + parts[0]) / 2));
+            parts.forEach((to) => fireEvent.pointerMove(surface, at(to)));
+            fireEvent.pointerUp(surface, at(parts[parts.length - 1]));
           },
         };
       }
@@ -788,7 +918,7 @@ describe("useRuleModal", () => {
       );
     });
 
-    it("should keep the data for good past the oldest sample", async () => {
+    it("should remove the rule past the oldest sample, as Never does", async () => {
       const target = await createHistory();
       await createRule(target, { keep: TimeSpan.days(50) });
       await open(target);
@@ -796,6 +926,22 @@ describe("useRuleModal", () => {
       drag(0);
       expect(await screen.findByText("Nothing is deleted")).toBeTruthy();
       expect(triggers(AGE)[0].textContent).toContain("Never");
+      await press("Remove rule");
+      await waitFor(async () => expect(await rulesOf(target)).toHaveLength(0));
+    });
+
+    it("should let the user drag past the oldest sample and back", async () => {
+      const target = await createHistory();
+      await createRule(target, { keep: TimeSpan.days(50), keepLonger: [{}] });
+      await open(target);
+      const { drag } = await findLimit();
+      drag(0, 0.8);
+      await waitFor(() => {
+        const days = Number(/^(\d+) days/.exec(triggers(AGE)[0].textContent)?.[1]);
+        expect(days).toBeLessThan(50);
+      });
+      // The exceptions outlive the moment with no rule.
+      expect(triggers(RANGES)[0].textContent).toContain("Any range");
     });
 
     it("should not move the limit of the rule that the channel follows", async () => {
