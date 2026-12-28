@@ -63,8 +63,8 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // HoldsPointerLog reports whether fs holds a database of the pointer log, as
 // cesium.HoldsPointerLog does.
 func HoldsPointerLog(fs xfs.FS) (bool, error) {
-	r := &recovery.Recovery{FS: fs}
-	if _, err := r.List(); err != nil {
+	r, _, err := recovery.Open(&recovery.RootConfig{FS: fs})
+	if err != nil {
 		return false, err
 	}
 	if len(r.Heads) > 0 {
@@ -254,13 +254,12 @@ func (u undo) unwritten(fs xfs.FS) (bool, error) {
 			return false, nil
 		}
 	}
-	r := &recovery.Recovery{FS: fs}
 	for _, name := range slices.Concat(u.root, u.source) {
 		g, ok := names.ParseNumber(name, ".log")
 		if !ok || g != 1 {
 			return false, nil
 		}
-		if empty, err := r.LogEmpty(g); err != nil || !empty {
+		if empty, err := recovery.LogEmpty(fs, g); err != nil || !empty {
 			return false, err
 		}
 	}
@@ -300,8 +299,8 @@ func (u undo) each(
 
 // undoOf returns what an UndoPointerLog of fs renames.
 func undoOf(fs xfs.FS) (undo, error) {
-	r := &recovery.Recovery{FS: fs}
-	if _, err := r.List(); err != nil {
+	r, _, err := recovery.Open(&recovery.RootConfig{FS: fs})
+	if err != nil {
 		return undo{}, err
 	}
 	db, source, err := r.Identity()
