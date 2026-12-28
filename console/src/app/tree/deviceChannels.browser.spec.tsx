@@ -252,6 +252,33 @@ describe("channels of a device", () => {
     );
   });
 
+  it("should make only the name of a channel stand out, and dim an old value", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [fresh, old] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    // A sample from the future stays fresh however long the spec takes.
+    const [later, before] = [
+      TimeStamp.now().add(TimeSpan.hours(1)),
+      TimeStamp.now().sub(TimeSpan.minutes(5)),
+    ];
+    await client.write(later, fresh.key, 42.25, { time: later });
+    await client.write(before, old.key, 17.25, { time: before });
+    await createReadTask(on, device, [
+      { port: "AIN0", channel: fresh },
+      { port: "AIN1", channel: old },
+    ]);
+    await renderRecords(toResource(device));
+    await open(device.name);
+    const colorOf = (el: HTMLElement): string => getComputedStyle(el).color;
+    const value = colorOf(await screen.findByText("42.3"));
+    expect(value).toBe(colorOf(screen.getByText("AIN0")));
+    expect(value).not.toBe(colorOf(screen.getByText(fresh.name)));
+    expect(value).not.toBe(colorOf(await screen.findByText("17.3")));
+  });
+
   it("should show a channel under each device that uses it", async () => {
     const on = await createRack();
     const [left, right] = [await createLabJack(on), await createLabJack(on)];

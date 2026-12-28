@@ -92,13 +92,14 @@
   fades. Two lines were rejected for the tree.
 - A device opens to the channels that tasks use on it, in port order. Each line is the
   port, the name, and the newest value at the right end, and it has the menu and the
-  drag of the channel tree. The ports of a device share one column, 7.5 rem wide, or 12
-  rem once a port such as `port0/line31` needs it, so the names line up. A channel on
-  several ports shows a count ("2 ports"), and a disabled port is dim. An address longer
-  than a port, such as a node ID, sits after the name and shows only when 12 rem of it
-  fits. A narrow line gives up the address, then the value, then the end of the name. A
-  tooltip gives only what the line leaves out: each port of a count, a long address, or
-  that the port is disabled.
+  drag of the channel tree. The port and the value are gray l9, so in a long list only
+  the names stand out. Bright values and bold device names were rejected. The ports of a
+  device share one column, 7.5 rem wide, or 12 rem once a port such as `port0/line31`
+  needs it, so the names line up. A channel on several ports shows a count ("2 ports"),
+  and a disabled port is dim. An address longer than a port, such as a node ID, sits
+  after the name and shows only when 12 rem of it fits. A narrow line gives up the
+  address, then the value, then the end of the name. A tooltip gives only what the line
+  leaves out: each port of a count, a long address, or that the port is disabled.
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.
