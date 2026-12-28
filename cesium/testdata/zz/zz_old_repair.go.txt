@@ -1,0 +1,25 @@
+package cesium
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/cesium/internal/recoveryold"
+)
+
+// RepairOld repairs as Repair of main does.
+func RepairOld(
+	ctx context.Context,
+	confirm func(any) bool,
+	opts ...Option,
+) (any, error) {
+	o, err := newOptions("", opts...)
+	if err != nil {
+		return nil, err
+	}
+	if err = openFS(o); err != nil {
+		return nil, err
+	}
+	return recovery.RepairRoot(ctx, &o.RootConfig, func(r recovery.Report) bool {
+		return confirm(r)
+	})
+}
