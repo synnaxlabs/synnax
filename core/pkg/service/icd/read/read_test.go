@@ -12,6 +12,7 @@ package read_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"strconv"
 	"uuid"
 
@@ -27,6 +28,7 @@ import (
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -184,6 +186,20 @@ func timed(f icd.JSONField, rm icd.ReadMessage) icd.ReadMessage {
 // readAt returns the read of rms of the ICD with key, at reads.i of a config.
 func readAt(i int, key icd.Key, rms ...icd.ReadMessage) read.Read {
 	return read.Read{Path: []string{"reads", strconv.Itoa(i)}, ICD: key, Messages: rms}
+}
+
+// errStoreRead is the error of each read of an unreadable snapshot.
+var errStoreRead = errors.New("the store cannot read")
+
+// unreadable is a snapshot whose store fails each read.
+type unreadable struct{ gorp.Snapshot }
+
+func (unreadable) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errStoreRead
+}
+
+func (unreadable) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
+	return nil, errStoreRead
 }
 
 var _ = Describe("Read", func() {
@@ -1014,6 +1030,13 @@ var _ = Describe("Read", func() {
 			Expect(
 				resolver.NewChecker(ctx, db, []read.Read{rd}, nil, nil, nil),
 			).Error().To(MatchError("no channels"))
+		})
+
+		It("Should return the error of a failed ICD read", func(ctx SpecContext) {
+			rd := readAt(0, uuid.New(), readOf(status))
+			Expect(resolver.NewChecker(
+				ctx, unreadable{Snapshot: db}, []read.Read{rd}, nil, nil, nil,
+			)).Error().To(MatchError(errStoreRead))
 		})
 	})
 
