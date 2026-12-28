@@ -349,22 +349,18 @@ func LogEmpty(fs xfs.FS, generation uint64) (empty bool, err error) {
 		return true, nil
 	}
 	defer func() { err = errors.Join(err, v.close()) }()
-	b, err := v.bytes(0, log.FramesStart)
-	if err != nil {
+	db, ok, err := r.logDB(generation)
+	if err != nil || !ok {
+		return err == nil, err
+	}
+	if _, ok, err = v.frame(log.FramesStart, db); err != nil || ok {
 		return false, err
 	}
-	db, ok := log.HeaderDB(b)
-	if !ok {
-		return true, nil
-	}
-	if _, _, ok = r.header(b, db, generation); !ok {
-		return true, nil
+	if err = r.rereadFrame(v, log.FramesStart); err != nil {
+		return false, err
 	}
 	_, ok, err = v.frame(log.FramesStart, db)
-	if err != nil {
-		return false, err
-	}
-	return !ok, nil
+	return err == nil && !ok, err
 }
 
 // Identity returns the identity of the database whose heads and logs r lists, and the
@@ -379,19 +375,31 @@ func (r *Recovery) Identity() (uint64, string, error) {
 	if ok {
 		return h.DB, checkpoint.Name(h.Generation), nil
 	}
-	b := make([]byte, log.FramesStart)
 	for _, g := range slices.Backward(r.logs) {
-		clear(b)
-		if err := r.reread(g, b, 0); err != nil {
+		if db, ok, err := r.logDB(g); err != nil {
 			return 0, "", err
-		}
-		if db, ok := log.HeaderDB(b); ok {
-			if _, _, ok = r.header(b, db, g); ok {
-				return db, log.Name(g), nil
-			}
+		} else if ok {
+			return db, log.Name(g), nil
 		}
 	}
 	return 0, "", nil
+}
+
+// logDB returns the identity of the database that the header of the log of generation
+// names. It reads the header again before it returns false, for one that does not pass.
+func (r *Recovery) logDB(generation uint64) (uint64, bool, error) {
+	for range 2 {
+		b := make([]byte, log.FramesStart)
+		if err := r.reread(generation, b, 0); err != nil {
+			return 0, false, err
+		}
+		if db, ok := log.HeaderDB(b); ok {
+			if _, _, ok = r.header(b, db, generation); ok {
+				return db, true, nil
+			}
+		}
+	}
+	return 0, false, nil
 }
 
 // CheckLogs returns an error that wraps place.ErrCorrupt when the log of the newest

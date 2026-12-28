@@ -413,9 +413,14 @@ func (r *Recovery) passLost(sequence uint64, stop error) (start, bool, error) {
 		return start{}, false, err
 	}
 	for g := first; g <= last; g++ {
-		v, ok, err := r.openLog(g)
-		if err != nil {
-			return start{}, false, err
+		var v *logBytes
+		// A directory with the name of a log is not in r.logs.
+		ok := slices.Contains(r.logs, g)
+		if ok {
+			var err error
+			if v, ok, err = r.openLog(g); err != nil {
+				return start{}, false, err
+			}
 		}
 		if !ok {
 			g = r.passMissing(g, last)

@@ -5394,6 +5394,70 @@ var _ = Describe("Repair", func() {
 			}),
 		)
 
+		// switchOnce commits 10 and 11, switches to log 2, and leaves head 1 as the
+		// only
+		// good head, so that a repair walks log 1 and then log 2.
+		switchOnce := func(ctx context.Context) {
+			GinkgoHelper()
+			older := make(map[string][]byte)
+			session(ctx, func(db *cesium.DB) {
+				commitEach(ctx, db, keys, []telem.TimeStamp{10}, []telem.TimeStamp{11})
+				commitOn(ctx, db, GenerateChannelKey(), switchedTo(2))
+				for _, name := range []string{checkpoint.Name(1), log.Name(1)} {
+					older[name] = MustSucceed(xfs.ReadFile(fs, name))
+				}
+			})
+			for name, b := range older {
+				Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
+			}
+			damage(2)
+		}
+
+		It("Should stop when the context ends between two logs", func(ctx SpecContext) {
+			switchOnce(ctx)
+			// With no entry in log 2, only the step to it can see the end.
+			b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
+			clear(b[log.FramesStart:])
+			Expect(xfs.WriteFile(fs, log.Name(2), b)).To(Succeed())
+			before := snapshotFS(fs)
+			ending, end := context.WithCancel(ctx)
+			DeferCleanup(end)
+			disk := Intercept(fs)
+			fs = disk
+			var walked atomic.Bool
+			disk.Add(readsOf(log.Name(1)), func(c *Call, next func() error) error {
+				err := next()
+				if len(c.Data) > log.FramesStart {
+					walked.Store(true)
+				}
+				return err
+			})
+			disk.Add(func(c *Call) bool {
+				return c.Op == OpOpen && c.Path == log.Name(2)
+			}, func(_ *Call, next func() error) error {
+				if walked.Load() {
+					end()
+				}
+				return next()
+			})
+			Expect(repair(ending, func(cesium.Report) bool { return false })).Error().
+				To(MatchError(context.Canceled))
+			Expect(snapshotFS(fs)).To(Equal(before))
+		})
+
+		It("Should list the log as missing when a directory has its name", func(
+			ctx SpecContext,
+		) {
+			switchOnce(ctx)
+			Expect(fs.Remove(log.Name(2))).To(Succeed())
+			MustSucceed(fs.Sub(log.Name(2)))
+			rep := MustSucceed(repair(ctx, yes))
+			lost := missing(2)
+			lost.Name = lost.File + ".damaged"
+			Expect(rep.BadFiles).To(ConsistOf(lost))
+			expectRead(ctx, seconds(10, 11), []int64{10, 11})
+		})
+
 		// loseMiddle commits 10 and 11, then 30 and 31 two switches later, and leaves
 		// head 1, log 1, and log 3 as the only good files of the three switches.
 		loseMiddle := func(ctx context.Context) {
@@ -5819,24 +5883,29 @@ var _ = Describe("Repair", func() {
 			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		}
 
-		It(
-			"Should start at the oldest log when the first read of its header is bad",
-			func(
-				ctx SpecContext,
-			) {
-				writeSealed(ctx)
-				heads := breakHeads()
-				disk := Intercept(fs)
+		It("Should give the same report when any one read of a log header is bad", func(
+			ctx SpecContext,
+		) {
+			writeSealed(ctx)
+			breakHeads()
+			no := func(cesium.Report) bool { return false }
+			want := MustSucceed(repair(ctx, no))
+			root, reads := fs, 0
+			eachReadBad(root, func(c *Call) bool {
+				return c.Op == OpReadAt && c.Offset == 0 &&
+					strings.HasSuffix(c.Path, ".log")
+			}, func(disk xfs.FS) {
+				reads++
 				fs = disk
-				for _, at := range []int64{0, log.HeaderCopy} {
-					disk.Add(badRead(log.Name(1), at, flipByte))
-				}
-				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.BadFiles).To(HaveExactElements(lostHeads(heads...)...))
-				Expect(rep.Skipped).To(BeEmpty())
-				expectAll(ctx)
-			},
-		)
+				rep, err := repair(ctx, no)
+				Expect(err).ToNot(HaveOccurred(), "read %d", reads)
+				Expect(rep).To(Equal(want), "read %d", reads)
+			})
+			Expect(reads).To(BeNumerically(">", 1))
+			fs = root
+			Expect(MustSucceed(repair(ctx, yes)).Repaired).To(BeTrue())
+			expectAll(ctx)
+		})
 
 		DescribeTable("Should rebuild the state from the logs, and list each lost head",
 			func(ctx SpecContext, lose func() (heads []string, bad []any)) {
