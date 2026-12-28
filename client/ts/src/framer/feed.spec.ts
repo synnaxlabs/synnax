@@ -26,9 +26,11 @@ import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
+  ManualClock,
   newCalculatedChannel,
   newStoredChannel,
   SyntheticCore,
@@ -472,16 +474,16 @@ describe("Feed", () => {
       primary: a.key,
     });
     const calc = await client.channels.retrieve(output);
-    // From 3 s past a raw block boundary, the commit point has passed the boundary. A
-    // window no wider than two raw blocks draws only raw samples, and a 120 s window
-    // holds the block before the boundary for 50 s past the latest start.
+    // The feed takes the outputs before its commit point as final. Its clock stands 1 s
+    // past a raw block boundary until every sample is written, so the commit point is
+    // before each output. The boundary is one block back, so no stamp is in the future.
+    // A window no wider than two raw blocks draws only raw samples.
     const boundary = grid.tileRange({
       level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()),
+      tile: cacheBlock.rawTile(TimeStamp.now()) - 1,
     }).start;
-    const since = boundary.span(TimeStamp.now());
-    if (since.lessThan(TimeSpan.seconds(3)))
-      await sleep.sleep(TimeSpan.seconds(3).sub(since));
+    const clock = new ManualClock(boundary.add(TimeSpan.SECOND));
+    await using fresh = client.openFeed({ now: clock.now });
     const at = (ms: number[]): TimeStamp[] =>
       ms.map((m) => boundary.add(TimeSpan.milliseconds(m)));
     // client.write only persists, so the writes open a writer that also streams.
@@ -504,9 +506,9 @@ describe("Feed", () => {
     const primary = [
       -2000, -1900, -1800, -1700, -1600, -1500, -1400, -1300, -1200, -1100,
     ];
-    const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
+    const sub = fresh.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
     try {
-      // The first reads land before the writes, so only the stream fills the block.
+      // The first reads land before the writes, so the outputs come from the stream.
       expect(await loaded(sub, calc.key)).toEqual([]);
       await write(
         b,
@@ -526,6 +528,7 @@ describe("Feed", () => {
       expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
       expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
       await write(a, [100, 200], [11, 12]);
+      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
       await expect
         .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
         .toEqual(history);
