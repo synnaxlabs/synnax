@@ -167,6 +167,9 @@ export class Client {
    * plan is no longer the one that the token names, a {@link ValidationError} when a
    * line of the plan needs a pick, and an `AccessDeniedError` when the caller cannot
    * make each change.
+   *
+   * The records that it changes reach the cache of this client through the change
+   * stream, so a read right after it can return a record as it was.
    */
   async apply(
     unit: Unit,

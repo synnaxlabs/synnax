@@ -206,6 +206,9 @@ describe("Tree", () => {
       });
       await client.tree.apply(next, { token: plan.token });
       expect(await retrievePrecision(log.key)).toEqual(3);
+      await expect
+        .poll(async () => (await client.logs.retrieve(log.key)).timestampPrecision)
+        .toEqual(3);
     });
 
     it("should leave the Core as it is where a pick keeps it", async () => {
