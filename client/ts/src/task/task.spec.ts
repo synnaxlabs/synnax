@@ -64,7 +64,6 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
   return held.key;
 };
 
-// A routing key is the key of a secret, which must exist when a config names it.
 /** @returns a success status of the task that says it is stopped on the rack. */
 const createStoppedStatus = (t: task.Task, rackKey: rack.Key): task.Status => ({
   key: statusKeyOf(task.resourceID(t.key)),
@@ -78,6 +77,7 @@ const createStoppedStatus = (t: task.Task, rackKey: rack.Key): task.Status => ({
   time: TimeStamp.now(),
 });
 
+// A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
   (
     await client.secrets.create({
