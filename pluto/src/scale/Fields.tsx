@@ -177,24 +177,28 @@ const Table = (): ReactElement => {
       status={reason == null ? undefined : "error"}
       className={CSS.BE(CLASS, "table")}
     >
-      <Input.Table
-        value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
-        onChange={(rows) =>
-          onChange(rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })))
-        }
-        createRow={nextPoint}
-        rowLabel={(i) => (i + 1).toString()}
-        cellStatus={({ x, y }) =>
-          x === 0 && y === outOfOrder && reason != null
-            ? { variant: "error", message: reason }
-            : undefined
-        }
-        resourceName="point"
-        preview={preview}
-      >
-        <Input.TableColumn name={heading("Reading", inputUnit)} />
-        <Input.TableColumn name={heading("Value", outputUnit)} />
-      </Input.Table>
+      <div className={CSS.BE(CLASS, "grid")}>
+        <Input.Table
+          value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
+          onChange={(rows) =>
+            onChange(
+              rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
+            )
+          }
+          createRow={nextPoint}
+          rowLabel={(i) => (i + 1).toString()}
+          cellStatus={({ x, y }) =>
+            x === 0 && y === outOfOrder && reason != null
+              ? { variant: "error", message: reason }
+              : undefined
+          }
+          resourceName="point"
+          preview={preview}
+        >
+          <Input.TableColumn name={heading("Reading", inputUnit)} />
+          <Input.TableColumn name={heading("Value", outputUnit)} />
+        </Input.Table>
+      </div>
     </Input.Item>
   );
 };
@@ -214,15 +218,17 @@ const Polynomial = (): ReactElement => {
       status={status.variant}
       className={CSS.BE(CLASS, "table")}
     >
-      <Input.Table
-        value={value.map((c) => [c])}
-        onChange={(rows) => onChange(rows.map(([c]) => Number(c)))}
-        rowLabel={(i) => `c${i}`}
-        resourceName="coefficient"
-        preview={preview}
-      >
-        <Input.TableColumn />
-      </Input.Table>
+      <div className={CSS.BE(CLASS, "grid")}>
+        <Input.Table
+          value={value.map((c) => [c])}
+          onChange={(rows) => onChange(rows.map(([c]) => Number(c)))}
+          rowLabel={(i) => `c${i}`}
+          resourceName="coefficient"
+          preview={preview}
+        >
+          <Input.TableColumn />
+        </Input.Table>
+      </div>
     </Input.Item>
   );
 };
@@ -296,7 +302,7 @@ const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
   const { kind, preview, onChange } = useKind();
   return (
     <Input.Item label="Scale by" padHelpText={false}>
-      <Flex.Box x align="center" gap="small" className={CSS.BE(CLASS, "kind")}>
+      <Flex.Box x align="center" gap="small" wrap className={CSS.BE(CLASS, "kind")}>
         <Select.Simple<curve.Type>
           resourceName="scale by"
           searchHidden

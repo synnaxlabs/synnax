@@ -37,8 +37,13 @@
     max-width: 72rem;
 }
 
-/* The kind and the unit line up with the two numbers of a point, once the names of the
-   kinds fit. */
+/* A table wider than its field scrolls there, and does not widen the form. */
+.pluto-scale-fields__grid {
+    contain: inline-size;
+}
+
+/* The kind and the unit line up with the two numbers of a point. The unit goes under the
+   kind before it is too narrow to read. */
 .pluto-scale-fields__kind {
     contain: inline-size;
     align-self: stretch;
@@ -51,7 +56,7 @@
 
     & > :last-child {
         flex: 1 1 0;
-        min-width: 0;
+        min-width: 12rem;
     }
 }
 

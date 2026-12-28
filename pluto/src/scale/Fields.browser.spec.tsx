@@ -13,7 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { Scale } from "@/scale";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -111,6 +111,18 @@ describe("Scale.InlineFields", () => {
   it("should leave out the unit of the reading, which the input gives", async () => {
     await renderFields(await createScale());
     expect(screen.queryByLabelText("Unit of the reading")).toBeNull();
+  });
+
+  it("should put the unit under the kind before it is too narrow to read", async () => {
+    const unit = await renderFields(await createScale());
+    const kind = screen.getByRole("button", { name: /^Scale by/ });
+    const top = (el: HTMLElement): number => el.getBoundingClientRect().top;
+    expect(top(unit)).toBeLessThan(kind.getBoundingClientRect().bottom);
+    document.body.style.width = "200px";
+    onTestFinished(() => document.body.style.removeProperty("width"));
+    await waitFor(() =>
+      expect(top(unit)).toBeGreaterThanOrEqual(kind.getBoundingClientRect().bottom),
+    );
   });
 
   it("should focus the unit of a scale that the user just created", async () => {

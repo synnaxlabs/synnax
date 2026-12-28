@@ -29,6 +29,11 @@
 .console-task-configure--opc_read .console-channel-list {
     flex-basis: 0;
     flex-grow: 7;
+
+    /* The name and the node ID fade before the scale leaves the item. */
+    & .console-channel-name__container {
+        min-width: 0;
+    }
 }
 
 .console-opc-task-header,
@@ -66,7 +71,7 @@
     min-width: 0;
 }
 
-/* A fixed width, so the scales of a list line up and a long name fades. */
+/* A fixed width, so a long scale name fades and the item keeps its size. */
 .console-opc-channel__scale {
     width: 22rem;
     flex-shrink: 0;
