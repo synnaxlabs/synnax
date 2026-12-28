@@ -378,7 +378,7 @@ var _ = Describe("Pass", func() {
 				req.Header.Set("Upgrade", "synnax-link")
 				Expect(refusalOf(req)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("Upgrade: must be websocket")),
+					MatchError(ContainSubstring("upgrade: must be websocket")),
 				))
 				Expect(a.guests.count()).To(BeZero())
 			},
