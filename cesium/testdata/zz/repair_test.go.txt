@@ -116,6 +116,7 @@ var _ = Describe("Repair", func() {
 		}, append(
 			opts(),
 			cesium.WithFS(files),
+			cesium.WithRandom(rand.NewPCG(9, 9)),
 		)...)
 		Expect(files.openAll()).To(BeEmpty())
 		if twin != nil && ctx.Err() == nil {
@@ -125,18 +126,18 @@ var _ = Describe("Repair", func() {
 			oldRep, oldErr := cesium.RepairOld(ctx, func(r any) bool {
 				oldAsked, oldSaid = oldAsked+1, fmt.Sprintf("%+v", r)
 				return answer
-			}, opts()...)
+			}, append(opts(), cesium.WithRandom(rand.NewPCG(9, 9)))...)
 			fs, held = mineFS, mineHeld
 			Expect(asked).To(Equal(oldAsked), "TWIN asked")
 			Expect(said).To(Equal(oldSaid), "TWIN confirm")
 			Expect(fmt.Sprint(err)).To(Equal(fmt.Sprint(oldErr)), "TWIN error")
 			Expect(fmt.Sprintf("%+v", rep)).
 				To(Equal(fmt.Sprintf("%+v", oldRep)), "TWIN report")
-			mine, main := snapshotFS(fs), snapshotFS(twin)
+			mine, main := MustSucceed(treeOf(fs)), MustSucceed(treeOf(twin))
 			Expect(slices.Sorted(maps.Keys(mine))).
 				To(Equal(slices.Sorted(maps.Keys(main))), "TWIN names")
 			for name := range mine {
-				Expect(mine[name] == main[name]).To(BeTrue(), "TWIN bytes of "+name)
+				Expect(bytes.Equal(mine[name], main[name])).To(BeTrue(), "TWIN bytes of "+name)
 			}
 			kind := "unchanged"
 			if rep.Repaired {
