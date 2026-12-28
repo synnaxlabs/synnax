@@ -29,7 +29,7 @@ import {
 } from "@/feature/opcua/device/scan";
 import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { INTEGRATION_KEY } from "@/feature/opcua/device/types";
-import { commandTimeout, retrieveGrantItems } from "@/feature/opcua/server/command";
+import { commandTimeout, grantSources } from "@/feature/opcua/server/command";
 import {
   type FormQuery,
   type formSchema,
@@ -41,7 +41,7 @@ import { Security } from "@/feature/opcua/server/Security";
 import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
@@ -94,7 +94,10 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
     name: "server certificate",
     verbs: verbs.SAVE,
     update: async ({ client, data: { name, pem } }) =>
-      await client.certificates.create({ name, source: "stored", pem }),
+      await client.certificates.create(
+        { name, source: "stored", pem },
+        { renameIfTaken: true },
+      ),
   },
 );
 
@@ -113,7 +116,7 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps) => {
+}: Device.ConnectProps) => {
   const { capture } = Analytics.use();
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -125,7 +128,7 @@ const Connect = ({
       type: TEST_CONNECTION_COMMAND_TYPE,
       timeout: commandTimeout(connection),
       args: { serverConnection: connection },
-      ...(await retrieveGrantItems(client, connection)),
+      ...(await Secret.retrieveGrantItems(client, grantSources(connection))),
     });
     if (res.variant !== "error") {
       if (
@@ -193,7 +196,7 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
+    <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
@@ -209,9 +212,8 @@ const Connect = ({
                 path={path.connection.endpoint}
                 label="Endpoint"
                 padHelpText={false}
-                inputProps={ENDPOINT_INPUT_PROPS}
               />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+              <Device.RackField integration={INTEGRATION_KEY} />
               <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
                 {renderAuth}
               </Form.Field>
@@ -245,7 +247,7 @@ const Connect = ({
           </Form.Sections>
         </Form.Form>
       </Modal.Body>
-      <PlatformDevice.ConnectFooter
+      <Device.ConnectFooter
         reason={reason}
         variant={variant}
         message={stat.description}
@@ -253,17 +255,14 @@ const Connect = ({
         onCancel={() => close()}
         onBack={onBack}
       />
-    </PlatformDevice.ConnectFrame>
+    </Device.ConnectFrame>
   );
 };
 
-export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
+export const NETWORK: Device.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 type AuthType = opcua.server.Auth["type"];
 
@@ -275,7 +274,7 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
 
 /** Picks how the Driver logs in, with the fields of that login beside it. */
 const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   return (
     <>
@@ -360,8 +359,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
-
-const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;

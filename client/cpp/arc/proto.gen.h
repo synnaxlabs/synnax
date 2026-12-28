@@ -357,6 +357,7 @@ Calculation::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_program() = v;
     }
+    pb.set_cumulative(this->cumulative);
     return {pb, x::errors::NIL};
 }
 
@@ -370,6 +371,7 @@ Calculation::from_proto(const ::service::arc::pb::Calculation &pb) {
         if (err) return {{}, err};
         cpp.program = v;
     }
+    cpp.cumulative = pb.cumulative();
     return {cpp, x::errors::NIL};
 }
 

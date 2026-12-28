@@ -30,8 +30,9 @@ var statusICD = svcicd.ICD{
 	Key:  uuid.New(),
 	Name: "Rig",
 	Messages: []svcicd.Message{{
-		Key:  uuid.New(),
-		Name: "Status",
+		Key:     uuid.New(),
+		Name:    "Status",
+		Replies: []svcicd.MessageKey{},
 		Payload: svcicd.Payload{Variant: svcicd.JSONPayload{
 			Fields: []svcicd.JSONField{{Variant: svcicd.FloatJSONField{
 				JSONBaseField: svcicd.JSONBaseField{
@@ -139,6 +140,6 @@ var _ = Describe("Handler", func() {
 		Expect(grpcicd.NewICDCreateServiceClient(conn).Exec(
 			ctx,
 			&grpcicd.CreateRequest{Icds: []*icdpb.ICD{{Key: "not-a-uuid"}}},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["icds"`)))
 	})
 })

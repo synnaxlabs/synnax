@@ -59,4 +59,14 @@ var _ = Describe("DataType", func() {
 		Entry("boolean", v0.BooleanT, false),
 		Entry("video", v0.VideoT, true),
 	)
+
+	DescribeTable("HasKeyframes", func(dataType v0.DataType, expected bool) {
+		Expect(dataType.HasKeyframes()).To(Equal(expected))
+	},
+		Entry("float64", v0.Float64T, false),
+		Entry("string", v0.StringT, false),
+		Entry("bytes", v0.BytesT, false),
+		Entry("json", v0.JSONT, false),
+		Entry("video", v0.VideoT, true),
+	)
 })

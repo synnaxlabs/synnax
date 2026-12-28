@@ -15,12 +15,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import CustomSymbol, Schematic
 from console.schematic.symbol_toolbar import SymbolToolbar
-from framework.utils import (
-    assert_envelope,
-    create_indexed_channel,
-    create_time_index,
-    get_fixture_path,
-)
+from framework.utils import assert_envelope, create_channel, get_fixture_path
 from x import random_name
 
 TEST_SYMBOL_SVG = get_fixture_path("test_symbol.svg")
@@ -41,7 +36,6 @@ class CustomSymbols(ConsoleCase):
     test_symbol_name: str
     actuator_symbol_name: str
     schematic_name: str
-    idx_channel_name: str
     cmd_channel_name: str
     custom_symbol: CustomSymbol | None = None
 
@@ -52,15 +46,12 @@ class CustomSymbols(ConsoleCase):
         self.test_symbol_name = f"Test Symbol {self.suffix}"
         self.actuator_symbol_name = f"Actuator Symbol {self.suffix}"
         self.schematic_name = f"Symbol Test Schematic {self.suffix}"
-        self.idx_channel_name = f"idx_{self.suffix}"
         self.cmd_channel_name = f"cmd_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_channel_name)
-        self.cmd_channel = create_indexed_channel(
+        self.cmd_channel = create_channel(
             self.client,
             self.cmd_channel_name,
             data_type=sy.DataType.UINT8,
-            index_key=index_ch.key,
         )
 
     def teardown(self) -> None:
@@ -194,7 +185,6 @@ class CustomSymbols(ConsoleCase):
         custom_symbol_config = CustomSymbol(
             label="Actuator Test",
             symbol_name=self.actuator_symbol_name,
-            group_name=self.test_group_name,
             command_channel=self.cmd_channel_name,
         )
         created_symbol = schematic.create_symbol(custom_symbol_config)
@@ -269,7 +259,7 @@ class CustomSymbols(ConsoleCase):
         """Test exporting a symbol via context menu."""
         self.log("Testing export symbol")
         assert self.custom_symbol is not None
-        self.custom_symbol._enable_edit_mode()
+        self.custom_symbol.enable_edit_mode()
         toolbar.select_group(self.test_group_name)
         exported = toolbar.export_symbol(self.test_symbol_name)
 

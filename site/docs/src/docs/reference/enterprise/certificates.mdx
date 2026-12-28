@@ -13,26 +13,38 @@ export const components = mdxOverrides;
 
 A computer must trust the CA certificate of a Synnax Core that uses a
 [self-signed certificate](/reference/enterprise/tls#use-a-self-signed-certificate).
-Install the CA certificate on each computer that runs the Console, a browser, a
-standalone Driver, a Python client, or a TypeScript client in Node.js. A Core with a
-certificate from a public CA, or from a CA that your computers already trust, needs none
-of this.
+Install the CA certificate on each computer that runs a browser, a standalone Driver, a
+Python client, or a TypeScript client in Node.js. A Core with a certificate from a
+public CA, or from a CA that your computers already trust, needs none of this.
+
+The desktop Console does not need the file. It asks you to
+[compare a code](/reference/enterprise/console#compare-the-certificate-code) instead. It
+needs the file only for a Core that does not send its CA certificate, such as a Core
+before version 0.63, and for **TLS (CNSA 2.0)**.
 
 <Divider.Divider x />
 
 ## Copy the CA certificate
 
-The CA certificate is `ca.crt` in the certificate folder of the Core:
+On Windows and macOS, open the
+[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) window on
+the computer of the Core, and click the download icon beside **Certificate code**. It
+shows the code when other computers can connect with TLS.
+
+You can also copy the file. It is `ca.crt` in the certificate folder of the Core:
 
 - **Linux and macOS** -> `/usr/local/synnax/certs/ca.crt`
 - **Linux service** -> `/var/lib/synnax/certs/ca.crt`
+- **Windows** -> `%LOCALAPPDATA%\Synnax\certs\ca.crt` of the user that starts the Core
 - **Windows service** -> `C:\ProgramData\Synnax\certs\ca.crt`
+- **macOS service** -> `/Library/Application Support/synnax-core/certs/ca.crt`
 - **Docker** -> `/usr/local/synnax/certs/ca.crt` in the container. Copy it out with
   `docker cp synnax:/usr/local/synnax/certs/ca.crt ./synnax-ca.crt`.
 
 If the Core started with `--certs-dir`, the file is in that folder. Copy only `ca.crt`.
 Never copy `ca.key` to another computer. On Linux and macOS, only the user that runs the
-Core can read the folder, so copy the file as that user or with `sudo`.
+Core can read the folder, so copy the file as that user or with `sudo`. For a Windows
+service, copy it as an administrator.
 
 <Divider.Divider x />
 

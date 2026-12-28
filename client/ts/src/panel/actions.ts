@@ -12,7 +12,6 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { group } from "@/group";
 import {
   type Action,
   createReduceAll,
@@ -35,10 +34,9 @@ import { project } from "@/project";
 const NO_OP: HandlerResult = { inverse: [], targets: [] };
 
 // The fields that path actions edit, as the Core's document holds them. The Core
-// sends a cleared group or project as null.
+// sends a cleared project as null.
 const documentZ = z.object({
   name: z.string(),
-  group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
 

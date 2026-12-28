@@ -76,14 +76,39 @@ jobs:
 
       - name: Assume the runner start role
         if: steps.run.outputs.requeue == 'true'
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       # The step that runs the report job again needs the scripts on every path.
       - name: Check out the scripts
+        id: scripts-checkout
         if: always()
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: always() && steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 3)
+        if: always() && steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

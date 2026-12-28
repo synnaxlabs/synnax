@@ -26,6 +26,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/binary.h"
+#include "driver/codec/errors.h"
 #include "driver/codec/testutil/series.h"
 
 namespace driver::codec {
@@ -309,5 +310,34 @@ TEST(BinaryEncoder, CheckNaNSampleWithoutLimits) {
         )
     );
     ASSERT_NIL(enc.check(0, x::telem::Series(std::nan("")), 0));
+}
+
+/// @brief it should decode a frame that no identifier claims as the reply that it is
+/// given, when two messages with no identifier are replies, and as no message with no
+/// reply.
+TEST(Binary, DecodeUnclaimedFrameAsReply) {
+    auto dec = ASSERT_NIL_P(
+        Binary::create(
+            {identified("x", std::nullopt),
+             identified("y", std::nullopt),
+             tagged("t", 9)},
+            {0, 1}
+        )
+    );
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(PAYLOAD, 1)), 1U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(PAYLOAD, 0)), 0U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(PAYLOAD)), std::nullopt);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(std::vector<std::uint8_t>{9, 1}, 1)), 2U);
+}
+
+/// @brief it should refuse two messages with no identifier unless both are replies.
+TEST(Binary, RejectTwoMessagesWithNoIdentifierThatAreNotReplies) {
+    const auto err = Binary::create(
+                         {identified("x", std::nullopt), identified("y", std::nullopt)},
+                         {1}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "messages x and y both have no identifier");
 }
 }

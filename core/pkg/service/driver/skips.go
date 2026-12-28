@@ -28,6 +28,11 @@ type Warning struct {
 	Data msgpack.EncodedJSON
 }
 
+// sameText returns true when w and other show the same text.
+func (w Warning) sameText(other Warning) bool {
+	return w.Message == other.Message && w.Description == other.Description
+}
+
 // Degraded returns an error that matches ErrDegraded and makes Runner.Report write w.
 func (w Warning) Degraded() error { return errors.Mark(warningError{w}, ErrDegraded) }
 

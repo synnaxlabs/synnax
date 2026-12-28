@@ -9,7 +9,7 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeAll, beforeEach } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
@@ -51,6 +51,13 @@ const runReactionsBeforeObservers = (): void => {
   requestFrame(run);
 };
 
+// The browser loads a font only when text first uses it, and draws that text in a
+// fallback font until then. The late swap would move the layout during a spec.
+const loadFonts = async (): Promise<void> => {
+  const { family, codeFamily } = Theming.SYNNAX_LIGHT.typography;
+  await Promise.all([family, codeFamily].map((f) => document.fonts.load(`1em ${f}`)));
+};
+
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
  */
@@ -62,6 +69,7 @@ export const setupBrowser = (): void => {
   motion.textContent = MOTION_RULES;
   document.head.append(host, motion);
   runReactionsBeforeObservers();
+  beforeAll(loadFonts);
   // The pointer stays where a spec left it, so the next spec's element would render
   // hovered. WebKit answers a hover only after its next frame and can draw none for
   // seconds, so the pointer moves only when a spec moved it. The pointer also stays
@@ -152,18 +160,22 @@ export const resolve = (value: string, property: string = "color"): string => {
 export type DropHighlight = "none" | "light" | "strong";
 
 /**
- * @returns the drop highlight that the element shows, as an overlay or as its own fill.
+ * @returns the drop highlight that the element shows, as an overlay or as a tint over
+ * its own fill.
  * @throws {Error} if the theme does not tell the light and strong highlights apart.
  */
 export const dropHighlight = (el: Element): DropHighlight => {
   const light = resolve("var(--haul-background)", "background-color");
   const strong = resolve("var(--haul-over-background)", "background-color");
   if (light === strong) throw new Error("the drop highlight tokens are not set");
-  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].map((s) =>
-    s.getPropertyValue("background-color"),
+  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].flatMap(
+    (s) => [
+      s.getPropertyValue("background-color"),
+      s.getPropertyValue("background-image"),
+    ],
   );
-  if (fills.includes(strong)) return "strong";
-  if (fills.includes(light)) return "light";
+  if (fills.some((f) => f.includes(strong))) return "strong";
+  if (fills.some((f) => f.includes(light))) return "light";
   return "none";
 };
 

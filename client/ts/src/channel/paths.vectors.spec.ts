@@ -13,6 +13,7 @@ import { DataType, id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
+import { createPathFixtures } from "@/channel/testutil";
 import { group } from "@/group";
 import {
   countRequests,
@@ -23,6 +24,7 @@ import {
 } from "@/testutil";
 
 const remote = createTestClient();
+const { createFolder } = createPathFixtures(remote);
 
 // The vectors pin the path that this client builds to the path that the Core builds.
 const VECTORS_URL = new URL(
@@ -51,10 +53,7 @@ type Case = (typeof cases)[number];
  */
 const createCase = async ({ folders, channel: name, path }: Case) => {
   // A case with no folders makes its channel at the top.
-  const top =
-    folders.length === 0
-      ? undefined
-      : await remote.groups.create({ name: id.create(), scope: "channel" });
+  const top = folders.length === 0 ? undefined : await createFolder();
   let parent = top;
   for (const folder of folders)
     parent = await remote.groups.create({

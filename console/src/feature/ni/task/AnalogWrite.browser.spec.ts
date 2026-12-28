@@ -9,7 +9,6 @@
 
 import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -21,16 +20,19 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findChannelListItem,
   preloadForms,
+  reportTaskRunning,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, isSelectButtonSelected } from "@/testutil";
+import { isSelectButtonSelected } from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,7 +62,10 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogWrite = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
@@ -87,7 +92,7 @@ describe("AnalogWrite", () => {
     const cases: [NI.Task.AOChannelType, string][] = [
       ["ao_current", "Range"],
       ["ao_func_gen", "Frequency"],
-      ["ao_voltage", "Custom scaling"],
+      ["ao_voltage", "Scaling"],
     ];
     await renderAnalogWrite(
       createConfig(cases.map(([type], i) => createChannel(type, i))),
@@ -162,12 +167,12 @@ describe("AnalogWrite", () => {
   it("should swap the channel to the newly selected type", async () => {
     await renderAnalogWrite(createConfig([createChannel("ao_voltage", 2)]));
     fireEvent.click(await findChannelListItem("cmd_ao_voltage_2"));
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     await selectFromDropdown("Voltage", "Function generator");
     await waitFor(() => expect(screen.getByText("Frequency")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
+    expect(screen.queryByText("Scaling")).toBeNull();
     await selectFromDropdown("Function generator", "Voltage");
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
   });
 
   it("should create command and state channels and update the device", async () => {
@@ -199,9 +204,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(`${identifier}_ao_0_state`);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${identifier}_ao_0_cmd_time`);
-    expect(cmdIndex.isIndex).toBe(true);
 
     const [updated] = await NI.Device.retrieveTargets(
       client,
@@ -212,11 +214,9 @@ describe("AnalogWrite", () => {
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(state.index);
-    expect(stateIndex.name).toBe(`${identifier}_ao_state_time`);
   });
 
-  it("should deploy after a failed deploy that created command indexes", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createNIDevice(client);
     const cmdChannelName = uniqueName("ao_cmd");
     const taken = await client.channels.create({
@@ -311,8 +311,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${cmdName}_time`);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -375,9 +373,7 @@ describe("AnalogWrite", () => {
     });
   });
 
-  // The command channels hold indexes of their own, so a new state index must leave
-  // them bound. Recreating them fails on their names, which they still hold.
-  it("should keep the command channels when the state index is recreated", async () => {
+  it("should keep the command channel when its state channel is created again", async () => {
     const dev = await createNIDevice(client);
     const config = createConfig(
       [createChannel("ao_voltage", 0, { cmdChannelName: "", stateChannelName: "" })],
@@ -391,9 +387,8 @@ describe("AnalogWrite", () => {
     });
     first.unmount();
     const [original] = commanded(firstTask.config.channels);
-    const { index: stateIndex } = await client.channels.retrieve(original.stateChannel);
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({
@@ -402,7 +397,6 @@ describe("AnalogWrite", () => {
       }),
     );
     await client.channels.delete(original.stateChannel);
-    await client.channels.delete(stateIndex);
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
     await waitFor(async () => {
@@ -429,7 +423,7 @@ describe("AnalogWrite devices", () => {
   const createDevice = async (rack?: number) =>
     await createNIDevice(client, { rack, hardware: createHardware() });
 
-  it("should create the state index and channels of each device on deploy", async () => {
+  it("should create the channels of each device on deploy", async () => {
     const a = await createDevice();
     const b = await createDevice(a.rack);
     // Each takes its device's default names, so the two do not collide.
@@ -466,11 +460,6 @@ describe("AnalogWrite devices", () => {
       command: onB.cmdChannel,
       state: onB.stateChannel,
     });
-    const [stateA, stateB] = await client.channels.retrieve([
-      onA.stateChannel,
-      onB.stateChannel,
-    ]);
-    expect(stateA.index).not.toBe(stateB.index);
   });
 
   it("should add a channel on the device whose port map is clicked", async () => {
@@ -600,11 +589,11 @@ describe("AnalogWrite function generators", () => {
       createConfig([createChannel("ao_voltage", 2, { cmdChannelName: "named_cmd" })]),
     );
     fireEvent.click(await findChannelListItem("named_cmd"));
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     await selectFromDropdown("Voltage", "Function generator");
     await waitFor(() => expect(screen.queryByText("named_cmd")).toBeNull());
     await selectFromDropdown("Function generator", "Voltage");
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     expect(screen.queryByText("named_cmd")).toBeNull();
   });
 });
@@ -630,33 +619,26 @@ describe("AnalogWrite ports", () => {
     );
   });
 
-  it("should mark a scaled voltage channel that maps past every range", async () => {
-    const dev = await createNIDevice(client, {
-      hardware: createHardware(),
-    });
-    const customScale: NI.Task.Scale = {
-      type: "linear",
-      slope: 2,
-      yIntercept: 0,
-      preScaledUnits: "Volts",
-      scaledUnits: "psi",
-    };
+  it("should check the range of a scaled channel in the units of the port", async () => {
+    const s = await createScale(client);
+    const dev = await createNIDevice(client, { hardware: createHardware() });
     await renderAnalogWrite(
       createConfig(
         [
           createChannel("ao_voltage", 0, {
-            range: { lower: 0, upper: 30 },
-            customScale,
+            range: { lower: 0, upper: 100 },
+            scale: s.key,
           }),
         ],
         dev.key,
       ),
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("Maximum value").getAttribute("aria-invalid")).toBe(
-        "true",
-      ),
-    );
+    const max = await screen.findByLabelText("Maximum value");
+    await waitFor(() => expect(max.getAttribute("aria-invalid")).toBe("true"));
+    fireEvent.pointerEnter(max);
+    expect(
+      await screen.findByText("The device has no range from 0 to 100 V"),
+    ).toBeTruthy();
   });
 
   it("should give a channel switched to current the device's current range", async () => {
@@ -672,26 +654,21 @@ describe("AnalogWrite ports", () => {
     expect(max.getAttribute("aria-invalid")).not.toBe("true");
   });
 
-  it("should keep the range of a scaled channel switched to current", async () => {
+  it("should keep the scale of a channel switched to current and warn about its unit", async () => {
     const hardware = createHardware();
     hardware.analogOutputs[0].types.push("ao_current");
     const dev = await createNIDevice(client, { hardware });
-    const scaled = createChannel("ao_voltage", 0, {
-      range: { lower: 0, upper: 100 },
-      customScale: {
-        type: "linear",
-        slope: 10,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-    });
-    await renderAnalogWrite(createConfig([scaled], dev.key));
+    const s = await createScale(client);
+    await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { scale: s.key })], dev.key),
+    );
     fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
     await selectFromDropdown("Voltage", "Current");
-    await findDialogTriggerByText("Current");
-    expect(screen.getByLabelText<HTMLInputElement>("Minimum value").value).toBe("0");
-    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("100");
+    expect(
+      await screen.findByText(`${s.name} takes V, but this signal is in A`),
+    ).toBeTruthy();
+    const max = screen.getByLabelText<HTMLInputElement>("Maximum value");
+    await waitFor(() => expect(max.value).toBe("0.02"));
   });
 
   it("should deploy a channel on a port that does not report its types", async () => {
@@ -736,14 +713,6 @@ describe("AnalogWrite disabled channels", () => {
 });
 
 describe("AnalogWrite range units", () => {
-  const PSI_SCALE: NI.Task.Scale = {
-    type: "linear",
-    slope: 10,
-    yIntercept: 0,
-    preScaledUnits: "Volts",
-    scaledUnits: "psi",
-  };
-
   it.each([
     ["ao_voltage", "V"],
     ["ao_current", "A"],
@@ -760,21 +729,47 @@ describe("AnalogWrite range units", () => {
     commitFieldInput(min, "500 mV");
     await waitFor(() => expect(min.value).toBe("0.5"));
   });
+});
 
-  it("should show a scaled range in the scaled units and revert a typed unit", async () => {
-    await renderAnalogWrite(
-      createConfig([createChannel("ao_voltage", 0, { customScale: PSI_SCALE })]),
+describe("AnalogWrite scales", () => {
+  it.each([
+    ["ao_voltage", { lower: 0, upper: 5 }, "V"],
+    ["ao_current", { lower: 0, upper: 0.02 }, "A"],
+  ] as const)(
+    "should start a new scale of an %s channel at its range",
+    async (type, range, unit) => {
+      const { draft } = await renderAnalogWrite(
+        createConfig([createChannel(type, 0, { range })]),
+      );
+      fireEvent.click(await findChannelListItem(`cmd_${type}_0`));
+      await clickNewScale();
+      const s = await awaitScaleOf(client, draft.key);
+      expect(s.name).toMatch(new RegExp(`^cmd_${type}_0`));
+      expect(s.inputUnit).toBe(unit);
+      expect(s.curve).toMatchObject({ type: "map", preScaled: range });
+    },
+  );
+
+  it("should offer no scale for a function generator", async () => {
+    await renderAnalogWrite(createConfig([createChannel("ao_func_gen", 0)]));
+    fireEvent.click(await findChannelListItem("0"));
+    expect(await screen.findByText("Frequency")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Library scale/ })).toBeNull();
+  });
+
+  it("should name the scale in the redeploy tooltip", async () => {
+    const s = await createScale(client);
+    const { draft } = await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { scale: s.key })]),
     );
-    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
-    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
-    await waitFor(() => expect(screen.getAllByText("psi")).toHaveLength(2));
-    commitFieldInput(min, "500 mV");
-    await settleMath();
-    expect(min.value).toBe("0");
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task, its device, or the scale ${s.name} changed since deploy. Redeploy to apply.`,
+    );
   });
 });
 
-describe("AnalogWrite state index", () => {
+describe("AnalogWrite stored channels", () => {
   const deploy = async (device: string, ports: number[]) => {
     const { container, draft, unmount } = await renderAnalogWrite(
       createConfig(
@@ -794,7 +789,7 @@ describe("AnalogWrite state index", () => {
     return { key: draft.key, channels: config.channels };
   };
 
-  const failDeploy = async (device: string, ports: number[], index: string) => {
+  const failDeploy = async (device: string, ports: number[], taken: string) => {
     const { container, unmount } = await renderAnalogWrite(
       createConfig(
         ports.map((port) =>
@@ -804,55 +799,40 @@ describe("AnalogWrite state index", () => {
       ),
     );
     await clickFailedDeploy(container);
-    await screen.findByText(
-      new RegExp(`A channel named ${index} already exists. Rename or delete it`),
-    );
+    await screen.findByText(new RegExp(`a channel named ${taken} already exists`));
     unmount();
   };
 
-  it("should give a new port the state index after the index is renamed", async () => {
+  it("should keep its channels and give a new port new ones", async () => {
     const dev = await createNIDevice(client);
-    const first = await deploy(dev.key, [0]);
-    const state0 = await client.channels.retrieve(
-      commanded(first.channels)[0].stateChannel,
-    );
-    await client.channels.rename(state0.index, `${dev.identifier}_ao_clock`);
-    const second = await deploy(dev.key, [0, 1]);
-    const state1 = await client.channels.retrieve(
-      commanded(second.channels)[1].stateChannel,
-    );
-    expect(state1.index).toBe(state0.index);
-    expect(
-      await client.channels.retrieve({ name: [`${dev.identifier}_ao_state_time`] }),
-    ).toEqual([]);
-  });
-
-  it("should name the state index when every state channel on it is deleted", async () => {
-    const dev = await createNIDevice(client);
-    const name = `${dev.identifier}_ao_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const [{ cmdChannel, stateChannel }] = commanded(first.channels);
-    const state = await client.channels.retrieve(stateChannel);
-    await client.tasks.delete(first.key);
+    const command = await client.channels.create({
+      name: uniqueName("ao_cmd"),
+      dataType: "float32",
+    });
+    const state = await client.channels.create({
+      name: uniqueName("ao_state"),
+      dataType: "float32",
+    });
     await client.ni.devices.dispatch(
       dev.key,
-      ni.device.set({ path: ["analog_output"], value: { 0: { command: cmdChannel } } }),
+      ni.device.set({
+        path: ["analog_output"],
+        value: { 0: { command: command.key, state: state.key } },
+      }),
     );
-    await client.channels.delete(stateChannel);
-    await failDeploy(dev.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    const { channels } = await deploy(dev.key, [0, 1]);
+    const [kept, added] = commanded(channels);
+    expect(kept.cmdChannel).toBe(command.key);
+    expect(kept.stateChannel).toBe(state.key);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should refuse a second device with the same identifier", async () => {
     const dev = await createNIDevice(client);
     const other = await createNIDevice(client, { identifier: dev.identifier });
-    const name = `${dev.identifier}_ao_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const state = await client.channels.retrieve(
-      commanded(first.channels)[0].stateChannel,
-    );
-    await failDeploy(other.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    await deploy(dev.key, [0]);
+    await failDeploy(other.key, [0], `${dev.identifier}_ao_0_state`);
     const stored = await client.ni.devices.retrieve({ key: other.key });
     expect(stored.analogOutput).toEqual({});
   });

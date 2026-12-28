@@ -7,6 +7,8 @@
 - Menus and non-modal dialogs share one fill, `--pluto-gray-l1-l2`. A select keeps its
   bordered search and its framed list. In a submenu, the list has no frame and sits on
   the menu surface.
+- A context menu that is taller than the window takes the height of the window and
+  scrolls.
 - A submenu opens 100 ms after the pointer stops on its item, and at once on a click or
   ArrowRight. ArrowLeft and Esc close one level. While the pointer moves toward an open
   submenu, the items it crosses do not light or open.
@@ -51,6 +53,16 @@
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
+- A context menu over a selected item acts on every selected item, those that a scroll
+  or a search hides included, in the order of the list. Over any other item, it acts on
+  that item only. `ContextMenu.useSelection` does this for a list that draws only the
+  items near the screen.
+- A menu never says "Move" alone: "Move to folder" names where the item goes. A pick
+  there ends the task, so it closes the whole menu. A submenu that toggles values, such
+  as Labels, stays open.
+- The heading of a group in an explorer has its own menu: it opens the task or device,
+  selects the items of the group, and expands or collapses every group. It never
+  deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
@@ -85,6 +97,8 @@
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
   calls a duplicate "Copy".
+- Copy is one submenu when a resource has several forms to copy: a channel has Link,
+  Name, Path, Python code, TypeScript code, and JSON.
 - Copy as JSON in a resource tree copies the stored record of the resource. The
   schematic canvas keeps Copy properties for its own copy (`symbols.md`, "Schematic
   editing").

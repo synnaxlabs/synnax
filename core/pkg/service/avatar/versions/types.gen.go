@@ -21,6 +21,7 @@ type Source = v0.Source
 
 const (
 	SourceUploaded Source = v0.SourceUploaded
+	SourceProvider Source = v0.SourceProvider
 	SourceRemoved  Source = v0.SourceRemoved
 )
 
@@ -35,6 +36,9 @@ type AvatarVariant = v0.AvatarVariant
 
 // UploadedAvatar is a picture that a person uploaded.
 type UploadedAvatar = v0.UploadedAvatar
+
+// ProviderAvatar is a picture that the Core copied from an OpenID Connect provider.
+type ProviderAvatar = v0.ProviderAvatar
 
 // RemovedAvatar records that a person wants initials in place of a picture.
 type RemovedAvatar = v0.RemovedAvatar

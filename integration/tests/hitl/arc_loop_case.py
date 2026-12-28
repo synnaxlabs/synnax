@@ -104,7 +104,7 @@ class ArcLoopCase(ArcCase):
         stamps: list[np.ndarray] = []
         values: list[np.ndarray] = []
         timer = sy.Timer()
-        with self.client.open_streamer([data.key, data.index]) as streamer:
+        with self.client.open_streamer(data.key) as streamer:
             while timer.elapsed() < duration:
                 if midway is not None and timer.elapsed() > duration / 2:
                     midway()
@@ -112,7 +112,7 @@ class ArcLoopCase(ArcCase):
                 frame = streamer.read(timeout=1)
                 if frame is None or len(frame[data.key]) == 0:
                     continue
-                stamps.append(frame[data.index].to_numpy().astype(np.int64))
+                stamps.append(frame.time(data.key).to_numpy().astype(np.int64))
                 values.append(frame[data.key].to_numpy())
         if not stamps:
             self.fail(f"Read no samples of {self.input_channel}")

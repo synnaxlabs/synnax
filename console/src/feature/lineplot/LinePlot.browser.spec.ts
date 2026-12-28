@@ -29,19 +29,16 @@ await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5));
 
-// Creates a float64 channel on a new index channel.
-const createDataChannel = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("lp_menu_time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  return await client.channels.create({
-    name: uniqueName("lp_menu_data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-};
+// Creates a stored float64 channel.
+const createDataChannel = async () =>
+  (
+    await client.channels.create([
+      {
+        name: uniqueName("lp_menu_data"),
+        dataType: DataType.FLOAT64,
+      },
+    ])
+  )[0];
 
 describe("LinePlot context menu", () => {
   it("should download the selected region with the plotted channels", async () => {
@@ -63,6 +60,7 @@ describe("LinePlot context menu", () => {
     openPlotMenu();
     fireEvent.click(await screen.findByText("Download region"));
     expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
@@ -82,6 +80,7 @@ describe("LinePlot context menu", () => {
     openRangeStripMenu();
     fireEvent.click(await screen.findByText("Download data"));
     expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 

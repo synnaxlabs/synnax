@@ -13,9 +13,8 @@ from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, imex
+from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
-from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -35,6 +34,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     projects: list[Project]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -78,32 +78,49 @@ class Client:
         self,
         *,
         name: str,
+        rename_if_taken: bool = ...,
     ) -> Project: ...
 
     @overload
-    def create(self, projects: Project) -> Project: ...
+    def create(
+        self,
+        projects: Project,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Project: ...
 
     @overload
-    def create(self, projects: list[Project]) -> list[Project]: ...
+    def create(
+        self,
+        projects: list[Project],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Project]: ...
 
     def create(
         self,
         projects: Project | list[Project] | None = None,
         *,
         name: str = "",
+        rename_if_taken: bool = False,
     ) -> Project | list[Project]:
         """Create one or more projects.
 
         :param projects: A single project or a list of them. When omitted, a
             project is created from the ``name`` keyword argument.
         :param name: The name of the project to create when ``projects`` is omitted.
+        :param rename_if_taken: Whether a project whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created project, or a list of created projects when ``projects``
             is a list.
         """
         is_single = not isinstance(projects, list)
         if projects is None:
             projects = [Project(name=name)]
-        req = _CreateRequest(projects=normalize(projects))
+        req = _CreateRequest(
+            projects=normalize(projects), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/project/create", req, _CreateResponse)
         return res.projects[0] if is_single else res.projects
 
@@ -115,15 +132,6 @@ class Client:
         self._client.send(
             "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
-
-    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
-        """Moves projects into a group, or out of their group when group is None.
-
-        :param keys: The key of the record to move, or a list of keys.
-        :param group: The key of the group to move the projects into.
-        :raises ValidationError: If the group does not exist.
-        """
-        group_member.set_group(self._client, "/project/dispatch", keys, group)
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.
@@ -167,7 +175,7 @@ class Client:
             "/project/export", _ExportRequest(key=key, encoding=encoding), dest=dest
         )
 
-    def import_(self, source: FilePath) -> Project:
+    def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
         """Imports a project bundle from a zip archive, streamed from disk.
 
         The Core creates a new project and imports every member in one transaction,
@@ -175,6 +183,9 @@ class Client:
         names the project after the file, with the extension removed.
 
         :param source: The path of the bundle. It must have a ``.zip`` extension.
+        :param rename_if_taken: Whether a project whose name is taken gets the first
+            free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created project.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
@@ -184,7 +195,10 @@ class Client:
         """
         try:
             return self._file_transport.upload(
-                "/project/import", source, _ImportResponse
+                "/project/import",
+                source,
+                _ImportResponse,
+                params={"rename_if_taken": rename_if_taken},
             ).project
         except RequestTooLarge as e:
             raise TooLargeError(_too_large("file", e)) from e
@@ -194,8 +208,7 @@ class Client:
         self,
         *,
         key: Key,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -209,8 +222,21 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: str,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Project: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -225,8 +251,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
+        name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -254,12 +279,10 @@ class Client:
         """Retrieves projects. With no arguments, retrieves every project.
 
         Each filter field takes a value, a list of values, or an operator, and a project
-        must match every field. A plain ``key`` returns one project.
+        must match every field. A plain ``key`` or ``name`` returns one project.
 
         :param key: Keeps projects with this key.
-        :param groups: Keeps projects in any of these groups.
-        :param grouped: Keeps only projects in a group when True, and only projects in
-            no group when False.
+        :param name: Keeps projects with this name.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
         :param not_: Keeps projects that do not match the filter.
@@ -271,8 +294,8 @@ class Client:
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.
-        :returns: One project for a plain ``key`` or when ``one`` is set, otherwise a
-            list of projects. The list leaves out keys that do not exist.
+        :returns: One project for a plain ``key`` or ``name``, or when ``one`` is set,
+            otherwise a list of projects. The list leaves out keys that do not exist.
         :raises NotFoundError: If one project is wanted and none matches.
         :raises MultipleFoundError: If one project is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one project is wanted

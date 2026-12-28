@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -102,8 +103,18 @@ func (s *Service) NewWriter(tx gorp.Tx, allowInternal bool) Writer {
 		tx:            tx,
 		allowInternal: allowInternal,
 		table:         s.table,
+		named:         s.indexes.named(s.table),
 		dispatcher:    s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored role whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

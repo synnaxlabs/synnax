@@ -26,3 +26,16 @@ choose**
   CLI.
 - Checked by: the `ux-work` skill and the PR review; the plan review in the clients and
   the CLI.
+
+## Delete saved data
+
+- The Delete data dialog is its own confirm: one screen with no second question and no
+  name to type. It shows what goes, in numbers, while the user chooses: the size, the
+  disk space that comes back, and each range that loses data.
+- The button names the loss ("Delete 268 GB"). It stays disabled until the size belongs
+  to the current choice.
+- "Keep ranges" keeps the data in every range. It is off at the start.
+- Red marks only what goes: the bars and the span on the timeline, and the button.
+- "Delete data" is its own item in the menus of channels, folders, and one range, apart
+  from "Delete", which deletes the record. A user who may not delete data does not see
+  it.

@@ -104,7 +104,7 @@ export const linePlotMethodsZ = {
 
 interface InternalState {
   handleError: status.ErrorHandler;
-  renderCtx: render.Context;
+  renderCtx: render.GLContext;
   pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
@@ -194,7 +194,7 @@ export class LinePlot
 
   override afterUpdate(ctx: aether.Context): void {
     this.internal.handleError = status.useErrorHandler(ctx);
-    this.internal.renderCtx = render.Context.use(ctx);
+    this.internal.renderCtx = render.GLContext.use(ctx);
     render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
       this.requestRender(reason, priority);

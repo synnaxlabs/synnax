@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -244,9 +245,29 @@ private:
         };
         /// @brief the slaves of the entries, in ascending position.
         std::vector<Slave> slaves;
+        /// @brief the newest command of one entry, guarded by write_mu.
+        struct Command {
+            /// @brief the index of the slave of the entry in slaves.
+            size_t slave = 0;
+            /// @brief when the command arrived, or nullopt once the slave took it or
+            /// the engine dropped it.
+            std::optional<hs_clock::time_point> at;
+            /// @brief the write_version of the command.
+            uint64_t version = 0;
+            /// @brief true from a drop until the slave takes a later command.
+            bool dropped = false;
+            /// @brief true from a drop until take_drops() returns it or a later command
+            /// comes.
+            bool untaken_drop = false;
+        };
+        /// @brief the newest command of each entry, by index.
+        std::vector<Command> commands;
         /// @brief called after a slave of the writer leaves or returns to OP, or stops
-        /// or starts to respond.
+        /// or starts to respond, and after a change to the dropped commands.
         std::function<void()> changed;
+        /// @brief true from a change to the dropped commands until the reporter calls
+        /// changed. Guarded by write_mu.
+        bool drops_changed = false;
 
         /// @brief records which slaves of the writer are out of OP, and which of them
         /// do not respond. Calls changed after a change. Called only by the supervisor.
@@ -265,8 +286,8 @@ private:
     mutable std::mutex mu;
     std::vector<std::shared_ptr<Input>> inputs;
     std::vector<std::shared_ptr<Output>> outputs;
-    /// @brief a change to outputs holds it and mu, so the supervisor reads outputs
-    /// under outputs_mu alone. Lock it before outage_mu.
+    /// @brief a change to outputs holds it, write_mu, and mu, so any of them guards a
+    /// read of outputs. Lock it before outage_mu.
     std::mutex outputs_mu;
 
     /// @brief runs while the bus cycles. Stopping it wakes the supervisor.
@@ -290,6 +311,12 @@ private:
     std::atomic<uint64_t> cycle_mhz{0};
     std::thread cycle_thread;
     std::thread supervisor_thread;
+    /// @brief tells the writers about the dropped commands, since the supervisor can
+    /// wait seconds for a recovery and the cycle thread must not block.
+    std::thread reporter_thread;
+    /// @brief wakes the reporter when it is not 0. The cycle thread sets it without a
+    /// lock.
+    std::atomic<int> drops_changed{0};
 
     std::mutex schedule_mu;
     std::shared_ptr<const Schedule> schedule;
@@ -303,6 +330,26 @@ private:
     /// the bus starts.
     std::vector<uint8_t> write_staging;
     std::vector<uint8_t> write_active;
+    /// @brief holds the latest value of each output entry that its slave took, which
+    /// the entry goes back to when the engine drops a command.
+    std::vector<uint8_t> write_taken;
+    /// @brief a copy of write_staging that becomes write_taken for the slaves in OP
+    /// once a frame at least as new came back, and its version and time.
+    std::vector<uint8_t> write_unconfirmed;
+    uint64_t unconfirmed_version = 0;
+    hs_clock::time_point unconfirmed_at;
+    /// @brief the version of the latest command or stop value of each output entry, by
+    /// the bit where the entry starts. Writers can share an entry.
+    std::vector<uint64_t> entry_versions;
+    /// @brief counts the transactions, so a frame tells which commands it holds.
+    uint64_t write_version = 0;
+    /// @brief the write_version of write_active. Used only by the cycle thread.
+    uint64_t active_version = 0;
+    /// @brief the write_version of the latest frame that passed each slave in OP.
+    std::atomic<uint64_t> passed_version{0};
+    /// @brief when the oldest command of a slave out of OP gets too old, or nullopt.
+    /// Guarded by write_mu.
+    std::optional<hs_clock::time_point> next_drop;
 
     mutable std::mutex health_mu;
     std::vector<slave::Health> slave_health;
@@ -335,6 +382,11 @@ private:
 
     void run();
     void supervise();
+    /// @brief calls changed of each writer whose dropped commands changed, each time
+    /// that drops_changed wakes it, until the bus stops.
+    void report_drops();
+    /// @brief wakes the reporter. Takes no lock, so the cycle thread can call it.
+    void wake_reporter();
     /// @param mhz the bus rate in millihertz.
     /// @param settings the startup parameters of the opening task, keyed by position on
     /// the bus.
@@ -407,7 +459,18 @@ private:
     void reschedule_locked();
     /// @brief copies the staged outputs into the process image. Waits for write_mu when
     /// wait is true, and otherwise keeps the last outputs while a writer holds it.
-    void write_outputs(bool wait);
+    /// @param full whether the latest frame passed every slave. A slave that the
+    /// supervisor still sees out may then be back with its command, so the drop waits
+    /// for the supervisor.
+    void write_outputs(bool wait, bool full);
+    /// @brief drops each command that a slave out of OP did not take within
+    /// common::MAX_COMMAND_AGE, and sets next_drop. Leaves an entry that another writer
+    /// commanded later as it is. Requires write_mu.
+    void drop_commands_locked(hs_clock::time_point now);
+    /// @brief records which commands the slaves in OP took, and drops the old commands
+    /// of the others. Called only by the supervisor, after a check that began when
+    /// passed was the passed_version.
+    void settle_commands(uint64_t passed);
     /// @brief returns why the latest failed cycle failed. A working counter error also
     /// names each slave that the latest check found out of OP. Call it only while the
     /// bus runs.
@@ -523,8 +586,10 @@ public:
         }
     };
 
-    /// @brief proxy for writing output data to the EtherCAT cycle engine. Destroying
-    /// the writer leaves its entries at their stop values until another writer commands
+    /// @brief proxy for writing output data to the EtherCAT cycle engine. The engine
+    /// drops a command that its slave does not take within common::MAX_COMMAND_AGE, and
+    /// the entry goes back to the latest value that the slave took. Destroying the
+    /// writer leaves its entries at their stop values until another writer commands
     /// them or the bus stops, and the bus sends them before the slaves leave OP.
     class Writer {
         Engine &engine;
@@ -544,6 +609,8 @@ public:
             Engine &engine;
             std::unique_lock<std::mutex> lock;
             const Writer &writer;
+            /// @brief when the transaction started.
+            hs_clock::time_point at;
 
         public:
             explicit Transaction(const Writer &writer);
@@ -553,8 +620,13 @@ public:
             Transaction &operator=(Transaction &&) = delete;
 
             /// @brief writes a value to a specific PDO entry by index.
-            [[nodiscard]] x::errors::Error
-            write(size_t pdo_index, const x::telem::SampleValue &value) const;
+            /// @param at when the command arrived, from which the engine ages it.
+            /// Without it, the age counts from the start of the transaction.
+            [[nodiscard]] x::errors::Error write(
+                size_t pdo_index,
+                const x::telem::SampleValue &value,
+                std::optional<hs_clock::time_point> at = std::nullopt
+            ) const;
         };
 
         Writer(Engine &engine, std::shared_ptr<Output> output);
@@ -574,8 +646,26 @@ public:
         }
         /// @brief explains, in full sentences, which slaves of the writer are out of
         /// OP, and which returned since the latest open_tx(), or returns an empty
-        /// string. Thread-safe.
+        /// string. Thread-safe. Do not call it while a transaction is open.
         [[nodiscard]] std::string warning() const;
+
+        /// @brief returns the index of each entry whose slave did not take a command in
+        /// time and has taken no later one. Thread-safe. Do not call it while a
+        /// transaction is open.
+        [[nodiscard]] std::vector<size_t> dropped() const;
+
+        /// @brief an entry whose command the engine dropped.
+        struct Drop {
+            /// @brief the index of the entry.
+            size_t entry = 0;
+            /// @brief the latest value that the slave took, as the type of the entry.
+            x::telem::SampleValue taken;
+        };
+
+        /// @brief returns each command dropped since the last call that no later
+        /// command of the writer replaced. Thread-safe. Do not call it while a
+        /// transaction is open.
+        [[nodiscard]] std::vector<Drop> take_drops() const;
     };
 
     /// @brief constructs an Engine that runs the bus of master on the network interface
@@ -626,9 +716,10 @@ public:
     /// execution_rate while the writer is open. Starts the bus when it is not running.
     /// An entry that a closed writer left at its stop value keeps that value until the
     /// new writer commands one. A slave out of OP takes the latest values when it
-    /// returns. The engine calls changed on its supervisor thread after a slave of the
-    /// writer leaves or returns to OP, and Writer::warning() then tells which. changed
-    /// must not block or call the engine.
+    /// returns, apart from the commands that the engine dropped. The engine calls
+    /// changed on a thread of its own after a slave of the writer leaves or returns to
+    /// OP, and after a change to Writer::dropped(). Writer::warning() then tells which
+    /// slave. Two calls never overlap. changed must not block or call the engine.
     /// @returns errors::RATE_MISMATCH when no bus rate suits every open task, or when a
     /// slave runs DC sync and its fixed bus rate does not suit the writer.
     /// errors::PDO_MAPPING_ERROR when an entry is not in the process image, or the

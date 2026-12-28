@@ -9,40 +9,59 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtins";
-import { CrossJunction } from "@/schematic/node/vessels/crossJunction";
+import { Custom } from "@/schematic/node/common/custom";
+import crossJunction from "@/schematic/node/vessels/CrossJunction.svg?raw";
 import { Cylinder } from "@/schematic/node/vessels/cylinder";
 import { Tank } from "@/schematic/node/vessels/tank";
-import { TJunction } from "@/schematic/node/vessels/tJunction";
+import tJunction from "@/schematic/node/vessels/TJunction.svg?raw";
 
 export const REGISTRY = {
   cylinder: Cylinder.spec,
   tank: Tank.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in vessel symbol to its spec. */
-export const BUILTINS = {
-  block_tee: CrossJunction.SYMBOL,
-  cross_junction: CrossJunction.SYMBOL,
-  olet_tee: TJunction.SYMBOL,
-  t_junction: TJunction.SYMBOL,
-} as const satisfies Record<string, schematic.symbol.Spec>;
+const CROSS = Custom.createBuiltin({
+  svg: crossJunction,
+  handles: [
+    { key: "1", position: { x: 0.038462, y: 0.5 }, orientation: "left" },
+    { key: "2", position: { x: 0.961539, y: 0.5 }, orientation: "right" },
+    { key: "3", position: { x: 0.5, y: 0.961539 }, orientation: "bottom" },
+    { key: "4", position: { x: 0.5, y: 0.038462 }, orientation: "top" },
+  ],
+  ...Custom.SOLID_SHAPES,
+});
 
-/** TeeBody is what a tee draws over its joint in place of an ends look. */
-export type TeeBody = "olet" | "block";
+const TEE = Custom.createBuiltin({
+  svg: tJunction,
+  handles: [
+    { key: "1", position: { x: 0.038462, y: 0.214286 }, orientation: "left" },
+    { key: "2", position: { x: 0.961538, y: 0.214286 }, orientation: "right" },
+    { key: "3", position: { x: 0.5, y: 0.928571 }, orientation: "bottom" },
+  ],
+  ...Custom.SOLID_SHAPES,
+});
 
-/** TEE_BODIES maps the name of each built-in tee that draws a body to that body. */
-export const TEE_BODIES: ReadonlyMap<string, TeeBody> = new Map(
-  Object.entries({
-    block_tee: "block",
-    olet_tee: "olet",
-  } as const satisfies Partial<Record<keyof typeof BUILTINS, TeeBody>>),
-);
-
-/** NAMES maps the name of each built-in vessel symbol to its names. */
-export const NAMES = {
-  block_tee: { name: "Block tee", label: "" },
-  cross_junction: { name: "Cross junction", label: "" },
-  olet_tee: { name: "Olet tee", label: "" },
-  t_junction: { name: "T junction", label: "" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+/** DEFINITIONS holds each tee and junction by its name. Its node draws no label. */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  block_tee: {
+    name: "Block tee",
+    label: "",
+    spec: CROSS,
+    ownEnds: true,
+    junction: { body: "block" },
+  },
+  cross_junction: {
+    name: "Cross junction",
+    label: "",
+    spec: CROSS,
+    junction: {},
+  },
+  olet_tee: {
+    name: "Olet tee",
+    label: "",
+    spec: TEE,
+    ownEnds: true,
+    junction: { body: "olet" },
+  },
+  t_junction: { name: "T junction", label: "", spec: TEE, junction: {} },
+};

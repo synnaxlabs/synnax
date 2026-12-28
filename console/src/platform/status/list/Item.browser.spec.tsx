@@ -223,11 +223,7 @@ describe("Status.List.Item", () => {
       );
       fireEvent.click(trigger);
       // The picks do not wait for the Core, so its echo of one can come after the next.
-      for (const lbl of added) {
-        const search = await screen.findByPlaceholderText("Search labels...");
-        fireEvent.change(search, { target: { value: lbl.name } });
-        fireEvent.click(await screen.findByRole("option", { name: lbl.name }));
-      }
+      for (const lbl of added) await pickOption(lbl.name, "Search labels...");
       await waitFor(() => expect(written.at(-1)).toHaveLength(added.length));
       expect(written.at(-1)).toEqual(added.map(({ key }) => key));
       const names = added.map(({ name }) => name);

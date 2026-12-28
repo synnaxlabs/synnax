@@ -14,6 +14,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { CSS } from "@/platform/css";
 import { Secret } from "@/platform/secret";
 
 /** The auth choices the field shows. An API key is one choice sent two ways. */
@@ -28,7 +29,7 @@ const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
   none: { type: "none" },
   bearer: { type: "bearer", token: "" },
   api_key: { type: "api_key_header", key: "", header: "" },
-  basic: { type: "basic", username: "", password: "" },
+  basic: { type: "basic", username: "" },
 };
 
 export interface AuthFieldProps {
@@ -42,7 +43,7 @@ export interface AuthFieldProps {
 
 /**
  * The fields of an HTTP login: its type, and the token, API key, or username and
- * password that the type sends.
+ * password that the type sends. A basic login may have no password.
  */
 export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement => {
   const { get, set } = Form.useContext();
@@ -84,12 +85,22 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
         <Secret.Field path={bearer.token} label="Token" {...secretField("token")} />
       )}
       {authType === "basic" && (
-        <Secret.LoginField
-          username={basic.username}
-          password={basic.password}
-          rack={rack}
-          name={name}
-        />
+        <Form.Field<string>
+          path={basic.username}
+          label="Username"
+          padHelpText={false}
+          emptiable
+        >
+          {({ value, onChange }) => (
+            <LoginField
+              value={value}
+              onChange={onChange}
+              path={basic}
+              rack={rack}
+              name={name}
+            />
+          )}
+        </Form.Field>
       )}
       {kindOf(authType) === "api_key" && (
         <>
@@ -116,6 +127,51 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
         </>
       )}
     </>
+  );
+};
+
+interface LoginFieldProps extends Input.Control<string> {
+  /** The path to the basic login in the form values. */
+  path: deep.Path<http.auth.BasicAuth>;
+  rack: rack.Key;
+  name: string;
+}
+
+/**
+ * The basic auth username and password, equally wide on one line. A cleared password
+ * leaves the login with no password.
+ */
+const LoginField = ({
+  value,
+  onChange,
+  path,
+  rack,
+  name,
+}: LoginFieldProps): ReactElement => {
+  const { get, set } = Form.useContext();
+  const password = Form.useFieldValue(path.password, { optional: true });
+  const handlePassword = (next: string) => {
+    const { username } = get(path).value;
+    set(
+      path,
+      next === ""
+        ? { type: "basic", username }
+        : { type: "basic", username, password: next },
+    );
+  };
+  return (
+    <div className={CSS.B("login-field")}>
+      <Input.Text value={value} onChange={onChange} />
+      <Input.Item label="Password" padHelpText={false}>
+        <Secret.Select
+          value={password ?? ""}
+          onChange={handlePassword}
+          defaultName={`${name} password`}
+          rack={rack}
+          allowNone
+        />
+      </Input.Item>
+    </div>
   );
 };
 

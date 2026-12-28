@@ -266,7 +266,7 @@ VIRTUAL_CHANNELS: list[tuple[str, sy.DataType]] = [
     ("fmt_stage_ready", sy.DataType.UINT8),
     ("fmt_stage_assign_out", sy.DataType.STRING),
     ("fmt_stage_concat_out", sy.DataType.STRING),
-    # len / concat / equal outputs. Virtual (stream-read) rather than indexed
+    # len / concat / equal outputs. Virtual (stream-read) rather than stored
     # (DB-read): these assert pure STL-function results that only need to flow
     # through, so reading them off the subscription avoids the database
     # round-trip and its not-ready retry penalty.

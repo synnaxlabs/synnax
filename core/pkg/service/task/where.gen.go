@@ -128,6 +128,9 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchRacks(l.In...))
 		}
 	}
+	if l := w.OnRack; l != nil {
+		fs = append(fs, MatchOnRack(*l))
+	}
 	if l := w.Internal; l != nil {
 		if l.Eq == nil {
 			return nil, validate.PathedError(filter.ErrNoOperator, "internal")
@@ -141,6 +144,9 @@ func MatchWhere(w Where) (Filter, error) {
 	}
 	if l := w.ICDs; l != nil {
 		fs = append(fs, MatchICDs(l...))
+	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
 	}
 	return And(fs...), nil
 }

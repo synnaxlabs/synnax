@@ -1,0 +1,80 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-symbol-control-icon {
+    scale: var(--pluto-control-icon-scale);
+
+    /* A node takes no presses beside its body. */
+    pointer-events: auto;
+
+    /* The outline of a movable item is square, but the icon is not. */
+    &.pluto-grid__movable:hover {
+        border-radius: var(--pluto-border-radius-small);
+    }
+
+    &.lyra--location-bottom {
+        transform-origin: top center;
+    }
+
+    &.lyra--location-top {
+        transform-origin: bottom center;
+    }
+
+    &.lyra--location-left {
+        transform-origin: center right;
+    }
+
+    &.lyra--location-right {
+        transform-origin: center left;
+    }
+}
+
+/* The border of the node moves the origin of what sits in it. */
+.pluto-symbol-control-icon--floating {
+    position: absolute;
+    margin: calc(-1 * var(--pluto-border-width)) 0 0
+        calc(-1 * var(--pluto-border-width));
+
+    &.pluto-symbol-control-icon {
+        transform-origin: top left;
+    }
+}
+
+/* Where a floating icon draws until its diagram places it. */
+.pluto-symbol-control-icon--below {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: calc(50% - 10px);
+}
+
+/* A hidden icon that shows for a moment takes no room on its side, so it moves nothing.
+   It draws past the other items there. */
+.pluto-symbol-control-icon--outside {
+    position: absolute;
+
+    &:not(:only-child) {
+        &.lyra--location-top {
+            bottom: 100%;
+        }
+
+        &.lyra--location-bottom {
+            top: 100%;
+        }
+
+        &.lyra--location-left {
+            right: 100%;
+        }
+
+        &.lyra--location-right {
+            left: 100%;
+        }
+    }
+}

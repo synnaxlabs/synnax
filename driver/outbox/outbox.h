@@ -424,8 +424,9 @@ public:
     /// @param done called once the Core answers the set.
     /// @returns FULL when the outbox holds max_bytes or max_calls, and BEHIND when it
     /// holds max_unwritten_bytes. Both count the set in refused(). journal::TOO_LARGE
-    /// when the encoded set is larger than max_payload. The error of a failed segment
-    /// open, and then the outbox does not hold the set.
+    /// when the encoded set is larger than max_payload. VALIDATION when the key, name,
+    /// or variant is not valid UTF-8. The error of a failed segment open, and then the
+    /// outbox does not hold the set.
     x::errors::Error
     set_status(const ::grpc::status::SetByKeyOrNameRequest &req, SetStatusDone done);
 
@@ -435,6 +436,7 @@ public:
     /// @param range the range, with its key and time range set by the caller.
     /// @param done called once the Core answers the create.
     /// @returns FULL when the outbox has no room, and counts the create in refused().
+    /// VALIDATION when the name is not valid UTF-8.
     /// The error of a failed segment open, and then the outbox does not hold the
     /// create.
     x::errors::Error create_range(const synnax::ranger::Range &range, RangeDone done);

@@ -7,28 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan, type tls } from "@synnaxlabs/client";
+import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import {
-  type formSchema,
   type FormValues,
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
@@ -58,42 +56,11 @@ const AddressField = (): ReactElement => {
   );
 };
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-  </>
-);
-
 const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
   const name = Form.useFieldValue(path.name);
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: tls.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
   return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<tls.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
-    </>
+    <TLS.TransportField path={path.transport} rack={rack} name={name || DEFAULT_NAME} />
   );
 };
 
@@ -221,7 +188,7 @@ const KEEP_ALIVE_MAX = TimeSpan.seconds(65535);
 const checkKeepAlive = (span: TimeSpan): string | null => {
   if (span.lessThan(TimeSpan.SECOND)) return "Keep alive must be 1s or more";
   if (span.greaterThan(KEEP_ALIVE_MAX))
-    return `Keep alive must be ${Input.formatTimeSpan(KEEP_ALIVE_MAX)} or less`;
+    return `Keep alive must be ${KEEP_ALIVE_MAX.toString()} or less`;
   if (!span.truncate(TimeSpan.SECOND).equals(span))
     return "Keep alive must be a whole number of seconds";
   return null;
@@ -258,15 +225,15 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { form, save, status, variant } = useForm({
+}: Device.ConnectProps): ReactElement => {
+  const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => close(get(path.key).value),
   });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
-  const clientId = Form.useFieldValue(path.clientId, { ctx: form });
-  const keepAlive = Form.useFieldValue(path.keepAlive, { ctx: form });
+  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
+  const clientId = Form.useFieldValue(path.clientId, { ctx: result.form });
+  const keepAlive = Form.useFieldValue(path.keepAlive, { ctx: result.form });
   const [advanced, setAdvanced] = useState<boolean | null>(null);
   // A broker with custom settings opens the section once, so that edits to them do not
   // close it.
@@ -282,63 +249,48 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Logo.MQTT />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <AddressField />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Security">
-              <TransportFields />
-              <AuthFields />
-            </Form.Section>
-            <Form.Section title="Sparkplug B">
-              <SparkplugFields />
-            </Form.Section>
-            <Form.Section
-              title="Advanced"
-              actions={
-                <Button.Button
-                  variant="text"
-                  size="small"
-                  onClick={() => setAdvanced(!advancedShown)}
-                  aria-expanded={advancedShown}
-                >
-                  {advancedShown ? "Hide" : "Show"}
-                </Button.Button>
-              }
-            >
-              {advancedShown && <AdvancedFields />}
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <Device.ConnectForm
+      {...result}
+      icon={<Icon.Logo.MQTT />}
+      header={HEADER}
+      namePlaceholder="Broker name"
+      reason={reason}
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Connection">
+        <AddressField />
+        <Device.RackField integration={INTEGRATION_KEY} />
+      </Form.Section>
+      <Form.Section title="Security">
+        <TransportFields />
+        <AuthFields />
+      </Form.Section>
+      <Form.Section title="Sparkplug B">
+        <SparkplugFields />
+      </Form.Section>
+      <Form.Section
+        title="Advanced"
+        actions={
+          <Button.Button
+            variant="text"
+            size="small"
+            onClick={() => setAdvanced(!advancedShown)}
+            aria-expanded={advancedShown}
+          >
+            {advancedShown ? "Hide" : "Show"}
+          </Button.Button>
+        }
+      >
+        {advancedShown && <AdvancedFields />}
+      </Form.Section>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "MQTT",
   title: "MQTT broker",
@@ -351,11 +303,3 @@ export const NETWORK: PlatformDevice.Network = {
 };
 
 const HEADER = ["MQTT broker", "Connect"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Broker name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;

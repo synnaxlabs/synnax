@@ -20,7 +20,7 @@ import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.ScaleNodeConfig>();
 
-export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
+export const ScaleForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const { value: orientation } = Base.useField(path.orientation);
   return (
     <Properties.Tabs
@@ -64,7 +64,7 @@ export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
         </Base.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <Form.LabelSections />
+        <Form.LabelSections places={places} />
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <Base.Sections x>

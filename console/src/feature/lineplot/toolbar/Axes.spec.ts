@@ -59,7 +59,7 @@ describe("lineplot/toolbar/Axes", () => {
     const input = getLabeledInput("Label");
     fireEvent.change(input, { target: { value: "Time" } });
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.label).toBe("Time");
     });
   });
@@ -70,7 +70,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.change(input, { target: { value: "-5" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.bounds?.lower).toBe(-5);
       expect(plot.axes.x1.manualBounds.lower).toBe(true);
     });
@@ -93,7 +93,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.blur(input);
     fireEvent.click(await findIconButton(getInputItem("Lower bound"), "auto"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.manualBounds.lower).toBe(false);
     });
     expect(getLabeledInput("Lower bound").value).toBe("");
@@ -108,7 +108,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.manualBounds.lower).toBe(false);
     });
   });
@@ -124,7 +124,7 @@ describe("lineplot/toolbar/Axes", () => {
     const { key } = await renderAxesTab();
     await setBound("Lower bound", "500");
     await waitFor(async () => {
-      const { bounds } = (await client.lineplots.retrieve(key)).axes.x1;
+      const { bounds } = (await client.linePlots.retrieve(key)).axes.x1;
       expect(bounds?.lower).toBe(500);
       expect(bounds?.upper).toBeGreaterThan(500);
     });
@@ -139,7 +139,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.blur(input);
     expect(getLabeledInput("Lower bound").value).toBe("0");
     await waitFor(async () => {
-      const { bounds } = (await client.lineplots.retrieve(key)).axes.x1;
+      const { bounds } = (await client.linePlots.retrieve(key)).axes.x1;
       expect(bounds).toEqual({ lower: 0, upper: 10 });
     });
   });
@@ -151,7 +151,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.click(await findIconButton(getInputItem("Lower bound"), "auto"));
     fireEvent.click(await findIconButton(getInputItem("Upper bound"), "auto"));
     await waitFor(async () => {
-      const axis = (await client.lineplots.retrieve(key)).axes.x1;
+      const axis = (await client.linePlots.retrieve(key)).axes.x1;
       expect(axis.manualBounds).toEqual({ lower: false, upper: false });
       expect(axis.bounds).toBeUndefined();
     });
@@ -163,7 +163,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.change(input, { target: { value: "100" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.tickSpacing).toBe(100);
     });
   });
@@ -202,7 +202,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.change(input, { target: { value: "50" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.bounds?.upper).toBe(50);
       expect(plot.axes.x1.manualBounds.upper).toBe(true);
     });
@@ -212,7 +212,7 @@ describe("lineplot/toolbar/Axes", () => {
     const { key } = await renderAxesTab();
     fireEvent.click(screen.getByText("M"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.labelLevel).toBe("h4");
     });
   });

@@ -59,10 +59,12 @@ inline HealthCheck HealthCheck::parse(x::json::Parser parser) {
             std::vector<::x::http::QueryParam>{}
         ),
         .body = parser.field<std::string>("body", ""),
-        .response = parser.has("response") ? std::optional<Response>(parse_response(
-                                                 parser.child("response")
-                                             ))
-                                           : std::nullopt,
+        .response = parser.has("response") &&
+                            !parser.field<x::json::json>("response").is_null()
+                      ? std::optional<Response>(
+                            parse_response(parser.child("response"))
+                        )
+                      : std::nullopt,
     };
 }
 

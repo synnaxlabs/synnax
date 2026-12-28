@@ -56,10 +56,8 @@ print()
 # Check if channels exist
 print("Checking for channels...")
 expected_channels = [
-    "modbus_time",
     "input_register_0",
     "input_register_1",
-    "modbus_cmd_time",
     "coil_cmd_0",
     "coil_cmd_1",
     "holding_reg_cmd_0",
@@ -79,7 +77,7 @@ print("Diagnostic complete")
 print()
 print("Next steps:")
 print("1. Make sure the Modbus server is running:")
-print("   uv run python driver/modbus/dev/server.py")
+print("   uv run python examples/modbus/server.py")
 print("2. Check the Synnax Console for any error messages")
 print("3. Check the Driver logs for connection errors")
 print("=" * 70)

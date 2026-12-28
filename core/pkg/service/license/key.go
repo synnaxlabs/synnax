@@ -148,35 +148,12 @@ type header struct {
 
 var rawURL = base64.RawURLEncoding
 
-// Sign returns a license key carrying lic, signed with priv under the key id kid. The
-// header names the parameter set of priv as its algorithm.
-func Sign(priv *mldsa.PrivateKey, kid string, lic License) (string, error) {
-	h, err := json.Marshal(header{
-		Alg: priv.PublicKey().Parameters().String(),
-		Typ: "JWT",
-		Kid: kid,
-	})
-	if err != nil {
-		return "", err
-	}
-	payload, err := json.Marshal(lic)
-	if err != nil {
-		return "", err
-	}
-	input := rawURL.EncodeToString(h) + "." + rawURL.EncodeToString(payload)
-	sig, err := priv.Sign(nil, []byte(input), nil)
-	if err != nil {
-		return "", err
-	}
-	return input + "." + rawURL.EncodeToString(sig), nil
-}
-
 // Verify checks key's signature against the anchor its header names and returns the
 // license it carries. It does not check the license's term; the service does. Returns
 // ErrInvalid on a numeric key, a malformed key, a bad signature, an unknown key, an
 // unsupported claim set version, a required claim this Core does not understand, a
-// missing or unparseable version ceiling on a license without an expiry, or an
-// unparseable ceiling on any license.
+// missing or unparsable version ceiling on a license without an expiry, or an
+// unparsable ceiling on any license.
 func Verify(anchors Anchors, key string) (License, error) {
 	if numericFormat.MatchString(key) {
 		return License{}, errors.Wrap(

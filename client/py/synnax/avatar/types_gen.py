@@ -17,14 +17,17 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 
 from synnax import resource
+from synnax.auth import oidc
 from x.codec import Bytes
 
 SOURCE_UPLOADED: Literal["uploaded"] = "uploaded"
 
+SOURCE_PROVIDER: Literal["provider"] = "provider"
+
 SOURCE_REMOVED: Literal["removed"] = "removed"
 
 
-Source = Literal["uploaded", "removed"]
+Source = Literal["uploaded", "provider", "removed"]
 
 Key: TypeAlias = UUID
 
@@ -52,6 +55,14 @@ class UploadedAvatar(Base):
     image: Bytes
 
 
+class ProviderAvatar(Base):
+    """Is a picture that the Core copied from an OpenID Connect provider."""
+
+    source: Literal["provider"] = "provider"
+    image: Bytes
+    link: oidc.LinkKey
+
+
 class RemovedAvatar(Base):
     """Records that a person wants initials in place of a picture."""
 
@@ -60,6 +71,6 @@ class RemovedAvatar(Base):
 
 # Is the picture of a user. A subject holds at most one.
 Avatar = Annotated[
-    UploadedAvatar | RemovedAvatar,
+    UploadedAvatar | ProviderAvatar | RemovedAvatar,
     Field(discriminator="source"),
 ]

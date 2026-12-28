@@ -667,6 +667,19 @@ describe("color.Color", () => {
     });
   });
 
+  describe("saturate", () => {
+    test("should pull a color toward its own gray", () => {
+      expect(color.saturate("#ff0000", 0.45)).toEqual([145, 30, 30, 255]);
+    });
+    test("should return a gray at 0 and the same color at 1", () => {
+      expect(color.saturate("#ff0000", 0)).toEqual([54, 54, 54, 255]);
+      expect(color.saturate("#20a4f3", 1)).toEqual([32, 164, 243, 255]);
+    });
+    test("should keep a gray and the opacity", () => {
+      expect(color.saturate([90, 90, 90, 128], 0.45)).toEqual([90, 90, 90, 128]);
+    });
+  });
+
   describe("hsva", () => {
     test("converts primary colors", () => {
       expect(color.hsva("#ff0000")).toEqual([0, 100, 100, 1]);

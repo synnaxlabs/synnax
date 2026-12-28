@@ -78,70 +78,51 @@ terminal_config_from_pb(::service::ni_device::pb::TerminalConfig pb) {
 
 inline std::pair<::service::ni_device::pb::AIChannelType, x::errors::Error>
 ai_channel_type_to_pb(const std::string &cpp) {
-    static const std::unordered_map<
-        std::string,
-        ::service::ni_device::pb::AIChannelType>
-        kMap = {
-            {AI_CHANNEL_TYPE_AI_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_ACCEL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL},
-            {AI_CHANNEL_TYPE_AI_BRIDGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_BRIDGE},
-            {AI_CHANNEL_TYPE_AI_CURRENT,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_FORCE_IEPE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE},
-            {AI_CHANNEL_TYPE_AI_MICROPHONE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::
-                 AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_RESISTANCE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE},
-            {AI_CHANNEL_TYPE_AI_RTD, ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD},
-            {AI_CHANNEL_TYPE_AI_STRAIN_GAUGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_STRAIN_GAUGE},
-            {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN},
-            {AI_CHANNEL_TYPE_AI_THERMOCOUPLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE},
-            {AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_ACCEL_CHARGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_CHARGE},
-            {AI_CHANNEL_TYPE_AI_CHARGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CHARGE},
-            {AI_CHANNEL_TYPE_AI_CURRENT_RMS,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX},
-            {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS},
-            {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT},
+    static const std::
+        unordered_map<std::string, ::service::ni_device::pb::AIChannelType>
+            kMap = {
+                {AI_CHANNEL_TYPE_AI_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_ACCEL,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL},
+                {AI_CHANNEL_TYPE_AI_BRIDGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_BRIDGE},
+                {AI_CHANNEL_TYPE_AI_CURRENT,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT},
+                {AI_CHANNEL_TYPE_AI_FORCE_IEPE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE},
+                {AI_CHANNEL_TYPE_AI_MICROPHONE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE},
+                {AI_CHANNEL_TYPE_AI_RESISTANCE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE},
+                {AI_CHANNEL_TYPE_AI_RTD,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD},
+                {AI_CHANNEL_TYPE_AI_STRAIN_GAUGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_STRAIN_GAUGE},
+                {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN},
+                {AI_CHANNEL_TYPE_AI_THERMOCOUPLE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE},
+                {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE},
+                {AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_ACCEL_CHARGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_CHARGE},
+                {AI_CHANNEL_TYPE_AI_CHARGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CHARGE},
+                {AI_CHANNEL_TYPE_AI_CURRENT_RMS,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS},
+                {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX},
+                {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX},
+                {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS},
+                {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -160,18 +141,10 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_BRIDGE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT:
             return {AI_CHANNEL_TYPE_AI_CURRENT, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE:
             return {AI_CHANNEL_TYPE_AI_FORCE_IEPE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE:
             return {AI_CHANNEL_TYPE_AI_MICROPHONE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE:
             return {AI_CHANNEL_TYPE_AI_RESISTANCE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD:
@@ -182,10 +155,6 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE:
             return {AI_CHANNEL_TYPE_AI_THERMOCOUPLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE:
             return {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE:
@@ -196,18 +165,12 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_CHARGE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS:
             return {AI_CHANNEL_TYPE_AI_CURRENT_RMS, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE:
             return {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX:
             return {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX:
             return {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS:
             return {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:
@@ -931,7 +894,11 @@ AnalogInputPort::to_proto() const {
 inline std::pair<AnalogInputPort, x::errors::Error>
 AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb) {
     AnalogInputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -951,7 +918,11 @@ AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb)
         if (err) return {{}, err};
         cpp.types.push_back(v);
     }
-    if (pb.has_negative()) cpp.negative = pb.negative();
+    if (pb.has_negative()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.negative());
+        if (err) return {{}, err};
+        cpp.negative = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -975,7 +946,11 @@ AnalogOutputPort::to_proto() const {
 inline std::pair<AnalogOutputPort, x::errors::Error>
 AnalogOutputPort::from_proto(const ::service::ni_device::pb::AnalogOutputPort &pb) {
     AnalogOutputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -1008,7 +983,11 @@ CounterPort::to_proto() const {
 inline std::pair<CounterPort, x::errors::Error>
 CounterPort::from_proto(const ::service::ni_device::pb::CounterPort &pb) {
     CounterPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.types()) {
         auto [v, err] = ci_channel_type_from_pb(
             static_cast<::service::ni_device::pb::CIChannelType>(item)
@@ -1032,8 +1011,16 @@ DigitalPort::to_proto() const {
 inline std::pair<DigitalPort, x::errors::Error>
 DigitalPort::from_proto(const ::service::ni_device::pb::DigitalPort &pb) {
     DigitalPort cpp;
-    cpp.port = pb.port();
-    cpp.lines = pb.lines();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.lines());
+        if (err) return {{}, err};
+        cpp.lines = v;
+    }
     cpp.input = pb.input();
     cpp.output = pb.output();
     return {cpp, x::errors::NIL};

@@ -14,7 +14,6 @@ import (
 
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -30,11 +29,9 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 
 // validator checks every request against the writer's key set and channel metadata
 // before forwarding it to the distribution-layer writer, failing the pipeline on the
-// first invalid request. It sets the clock of each written series to the clock of its
-// group: the index of its channel, the clock that storage picked for a stored channel
-// with no index, or zero for a virtual channel. It takes a series under a picked clock
-// as the time of its group. It also takes a series of the index of a stored data
-// channel of the writer when the config's Clocks hold that index. It checks each series
+// first invalid request. It sets the clock of each written series to the clock that
+// storage picked for the group of its channel, or to zero for a virtual channel. It
+// takes a series under a picked clock as the time of its group. It checks each series
 // against the data type that the config's DataTypes names for its channel, or else the
 // data type of the channel. In a calculation session, it keeps the clock of each series
 // that the calculator sets, and takes a time series under the key of its clock, which
@@ -43,13 +40,9 @@ type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
 	channels map[channel.Key]channel.Channel
-	// clocks holds the indexes outside channels that the writer takes a series of: the
-	// indexes of its stored channels that the config's Clocks hold.
+	// clocks holds the clocks of picked.
 	clocks set.Set[channel.Key]
-	// denied holds the other indexes of its stored channels outside channels.
-	denied set.Set[channel.Key]
-	// picked maps each stored channel with no index to the clock that storage picked
-	// for its group.
+	// picked maps each stored channel to the clock that storage picked for its group.
 	picked writer.PickedClocks
 	// dataTypes holds the data types that the config names, by key.
 	dataTypes map[channel.Key]telem.DataType
@@ -59,7 +52,6 @@ type validator struct {
 
 func newValidator(
 	channels map[channel.Key]channel.Channel,
-	clocks channel.Keys,
 	picked writer.PickedClocks,
 	dataTypes map[channel.Key]telem.DataType,
 	calculated bool,
@@ -67,25 +59,12 @@ func newValidator(
 	v := &validator{
 		channels:   channels,
 		clocks:     set.New[channel.Key](),
-		denied:     set.New[channel.Key](),
 		picked:     picked,
 		dataTypes:  dataTypes,
 		calculated: calculated,
 	}
 	for _, clock := range picked {
 		v.clocks.Add(clock)
-	}
-	for _, ch := range channels {
-		idx := ch.Index()
-		_, opened := channels[idx]
-		if idx == 0 || ch.Virtual || opened {
-			continue
-		}
-		if clocks.Contains(idx) {
-			v.clocks.Add(idx)
-		} else {
-			v.denied.Add(idx)
-		}
 	}
 	v.Transform = v.transform
 	return v
@@ -106,7 +85,7 @@ func (v *validator) validate(req Request) error {
 		return err
 	}
 	if req.Command == writer.CommandEndDomain {
-		return v.validateIndexes(req.Config.Keys)
+		return v.validateClocks(req.Config.Keys)
 	}
 	if req.Command != writer.CommandWrite {
 		return nil
@@ -121,10 +100,7 @@ func (v *validator) validate(req Request) error {
 			s        = req.Frame.RawSeriesAt(rawI)
 		)
 		if ch, ok := v.channels[k]; ok {
-			dataType, clock = ch.DataType, ch.Index()
-			if picked, isPicked := v.picked[k]; isPicked {
-				clock = picked
-			}
+			dataType, clock = ch.DataType, v.picked[k]
 			if clock == 0 && !ch.Virtual && !k.Free() && !v.calculated {
 				return distchannel.Error{Key: k, Err: errors.Newf(
 					"writer: stored channel %d has no clock in the writer",
@@ -138,7 +114,7 @@ func (v *validator) validate(req Request) error {
 			(v.calculated && channel.Key(s.Clock) == k) {
 			dataType, clock = telem.TimestampT, k
 		} else {
-			return v.unopenedError(k)
+			return unopenedError(k)
 		}
 		if err := s.Validate(); err != nil {
 			return distchannel.Error{Key: k, Err: err}
@@ -159,15 +135,8 @@ func (v *validator) validate(req Request) error {
 	return nil
 }
 
-// unopenedError returns the error for a key outside channels and clocks. The writer may
-// not write a denied index, and was not opened with any other key.
-func (v *validator) unopenedError(k channel.Key) error {
-	if v.denied.Contains(k) {
-		return distchannel.Error{
-			Key: k,
-			Err: errors.Wrap(access.ErrDenied, "writer may not write the index"),
-		}
-	}
+// unopenedError returns the error for a key outside channels and clocks.
+func unopenedError(k channel.Key) error {
 	return distchannel.Error{
 		Key: k,
 		Err: errors.Wrap(validate.ErrValidation, "not opened by the writer"),
@@ -200,23 +169,20 @@ func validateVideo(k channel.Key, s telem.Series) error {
 	return nil
 }
 
-func (v *validator) validateIndexes(keys channel.Keys) error {
+func (v *validator) validateClocks(keys channel.Keys) error {
 	if len(keys) == 0 {
-		return errors.Wrap(validate.ErrValidation, "no indexes to end domains of")
+		return errors.Wrap(validate.ErrValidation, "no clocks to end domains of")
 	}
 	for _, k := range keys {
 		if v.clocks.Contains(k) {
 			continue
 		}
-		ch, ok := v.channels[k]
-		if !ok {
-			return v.unopenedError(k)
+		if _, ok := v.channels[k]; !ok {
+			return unopenedError(k)
 		}
-		if !ch.IsIndex {
-			return distchannel.Error{
-				Key: k,
-				Err: errors.Wrap(validate.ErrValidation, "not an index"),
-			}
+		return distchannel.Error{
+			Key: k,
+			Err: errors.Wrap(validate.ErrValidation, "not a clock of the writer"),
 		}
 	}
 	return nil

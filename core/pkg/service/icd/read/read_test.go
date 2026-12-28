@@ -11,6 +11,7 @@ package read_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"uuid"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
@@ -136,46 +138,20 @@ const (
 	valueKey channel.Key = 2
 	stampKey channel.Key = 3
 	levelKey channel.Key = 4
-	// pressureKey is a data channel on clockKey, an index channel other than timeKey.
-	pressureKey channel.Key = 5
-	clockKey    channel.Key = 6
-	totalKey    channel.Key = 7
-	smallKey    channel.Key = 8
-	// atKey is a timestamp data channel on timeKey.
-	atKey channel.Key = 9
-	// massKey and volumeKey are stored channels with no index channel.
-	massKey   channel.Key = 10
-	volumeKey channel.Key = 11
-	// flowKey and dutyKey are virtual channels with no index channel.
-	flowKey channel.Key = 12
-	dutyKey channel.Key = 13
+	totalKey channel.Key = 5
+	smallKey channel.Key = 6
+	nameKey  channel.Key = 7
 )
 
 // held holds the channels that the channel lookup of the specs finds.
 var held = map[channel.Key]icdv0.Channel{
-	timeKey: {
-		Name:     "time",
-		DataType: telem.TimestampT,
-		Index:    true,
-		IndexKey: timeKey,
-	},
-	valueKey:    {Name: "value", DataType: telem.Float64T, IndexKey: timeKey},
-	stampKey:    {Name: "stamp", DataType: telem.TimestampT, Virtual: true},
-	massKey:     {Name: "mass", DataType: telem.Float64T},
-	volumeKey:   {Name: "volume", DataType: telem.Float64T},
-	flowKey:     {Name: "flow", DataType: telem.Float64T, Virtual: true},
-	dutyKey:     {Name: "duty", DataType: telem.Float64T, Virtual: true},
-	levelKey:    {Name: "level", DataType: telem.Float64T, IndexKey: timeKey},
-	pressureKey: {Name: "pressure", DataType: telem.Float64T, IndexKey: clockKey},
-	clockKey: {
-		Name:     "clock",
-		DataType: telem.TimestampT,
-		Index:    true,
-		IndexKey: clockKey,
-	},
-	atKey:    {Name: "at", DataType: telem.TimestampT, IndexKey: timeKey},
-	totalKey: {Name: "total", DataType: telem.Int64T, IndexKey: timeKey},
-	smallKey: {Name: "small", DataType: telem.Int8T, IndexKey: timeKey},
+	timeKey:  {Name: "time", DataType: telem.TimestampT},
+	valueKey: {Name: "value", DataType: telem.Float64T},
+	stampKey: {Name: "stamp", DataType: telem.TimestampT, Virtual: true},
+	levelKey: {Name: "level", DataType: telem.Float64T},
+	totalKey: {Name: "total", DataType: telem.Int64T},
+	smallKey: {Name: "small", DataType: telem.Int8T},
+	nameKey:  {Name: "name", DataType: telem.StringT},
 }
 
 func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
@@ -186,6 +162,12 @@ func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
 func framed(rd read.Read) read.Read {
 	rd.Framed = true
 	return rd
+}
+
+// scaled returns b with a scale.
+func scaled(b icd.ReadBinding) icd.ReadBinding {
+	b.Scale = new(uuid.New())
+	return b
 }
 
 func readOf(m icd.Message, bindings ...icd.ReadBinding) icd.ReadMessage {
@@ -237,6 +219,25 @@ var _ = Describe("Read", func() {
 		return c, nil
 	}
 
+	// tagAt returns a tag with no scale, at path of a config, whose values key takes.
+	tagAt := func(path string, key channel.Key) read.Tag {
+		return read.Tag{Path: []string{path}, Channel: key}
+	}
+
+	// scaledTag returns tagAt with a new scale of slope 125.
+	scaledTag := func(ctx context.Context, path string, key channel.Key) read.Tag {
+		GinkgoHelper()
+		tag := tagAt(path, key)
+		tag.Scale = new(MustSucceed(scaletestutil.Create(ctx, db, scales, "")))
+		return tag
+	}
+
+	// tagChecker returns a Checker of tags.
+	tagChecker := func(ctx context.Context, tags ...read.Tag) read.Checker {
+		GinkgoHelper()
+		return MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
+	}
+
 	// check checks reads with the Checker of them.
 	check := func(ctx context.Context, reads ...read.Read) error {
 		GinkgoHelper()
@@ -259,7 +260,7 @@ var _ = Describe("Read", func() {
 		) {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
-				readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
+				readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
 			}, icds, nil, nil)).To(Succeed())
 		})
 
@@ -327,7 +328,7 @@ var _ = Describe("Read", func() {
 				"past it",
 				func(ctx SpecContext, key icd.Key, expected string) {
 					second := framed(
-						readAt(1, key, readOf(status, bind(temp, pressureKey))),
+						readAt(1, key, readOf(status, bind(temp, levelKey))),
 					)
 					reads := []read.Read{first, second}
 					Expect(
@@ -354,25 +355,6 @@ var _ = Describe("Read", func() {
 			)
 		})
 
-		It("Should reject two reads that write one index channel", func(
-			ctx SpecContext,
-		) {
-			Expect(resolver.Check(ctx, db, []read.Read{
-				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
-				readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
-			}, icds, nil, nil)).To(MatchError(
-				"reads.1.messages.0: channel 1 is also written by reads.0.messages.0",
-			))
-		})
-
-		// onTwo returns a read of status whose field temp writes a channel on each of
-		// the index channels time and clock, after the bindings of extra.
-		onTwo := func(extra ...icd.ReadBinding) icd.ReadMessage {
-			return readOf(status, append(
-				extra, bind(temp, valueKey), bind(temp, pressureKey),
-			)...)
-		}
-
 		DescribeTable("Should accept and bind each line of the time rule",
 			func(ctx SpecContext, rm icd.ReadMessage) {
 				rd := readAt(0, plant.Key, rm)
@@ -380,26 +362,19 @@ var _ = Describe("Read", func() {
 					To(Succeed())
 				MustSucceed(MustSucceed(checker(ctx, rd)).Bind(rd))
 			},
-			Entry("no time field", onTwo()),
-			Entry("a time field on an index channel",
-				timed(ts, onTwo(bind(ts, timeKey))),
+			Entry("no time field", readOf(status, bind(temp, valueKey))),
+			Entry("a time field on a stored channel",
+				timed(ts, readOf(status, bind(ts, timeKey), bind(temp, valueKey))),
 			),
-			Entry("a time field on one index channel and a field on the other",
-				timed(ts, onTwo(bind(ts, timeKey), bind(sent, clockKey))),
+			Entry("a time field that writes no channel",
+				timed(ts, readOf(status, bind(temp, valueKey))),
 			),
-			Entry("a time field on a data channel",
-				timed(ts, onTwo(bind(ts, atKey))),
-			),
-			Entry("a time field that writes no channel", timed(ts, onTwo())),
-			Entry("a time field on a data channel and a field on an index channel",
-				timed(ts, onTwo(bind(ts, atKey), bind(sent, timeKey))),
-			),
-			Entry("no time field and a field on an index channel",
-				onTwo(bind(sent, timeKey)),
+			Entry("a timestamp field that is not the time field",
+				readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 			),
 		)
 
-		It("Should reject two fields of a message on one index channel", func(
+		It("Should reject two fields of a message on one channel", func(
 			ctx SpecContext,
 		) {
 			rm := timed(ts, readOf(status, bind(ts, timeKey), bind(sent, timeKey)))
@@ -444,17 +419,10 @@ var _ = Describe("Read", func() {
 				Expect(c.Read(rd, nil)).To(Succeed())
 			})
 
-			It("Should accept a message with no time field on one index channel", func(
+			It("Should accept a field on two channels", func(
 				ctx SpecContext,
 			) {
 				rm := readOf(status, bind(temp, valueKey), bind(temp, levelKey))
-				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
-			})
-
-			It("Should accept a message whose channels are on two index channels", func(
-				ctx SpecContext,
-			) {
-				rm := readOf(status, bind(temp, valueKey), bind(temp, pressureKey))
 				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
 			})
 
@@ -464,6 +432,16 @@ var _ = Describe("Read", func() {
 				rm := readOf(status, bind(ticks, valueKey))
 				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
 			})
+
+			DescribeTable("Should accept a field read through a scale",
+				func(ctx SpecContext, f icd.JSONField, key channel.Key) {
+					rm := readOf(status, scaled(bind(f, key)))
+					Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
+				},
+				Entry("on a float channel", temp, valueKey),
+				Entry("on an integer channel", temp, totalKey),
+				Entry("with a scale of its own on an integer channel", ticks, totalKey),
+			)
 
 			It("Should accept a read of binary messages and a read of text messages",
 				func(ctx SpecContext) {
@@ -488,7 +466,9 @@ var _ = Describe("Read", func() {
 				},
 			)
 
-			Describe("Multiplexed binary fields", func() {
+			It("Should accept fields that different multiplexor values select", func(
+				ctx SpecContext,
+			) {
 				field := func(
 					name string,
 					offset uint16,
@@ -508,103 +488,33 @@ var _ = Describe("Read", func() {
 						},
 					}}
 				}
-				var (
-					mode  = field("mode", 0, nil)
-					a     = field("a", 1, new(mode.Base().Key), 0, 2)
-					same  = field("same", 2, new(mode.Base().Key), 2, 0)
-					b     = field("b", 3, new(mode.Base().Key), 1)
-					plain = field("plain", 4, nil)
-					// fallback has a default, so each payload holds it.
-					fallback = icd.BinaryField{Variant: icd.UnsignedBinaryField{
-						BinaryBaseField: field(
-							"fallback", 5, new(mode.Base().Key), 1,
-						).Base(),
-						Default: new(payload.Unsigned(3)),
-					}}
-					muxed = icd.Message{
-						Key:  uuid.New(),
-						Name: "Muxed",
-						Payload: icd.Payload{Variant: icd.BinaryPayload{
-							Fields: []icd.BinaryField{
-								mode,
-								a,
-								same,
-								b,
-								plain,
-								fallback,
-							},
-						}},
-					}
-					panel = icd.ICD{
-						Key: uuid.New(), Name: "Panel", Messages: []icd.Message{muxed},
-					}
-				)
-				checkMuxed := func(
-					ctx context.Context,
-					first, second icd.BinaryField,
-					firstCh, secondCh channel.Key,
-				) error {
-					GinkgoHelper()
-					rd := readAt(0, panel.Key, readOf(
-						muxed,
-						icd.ReadBinding{Field: first.Base().Key, Channel: firstCh},
-						icd.ReadBinding{Field: second.Base().Key, Channel: secondCh},
-					))
-					c := MustSucceed(resolver.NewChecker(
-						ctx,
-						db,
-						[]read.Read{rd},
-						nil,
-						map[icd.Key]icd.ICD{panel.Key: panel},
-						nil,
-					))
-					return c.Read(rd, nil)
+				mode := field("mode", 0, nil)
+				a := field("a", 1, new(mode.Base().Key), 0)
+				b := field("b", 2, new(mode.Base().Key), 1)
+				muxed := icd.Message{
+					Key:  uuid.New(),
+					Name: "Muxed",
+					Payload: icd.Payload{Variant: icd.BinaryPayload{
+						Fields: []icd.BinaryField{mode, a, b},
+					}},
 				}
-
-				It("Should accept two fields on one index channel that the same "+
-					"multiplexor values select", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, a, same, valueKey, levelKey)).To(Succeed())
-				})
-
-				It("Should accept fields that different multiplexor values select on "+
-					"two index channels", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, a, b, valueKey, pressureKey)).To(Succeed())
-				})
-
-				It("Should accept a multiplexed field with a default and a field that "+
-					"each payload holds on one index channel", func(ctx SpecContext) {
-					Expect(
-						checkMuxed(ctx, plain, fallback, valueKey, levelKey),
-					).To(Succeed())
-				})
-
-				It("Should accept fields that different multiplexor values select on "+
-					"two virtual channels", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, a, b, flowKey, dutyKey)).To(Succeed())
-				})
-
-				It("Should accept fields that different multiplexor values select on "+
-					"two stored channels with no index channel", func(
-					ctx SpecContext,
-				) {
-					Expect(checkMuxed(ctx, a, b, massKey, volumeKey)).To(Succeed())
-				})
-
-				DescribeTable("Should reject two fields on one index channel that "+
-					"different multiplexor values select",
-					func(ctx SpecContext, second icd.BinaryField, name string) {
-						Expect(
-							checkMuxed(ctx, a, second, valueKey, levelKey),
-						).To(SatisfyAll(
-							MatchError(validate.ErrValidation),
-							MatchError("reads.0.messages.0.bindings.1: fields a and "+
-								name+" write to one index channel, but different "+
-								"multiplexor values select them"),
-						))
-					},
-					Entry("another value of the same multiplexor", b, "b"),
-					Entry("a field that each payload holds", plain, "plain"),
-				)
+				panel := icd.ICD{
+					Key: uuid.New(), Name: "Panel", Messages: []icd.Message{muxed},
+				}
+				rd := readAt(0, panel.Key, readOf(
+					muxed,
+					icd.ReadBinding{Field: a.Base().Key, Channel: valueKey},
+					icd.ReadBinding{Field: b.Base().Key, Channel: levelKey},
+				))
+				c := MustSucceed(resolver.NewChecker(
+					ctx,
+					db,
+					[]read.Read{rd},
+					nil,
+					map[icd.Key]icd.ICD{panel.Key: panel},
+					nil,
+				))
+				Expect(c.Read(rd, nil)).To(Succeed())
 			})
 
 			It("Should reject a read of messages of different formats", func(
@@ -746,6 +656,17 @@ var _ = Describe("Read", func() {
 					"field state of kind string cannot read into channel value of "+
 						"data type float64",
 				),
+				Entry("a field that holds no number read through a scale",
+					readOf(status, scaled(bind(state, valueKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field state of kind string cannot take a scale",
+				),
+				Entry("a field read through a scale into a channel of no numbers",
+					readOf(status, scaled(bind(temp, timeKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field temp with a scale cannot read into channel time of data "+
+						"type timestamp",
+				),
 				Entry("a scaled field with an integer data type",
 					readOf(status, icd.ReadBinding{
 						Field: ticks.Base().Key, DataType: new(telem.Int64T),
@@ -781,13 +702,7 @@ var _ = Describe("Read", func() {
 						readOf(status, bind(temp, valueKey))),
 					"reads.0.messages.0.time", "does not exist in message Status",
 				),
-				Entry("a field with a constant default on an index channel",
-					readOf(stamped, bind(defaulted, timeKey)),
-					"reads.0.messages.0.bindings.0.channel",
-					"field ts writes to an index channel, so it cannot take a "+
-						"constant default",
-				),
-				Entry("a field that is not a timestamp on an index channel",
+				Entry("a field that is not a timestamp on a timestamp channel",
 					readOf(status, bind(temp, timeKey)),
 					"reads.0.messages.0.bindings.0.channel",
 					"field temp of kind float cannot read into channel time of data "+
@@ -809,19 +724,6 @@ var _ = Describe("Read", func() {
 		})
 
 		Describe("Bind", func() {
-			// bindAll binds reads with the Checker of them, which accepts each of them
-			// first, and returns the error of the first that it refuses.
-			bindAll := func(ctx context.Context, reads ...read.Read) error {
-				GinkgoHelper()
-				c := MustSucceed(checker(ctx, reads...))
-				for _, rd := range reads {
-					if _, err := c.Bind(rd); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-
 			It("Should return the Source of the read", func(ctx SpecContext) {
 				rd := readAt(0, plant.Key, timed(
 					ts,
@@ -832,10 +734,9 @@ var _ = Describe("Read", func() {
 					MustSucceed(c.Bind(rd)).Groups(),
 				).To(Equal([]read.Group{{
 					Message:   "Status",
-					Index:     timeKey,
 					Stamped:   true,
-					Channels:  channel.Keys{valueKey},
-					DataTypes: []telem.DataType{telem.Float64T},
+					Channels:  channel.Keys{timeKey, valueKey},
+					DataTypes: []telem.DataType{telem.TimestampT, telem.Float64T},
 				}}))
 			})
 
@@ -888,70 +789,6 @@ var _ = Describe("Read", func() {
 						"validation error",
 				),
 			)
-
-			It("Should take an index channel that the time field binds", func(
-				ctx SpecContext,
-			) {
-				rm := timed(
-					ts,
-					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
-				)
-				Expect(bindAll(ctx, readAt(0, plant.Key, rm))).To(Succeed())
-			})
-
-			It("Should take an index channel of two bound channels once", func(
-				ctx SpecContext,
-			) {
-				rm := readOf(status, bind(temp, valueKey), bind(temp, levelKey))
-				Expect(bindAll(ctx, readAt(0, plant.Key, rm))).To(Succeed())
-			})
-
-			It("Should reject a message that writes the index channel of another", func(
-				ctx SpecContext,
-			) {
-				rd := readAt(
-					0,
-					plant.Key,
-					timed(
-						ts,
-						readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
-					),
-					readOf(status, bind(temp, levelKey)),
-				)
-				Expect(bindAll(ctx, rd)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError("reads.0.messages.1: channel 1 is also written by "+
-						"reads.0.messages.0.bindings.0.channel"),
-				))
-			})
-
-			DescribeTable("Should reject two messages that write one index channel",
-				func(ctx SpecContext, first icd.ReadMessage, other string) {
-					Expect(bindAll(
-						ctx,
-						readAt(0, plant.Key, first),
-						readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
-					)).To(MatchError(
-						"reads.1.messages.0: channel 1 is also written by " + other,
-					))
-				},
-				Entry("when neither has a time field",
-					readOf(status, bind(temp, valueKey)),
-					"reads.0.messages.0",
-				),
-				Entry(
-					"when the other binds its time field to it",
-					timed(
-						ts,
-						readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
-					),
-					"reads.0.messages.0.bindings.0.channel",
-				),
-				Entry("when the other writes it among two index channels",
-					readOf(status, bind(temp, pressureKey), bind(temp, valueKey)),
-					"reads.0.messages.0",
-				),
-			)
 		})
 
 		Describe("Tag", func() {
@@ -961,10 +798,9 @@ var _ = Describe("Read", func() {
 			It("Should take a channel that can take the values of the tag", func(
 				ctx SpecContext,
 			) {
-				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
-				Expect(c.Tag(valueKey, []string{"b", "channel"}, takes)).To(MatchError(
+				c := tagChecker(ctx, tagAt("a", valueKey))
+				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
+				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
 					"b.channel: channel 2 is also written by a.channel",
 				))
 			})
@@ -972,30 +808,31 @@ var _ = Describe("Read", func() {
 			It("Should take a channel that the lookup does not find", func(
 				ctx SpecContext,
 			) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
-				Expect(c.Tag(99, []string{"a", "channel"}, takes)).To(Succeed())
-			})
-
-			It("Should reject an index channel", func(ctx SpecContext) {
-				tags := []channel.Key{timeKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				err := c.Tag(timeKey, []string{"a", "channel"}, takes)
-				Expect(err).To(MatchError(validate.ErrValidation))
-				Expect(err).To(MatchError(
-					"a.channel: channel time is an index channel",
-				))
+				Expect(tagChecker(ctx).Tag(tagAt("a", 99), takes)).To(Succeed())
 			})
 
 			It("Should reject a channel that cannot take the values of the tag", func(
 				ctx SpecContext,
 			) {
-				tags := []channel.Key{totalKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				err := c.Tag(totalKey, []string{"a", "channel"}, takes)
+				tag := tagAt("a", totalKey)
+				err := tagChecker(ctx, tag).Tag(tag, takes)
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).To(MatchError(
 					"a.channel: channel total of data type int64 cannot take the " +
 						"values of a tag",
+				))
+			})
+
+			It("Should reject a scaled tag on a channel that holds no numbers", func(
+				ctx SpecContext,
+			) {
+				tag := scaledTag(ctx, "a", nameKey)
+				err := tagChecker(ctx, tag).
+					Tag(tag, func(telem.DataType) bool { return true })
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).To(MatchError(
+					"a.channel: channel name of data type string cannot take scaled " +
+						"values",
 				))
 			})
 
@@ -1004,41 +841,49 @@ var _ = Describe("Read", func() {
 			) {
 				rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 				c := MustSucceed(checker(ctx, rd))
-				Expect(c.Tag(valueKey, []string{"tag"}, takes)).To(MatchError(
-					"tag: channel 2 is also written by " +
+				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
+					"tag.channel: channel 2 is also written by " +
 						"reads.0.messages.0.bindings.0.channel",
 				))
 			})
 		})
 
 		Describe("BindTag", func() {
-			takes := func(telem.DataType) bool { return true }
-
-			It("Should return the channel of the tag", func(ctx SpecContext) {
-				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
-				Expect(c.BindTag(valueKey, []string{"a", "channel"})).
-					To(Equal(held[valueKey]))
-			})
-
-			It("Should reject a tag whose index channel another tag writes", func(
+			It("Should return the channel of a tag with no scale", func(
 				ctx SpecContext,
 			) {
-				tags := []channel.Key{valueKey, levelKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
-				Expect(c.Tag(levelKey, []string{"b", "channel"}, takes)).To(Succeed())
-				MustSucceed(c.BindTag(valueKey, []string{"a", "channel"}))
-				Expect(c.BindTag(levelKey, []string{"b", "channel"})).Error().
-					To(MatchError("b.channel: channel 1 is also written by a.channel"))
+				tag := tagAt("a", valueKey)
+				ch, converter := MustSucceed2(tagChecker(ctx, tag).BindTag(tag))
+				Expect(ch).To(Equal(held[valueKey]))
+				Expect(converter).To(BeNil())
+			})
+
+			It("Should return the converter of a scaled tag", func(ctx SpecContext) {
+				tag := scaledTag(ctx, "a", totalKey)
+				c := tagChecker(ctx, tag)
+				ch, converter := MustSucceed2(c.BindTag(tag))
+				Expect(ch).To(Equal(held[totalKey]))
+				Expect(converter.Convert(telem.NewSeriesV(0.5).Data)).
+					To(Equal(telem.NewSeriesV[int64](62).Data))
+				message, _ := c.Scaler().Warning()
+				Expect(message).To(Equal("Scaled values lose their fraction"))
 			})
 
 			It("Should reject a channel that does not exist", func(ctx SpecContext) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
-				Expect(c.BindTag(99, []string{"a", "channel"})).Error().To(SatisfyAll(
+				Expect(tagChecker(ctx).BindTag(tagAt("a", 99))).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("a.channel: channel 99 does not exist"),
+				))
+			})
+
+			It("Should reject a scale that does not exist", func(ctx SpecContext) {
+				tag := tagAt("a", valueKey)
+				tag.Scale = new(uuid.New())
+				Expect(tagChecker(ctx, tag).BindTag(tag)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(fmt.Sprintf(
+						"a.scale: scale %s of channel value does not exist", tag.Scale,
+					)),
 				))
 			})
 		})
@@ -1050,7 +895,12 @@ var _ = Describe("Read", func() {
 		) {
 			rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 			Expect(resolver.NewChecker(
-				ctx, db, []read.Read{rd}, []channel.Key{levelKey, valueKey}, nil, nil,
+				ctx,
+				db,
+				[]read.Read{rd},
+				[]read.Tag{{Channel: levelKey}, {Channel: valueKey}},
+				nil,
+				nil,
 			)).Error().ToNot(HaveOccurred())
 			Expect(asked).To(HaveExactElements(ConsistOf(levelKey, valueKey)))
 		})
@@ -1228,7 +1078,7 @@ var _ = Describe("Read", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := ic
-			other.Key = uuid.New()
+			other.Key, other.Name = uuid.New(), "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)
@@ -1252,6 +1102,19 @@ var _ = Describe("Read", func() {
 			cobs := reframed(ctx, icd.Framing{Variant: icd.CobsFraming{}})
 			Expect(sum(ctx, readAt(0, cobs, rm))).
 				To(Equal(sum(ctx, readAt(0, ic.Key, rm))))
+		})
+
+		It("Should cover the scale of a binding", func(ctx SpecContext) {
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+			b := bind(temp, valueKey)
+			plain := sum(ctx, readAt(0, ic.Key, readOf(status, b)))
+			b.Scale = &key
+			rd := readAt(0, ic.Key, readOf(status, b))
+			before := sum(ctx, rd)
+			Expect(before).ToNot(Equal(plain))
+			Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+				To(Succeed())
+			Expect(sum(ctx, rd)).ToNot(Equal(before))
 		})
 
 		It("Should mark a read of a message that the ICD lacks", func(

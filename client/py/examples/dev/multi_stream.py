@@ -15,29 +15,21 @@ import synnax as sy
 
 client = sy.Synnax()
 
-idx = client.channels.create(
-    name="idx",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 data = client.channels.create(
     name="data",
-    index=idx.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 count = 100
-with client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as writer:
+with client.open_writer(sy.Timestamp.now(), [data.name]) as writer:
     for i in range(count):
         time.sleep(0.1)
         print(np.round(i / count * count))
         writer.write(
             {
-                idx.key: sy.Timestamp.now(),
-                data.key: np.sin(i),
+                "time": sy.Timestamp.now(),
+                data.name: np.sin(i),
             }
         )
 
@@ -46,29 +38,27 @@ time.sleep(1)
 
 data_2 = client.channels.create(
     name="data_2",
-    index=idx.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 data_3 = client.channels.create(
     name="data_3",
-    index=idx.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 with client.open_writer(
     sy.Timestamp.now(),
-    [data.key, data_2.key, data_3.key, idx.key],
+    [data.name, data_2.name, data_3.name],
 ) as writer:
     for i in range(50000):
         time.sleep(0.1)
         writer.write(
             {
-                idx.key: sy.Timestamp.now(),
-                data.key: np.sin(i),
-                data_2.key: np.sin(i * 2),
-                data_3.key: np.sin(i * 3),
+                "time": sy.Timestamp.now(),
+                data.name: np.sin(i),
+                data_2.name: np.sin(i * 2),
+                data_3.name: np.sin(i * 3),
             }
         )

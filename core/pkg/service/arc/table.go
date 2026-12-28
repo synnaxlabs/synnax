@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"uuid"
 
@@ -106,9 +107,10 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
-		References: append(
+		References: slices.Concat(
 			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
-			newChannelReferences(t.params)...,
+			t.indexes.references(),
+			newChannelReferences(t.params),
 		),
 		Migrations:      versions.NewMigrations(t.root),
 		Instrumentation: cfg.Instrumentation,
@@ -121,19 +123,21 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			t.resyncs.Add(tx, key)
 			return nil
 		},
+		// The program of an Arc holds the data type of each channel that it uses.
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *Arc) error{
+			string(resource.TypeChannel): func(
+				_ context.Context,
+				tx gorp.Tx,
+				a *Arc,
+			) error {
+				t.resyncs.Add(tx, a.Base().Key)
+				return nil
+			},
+		},
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
-	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
-		DB:   cfg.DB,
-		Name: DriftTable,
-		References: append(
-			[]gorp.Reference[drift.Key, *drift.Record]{newTaskReference()},
-			newDeployedReferences()...,
-		),
-		Migrations:      []gorp.Migration{driftv1.Migration},
-		Instrumentation: cfg.Instrumentation,
-	}); err != nil {
+	if t.drifts, err = openDrifts(ctx, cfg); err != nil {
 		return nil, errors.Combine(
 			err,
 			errors.Combine(t.table.Close(), t.directories.Close()),
@@ -142,8 +146,28 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	return t, nil
 }
 
-// newTaskReference returns the reference from each drift record to its task, so
-// deleting the task deletes the record.
+// openDrifts opens the table of the drift records of the stored Arcs.
+func openDrifts(
+	ctx context.Context,
+	cfg TableConfig,
+) (*gorp.Table[drift.Key, *drift.Record], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
+		DB:   cfg.DB,
+		Name: DriftTable,
+		References: append(
+			[]gorp.Reference[drift.Key, *drift.Record]{newTaskReference()},
+			newDeployedReferences()...,
+		),
+		// A record holds what the Driver last took, which is no configuration, so it
+		// keeps its channels when its task or one of them moves to another project.
+		LinksAnyOwner:   true,
+		Migrations:      []gorp.Migration{driftv1.Migration},
+		Instrumentation: cfg.Instrumentation,
+	})
+}
+
+// newTaskReference returns the reference from each drift record to its task. Deleting
+// the task deletes the record.
 func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] {
 	return gorp.NewKeyReference(
 		gorp.KeyReferenceConfig[drift.Key, *drift.Record, drift.Key]{

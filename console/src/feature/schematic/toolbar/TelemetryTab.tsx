@@ -10,17 +10,17 @@
 import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Channel, Schematic, Staleness } from "@synnaxlabs/pluto";
+import { Channel, Schematic } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
 import {
   declaresTab,
-  Reach,
   type TabProps,
   useChange,
   useSelection,
+  useSpecOf,
 } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -43,22 +43,10 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
     const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
     return rate == null ? [] : [{ key, base, rate }];
   });
-  const symbolKeys = unique.unique(
-    [...configs.values()].map(Category.customSymbolOf).filter((key) => key != null),
-  );
-  const { data: symbols } = Schematic.Symbol.useResultMultiple(
-    symbolKeys.length === 0 ? null : { keys: symbolKeys },
-  );
-  const specs = new Map(symbols?.map(({ key, data }) => [key, data]));
-  const specOf: Schematic.Node.SpecOf = (key) => specs.get(key);
+  const specOf = useSpecOf([...configs.values()]);
   const readouts = Array.from(configs).flatMap(([key, base]) =>
     Category.takesReadout(base, specOf) ? [{ key, base }] : [],
   );
-  const timeouts = selection
-    .values("stalenessTimeout")
-    .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
-  const notations = selection.values("notation").map((n) => n ?? "standard");
-  const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
     <Form.Sections x>
       {Array.from(
@@ -67,7 +55,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           <Form.Section
             key={key}
             title={items[0].rate.name}
-            actions={<Reach count={items.length} total={total} />}
+            actions={<MultiEdit.Reach count={items.length} total={total} />}
           >
             <Schematic.Node.Form.NominalField
               value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
@@ -87,7 +75,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
       {readouts.length > 0 && (
         <Form.Section
           title="Readout"
-          actions={<Reach count={readouts.length} total={total} />}
+          actions={<MultiEdit.Reach count={readouts.length} total={total} />}
         >
           <Input.Item label="Show readout" align="start" padHelpText={false}>
             <Input.Switch
@@ -105,27 +93,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           </Input.Item>
         </Form.Section>
       )}
-      {timeouts.length > 0 && (
-        <MultiEdit.StalenessSection
-          actions={<Reach count={timeouts.length} total={total} />}
-          timeout={selection.first("stalenessTimeout")}
-          mixed={MultiEdit.common(timeouts) == null}
-          onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        />
-      )}
-      {precisions.length > 0 && (
-        <MultiEdit.NumberFormatSection
-          actions={<Reach count={precisions.length} total={total} />}
-          mixed={{
-            notation: MultiEdit.common(notations) == null,
-            precision: MultiEdit.common(precisions) == null,
-          }}
-          notation={selection.first("notation")}
-          precision={selection.first("precision")}
-          onNotationChange={(v) => selection.set("notation", v)}
-          onPrecisionChange={(v) => selection.set("precision", v)}
-        />
-      )}
+      <MultiEdit.TelemetrySections selection={selection} total={total} />
     </Form.Sections>
   );
 };

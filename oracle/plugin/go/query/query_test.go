@@ -1023,6 +1023,47 @@ var _ = Describe("Go Query Plugin", func() {
 					"a unique index cannot hold the field data, which is not a string"),
 			)
 
+			DescribeTable("Should reject an index on a field that the codec omits",
+				func(field string) {
+					source := `
+						@go output "core/pkg/service/device"
+
+						Rack struct {
+							key uint32 @key
+							@resource type "rack"
+						}
+
+						Device struct {
+							key uuid {
+								@key
+							}
+							name string @search
+							` + field + `
+							@resource type "device"
+							@retrieve
+						}
+					`
+					req := MustGenerateRequest(source, "device", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"device.Device: the codec omits field spare, so no index can " +
+							"read it from a stored entry",
+					)))
+				},
+				Entry("a @ref field", `spare uint32? {
+					@ref on_delete detach
+					@ref kind use
+					@go marshal omit
+				}`),
+				Entry("an @index field", `spare string {
+					@index sorted
+					@go marshal omit
+				}`),
+				Entry("a @search field", `spare string {
+					@search
+					@go marshal omit
+				}`),
+			)
+
 			It("Should reject a lookup index on an optional field", func() {
 				source := `
 					@go output "core/pkg/service/device"

@@ -242,6 +242,29 @@ var _ = Describe("Avatars", func() {
 		})
 	})
 
+	Describe("Reset", func() {
+		It("Should delete the caller's avatar by default", func(ctx SpecContext) {
+			MustSucceed(setAvatar(asBob(ctx), setOf(resource.ID{})))
+			MustSucceed(resetAvatar(asBob(ctx), apiavatar.ResetRequest{}))
+			Expect(retrieveAvatars(asBob(ctx), apiavatar.RetrieveRequest{})).
+				To(HaveField("Avatars", BeEmpty()))
+		})
+
+		It("Should do nothing for a user with no avatar", func(ctx SpecContext) {
+			MustSucceed(resetAvatar(asBob(ctx), apiavatar.ResetRequest{}))
+		})
+
+		It("Should need delete on another user", func(ctx SpecContext) {
+			MustSucceed(setAvatar(asRoot(ctx), setOf(eve.ResourceID())))
+			req := apiavatar.ResetRequest{Subject: eve.ResourceID()}
+			grant(ctx, bob.Key, access.ActionUpdate, eve.ResourceID())
+			Expect(resetAvatar(asBob(ctx), req)).Error().
+				To(denied(access.ActionDelete, eve.ResourceID()))
+			grant(ctx, bob.Key, access.ActionDelete, eve.ResourceID())
+			MustSucceed(resetAvatar(asBob(ctx), req))
+		})
+	})
+
 	DescribeTable(
 		"Should refuse a subject that is not a user",
 		func(ctx SpecContext, call func(context.Context, resource.ID) error) {
@@ -261,6 +284,10 @@ var _ = Describe("Avatars", func() {
 				asRoot(ctx),
 				apiavatar.RemoveRequest{Subject: subject},
 			)
+			return err
+		}),
+		Entry("reset", func(ctx context.Context, subject resource.ID) error {
+			_, err := resetAvatar(asRoot(ctx), apiavatar.ResetRequest{Subject: subject})
 			return err
 		}),
 	)

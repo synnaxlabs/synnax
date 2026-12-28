@@ -50,15 +50,9 @@ func (f *format) corrupt(format string, args ...any) error {
 	return errors.Wrapf(place.ErrCorrupt, f.name+": "+format, args...)
 }
 
-// decodeSector decodes the header sector of b, the file of a head of generation file or
-// of the part of identity file.
-func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
-	return f.decodeSectorOf(b[:min(len(b), sectorSize)], uint64(len(b)), file)
-}
-
-// decodeSectorOf decodes s, the first bytes up to a header sector of a file of size
-// bytes, as decodeSector does.
-func (f *format) decodeSectorOf(s []byte, size, file uint64) (Header, error) {
+// decodeSector decodes the header sector s of a file of size bytes, the head of
+// generation file or the part of identity file. s is shorter when the file is.
+func (f *format) decodeSector(s []byte, size, file uint64) (Header, error) {
 	if f.kind == kindHead && allZero(s) {
 		return Header{}, ErrIncomplete
 	}
@@ -122,28 +116,10 @@ func chunkCount(h Header) uint64 {
 	return (h.chunks - bodyStart + chunkSize - 1) / chunkSize
 }
 
-func (f *format) checkChunkTable(b []byte, h Header) error {
-	want := binary.LittleEndian.Uint32(b[96:])
-	table := f.place(h.DB, h.Generation, h.chunks, formatVersion)
-	if table.Sum(b[h.chunks:h.length]) != want {
-		return f.corrupt("chunk table fails its check")
-	}
-	return nil
-}
-
 // chunkRange returns the file range of chunk i of h.
 func chunkRange(h Header, i uint64) (lo, hi uint64) {
 	lo = bodyStart + i*chunkSize
 	return lo, min(lo+chunkSize, h.chunks)
-}
-
-func (f *format) checkChunk(b []byte, h Header, i uint64) error {
-	lo, hi := chunkRange(h, i)
-	want := binary.LittleEndian.Uint32(b[h.chunks+4*i:])
-	if f.place(h.DB, h.Generation, lo, formatVersion).Sum(b[lo:hi]) != want {
-		return f.corrupt("chunk at %d fails its check", lo)
-	}
-	return nil
 }
 
 type section struct {
@@ -228,16 +204,28 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	}
 	if bd.channels, err = f.parseChannels(
 		b,
+		h,
 		secs,
 		bd.parts,
 		make([]state.Pointer, secs[sectionPtrs].count),
 	); err != nil {
 		return body{}, err
 	}
-	clocks := clocksOf(bd.channels)
-	cs := secs[sectionClocks]
+	if err = f.checkClocks(b, secs[sectionClocks], bd.channels); err != nil {
+		return body{}, err
+	}
+	if bd.intents, err = f.parseIntents(b, secs[sectionIntent]); err != nil {
+		return body{}, err
+	}
+	return bd, nil
+}
+
+// checkClocks returns an error when the clocks of cs are not those that the segments
+// of channels name.
+func (f *format) checkClocks(b []byte, cs section, channels []channel) error {
+	clocks := clocksOf(channels)
 	if cs.count != uint64(len(clocks)) {
-		return body{}, f.corrupt(
+		return f.corrupt(
 			"%d clocks, but the segments name %d",
 			cs.count,
 			len(clocks),
@@ -245,7 +233,7 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	}
 	for i, c := range clocks {
 		if got := binary.LittleEndian.Uint32(b[cs.off+4*uint64(i):]); got != c {
-			return body{}, f.corrupt(
+			return f.corrupt(
 				"clock %d is %d, but the segments name %d",
 				i,
 				got,
@@ -253,21 +241,25 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 			)
 		}
 	}
-	is := secs[sectionIntent]
-	if is.count > 0 {
-		bd.intents = make([]uint32, is.count)
+	return nil
+}
+
+func (f *format) parseIntents(b []byte, is section) ([]uint32, error) {
+	if is.count == 0 {
+		return nil, nil
 	}
-	for i := range bd.intents {
-		bd.intents[i] = binary.LittleEndian.Uint32(b[is.off+4*uint64(i):])
-		if i > 0 && bd.intents[i] <= bd.intents[i-1] {
-			return body{}, f.corrupt(
+	intents := make([]uint32, is.count)
+	for i := range intents {
+		intents[i] = binary.LittleEndian.Uint32(b[is.off+4*uint64(i):])
+		if i > 0 && intents[i] <= intents[i-1] {
+			return nil, f.corrupt(
 				"intent of key %d is not above key %d",
-				bd.intents[i],
-				bd.intents[i-1],
+				intents[i],
+				intents[i-1],
 			)
 		}
 	}
-	return bd, nil
+	return intents, nil
 }
 
 func (f *format) parseKills(b []byte, ks section) ([]state.Kill, error) {
@@ -355,65 +347,177 @@ func (f *format) parseBitmaps(
 	return nil
 }
 
+// parseChannels decodes the channels of b, the file of h. It uses ptrs, one for each
+// pointer record of the file, only until it returns.
 func (f *format) parseChannels(
 	b []byte,
+	h Header,
 	secs [sectionCount + 1]section,
 	parts []part,
 	ptrs []state.Pointer,
 ) ([]channel, error) {
-	cs, ss := secs[sectionChans], secs[sectionSegs]
+	cs, ss, ps := secs[sectionChans], secs[sectionSegs], secs[sectionPtrs]
+	t, err := f.decodeKeys(b[cs.off:], h.Generation, cs.count, ss.count)
+	if err != nil {
+		return nil, err
+	}
 	var channels []channel
 	if cs.count > 0 {
 		channels = make([]channel, cs.count)
 	}
-	sl := slabs{
-		segs: make([]state.Segment, ss.count),
-		ptrs: ptrs,
-	}
-	var nextSeg, nextPtr uint64
-	size := uint64(f.sizes[sectionChans])
-	for i := range channels {
-		r := b[cs.off+uint64(i)*size:]
-		key := binary.LittleEndian.Uint32(r)
-		pos := binary.LittleEndian.Uint32(r[4:])
-		first := uint64(pos)
-		end := ss.count
-		if uint64(i)+1 < cs.count {
-			end = uint64(binary.LittleEndian.Uint32(b[cs.off+uint64(i+1)*size+4:]))
-		}
-		switch {
-		case i > 0 && key <= channels[i-1].key:
-			return nil, f.corrupt("key %d is not above key %d", key, channels[i-1].key)
-		case first != nextSeg || end < first || end > ss.count:
-			return nil, f.corrupt(
-				"key %d has segment records %d to %d",
-				key,
-				first,
-				end,
-			)
-		}
-		c, err := f.parseChannel(key, r, parts, end > first)
-		if err != nil {
+	// Each slice cut from segs has no spare capacity, so an append copies.
+	segs := make([]state.Segment, ss.count)
+	for i, key := range t.keys {
+		r := b[cs.off+uint64(i)*uint64(f.sizes[sectionChans]):]
+		lo, hi := t.bounds(i)
+		if channels[i], err = f.parseChannel(key, r, parts, hi > lo); err != nil {
 			return nil, err
 		}
-		c.first = pos
-		c.segs, err = f.parseSegments(b, secs, &sl, key, first, end, &nextPtr)
-		if err != nil {
-			return nil, err
-		}
-		nextSeg = end
-		channels[i] = c
+		channels[i].first, channels[i].segs = t.firsts[i], segs[lo:hi:hi]
 	}
-	if nextSeg != ss.count || nextPtr != secs[sectionPtrs].count {
-		return nil, f.corrupt(
-			"%d segment and %d pointer records, but the channels name %d and %d",
-			ss.count,
-			secs[sectionPtrs].count,
-			nextSeg,
-			nextPtr,
+	if ss.count == 0 && ps.count > 0 {
+		return nil, f.corrupt("%d pointer records, but no segment record", ps.count)
+	}
+	starts, err := f.decodeSegments(b[ss.off:], h.Generation, &t, 0, ps.count, segs)
+	if err != nil {
+		return nil, err
+	}
+	f.decodePointers(b[ps.off:], segs, starts, ptrs)
+	return channels, nil
+}
+
+// keyTable holds the key of each channel record of a file, in rising order, and the
+// index of the first segment record of each.
+type keyTable struct {
+	keys, firsts []uint32
+	// count is the number of segment records of the file.
+	count int
+}
+
+// bounds returns the indices of the first segment record of channel j and of the record
+// after its last.
+func (t *keyTable) bounds(j int) (lo, hi int) {
+	hi = t.count
+	if j+1 < len(t.keys) {
+		hi = int(t.firsts[j+1])
+	}
+	return int(t.firsts[j]), hi
+}
+
+// channel returns the index of the channel of key.
+func (t *keyTable) channel(key uint32) (int, bool) {
+	return slices.BinarySearch(t.keys, key)
+}
+
+// startsKey reports whether segment record i is the first one of its key.
+func (t *keyTable) startsKey(i uint64) bool {
+	_, ok := slices.BinarySearch(t.firsts, uint32(i))
+	return ok
+}
+
+// decodeKeys returns the key table of the count channel records at the start of b. file
+// is the generation of their head or the identity of their part, and segments the
+// number of its segment records.
+func (f *format) decodeKeys(
+	b []byte,
+	file, count, segments uint64,
+) (keyTable, error) {
+	if count == 0 && segments > 0 {
+		return keyTable{}, f.corrupt(
+			"%s %d has %d segment records, but no channel record",
+			f.name,
+			file,
+			segments,
 		)
 	}
-	return channels, nil
+	t := keyTable{
+		keys:   make([]uint32, count),
+		firsts: make([]uint32, count),
+		count:  int(segments),
+	}
+	// A key of a head can have no segment record, when a part holds its records.
+	var least uint64
+	if f.kind == kindPart {
+		least = 1
+	}
+	size := int(f.sizes[sectionChans])
+	for i := range t.keys {
+		key := binary.LittleEndian.Uint32(b[i*size:])
+		first := uint64(binary.LittleEndian.Uint32(b[i*size+4:]))
+		ordered := first == 0
+		if i > 0 {
+			ordered = key > t.keys[i-1] && first >= uint64(t.firsts[i-1])+least
+		}
+		if !ordered || first+least > segments {
+			return keyTable{}, f.corrupt(
+				"channel record %d of %s %d is out of order",
+				i,
+				f.name,
+				file,
+			)
+		}
+		t.keys[i], t.firsts[i] = key, uint32(first)
+	}
+	return t, nil
+}
+
+// decodeSegments decodes the segment records of t from record lo into segs, without
+// their pointers. b starts at record lo, and also holds the record after the last of
+// segs when t has one. file is as in decodeKeys, and pointers is the number of its
+// pointer records. It returns the index of the first pointer record of each of segs,
+// and then the index after the pointer records of the last one.
+func (f *format) decodeSegments(
+	b []byte,
+	file uint64,
+	t *keyTable,
+	lo, pointers uint64,
+	segs []state.Segment,
+) ([]uint64, error) {
+	size, n := uint64(f.sizes[sectionSegs]), uint64(len(segs))
+	starts := make([]uint64, n+1)
+	starts[n] = pointers
+	var last uint64
+	for i := range min(n+1, uint64(t.count)-lo) {
+		seg, start, err := f.decodeSegment(b[i*size:])
+		if err != nil {
+			return nil, err
+		}
+		// The pointer records rise from 0 in the file, and the identities in each key.
+		if start > pointers || (lo+i == 0 && start != 0) ||
+			(i > 0 && (start < starts[i-1] || seg.ID <= last && !t.startsKey(lo+i))) {
+			return nil, f.corrupt(
+				"segment %d of %s %d is out of order",
+				seg.ID,
+				f.name,
+				file,
+			)
+		}
+		if i < n {
+			segs[i] = seg
+		}
+		starts[i], last = start, seg.ID
+	}
+	return starts, nil
+}
+
+// decodePointers decodes the pointer records at the start of b into ptrs, and gives a
+// copy of its own ones to each of segs. starts holds what decodeSegments returns for
+// segs.
+func (f *format) decodePointers(
+	b []byte,
+	segs []state.Segment,
+	starts []uint64,
+	ptrs []state.Pointer,
+) {
+	size := int(f.sizes[sectionPtrs])
+	for i := range ptrs {
+		ptrs[i] = decodePointer(b[i*size:])
+	}
+	for i := range segs {
+		segs[i].Pointers = state.NewPointers(
+			ptrs[starts[i]-starts[0] : starts[i+1]-starts[0]]...,
+		)
+	}
 }
 
 // parseChannel returns the channel of the channel record r of key, without its
@@ -472,89 +576,6 @@ func (f *format) partRange(
 		)
 	}
 	return parts[lo].ID, parts[hi].ID, nil
-}
-
-// slabs hold every segment and pointer of a file, so a parse allocates once per kind.
-// Each slice cut from them has no spare capacity, so an append copies.
-type slabs struct {
-	segs []state.Segment
-	ptrs []state.Pointer
-}
-
-// parseSegments parses segment records first to end of key.
-func (f *format) parseSegments(
-	b []byte,
-	secs [sectionCount + 1]section,
-	sl *slabs,
-	key uint32,
-	first, end uint64,
-	nextPtr *uint64,
-) ([]state.Segment, error) {
-	segs := sl.segs[first:end:end]
-	for j := range segs {
-		seg, err := f.parseSegment(b, secs, sl, first+uint64(j), nextPtr)
-		if err != nil {
-			return nil, err
-		}
-		if j > 0 && seg.ID <= segs[j-1].ID {
-			return nil, f.corrupt(
-				"segment %d of key %d is not above segment %d",
-				seg.ID,
-				key,
-				segs[j-1].ID,
-			)
-		}
-		segs[j] = seg
-	}
-	return segs, nil
-}
-
-func (f *format) parseSegment(
-	b []byte,
-	secs [sectionCount + 1]section,
-	sl *slabs,
-	index uint64,
-	nextPtr *uint64,
-) (state.Segment, error) {
-	ss, ps := secs[sectionSegs], secs[sectionPtrs]
-	size := uint64(f.sizes[sectionSegs])
-	seg, first, err := f.decodeSegment(b[ss.off+index*size:])
-	if err != nil {
-		return state.Segment{}, err
-	}
-	end := ps.count
-	if index+1 < ss.count {
-		end = uint64(binary.LittleEndian.Uint32(b[ss.off+(index+1)*size+20:]))
-	}
-	if first != *nextPtr || end < first || end > ps.count {
-		return state.Segment{}, f.corrupt(
-			"segment %d has pointer records %d to %d",
-			seg.ID,
-			first,
-			end,
-		)
-	}
-	f.parsePointers(b, ps, sl, &seg, first, end)
-	*nextPtr = end
-	return seg, nil
-}
-
-func (f *format) parsePointers(
-	b []byte,
-	ps section,
-	sl *slabs,
-	seg *state.Segment,
-	first, end uint64,
-) {
-	if end <= first {
-		return
-	}
-	ptrs := sl.ptrs[first:end:end]
-	size := uint64(f.sizes[sectionPtrs])
-	for i := range ptrs {
-		ptrs[i] = decodePointer(b[ps.off+(first+uint64(i))*size:])
-	}
-	seg.Pointers = state.NewPointers(ptrs...)
 }
 
 // decodeSegment decodes the segment record at the start of r, and returns it with the
