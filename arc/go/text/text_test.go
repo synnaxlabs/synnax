@@ -5543,11 +5543,81 @@ time.wait(duration=500ms) -> output`
 				func mix() {a f64, b f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: doubler(): nosuch
+				    high: doubler(): missing
 				} -> mix()`
 					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(
-						ContainSubstring("does not have parameter 'nosuch'"),
+						ContainSubstring("does not have parameter 'missing'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a target param that the last func of the entry does not have",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10108,
+						},
+					}
+					source := `
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func doubler() {v f64 = 0.0} f64 {
+				    return v * 2.0
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: doubler(): a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("node 'doubler_0' does not have input 'a'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a write to a channel-read variable before a target param",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10109,
+						},
+						{
+							Name: "sensor",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10110,
+						},
+					}
+					source := `
+				rv := sensor * 2.0
+
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: rv: a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("cannot write to channel-read variable 'rv'"),
 					)
 				},
 			)

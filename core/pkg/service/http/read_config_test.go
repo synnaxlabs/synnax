@@ -181,9 +181,7 @@ var _ = Describe("Read config", func() {
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{
 			httpMessage(xhttp.MethodGet, path, m), m, other,
 		}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
-		})).To(Succeed())
+		createICD(ctx, &ic)
 		idx := createChannel(ctx, telem.TimestampT)
 		return format{
 			ic:    ic,
@@ -518,9 +516,7 @@ var _ = Describe("Read config", func() {
 			request := httpMessage(xhttp.MethodGet, "/units/{unit}/readings", m)
 			request.HTTP.Parameters = []icd.HTTPParameter{unit}
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &ic)
-			})).To(Succeed())
+			createICD(ctx, &ic)
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			endpoints := make([]any, 2)
 			for i, value := range []string{"3", "7"} {

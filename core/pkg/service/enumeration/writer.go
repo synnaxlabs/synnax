@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -26,6 +27,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Enumeration]
+	named      group.NamedTable[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -36,6 +38,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to an enumeration whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
@@ -43,7 +52,7 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if err := check(*e); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, e); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Enumeration: *e}))
@@ -80,9 +89,9 @@ func check(e Enumeration) error {
 
 // CreateMany creates the enumerations and gives each one with no key a key, stopping at
 // the first error. It returns an error wrapping validate.ErrValidation when an
-// enumeration is not valid, two of its entries share a key or a value, or an
-// enumeration with its key exists. The commit broadcasts a create action that holds
-// each stored enumeration.
+// enumeration is not valid, two of its entries share a key or a value, an enumeration
+// with its key exists, or another one has its name in its project. The commit
+// broadcasts a create action that holds each stored enumeration.
 func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) error {
 	for i := range enumerations {
 		if err := w.create(ctx, &enumerations[i]); err != nil {
@@ -118,7 +127,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil

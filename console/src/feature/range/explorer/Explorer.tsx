@@ -260,8 +260,14 @@ const Internal = (): ReactElement => {
         highlight={root.searchTerm === "" ? undefined : root.searchTerm}
         footer={footer}
       />
+      <DeselectDeleted />
     </View.Form>
   );
+};
+
+const DeselectDeleted = (): null => {
+  Ranger.useDeleteSynchronizer(View.useDeselect());
+  return null;
 };
 
 export const Explorer: Panel.Content = () => (

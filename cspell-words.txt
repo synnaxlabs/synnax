@@ -16,6 +16,7 @@ allclose
 analysistest
 anlg
 anypb
+anys
 apiapikey
 apiarc
 apiarcdirectory
@@ -51,6 +52,7 @@ apirack
 apiranger
 apiresource
 apirole
+apiscale
 apischematic
 apisecret
 apiserver
@@ -148,10 +150,12 @@ cesiumtestutil
 cespare
 cfilter
 chainless
+channelsignals
 channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -179,6 +183,7 @@ confluencetestutil
 controllerpb
 copyrightignore
 coverprofile
+cpath
 cppjson
 cppnaming
 cppprimitives
@@ -209,6 +214,7 @@ deadcode
 dealias
 dealiased
 debouncer
+debouncers
 debugf
 debugw
 decaday
@@ -245,6 +251,7 @@ diagdot
 diagplain
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -264,6 +271,7 @@ driftv
 dsamples
 dsymutil
 dtestutil
+dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -310,6 +318,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -358,6 +367,7 @@ gofumpt
 goldens
 golines
 gomega
+gomegatypes
 gomod
 goprimitives
 goproxy
@@ -375,16 +385,21 @@ graphv
 greptile
 gridline
 gridlines
+groupdomain
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
+grpcscale
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -433,6 +448,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -445,6 +461,7 @@ jsontext
 jsonv
 kadm
 kafkacluster
+kafkav
 kafkaversions
 kbit
 kcluster
@@ -481,6 +498,7 @@ libwebkit
 lifecycles
 lineplot
 lineplots
+lineplotv
 lineplotversions
 linkobj
 linkopt
@@ -497,6 +515,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logv
 lookback
 lreal
 lsan
@@ -511,8 +530,10 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
+mbxprot
 megasecond
 megaseconds
 memkv
@@ -543,6 +564,7 @@ mqttbroker
 mqtts
 mqttv
 msgpcode
+mstcpip
 multiedit
 multiplexor
 multiplexors
@@ -594,6 +616,8 @@ nsis
 ntdll
 objcopy
 oici
+oidctestutil
+oidx
 okalias
 okdot
 oldlayout
@@ -614,10 +638,13 @@ oracleparser
 orientable
 overlayable
 owrite
+pagerdutyv
 paho
+panelv
 panelversions
 parsererror
 partitioner
+passwordversions
 pastable
 pathconv
 pathed
@@ -625,6 +652,7 @@ pathops
 pcan
 pcss
 pdos
+pdruntime
 pebblefs
 pebblekv
 pebblev
@@ -662,6 +690,7 @@ protowire
 prrt
 prüfstand
 psapi
+psnet
 pymodbus
 pypa
 pytestmark
@@ -683,6 +712,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -742,8 +772,10 @@ samps
 sarif
 satteri
 sayf
+scalepb
 schem
 schemadiff
+schematicv
 schematicversions
 scpi
 scrollport
@@ -759,6 +791,7 @@ sels
 selsrc
 servercapabilities
 serverpb
+servertestutil
 servicecolor
 setpoints
 shapekind
@@ -774,6 +807,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
@@ -805,6 +839,7 @@ stltestutil
 stltime
 storagetest
 storagetestutil
+storer
 straightenable
 stratifier
 streamless
@@ -816,6 +851,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
@@ -823,7 +859,9 @@ svccontroller
 svcdevice
 svcframer
 svclayer
+svcnode
 svcs
+svcscale
 svcserver
 svctestutil
 swaggo
@@ -842,6 +880,7 @@ synnaxlabs
 syscfg
 sysfs
 systemroot
+tablev
 tableversions
 tahu
 taiki
@@ -850,11 +889,13 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -897,6 +938,7 @@ tsfs
 tstypes
 turbopump
 twmb
+twoinput
 txitem
 typeless
 typeutil
@@ -908,6 +950,7 @@ uform
 ulint
 unacked
 unactivated
+unaddressable
 unaliased
 unaries
 unban
@@ -968,6 +1011,7 @@ unstreamed
 untaken
 unthemed
 untimed
+unuse
 unvalidated
 upserts
 uptrace
@@ -986,6 +1030,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf
