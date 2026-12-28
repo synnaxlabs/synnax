@@ -386,6 +386,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// RANGE
 	t.RangeDelete = noop.UnaryServer[apiranger.DeleteRequest, struct{}]{}
+	t.RangeAttachConfiguration = noop.UnaryServer[
+		apiranger.AttachConfigurationRequest,
+		apiranger.AttachConfigurationResponse,
+	]{}
 	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
 	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
 	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
