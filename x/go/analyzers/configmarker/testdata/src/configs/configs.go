@@ -9,9 +9,10 @@
 
 package configs
 
-import "errors"
-
-type Instrumentation struct{}
+import (
+	"alamos"
+	"errors"
+)
 
 type Config struct {
 	// Name is the name of the thing.
@@ -25,7 +26,7 @@ type Config struct {
 	// Instrumentation is used for logging.
 	//
 	// [OPTIONAL]
-	Instrumentation
+	alamos.Instrumentation
 	Missing string // want "field Missing of config Config must end its doc comment with a blank // line and a \\[REQUIRED\\] or \\[OPTIONAL\\] line"
 	// NoMarker has a doc comment but no marker.
 	NoMarker string // want "field NoMarker of config Config must end"
@@ -109,3 +110,27 @@ type Plain struct {
 }
 
 type Alias = Config
+
+type AliasStruct = struct {
+	Field string
+}
+
+type Gen[T any] struct{}
+
+type Gen2[T, U any] struct{}
+
+type Gen3[T any] struct{}
+
+type EmbedConfig struct {
+	alamos.Instrumentation // want "field Instrumentation of config EmbedConfig must end"
+	Gen[int]         // want "field Gen of config EmbedConfig must end"
+	*Gen2[int, bool] // want "field Gen2 of config EmbedConfig must end"
+	// Gen3 has a marker.
+	//
+	// [OPTIONAL]
+	Gen3[string]
+}
+
+func (c EmbedConfig) Override(other EmbedConfig) EmbedConfig { return c }
+
+func (c EmbedConfig) Validate() error { return nil }

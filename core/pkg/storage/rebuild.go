@@ -305,7 +305,7 @@ func (b *Backups) rebuild(
 	cfg RebuildConfig,
 	recorded string,
 ) (err error) {
-	defer func() { err = errors.Combine(err, b.fs.Remove(rebuildDir)) }()
+	defer func() { err = errors.Combine(err, xfs.Remove(b.fs, rebuildDir)) }()
 	src, err := b.extractTo(rebuildDir, cfg.Backup)
 	if err != nil {
 		return err
@@ -329,7 +329,7 @@ func (b *Backups) rebuild(
 		return err
 	}
 	// Nothing removes the copy after the marker goes.
-	if err = b.fs.Remove(rebuildDir); err != nil {
+	if err = xfs.Remove(b.fs, rebuildDir); err != nil {
 		return err
 	}
 	return b.finishRestore(recorded)
@@ -359,7 +359,7 @@ func (b *Backups) setRebuilt(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if err = b.fs.Remove(rebuiltFile); err != nil {
+	if err = xfs.Remove(b.fs, rebuiltFile); err != nil {
 		return err
 	}
 	// The file must not come back after TakeRebuilt deleted the key.

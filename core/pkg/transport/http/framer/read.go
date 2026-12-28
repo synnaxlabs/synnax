@@ -103,6 +103,8 @@ func writeRecord(w io.Writer, kind byte, payload []byte) error {
 // were one range.
 type rangeIterator struct {
 	iter *svcframer.Iterator
+	// keys are the channels of iter, and stored those of them that storage holds.
+	keys, stored channel.Keys
 	// name names the channels in the errors of iter.
 	name   func(error) error
 	ranges []telem.TimeRange
@@ -125,29 +127,34 @@ func openRanges(
 	if err != nil {
 		return nil, name(err)
 	}
-	return &rangeIterator{iter: iter, name: name, ranges: ranges}, nil
+	var stored channel.Keys
+	for _, ch := range res.Channels {
+		if !ch.Virtual && keys.Contains(ch.Key()) {
+			stored = append(stored, ch.Key())
+		}
+	}
+	return &rangeIterator{
+		iter:   iter,
+		keys:   keys,
+		stored: stored,
+		name:   name,
+		ranges: ranges,
+	}, nil
 }
 
 // SeekFirst seeks to the first sample of the ranges, and reports whether they hold one.
-func (r *rangeIterator) SeekFirst() bool { return r.seek(0, 1) }
-
-// SeekLast seeks to the last sample of the ranges, and reports whether they hold one.
-func (r *rangeIterator) SeekLast() bool { return r.seek(len(r.ranges)-1, -1) }
+func (r *rangeIterator) SeekFirst() bool { return r.seek(0) }
 
 // Next reads the next span of samples, moving on to the next range that holds samples
 // when the current one runs out. It reports whether it read any.
 func (r *rangeIterator) Next(span telem.TimeSpan) bool {
 	for !r.iter.Next(span) {
-		if !r.seek(r.current+1, 1) {
+		if !r.seek(r.current + 1) {
 			return false
 		}
 	}
 	return true
 }
-
-// Prev reads the previous span of samples in the current range. It reports whether it
-// read any.
-func (r *rangeIterator) Prev(span telem.TimeSpan) bool { return r.iter.Prev(span) }
 
 // Value returns the frame of the last read.
 func (r *rangeIterator) Value() Frame { return r.iter.Value() }
@@ -155,12 +162,11 @@ func (r *rangeIterator) Value() Frame { return r.iter.Value() }
 // Close closes the iterator and returns the error that stopped its reads.
 func (r *rangeIterator) Close() error { return r.name(r.iter.Close()) }
 
-// seek seeks to the nearest sample of the first range, from the i-th on in the
-// direction of step, that holds one, and reports whether one does. A step of 1 seeks to
-// the first sample of a range, and -1 to the last. It stops at the error that stopped
-// the iterator, and leaves it for Close to return.
-func (r *rangeIterator) seek(i, step int) bool {
-	for ; i >= 0 && i < len(r.ranges); i += step {
+// seek seeks to the first sample of the first range, from the i-th on, that holds one,
+// and reports whether one does. It stops at the error that stopped the iterator, and
+// leaves it for Close to return.
+func (r *rangeIterator) seek(i int) bool {
+	for ; i < len(r.ranges); i++ {
 		if i != r.current {
 			// Setting the bounds clears the error.
 			if r.iter.Error() != nil {
@@ -169,7 +175,7 @@ func (r *rangeIterator) seek(i, step int) bool {
 			r.iter.SetBounds(r.ranges[i])
 			r.current = i
 		}
-		if step > 0 && r.iter.SeekFirst() || step < 0 && r.iter.SeekLast() {
+		if r.iter.SeekFirst() {
 			return true
 		}
 	}
@@ -191,35 +197,38 @@ func drain(iter *rangeIterator, f func(Frame) error) error {
 	return errors.Combine(err, iter.Close())
 }
 
-// drainLatest seeks iter to the end of its ranges and calls f with the frame it reads
-// back, which holds up to the chunk size of iter for each channel. It always closes
+// drainLatest calls f, in time order, with the frames of the newest n samples of each
+// channel of iter, whose chunk size is n and which holds one range. It always closes
 // iter, and it returns the read error that Close reports.
-func drainLatest(iter *rangeIterator, f func(Frame) error) error {
-	var err error
-	if iter.SeekLast() && iter.Prev(IteratorAutoSpan) {
-		err = f(iter.Value())
-	}
-	return errors.Combine(err, iter.Close())
+func drainLatest(iter *rangeIterator, n int64, f func(Frame) error) error {
+	return drainFrames(iter, iter.iter.ReadNewest(n, iter.keys, iter.stored), f)
 }
 
-// drainEarliest seeks iter to its first sample and calls f with the frame it reads,
-// which holds up to the chunk size of iter for each channel. It always closes iter, and
-// it returns the read error that Close reports.
-func drainEarliest(iter *rangeIterator, f func(Frame) error) error {
-	var err error
-	if iter.SeekFirst() && iter.Next(IteratorAutoSpan) {
-		err = f(iter.Value())
+// drainEarliest does what drainLatest does for the oldest n samples of each channel.
+func drainEarliest(iter *rangeIterator, n int64, f func(Frame) error) error {
+	return drainFrames(iter, iter.iter.ReadOldest(n, iter.keys, iter.stored), f)
+}
+
+func drainFrames(iter *rangeIterator, frames []Frame, f func(Frame) error) error {
+	for _, fr := range frames {
+		if err := f(fr); err != nil {
+			return errors.Combine(err, iter.Close())
+		}
 	}
-	return errors.Combine(err, iter.Close())
+	return iter.Close()
 }
 
 // drainer returns the drain that reads the samples res asks for.
 func drainer(res ReadResponse) func(*rangeIterator, func(Frame) error) error {
 	switch {
 	case res.Latest > 0:
-		return drainLatest
+		return func(iter *rangeIterator, f func(Frame) error) error {
+			return drainLatest(iter, int64(res.Latest), f)
+		}
 	case res.Earliest > 0:
-		return drainEarliest
+		return func(iter *rangeIterator, f func(Frame) error) error {
+			return drainEarliest(iter, int64(res.Earliest), f)
+		}
 	default:
 		return drain
 	}

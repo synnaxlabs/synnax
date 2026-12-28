@@ -360,8 +360,8 @@ export const createReadChannel = (
 ): ReadChannel => {
   const base: Partial<ReadChannel> = Task.channelToCopy(channels, copy) ?? {};
   return READ_CHANNEL_SCHEMAS.entry.parse({
-    ...base,
-    ...Task.READ_CHANNEL_OVERRIDE,
+    ...Task.unbindRead(base),
+    name: "",
     ...ZERO_ENTRY,
     type: "entry",
     key: id.create(),

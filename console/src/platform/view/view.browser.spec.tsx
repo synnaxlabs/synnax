@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, ranger, type Synnax as Client, view } from "@synnaxlabs/client";
+import { panel, ranger, type Synnax, view } from "@synnaxlabs/client";
 import {
   createTestClient,
   failRequests,
@@ -128,7 +128,7 @@ interface RenderedHarness extends TabWrapper {
 }
 
 const renderHarness = async (
-  as: Client = client,
+  as: Synnax = client,
   tab: panel.NewTab = EXPLORER,
   beside?: panel.NewTab[],
   skipPermissionLoad?: boolean,

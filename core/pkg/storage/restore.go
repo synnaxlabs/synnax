@@ -118,7 +118,7 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	}
 	src, err := b.extract(name)
 	defer func() {
-		if rmErr := b.fs.Remove(extractedDir(name)); rmErr != nil {
+		if rmErr := xfs.Remove(b.fs, extractedDir(name)); rmErr != nil {
 			res, err = Restored{}, errors.Combine(err, rmErr)
 		}
 	}()
@@ -174,7 +174,7 @@ func (b *Backups) finishRestore(version string) error {
 	// A data directory that no Core recorded a version for has no version file.
 	var err error
 	if version == UnknownVersion {
-		err = b.fs.Remove(versionFile)
+		err = xfs.Remove(b.fs, versionFile)
 	} else {
 		err = xfs.WriteFile(b.fs, versionFile, []byte(version))
 	}
@@ -187,7 +187,7 @@ func (b *Backups) finishRestore(version string) error {
 		if err = b.fs.SyncDir(""); err != nil {
 			return err
 		}
-		if err = b.fs.Remove(marker); err != nil {
+		if err = xfs.Remove(b.fs, marker); err != nil {
 			return err
 		}
 	}
@@ -366,7 +366,7 @@ func (b *Backups) extract(name string) (dst xfs.FS, err error) {
 
 // extractTo unpacks the backup in r into the empty directory dir and returns it.
 func (b *Backups) extractTo(dir string, r io.Reader) (xfs.FS, error) {
-	if err := b.fs.Remove(dir); err != nil {
+	if err := xfs.Remove(b.fs, dir); err != nil {
 		return nil, err
 	}
 	dst, err := b.fs.Sub(dir)
@@ -530,7 +530,7 @@ func (b *Backups) restoreTS(src xfs.FS, opts ...cesium.UndoOption) (string, erro
 			break
 		}
 	}
-	if err := ts.Rename(cesium.OrphansDir, dir); err != nil {
+	if err := xfs.Replace(ts, cesium.OrphansDir, dir); err != nil {
 		return "", err
 	}
 	if err := ts.SyncDir(""); err != nil {
@@ -563,7 +563,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 		return err
 	}
 	for _, info := range stale {
-		if err = staged.Remove(info.Name()); err != nil {
+		if err = xfs.Remove(staged, info.Name()); err != nil {
 			return err
 		}
 	}
@@ -580,7 +580,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 		return err
 	}
 	for _, name := range replaced {
-		if err = live.Remove(name); err != nil {
+		if err = xfs.Remove(live, name); err != nil {
 			return err
 		}
 	}
@@ -590,11 +590,11 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 	}
 	for _, info := range restored {
 		name := info.Name()
-		if err = live.Rename(path.Join(stagedDir, name), name); err != nil {
+		if err = xfs.Replace(live, path.Join(stagedDir, name), name); err != nil {
 			return err
 		}
 	}
-	if err = live.Remove(stagedDir); err != nil {
+	if err = xfs.Remove(live, stagedDir); err != nil {
 		return err
 	}
 	return live.SyncDir("")
@@ -634,10 +634,10 @@ func (b *Backups) recoverRetiredKV() error {
 	}
 	if !exists {
 		// There was no store to move when a person removed it before that Restore.
-		err = errors.Skip(b.fs.Rename(oldRetiredDir, kvDir), os.ErrNotExist)
+		err = errors.Skip(xfs.Replace(b.fs, oldRetiredDir, kvDir), os.ErrNotExist)
 		if err != nil {
 			return err
 		}
 	}
-	return b.fs.Remove(oldStagedDir)
+	return xfs.Remove(b.fs, oldStagedDir)
 }
