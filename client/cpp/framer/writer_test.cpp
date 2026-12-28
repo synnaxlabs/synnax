@@ -61,6 +61,36 @@ TEST(WriterTests, testWriteBasic) {
     ASSERT_NIL(writer.close());
 }
 
+/// @brief it should store a text as long as a large HTTP response, and read it back.
+TEST(WriterTests, StoresALongText) {
+    const auto client = new_test_client();
+    const auto data = create_stored_channel(client, x::telem::STRING_T);
+    const auto now = x::telem::Timestamp::now();
+    const std::string text(20'000'000, 'a');
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
+    x::telem::Frame frame;
+    frame.emplace_time(0, x::telem::Series(now));
+    frame.emplace(data.key, x::telem::Series(text));
+    ASSERT_NIL(writer.write(frame));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        {.channels = {data.key}, .bounds = {now, now + x::telem::SECOND}}
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(now)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
+    std::vector<std::string> stored;
+    for (const auto &[key, series]: iter.value)
+        if (key == data.key)
+            for (const auto &value: series.strings())
+                stored.push_back(value);
+    // Not ASSERT_EQ, which prints the texts.
+    ASSERT_TRUE(stored == std::vector{text});
+    ASSERT_NIL(iter.close());
+}
+
 /// @brief it should return a validation error when attempting to open a writer on
 /// a non-existent channel.
 TEST(WriterTests, testOpenWriterOnNonexistentChannel) {

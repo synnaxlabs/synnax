@@ -32,6 +32,9 @@ const (
 	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings
 	// every 10 s to find a silent network loss in seconds, not minutes.
 	keepaliveMinTime = 5 * time.Second
+	// An HTTP device of the Driver takes responses of up to 16 MiB by default, and one
+	// frame can hold the whole response beside the other channels of its task.
+	defaultMessageSizeLimit = 32 << 20
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
@@ -55,6 +58,11 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
+	// MessageSizeLimit is the largest message in bytes that the Core reads from a
+	// client. A larger message fails its call.
+	//
+	// [OPTIONAL] - Defaults to 32 MiB.
+	MessageSizeLimit int
 	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
@@ -90,6 +98,7 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 		grpc.MaxConcurrentStreams(
 			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
 		),
+		grpc.MaxRecvMsgSize(cmp.Or(g.MessageSizeLimit, defaultMessageSizeLimit)),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
 			Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
