@@ -9,23 +9,25 @@
 
 import {
   type ranger,
-  type sift,
+  sift,
   type status,
   TimeRange,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { createScanTask, createSiftEnvironment } from "@/feature/sift/testutil";
 import { Modals } from "@/platform/modals";
 import { createTestRange } from "@/platform/range/testutil";
-import { createConsoleWrapper } from "@/testutil";
+import { answerNextCommand } from "@/platform/task/testutil";
+import { CaptureStatuses, createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
@@ -67,15 +69,33 @@ const createUpload = async (
   });
 };
 
-const renderUploads = async (rangeKey: ranger.Key) => {
+// An upload that failed, on an environment whose scan task the spec answers.
+const createFailedUpload = async (rng: ranger.Range) => {
+  const { rack, scan } = await createScanTask(client);
+  const dev = await createSiftEnvironment(client, { rack: rack.key });
+  const { details, ...rest } = await createUpload(rng, "error");
+  const upload = await client.statuses.set<typeof sift.uploadDetailsZ>({
+    ...rest,
+    details: { ...details, device: dev.key },
+  });
+  return { scan, dev, upload };
+};
+
+// Renders the uploads of the range, and returns the statuses they raise.
+const renderUploads = async (
+  rangeKey: ranger.Key,
+): Promise<() => Status.NotificationSpec[]> => {
+  let statuses: Status.NotificationSpec[] = [];
   const { wrapper } = await createConsoleWrapper({ client });
   render(
     <>
       <Sift.Range.Uploads rangeKey={rangeKey} />
       <Modals.Stack />
+      <CaptureStatuses onStatuses={(s) => (statuses = s)} />
     </>,
     { wrapper },
   );
+  return () => statuses;
 };
 
 const createRange = async () =>
@@ -163,6 +183,86 @@ describe("Sift.Range.Uploads", () => {
     await waitFor(async () =>
       expect(await client.statuses.retrieve({ key: [upload.key] })).toHaveLength(0),
     );
+  });
+
+  it("should queue a failed upload again with the same details", async () => {
+    const rng = await createRange();
+    const { scan, dev, upload } = await createFailedUpload(rng);
+    const statuses = await renderUploads(rng.key);
+    const again = await screen.findByRole("button", { name: "Upload again" });
+    const { answered } = await answerNextCommand(client, scan, {
+      type: sift.UPLOAD_COMMAND_TYPE,
+      data: { status: "sift_upload:5c1e7a0b-2d3f-4e6a-8b9c-0d1e2f3a4b5c" },
+    });
+    fireEvent.click(again);
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    expect((await answered).args).toEqual({
+      environment: dev.key,
+      range: rng.key,
+      channels: upload.details.channels,
+      asset: "stand",
+    });
+    await waitFor(() =>
+      expect(statuses().map((s) => s.message)).toEqual(["Queued upload to Sift"]),
+    );
+    await waitFor(() => expect(again.getAttribute("aria-disabled")).toBeNull());
+    expect(await client.statuses.retrieve({ key: [upload.key] })).toHaveLength(1);
+  });
+
+  it("should leave a rejected repeat to the reply of the scan task", async () => {
+    const rng = await createRange();
+    const { scan } = await createFailedUpload(rng);
+    const statuses = await renderUploads(rng.key);
+    const again = await screen.findByRole("button", { name: "Upload again" });
+    const { answered } = await answerNextCommand(client, scan, {
+      type: sift.UPLOAD_COMMAND_TYPE,
+      variant: "error",
+      message: "Failed to upload to Sift",
+      description: "range has no data",
+    });
+    fireEvent.click(again);
+    await answered;
+    await waitFor(() => expect(again.getAttribute("aria-disabled")).toBeNull());
+    expect(statuses()).toEqual([]);
+  });
+
+  it("should report a repeat whose environment was deleted", async () => {
+    const rng = await createRange();
+    const { dev } = await createFailedUpload(rng);
+    await client.sift.environments.delete(dev.key);
+    const statuses = await renderUploads(rng.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Upload again" }));
+    await waitFor(() =>
+      expect(statuses()).toMatchObject([
+        {
+          variant: "error",
+          name: rng.name,
+          message: "Failed to upload to Sift",
+          description: expect.stringContaining("Found no Sift environment"),
+        },
+      ]),
+    );
+  });
+
+  it.each(["loading", "warning", "success"] as const)(
+    "should not offer to repeat an upload with the variant %s",
+    async (variant) => {
+      const rng = await createRange();
+      await createUpload(rng, variant);
+      await renderUploads(rng.key);
+      expect(
+        await screen.findByRole("button", { name: /(Cancel|Delete) upload/ }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Upload again" })).toBeNull();
+    },
+  );
+
+  it("should not offer to repeat a failed upload with no channels", async () => {
+    const rng = await createRange();
+    await createUpload(rng, "error", []);
+    await renderUploads(rng.key);
+    expect(await screen.findByRole("button", { name: "Delete upload" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upload again" })).toBeNull();
   });
 
   it("should show the description of an upload under it", async () => {
