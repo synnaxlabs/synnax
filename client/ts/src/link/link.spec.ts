@@ -70,10 +70,7 @@ describe("Link", () => {
   it("should apply actions to the stored and the cached link", async () => {
     const { key } = await create();
     const name = uniqueName("Core C");
-    await client.links.dispatch({
-      key,
-      actions: link.set({ path: ["name"], value: name }),
-    });
+    await client.links.dispatch(key, link.set({ path: ["name"], value: name }));
     expect(expectLive(client.links.watch(key).getCached()).name).toEqual(name);
     expect((await other.links.retrieve({ key })).name).toEqual(name);
   });
@@ -87,12 +84,9 @@ describe("Link", () => {
   it("should show a change that another client makes", async () => {
     const { key } = await create();
     onTestFinished(client.links.watch(key).onChange(() => {}));
-    await waitForStreamLive(client);
+    await waitForStreamLive(client.connection);
     const name = uniqueName("Core C");
-    await other.links.dispatch({
-      key,
-      actions: link.set({ path: ["name"], value: name }),
-    });
+    await other.links.dispatch(key, link.set({ path: ["name"], value: name }));
     await expect
       .poll(() => {
         const cached = client.links.watch(key).getCached();
