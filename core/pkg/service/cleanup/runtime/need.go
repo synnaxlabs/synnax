@@ -58,7 +58,7 @@ func split(keys channel.Keys, deletes []telem.TimeRange, needs []Need) []batch {
 			deletes,
 			lo.Map(held, func(n Need, _ int) telem.TimeRange { return n.TimeRange }),
 		)
-		times := fmt.Sprint(left)
+		times := fmt.Sprintf("%d", left)
 		i, ok := byTimes[times]
 		if !ok {
 			i = len(batches)

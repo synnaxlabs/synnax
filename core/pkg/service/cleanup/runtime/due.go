@@ -10,8 +10,6 @@
 package runtime
 
 import (
-	"slices"
-
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/telem"
@@ -48,13 +46,12 @@ func keptAt(
 	for _, rng := range ranges {
 		from := due
 		for i, p := range r.KeepLonger {
-			if p.Label == nil || slices.Contains(rng.Labels, *p.Label) {
+			if covers(p, rng) {
 				from = min(from, limits[i])
 			}
 		}
-		tr := rng.TimeRange.MakeValid()
-		tr.Start, tr.End = max(tr.Start, from), min(tr.End, due)
-		if tr.Start < tr.End {
+		window := telem.TimeRange{Start: from, End: due}
+		if tr, ok := clip(rng.TimeRange.MakeValid(), window); ok {
 			kept = append(kept, tr)
 		}
 	}

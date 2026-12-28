@@ -24,8 +24,7 @@ import (
 // advance returns prev with what a pass finds at now: the channels under r, and the
 // time that each entry of KeepLonger keeps. ranges must hold each range that starts
 // before the limit of r cleanup.Grace after now. Time that an entry no longer keeps
-// stays
-// for cleanup.Grace.
+// stays for cleanup.Grace.
 func advance(
 	prev cleanup.Coverage,
 	r cleanup.Rule,
