@@ -39,10 +39,10 @@ type ProgramState struct {
 	rev uint64
 }
 
-// New creates a state manager for the given program IR.
-// It creates the storage of every node output. It fails when a node output has a type
-// that holds no data type,
-// such as a flow over a bytes channel.
+// New creates a state manager for the given program IR, with the storage of every node
+// output. It fails when a node output has a type that holds no data type, such as a
+// flow
+// over a bytes channel.
 func New(inter ir.IR) (*ProgramState, error) {
 	s := &ProgramState{
 		ir:      inter,
