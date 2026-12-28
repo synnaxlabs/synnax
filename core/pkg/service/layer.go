@@ -2191,6 +2191,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Core:            l.Core,
 		ClusterKey:      cfg.Distribution.Identity.Key,
 		Project:         l.Project,
+		Group:           l.Group,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Task:            l.Task,

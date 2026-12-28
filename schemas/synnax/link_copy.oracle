@@ -9,8 +9,9 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/framer_late"
+import "schemas/synnax/group"
 import "schemas/synnax/link"
-import "schemas/synnax/resource"
+import "schemas/synnax/project"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -18,24 +19,55 @@ import "schemas/x/telem"
 @py output "client/py/synnax/link/copy"
 @ts output "client/ts/src/link/copy"
 
-Source struct {
-    item     resource.ID?          {
-        @doc value  """
-            is the project, channel folder, or channel to copy. Absent for the whole
-            Core. The source nearest to a channel applies to it: its own, then that of
-            its folder, of each folder above, of its project, and of the Core. One of a
-            project, a folder, or the Core leaves out virtual and built-in channels,
-            and the copies of other Cores.
-        """
-        @ref direction read
-        @ref kind      use
-        @ref on_delete restrict
-        @ref types     project group channel
+Item union on type {
+    project {
+        key project.Key {
+            @doc value     "is the key of the project."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
+        }
+
+        @doc value "is every channel of a project."
     }
-    every    uint32       = 1     {
+    group {
+        key group.Key {
+            @doc value     "is the key of the folder."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
+        }
+
+        @doc value "is every channel of a channel folder and of the folders in it."
+    }
+    channel {
+        key channel.Key {
+            @doc value     "is the key of the channel."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
+        }
+
+        @doc value "is one channel."
+    }
+
+    @doc value  "is a part of the channels of a Core."
+    @go marshal
+}
+
+Source struct {
+    item     Item?  {
+        @doc value """
+            is what to copy. Absent for the whole Core. The source nearest to a channel
+            applies to it: its own, then that of its folder, of each folder above, of
+            its project, and of the Core. One of a project, a folder, or the Core leaves
+            out virtual and built-in channels, and the copies of other Cores.
+        """
+    }
+    every    uint32 = 1 {
         @doc value "copies one of this many samples of the clock of each channel."
     }
-    excluded bool         = false {
+    excluded bool = false {
         @doc value "is true for channels that the task does not copy."
     }
 
@@ -44,21 +76,21 @@ Source struct {
 }
 
 Config struct extends task.StartConfig {
-    link          link.Key                {
+    link          link.Key        {
         @doc value     "is the key of the link to the Core that gets the copy."
         @ref kind      use
         @ref on_delete restrict
     }
-    sources       Source[]                {
+    sources       Source[]        {
         @doc value "are the channels to copy. No two hold the same item."
     }
-    from          telem.TimeStamp = 0     {
+    from          telem.TimeStamp = 0 {
         @doc value """
             is the time from which on samples are copied. Zero copies every stored
             sample.
         """
     }
-    keeps_deleted bool            = false {
+    keeps_deleted bool = false {
         @doc value """
             is true when the copy keeps the samples that a person deletes on this Core.
         """

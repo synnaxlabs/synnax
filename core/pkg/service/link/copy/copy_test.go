@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // sender is a Core that copies channels to another one.
@@ -63,6 +64,7 @@ func (s *sender) reopen(ctx context.Context) (closeFactory func()) {
 		Core:         s.Layer.Core,
 		ClusterKey:   s.ClusterKey,
 		Project:      s.Project,
+		Group:        s.Group,
 		Channel:      s.Channel,
 		Framer:       s.Framer,
 		Task:         s.Task,
@@ -240,7 +242,9 @@ func path(ctx context.Context, c testutil.Core, ch channel.Channel) string {
 	return strings.Join(names, ".")
 }
 
-func item(key channel.Key) *resource.ID { return new(channel.ResourceID(key)) }
+func item(key channel.Key) *copy.Item {
+	return &copy.Item{Variant: copy.ChannelItem{Key: key}}
+}
 
 var _ = Describe("Copy", func() {
 	var (
@@ -512,6 +516,120 @@ var _ = Describe("Copy", func() {
 			Expect(here.copyOf(ctx, other, keys[2])).Error().
 				To(MatchError(query.ErrNotFound))
 		})
+
+		DescribeTable(
+			"Should copy nothing for an item that was deleted here, and name it",
+			func(
+				ctx SpecContext,
+				named func(project.Key, group.Key, channel.Key) copy.Item,
+				remove func(
+					context.Context, gorp.Tx, project.Key, group.Key, channel.Key,
+				) error,
+				kind string,
+			) {
+				p := project.Project{Name: "Engine"}
+				folder := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := here.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+						return err
+					}
+					folder.Parent = new(project.ResourceID(p.Key))
+					return here.Group.NewWriter(tx).Create(ctx, &folder)
+				})).To(Succeed())
+				keys := append(
+					here.channels(ctx, nil, "other", "copied"),
+					here.channels(ctx, &folder.Key, "p_01")...,
+				)
+				here.store(ctx, keys, 1)
+				gone := named(p.Key, folder.Key, keys[2])
+				cfg := everything()
+				cfg.Sources = []copy.Source{
+					{Item: &gone, Every: 1}, {Item: item(keys[1]), Every: 1},
+				}
+				t := here.newTask(ctx, "Copy", cfg)
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return remove(ctx, tx, p.Key, folder.Key, keys[2])
+				})).To(Succeed())
+				DeferCleanup(here.start(ctx, t))
+				Eventually(here.statusOf).WithArguments(ctx, t).Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "1 source was deleted on this Core"),
+					HaveField("Description", ContainSubstring(kind+" `")),
+				))
+				here.arrive(ctx, other, keys[1:2], 1)
+				Expect(here.copyOf(ctx, other, keys[0])).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+			Entry("a project",
+				func(key project.Key, _ group.Key, _ channel.Key) copy.Item {
+					return copy.Item{Variant: copy.ProjectItem{Key: key}}
+				},
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					key project.Key,
+					_ group.Key,
+					_ channel.Key,
+				) error {
+					return here.Project.NewWriter(tx).Delete(ctx, key)
+				}, "project"),
+			Entry("a folder",
+				func(_ project.Key, key group.Key, _ channel.Key) copy.Item {
+					return copy.Item{Variant: copy.GroupItem{Key: key}}
+				},
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					_ project.Key,
+					key group.Key,
+					_ channel.Key,
+				) error {
+					return here.Group.NewWriter(tx).Delete(ctx, key)
+				}, "folder"),
+			Entry("a channel",
+				func(_ project.Key, _ group.Key, key channel.Key) copy.Item {
+					return *item(key)
+				},
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					_ project.Key,
+					_ group.Key,
+					key channel.Key,
+				) error {
+					return here.Channel.NewWriter(tx).Delete(ctx, key, false)
+				}, "channel"),
+		)
+
+		DescribeTable(
+			"Should refuse a config",
+			func(ctx SpecContext, sources func(folder group.Key) []copy.Source, why string) {
+				racks := group.Group{Name: "Racks", Scope: resource.TypeRack}
+				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return here.Group.NewWriter(tx).Create(ctx, &racks)
+				})).To(Succeed())
+				cfg := everything()
+				cfg.Sources = sources(racks.Key)
+				Expect(here.LinkCopy.Config.Prepare(
+					ctx, here.DB, uuid.New(), "Copy", encode(cfg),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(why)),
+				))
+			},
+			Entry("with the whole Core twice", func(group.Key) []copy.Source {
+				return []copy.Source{{Every: 1}, {Every: 2}}
+			}, "sources.1.item: must not be in the sources twice"),
+			Entry("with a folder of racks", func(folder group.Key) []copy.Source {
+				return []copy.Source{{
+					Item:  &copy.Item{Variant: copy.GroupItem{Key: folder}},
+					Every: 1,
+				}}
+			}, "sources.0.item: must be a folder of channels"),
+			Entry("that keeps one of zero samples", func(group.Key) []copy.Source {
+				return []copy.Source{{}}
+			}, "every"),
+		)
 
 		It("Should say that there is nothing to copy yet", func(ctx SpecContext) {
 			t := here.newTask(ctx, "Copy", everything())

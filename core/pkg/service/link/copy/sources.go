@@ -13,9 +13,10 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -36,6 +37,70 @@ type copied struct {
 	every uint32
 }
 
+// itemID returns the ID of the record that item names, or the zero ID for nil, which is
+// the whole Core.
+func itemID(item *Item) resource.ID {
+	if item == nil {
+		return resource.ID{}
+	}
+	switch i := item.Variant.(type) {
+	case ProjectItem:
+		return project.ResourceID(i.Key)
+	case GroupItem:
+		return group.ResourceID(i.Key)
+	case ChannelItem:
+		return channel.ResourceID(i.Key)
+	default:
+		return resource.ID{}
+	}
+}
+
+// goneItems names each item of sources that this Core no longer has. stored holds the
+// key
+// of each channel of the Core.
+func (c FactoryConfig) goneItems(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	sources []Source,
+	stored channelSet,
+) ([]string, error) {
+	var gone []string
+	for _, s := range sources {
+		if s.Item == nil {
+			continue
+		}
+		var (
+			name string
+			held bool
+			err  error
+		)
+		switch i := s.Item.Variant.(type) {
+		case ProjectItem:
+			name = "project `" + i.Key.String() + "`"
+			held, err = c.Project.NewRetrieve().
+				Where(project.MatchKeys(i.Key)).
+				Exists(ctx, snap)
+		case GroupItem:
+			name = "folder `" + i.Key.String() + "`"
+			held, err = c.Group.NewRetrieve().
+				Where(group.MatchKeys(i.Key)).
+				Exists(ctx, snap)
+		case ChannelItem:
+			name = "channel `" + i.Key.String() + "`"
+			held = stored.Contains(i.Key)
+		default:
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !held {
+			gone = append(gone, name)
+		}
+	}
+	return gone, nil
+}
+
 // resolve returns the channels of the Core with cluster key core that sources copy. The
 // Source nearest to a channel applies to it. A Source of one channel fails when a copy
 // of that channel is not possible, and a wider one leaves such channels out. It also
@@ -49,7 +114,7 @@ func resolve(
 ) ([]copied, channelSet, error) {
 	byItem := make(map[resource.ID]Source, len(sources))
 	for _, s := range sources {
-		byItem[lo.FromPtr(s.Item)] = s
+		byItem[itemID(s.Item)] = s
 	}
 	var stored []channel.Channel
 	if err := svc.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {

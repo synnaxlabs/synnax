@@ -12,7 +12,6 @@ package copy
 import (
 	"context"
 	"strconv"
-	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -27,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -85,7 +85,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		PatchEntry:      (*Config).Patch,
 		HashEntry:       (*Config).HashContent,
 		ValidateEntry:   (*Config).Validate,
-		ResolveEntry:    s.checkFolders,
+		ResolveEntry:    s.checkSources,
 	}); err != nil {
 		return nil, err
 	}
@@ -98,28 +98,38 @@ func (s *Service) Close() error { return s.Config.Close() }
 // Stores returns the config stores that the Service owns.
 func (s *Service) Stores() []config.Store { return []config.Store{s.Config} }
 
-// checkFolders returns a validation error for each source that is a folder of another
-// type than channels. The store refuses a folder that does not exist.
-func (s *Service) checkFolders(
+// checkSources returns a validation error for each source with the item of an earlier
+// one, or with a folder of another type than channels. A folder that does not exist
+// passes, since a delete of it leaves its source.
+func (s *Service) checkSources(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
 	_, c *Config,
 ) (func(context.Context, gorp.Tx) error, error) {
 	v := validate.New()
+	items := make(set.Set[resource.ID], len(c.Sources))
 	for i, source := range c.Sources {
-		if source.Item == nil || source.Item.Type != resource.TypeGroup {
+		path := []string{"sources", strconv.Itoa(i), "item"}
+		id := itemID(source.Item)
+		if items.Contains(id) {
+			v.Exec(func() error {
+				return validate.PathedError(errors.Wrap(
+					validate.ErrValidation, "must not be in the sources twice",
+				), path...)
+			})
+		}
+		items.Add(id)
+		if source.Item == nil {
 			continue
 		}
-		path := []string{"sources", strconv.Itoa(i), "item"}
-		key, err := uuid.Parse(source.Item.Key)
-		if err != nil {
-			v.Exec(func() error { return validate.PathedError(err, path...) })
+		folder, ok := source.Item.Variant.(GroupItem)
+		if !ok {
 			continue
 		}
 		var g group.Group
-		err = s.cfg.Group.NewRetrieve().
-			Where(group.MatchKeys(key)).
+		err := s.cfg.Group.NewRetrieve().
+			Where(group.MatchKeys(folder.Key)).
 			Entry(&g).
 			Exec(ctx, snap)
 		if errors.Is(err, query.ErrNotFound) {

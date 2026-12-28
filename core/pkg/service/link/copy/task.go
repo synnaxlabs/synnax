@@ -12,6 +12,7 @@ package copy
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 	"uuid"
 
@@ -129,6 +130,8 @@ type target struct {
 	cluster  uuid.UUID
 	progress *progress
 	copied   []copied
+	// gone names each item of the sources that this Core no longer has.
+	gone []string
 }
 
 // copyTo copies to the Core with name until ctx ends or the link leads to another Core.
@@ -231,6 +234,12 @@ func (t *copyTask) prepare(
 		return target{}, err
 	}
 	to.copied = here
+	if err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, stored)
+		return err
+	}); err != nil {
+		return target{}, err
+	}
 	copies, err := there.copies(ctx)
 	if err != nil {
 		return target{}, err
@@ -371,6 +380,10 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+
 				"Copy fewer channels, or raise `every` in the sources.")
+	case len(to.gone) > 0:
+		warn(countWere(len(to.gone), "source")+" deleted on this Core",
+			"The task copies nothing for "+strings.Join(to.gone, ", ")+
+				". Take it out of the sources.")
 	case len(to.copied) == 0:
 		warn("No channels to copy yet",
 			"The sources hold no channel with stored samples. Start the task again "+

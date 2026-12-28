@@ -136,11 +136,13 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 		indexes = append(indexes, s.siblings[scope])
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Group]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         indexes,
-		References:      s.indexes.references(),
-		Migrations:      versions.Migrations,
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    indexes,
+		References: s.indexes.references(),
+		Migrations: versions.Migrations,
+		// Group keys are random, so no later group takes the key of a deleted one.
+		Issued:          func(k Key) bool { return k != uuid.Nil() },
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err

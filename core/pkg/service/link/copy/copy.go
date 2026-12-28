@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -70,6 +71,10 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Project *project.Service
+	// Group holds the channel folders that sources name.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// Channel holds the channels to copy.
 	//
 	// [REQUIRED]
@@ -108,6 +113,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Core = override.Nil(c.Core, other.Core)
 	c.ClusterKey = override.UUID(c.ClusterKey, other.ClusterKey)
 	c.Project = override.Nil(c.Project, other.Project)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Task = override.Nil(c.Task, other.Task)
@@ -125,6 +131,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("core", c.Core)
 	v.Ternary("cluster_key", c.ClusterKey == uuid.Nil(), "must be set")
 	v.NotNil("project", c.Project)
+	v.NotNil("group", c.Group)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("task", c.Task)
