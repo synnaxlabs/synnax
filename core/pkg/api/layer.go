@@ -178,7 +178,7 @@ type Transport struct {
 	// ImpactTreeExport returns the files of a tree with the units of the request.
 	ImpactTreeExport freighter.UnaryServer[
 		apiimpact.TreeExportRequest,
-		apiimpact.TreeExportResponse,
+		imex.ExportedFiles,
 	]
 	// ImpactUnitFind returns the project that the files of a unit belong to.
 	ImpactUnitFind freighter.UnaryServer[

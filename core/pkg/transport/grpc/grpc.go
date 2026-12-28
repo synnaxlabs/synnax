@@ -222,7 +222,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 	t.ImpactTreeExport = noop.UnaryServer[
 		apiimpact.TreeExportRequest,
-		apiimpact.TreeExportResponse,
+		imex.ExportedFiles,
 	]{}
 	t.ImpactUnitFind = noop.UnaryServer[
 		apiimpact.UnitFindRequest,

@@ -250,11 +250,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		ImpactTreeExport: unary[
 			apiimpact.TreeExportRequest,
-			apiimpact.TreeExportResponse,
+			imex.ExportedFiles,
 		](
 			router,
 			"/api/v1/impact/tree/export",
-			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
 			router,

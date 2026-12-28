@@ -99,9 +99,12 @@ class TestExport:
             f"{folder}/logs/events.json",
         ]
         key = rig.project.key
-        assert rig.client.tree.export(rig.root, projects=key) == gone
+        assert rig.client.tree.export(rig.root, projects=key).not_written == gone
         assert all((rig.root / path).is_file() for path in gone)
-        assert rig.client.tree.export(rig.root, projects=key, prune=True) == gone
+        assert (
+            rig.client.tree.export(rig.root, projects=key, prune=True).not_written
+            == gone
+        )
         assert sorted(f.name for f in rig.folder.iterdir()) == [
             "README.md",
             "package.json",
@@ -118,7 +121,9 @@ class TestExport:
         key, old = rig.project.key, rig.folder.name
         rig.project.name = f"Stand {random_name()}"
         rig.client.projects.rename(key, rig.project.name)
-        assert rig.client.tree.export(rig.root, projects=key, prune=True) == [
+        assert rig.client.tree.export(
+            rig.root, projects=key, prune=True
+        ).not_written == [
             f"projects/{old}/logs/events.json",
             f"projects/{old}/project.json",
         ]

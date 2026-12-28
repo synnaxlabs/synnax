@@ -12,6 +12,7 @@ import { binary, zip } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { sizeChecked, ValidationError } from "@/errors";
+import { imex } from "@/imex";
 import { impact } from "@/impact";
 import type { project } from "@/project";
 
@@ -75,9 +76,9 @@ export interface ExportOptions {
 
 /** The inputs of a {@link Client}. */
 export interface ClientConfig {
-  /** unary finds the project of a unit. */
+  /** unary exports a tree, and finds the project of a unit. */
   unary: UnaryClient;
-  /** file moves the files of a tree, and makes one attempt. */
+  /** file sends the files of a unit, and makes one attempt. */
   file: FileTransport;
 }
 
@@ -99,19 +100,20 @@ export class Client {
   }
 
   /**
-   * Exports the records of the Core as a zip archive of a tree, with one JSON file per
-   * record. With no options, it holds every record. Throws a `NotFoundError` when a
-   * project does not exist, and an `AccessDeniedError` when the caller cannot retrieve
-   * one of the records.
+   * Returns the records of the Core as the files of a tree, with one JSON file per
+   * record, and the links that the files leave out. With no options, the files hold
+   * every record. Throws a `NotFoundError` when a project does not exist, and an
+   * `AccessDeniedError` when the caller cannot retrieve one of the records.
    */
-  async export({ projects = [], global = false }: ExportOptions = {}): Promise<
-    ReadableStream<Uint8Array>
-  > {
-    return await this.cfg.file.download(
+  async export({
+    projects = [],
+    global = false,
+  }: ExportOptions = {}): Promise<imex.ExportedFiles> {
+    return await this.cfg.unary.send(
       "/impact/tree/export",
       { projects, global },
       impact.treeExportRequestZ,
-      { encoding: "ZIP" },
+      imex.exportedFilesZ,
     );
   }
 
