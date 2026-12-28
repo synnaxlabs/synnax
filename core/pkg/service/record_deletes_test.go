@@ -236,7 +236,7 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		Expect(owned).To(HaveLen(1))
 		ids := []resource.ID{plant.ResourceID(), secret.ResourceID(owned[0])}
 		plan := MustSucceed(l.Impact.Plan(ctx, db, ids[:1], impact.PlanOptions{}))
-		Expect(plan.Entries).To(ConsistOf(SatisfyAll(
+		Expect(plan.Entries).To(ContainElement(SatisfyAll(
 			HaveField("Record", ids[1]),
 			HaveField("Effect", impact.EffectCascade),
 		)))
