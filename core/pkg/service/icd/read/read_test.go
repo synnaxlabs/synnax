@@ -1033,7 +1033,7 @@ var _ = Describe("Read", func() {
 		})
 
 		It("Should return the error of a failed ICD read", func(ctx SpecContext) {
-			rd := readAt(0, icd.Key(uuid.New()), readOf(status))
+			rd := readAt(0, uuid.New(), readOf(status))
 			Expect(resolver.NewChecker(
 				ctx, unreadable{Snapshot: db}, []read.Read{rd}, nil, nil, nil,
 			)).Error().To(MatchError(errStoreRead))
