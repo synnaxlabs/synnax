@@ -14,6 +14,7 @@ package ethercat
 
 import (
 	"context"
+	"io"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -131,7 +132,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.Masters.OnProjectSet(s.Slaves.FollowMaster)
-	slaves := slavesOf(s.Slaves)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,
@@ -142,99 +142,134 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			return nil, err
 		}
 	}
-	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ethercat_read",
-			Rates:           readRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			Migrations: []gorp.Migration{
-				v2.NewReadMigration(legacySlavesOf(slaves)),
-				v3.ReadMigration,
-				v4.ReadMigration,
-				gorp.DanglingMigration(danglingSlaves),
-				readSamplesMigration,
-			},
-			SetEntryKey:    (*ReadConfig).SetKey,
-			PatchEntry:     (*ReadConfig).Patch,
-			HashEntry:      (*ReadConfig).HashContent,
-			HashReferences: s.hashRead,
-			HashedTables:   hashedTables(),
-			ResolveEntry: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				_ string,
-				_, c *ReadConfig,
-			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
-			},
-			UpgradeEntry: fitRead,
-			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New()
-				v.Exec(c.Validate)
-				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				return v.Error()
-			},
-		},
-	); !ok(err, s.Read) {
-		return nil, err
-	}
-	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ethercat_write",
-			Rates:           writeRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			Legacy:          &legacy.Write,
-			Migrations: []gorp.Migration{
-				v2.NewWriteMigration(legacySlavesOf(slaves)),
-				v3.WriteMigration,
-				v4.WriteMigration,
-				gorp.DanglingMigration(danglingSlaves),
-			},
-			SetEntryKey:    (*WriteConfig).SetKey,
-			PatchEntry:     (*WriteConfig).Patch,
-			HashEntry:      (*WriteConfig).HashContent,
-			HashReferences: s.hashWrite,
-			HashedTables:   hashedTables(),
-			ResolveEntry: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				_ string,
-				_, c *WriteConfig,
-			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, v4.ResolveWriteConfig(ctx, snap, slaves, c)
-			},
-			ValidateEntry: (*WriteConfig).Validate,
-		},
-	); !ok(err, s.Write) {
-		return nil, err
-	}
-	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
-			DB:              cfg.DB,
-			Instrumentation: cfg.Instrumentation,
-			Type:            ScanTaskType,
-			Rates:           scanRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ScanConfigLadder,
-			Legacy:          &legacy.Scan,
-			SetEntryKey:     (*ScanConfig).SetKey,
-			PatchEntry:      (*ScanConfig).Patch,
-			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   (*ScanConfig).Validate,
-		},
-	); !ok(err, s.Scan) {
+	if err = s.openTasks(ctx, cfg, ok); !ok(err, nil) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// openTasks opens the config store of each task type of s. It gives each to ok, the
+// callback of the opener of s, and stops at the first that ok refuses.
+func (s *Service) openTasks(
+	ctx context.Context,
+	cfg ServiceConfig,
+	ok func(error, io.Closer) bool,
+) (err error) {
+	if s.Read, err = config.OpenService(ctx, s.readServiceConfig(cfg)); !ok(
+		err, s.Read,
+	) {
+		return err
+	}
+	if s.Write, err = config.OpenService(ctx, s.writeServiceConfig(cfg)); !ok(
+		err, s.Write,
+	) {
+		return err
+	}
+	if s.Scan, err = config.OpenService(ctx, scanServiceConfig(cfg)); !ok(
+		err, s.Scan,
+	) {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	slaves := slavesOf(s.Slaves)
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:              cfg.DB,
+		References:      readConfigReferences(),
+		Points:          readPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ethercat_read",
+		Rates:           readRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ReadConfigLadder,
+		Legacy:          &legacy.Read,
+		Migrations: []gorp.Migration{
+			v2.NewReadMigration(legacySlavesOf(slaves)),
+			v3.ReadMigration,
+			v4.ReadMigration,
+			gorp.DanglingMigration(danglingSlaves),
+			readSamplesMigration,
+		},
+		SetEntryKey:    (*ReadConfig).SetKey,
+		PatchEntry:     (*ReadConfig).Patch,
+		HashEntry:      (*ReadConfig).HashContent,
+		HashReferences: s.hashRead,
+		HashedTables:   hashedTables(),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			_ string,
+			_, c *ReadConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
+		},
+		UpgradeEntry: fitRead,
+		ValidateEntry: func(c *ReadConfig) error {
+			v := validate.New()
+			v.Exec(c.Validate)
+			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+			return v.Error()
+		},
+	}
+}
+
+func (s *Service) writeServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	slaves := slavesOf(s.Slaves)
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		References:      writeConfigReferences(),
+		Points:          writePoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ethercat_write",
+		Rates:           writeRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.WriteConfigLadder,
+		Legacy:          &legacy.Write,
+		Migrations: []gorp.Migration{
+			v2.NewWriteMigration(legacySlavesOf(slaves)),
+			v3.WriteMigration,
+			v4.WriteMigration,
+			gorp.DanglingMigration(danglingSlaves),
+		},
+		SetEntryKey:    (*WriteConfig).SetKey,
+		PatchEntry:     (*WriteConfig).Patch,
+		HashEntry:      (*WriteConfig).HashContent,
+		HashReferences: s.hashWrite,
+		HashedTables:   hashedTables(),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			_ string,
+			_, c *WriteConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			return nil, v4.ResolveWriteConfig(ctx, snap, slaves, c)
+		},
+		ValidateEntry: (*WriteConfig).Validate,
+	}
+}
+
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+		Type:            ScanTaskType,
+		Rates:           scanRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ScanConfigLadder,
+		Legacy:          &legacy.Scan,
+		SetEntryKey:     (*ScanConfig).SetKey,
+		PatchEntry:      (*ScanConfig).Patch,
+		HashEntry:       (*ScanConfig).HashContent,
+		ValidateEntry:   (*ScanConfig).Validate,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

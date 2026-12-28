@@ -218,6 +218,7 @@ func readServiceConfig(
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_read",
 		Rates:           readRates,
@@ -255,6 +256,7 @@ func writeServiceConfig(
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
+		Points:          writePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_write",
 		LegacyVersion:   legacy.LastVersion,

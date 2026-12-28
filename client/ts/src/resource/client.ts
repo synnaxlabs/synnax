@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { compare, observe, record, unique } from "@synnaxlabs/x";
+import { compare, record, unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { binding } from "@/inspector/binding";
 import type { query } from "@/query";
 import {
   type ID,
@@ -91,10 +90,6 @@ export interface ClientConfig {
  * has change channels for.
  */
 export class Client {
-  readonly [binding.resources] = {
-    changes: new observe.Observer<string[]>(),
-    read: async (ids: ID[]) => await this.execRetrieve(ids),
-  };
   private readonly client: UnaryClient;
   private readonly table: query.Table<string, Resource>;
   private readonly searches: query.space.Space<Search, Resource[], string, Resource>;
@@ -232,7 +227,6 @@ export class Client {
         // instead of reading it.
         onChange: (changed) => {
           const keys = changed.map(({ key }) => toKey(key));
-          this[binding.resources].changes.notify(keys);
           const unheld = keys.filter((k) => !table.has(k));
           // A read in flight that predates the change reads its record again.
           unheld.forEach((k) => table.stampWrite(k));
@@ -254,7 +248,6 @@ export class Client {
         schema: keyZ,
         onChange: (changed) => {
           const keys = changed.map(toKey);
-          this[binding.resources].changes.notify(keys);
           table.mirrorDelete(keys);
         },
       }),

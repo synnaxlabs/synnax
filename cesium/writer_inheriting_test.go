@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,22 +39,17 @@ import (
 var _ = Describe("An inheriting writer", func() {
 	var (
 		db          *cesium.DB
-		syncs       *atomic.Int64
 		clock, data cesium.ChannelKey
 		dataTypes   map[cesium.ChannelKey]telem.DataType
 		// files is the file system of db.
-		files fs.FS
+		files *fstestutil.Interceptor
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { db, syncs, dataTypes, files = nil, nil, nil, nil })
+		DeferCleanup(func() { db, dataTypes, files = nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
-		syncs, files = &atomic.Int64{}, fs.NewMem()
-		db = mustOpenDBOnFS(
-			ctx,
-			segmentSyncFS{FS: files, syncs: syncs},
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		)
+		files = fstestutil.Intercept(fs.NewMem())
+		db = mustOpenDBOnFS(ctx, files, cesium.WithRandom(rand.NewPCG(1, 2)))
 		clock, data = GenerateChannelKey(), GenerateChannelKey()
 		dataTypes = testutil.Types(withIndex(clock, data, telem.Int64T)...)
 	})
@@ -497,22 +493,6 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(series[0].Len()).To(Equal(int64(5)))
 	})
 
-	It("Should claim a channel from the end of the last commit of the holder that "+
-		"closed", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
-		mustWrite(ctx, first, telem.UnaryFrame(
-			clock,
-			telem.NewSeriesSecondsTSV(14, 25),
-		))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(26)))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(7)))
-	})
-
 	It("Should skip, and not refuse, a channel that another writer claims when skip "+
 		"skips it", func(ctx SpecContext) {
 		other := newOther()
@@ -613,6 +593,8 @@ var _ = Describe("An inheriting writer", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(int64(7)))
 		},
+		Entry("with a start right after the data stored before the open",
+			13*telem.SecondTS+1),
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)
@@ -823,6 +805,8 @@ var _ = Describe("An inheriting writer", func() {
 
 	DescribeTable("Should sync only the clock that SyncClock names",
 		func(ctx SpecContext, other bool, want types.GomegaMatcher) {
+			var syncs atomic.Int64
+			files.After(segmentSync, func() { syncs.Add(1) })
 			w := committedFirst(ctx, clock)
 			key := clock
 			if other {

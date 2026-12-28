@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -76,7 +77,7 @@ var _ = Describe("A delete during an encode try", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 30}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 30}),
 		))
 		StartRun(db.Run)
 		DeferCleanup(resume)

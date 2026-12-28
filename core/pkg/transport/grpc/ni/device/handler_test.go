@@ -61,8 +61,12 @@ var _ = Describe("Handler", func() {
 		pbDev := MustSucceed(devicepb.DeviceToPB(dev))
 		res := MustSucceed(grpcdevice.NewNIDeviceCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcdevice.CreateRequest{Devices: []*devicepb.Device{pbDev}},
+			&grpcdevice.CreateRequest{
+				Devices:       []*devicepb.Device{pbDev},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Devices).To(HaveLen(1))
 		Expect(received.Devices[0].ResourceName).To(Equal("{GUID}"))
 		Expect(res.Devices[0].Key).To(Equal(key.String()))

@@ -432,7 +432,7 @@ var _ = Describe("Stream task", func() {
 		var l label.Label
 
 		BeforeEach(func(ctx SpecContext) {
-			l = label.Label{Name: "hotfire", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
@@ -468,7 +468,7 @@ var _ = Describe("Stream task", func() {
 						"ClientKey",
 						HaveValue(Equal(xuuid.NewV5(rng.Key, "stand").String())),
 					),
-					HaveField("Tags", ConsistOf("hotfire")),
+					HaveField("Tags", ConsistOf(l.Name)),
 				)))
 			})
 
@@ -673,7 +673,7 @@ var _ = Describe("Stream task", func() {
 
 		It("Should update the tags of a run when its range gets a label",
 			func(ctx SpecContext) {
-				cold := label.Label{Name: "cold", Color: labelColor}
+				cold := label.Label{Name: uuid.New().String(), Color: labelColor}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return labelSvc.NewWriter(tx).Create(ctx, &cold)
 				})).To(Succeed())
@@ -685,7 +685,7 @@ var _ = Describe("Stream task", func() {
 						Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire", "cold")),
+					HaveField("Tags", ConsistOf(l.Name, cold.Name)),
 				))
 			})
 
@@ -701,7 +701,7 @@ var _ = Describe("Stream task", func() {
 		// createCold creates a label that no task has.
 		createCold := func(ctx context.Context) label.Label {
 			GinkgoHelper()
-			cold := label.Label{Name: "cold", Color: labelColor}
+			cold := label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &cold)
 			})).To(Succeed())
@@ -714,11 +714,11 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key, cold.Key)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire", "cold")),
+					HaveField("Tags", ConsistOf(l.Name, cold.Name)),
 				))
 				removeLabel(ctx, rng)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("cold")),
+					HaveField("Tags", ConsistOf(cold.Name)),
 				))
 			})
 
@@ -815,7 +815,7 @@ var _ = Describe("Stream task", func() {
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(SatisfyAll(
 					HaveField("Name", "renamed"),
-					HaveField("Tags", ConsistOf("cold")),
+					HaveField("Tags", ConsistOf(cold.Name)),
 				)))
 				Eventually(taskStatus).WithArguments(ctx, t).
 					Should(HaveField("Message", "Started task"))
@@ -826,7 +826,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveExactElements(
-					HaveField("Tags", ConsistOf("hotfire")),
+					HaveField("Tags", ConsistOf(l.Name)),
 				))
 				rename := label.NewSetAction(label.SetPayload{
 					Path:  []string{"name"},

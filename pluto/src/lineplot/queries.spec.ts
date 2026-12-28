@@ -12,12 +12,13 @@ import {
   DataType,
   lineplot as lineplotClient,
   NotFoundError,
+  query,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { LinePlot } from "@/lineplot";
@@ -75,7 +76,7 @@ describe("lineplot queries", () => {
   describe("use", () => {
     it("should retrieve a line plot by key", async () => {
       const project = await client.projects.create({
-        name: "test_project",
+        name: `test_project ${id.create()}`,
       });
       const plot = await client.linePlots.create({
         project: project.key,
@@ -96,7 +97,9 @@ describe("lineplot queries", () => {
     });
 
     it("should fetch a line plot that the cache does not hold", async () => {
-      const project = await client.projects.create({ name: "test_project" });
+      const project = await client.projects.create({
+        name: `test_project ${id.create()}`,
+      });
       const plot = await client.linePlots.create({
         project: project.key,
         name: "fetch_test",
@@ -110,7 +113,7 @@ describe("lineplot queries", () => {
 
     it("should cache retrieved line plots", async () => {
       const project = await client.projects.create({
-        name: "cache_project",
+        name: `cache_project ${id.create()}`,
       });
       const plot = await client.linePlots.create({
         project: project.key,
@@ -134,7 +137,9 @@ describe("lineplot queries", () => {
 
   describe("useMultiple", () => {
     const createPlot = async () => {
-      const project = await client.projects.create({ name: "test_project" });
+      const project = await client.projects.create({
+        name: `test_project ${id.create()}`,
+      });
       return await client.linePlots.create({
         project: project.key,
         name: `plot_${uuid.create()}`,
@@ -166,7 +171,7 @@ describe("lineplot queries", () => {
   describe("useCreate", () => {
     it("should create a new line plot", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
 
       const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
@@ -188,9 +193,24 @@ describe("lineplot queries", () => {
       expect(retrieved.name).toEqual("created_plot");
     });
 
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.linePlots.create({ name: "taken", project });
+      const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      const cached = client.linePlots.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
+    });
+
     it("should store created line plot in flux store", async () => {
       const project = await client.projects.create({
-        name: "store_project",
+        name: `store_project ${id.create()}`,
       });
 
       const { result: createResult } = renderHook(() => LinePlot.useCreate(), {
@@ -218,7 +238,7 @@ describe("lineplot queries", () => {
   describe("useRename", () => {
     it("should rename a line plot", async () => {
       const project = await client.projects.create({
-        name: "rename_project",
+        name: `rename_project ${id.create()}`,
       });
       const plot = await client.linePlots.create({
         project: project.key,
@@ -232,7 +252,7 @@ describe("lineplot queries", () => {
 
     it("should update cached plot after rename", async () => {
       const project = await client.projects.create({
-        name: "rename_cache_project",
+        name: `rename_cache_project ${id.create()}`,
       });
       const plot = await client.linePlots.create({
         project: project.key,
@@ -264,7 +284,7 @@ describe("lineplot queries", () => {
   describe("useDelete", () => {
     it("should delete a single line plot", async () => {
       const project = await client.projects.create({
-        name: "delete_project",
+        name: `delete_project ${id.create()}`,
       });
       const plot = await client.linePlots.create({
         project: project.key,
@@ -282,7 +302,7 @@ describe("lineplot queries", () => {
 
     it("should delete multiple line plots", async () => {
       const project = await client.projects.create({
-        name: "delete_multi_project",
+        name: `delete_multi_project ${id.create()}`,
       });
       const plot1 = await client.linePlots.create({
         project: project.key,

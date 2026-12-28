@@ -18,13 +18,14 @@ import { Log } from "@/feature/log";
 const client = createTestClient();
 
 describe("Log.TABS restore", () => {
-  it("should restore a deleted log into the given project", async () => {
+  it("should restore a deleted log into its own project", async () => {
     const { restore } = Log.TABS[log.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
     const created = await client.logs.create({
-      project: from.key,
+      project,
       name: uniqueName("log"),
     });
     await client.logs.retrieve(created.key);
@@ -34,8 +35,24 @@ describe("Log.TABS restore", () => {
         true,
       ),
     );
-    await restore({ client, project: to.key, resource: log.resourceID(created.key) });
+    await restore({ client, resource: log.resourceID(created.key) });
     const restored = await createTestClient().logs.retrieve(created.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(project);
+  });
+
+  it("should number a restored log whose name another one took", async () => {
+    const { restore } = Log.TABS[log.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.logs.create({ project, name: "taken" });
+    await client.logs.retrieve(key);
+    await client.logs.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.logs.watch(key).getCached())).toBe(true),
+    );
+    await client.logs.create({ project, name: "taken" });
+    await restore({ client, resource: log.resourceID(key) });
+    const restored = await createTestClient().logs.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
   });
 });
