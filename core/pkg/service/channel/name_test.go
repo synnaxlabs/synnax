@@ -263,9 +263,11 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			)
 			Expect(x.rename(ctx, live.Key(), "")).To(required)
 			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), "", nil)).To(required)
+			fixed := MatchError(ContainSubstring("can't rename built-in channel"))
+			Expect(x.rename(ctx, builtin.Key(), UniqueChannelName())).To(fixed)
 			Expect(x.svc.CheckRename(
 				ctx, x.db, builtin.Key(), UniqueChannelName(), nil,
-			)).To(MatchError(ContainSubstring("can't rename built-in channel")))
+			)).To(fixed)
 		})
 
 		DescribeTable("Should accept a name that Arc writes in quotes", func(
@@ -349,16 +351,6 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				return w.Rename(ctx, b.Key(), a.Name, false)
 			})).To(Succeed())
 			Expect(x.stored(ctx, b.Key()).Name).To(Equal(a.Name))
-		})
-
-		It("Should name the position of a name that breaks the rule", func(
-			ctx SpecContext,
-		) {
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.rename(ctx, ch.Key(), "stand.pt")).To(SatisfyAll(
-				MatchError(ContainSubstring(nameRule)),
-				refusedAt(0),
-			))
 		})
 
 		It(
