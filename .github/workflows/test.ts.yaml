@@ -175,8 +175,9 @@ on:
         required: false
       TURBO_TOKEN:
         required: false
-  # A dispatch takes at most 25 inputs, and it cannot reach the artifacts of another run,
-  # so it leaves out native_artifact.
+  # A dispatch takes at most 25 inputs, so it leaves out webkit_files_per_page and sets no
+  # limit. It cannot reach the artifacts of another run, so it leaves out
+  # native_artifact.
   workflow_dispatch:
     inputs:
       bench: *bench
@@ -535,16 +536,16 @@ jobs:
 
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
-      # files. A WebKit page grows with each file it runs, and a large one can crash.
-      # Each run starts new pages, so the step makes enough WebKit runs that a page runs
-      # at most about webkit_files_per_page files. Three pages starve the 4 CPUs they
-      # share with the Core and the dev server, so their waits time out, and the step
-      # opens two. Playwright's Firefox handles the requests of all its pages on one
-      # thread. With fewer than 4 CPUs, two pages stall for seconds, so Firefox opens
-      # one there. A Vitest run closes its pages only when it ends, so Firefox gets a
-      # run of its own after the WebKit runs, with no WebKit heap left. Windows on ARM64
-      # runs the x64 builds of the browsers through emulation, and with a Core its two
-      # runs take about 15 and 20 minutes.
+      # files. A WebKit page can crash after many files, whatever its size. Each run
+      # starts new pages, so the step makes enough WebKit runs that a page runs at most
+      # about webkit_files_per_page files. Three pages starve the 4 CPUs they share with
+      # the Core and the dev server, so their waits time out, and the step opens two.
+      # Playwright's Firefox handles the requests of all its pages on one thread. With
+      # fewer than 4 CPUs, two pages stall for seconds, so Firefox opens one there. A
+      # Vitest run closes its pages only when it ends, so Firefox gets a run of its own
+      # after the WebKit runs, with no WebKit heap left. Windows on ARM64 runs the x64
+      # builds of the browsers through emulation, and with a Core its two runs take
+      # about 15 and 20 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
