@@ -248,8 +248,10 @@ console.log(status.message, status.description);
 
 ## See how far a project is behind
 
-After each fetch, the Core compares each project that has applied a commit with the
-branch. It does the same for the Global tier, the records that are in no project.
+After each fetch and each apply, the Core compares each project that has applied a
+commit with the branch. It does the same for the Global tier, the records that are in no
+project. At the top of a project or of the tree, a hidden file does not count, and
+neither does a file that is not JSON, such as a README.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">

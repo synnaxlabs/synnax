@@ -14,6 +14,7 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -70,18 +71,27 @@ type (
 	}
 )
 
-// Retrieve returns each project that has applied a commit and that the subject can
-// retrieve, and the Global tier when it has applied one.
-func (s *Service) Retrieve(
-	ctx context.Context,
-	snap bind.Snapshot,
-	_ RetrieveRequest,
-) (RetrieveResponse, error) {
-	units, err := s.cfg.Unit.Retrieve(ctx)
-	if err != nil {
-		return RetrieveResponse{}, err
+// RetrieveHandler returns the retrieve route on binder. It returns each project that
+// has applied a commit and that the subject can retrieve, and the Global tier when it
+// has applied one. It waits for the first compare of the units before it opens a
+// snapshot, because no write commits while a snapshot is open.
+func (s *Service) RetrieveHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[RetrieveRequest, RetrieveResponse] {
+	return func(ctx context.Context, req RetrieveRequest) (RetrieveResponse, error) {
+		units, err := s.cfg.Unit.Retrieve(ctx)
+		if err != nil {
+			return RetrieveResponse{}, err
+		}
+		return bind.Read(binder, func(
+			_ context.Context,
+			snap bind.Snapshot,
+			_ RetrieveRequest,
+		) (RetrieveResponse, error) {
+			visible := func(u unit.Unit, _ int) bool {
+				return u.Project == nil || snap.Allowed(project.ResourceID(*u.Project))
+			}
+			return RetrieveResponse{Units: lo.Filter(units, visible)}, nil
+		})(ctx, req)
 	}
-	return RetrieveResponse{Units: lo.Filter(units, func(u unit.Unit, _ int) bool {
-		return u.Project == nil || snap.Allowed(project.ResourceID(*u.Project))
-	})}, nil
 }

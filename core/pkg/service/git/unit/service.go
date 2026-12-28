@@ -136,14 +136,17 @@ func (s *Service) watch[T any](o observe.Observable[T]) {
 // Run compares the units, and does so again after each change of the branch, of the
 // remote, or of the commit of a unit, until ctx ends, then returns nil. Call it once.
 func (s *Service) Run(ctx context.Context) error {
-	s.update(ctx)
+	changed := s.update(ctx)
 	close(s.ready)
 	for {
+		if changed {
+			s.changes.Notify(ctx, listKey)
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-s.stale:
-			s.update(ctx)
+			changed = s.update(ctx)
 		}
 	}
 }
@@ -164,9 +167,8 @@ func (s *Service) Observe() observe.Observable[string] { return s.changes }
 // returns none when the Core follows no branch, did not fetch it yet, or failed to read
 // it, which the log says.
 //
-// It waits until Run has compared the units once, which takes about a second for each
-// 10,000 commits that a unit is behind. It returns the error of ctx when ctx ends
-// first.
+// It waits until Run has compared the units once, which can take seconds for a branch
+// with a long history. It returns the error of ctx when ctx ends first.
 func (s *Service) Retrieve(ctx context.Context) ([]Unit, error) {
 	select {
 	case <-ctx.Done():
@@ -178,23 +180,21 @@ func (s *Service) Retrieve(ctx context.Context) ([]Unit, error) {
 	return slices.Clone(s.units), nil
 }
 
-// update compares the units and notifies when the result changed. A failure leaves no
+// update compares the units and reports whether the result changed. A failure leaves no
 // units, because an old result could say that a unit is current when it is not.
-func (s *Service) update(ctx context.Context) {
+func (s *Service) update(ctx context.Context) (changed bool) {
 	units, err := s.compare(ctx)
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	if err != nil {
 		s.cfg.L.Error("failed to compare the units with Git", zap.Error(err))
 	}
 	s.mu.Lock()
-	same := slices.EqualFunc(s.units, units, equal)
+	defer s.mu.Unlock()
+	changed = !slices.EqualFunc(s.units, units, equal)
 	s.units = units
-	s.mu.Unlock()
-	if !same {
-		s.changes.Notify(ctx, listKey)
-	}
+	return changed
 }
 
 func equal(a, b Unit) bool {

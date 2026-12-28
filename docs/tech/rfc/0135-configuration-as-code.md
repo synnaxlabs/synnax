@@ -546,14 +546,14 @@ Milestone 2 adds a Git repository to the Core.
   checked. So two teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
-- **Behind**: After a fetch or an apply, the Core compares the files of each unit at its
-  stored commit with the followed branch. A hidden file and a file that is not JSON,
-  such as a README, do not count at the top of a unit, because an apply passes over
-  them. The number it shows is the changes that the branch got since it last held those
-  files. A merge is one change, as a squash is. A plain count of the commits after the
-  stored one is wrong when a squash replaced that commit, or when somebody took a change
-  back. A unit whose files the branch never held shows that instead of a number. The
-  Core computes the list and stores none of it.
+- **Behind**: After its start, a fetch, or an apply, the Core compares the files of each
+  unit at its stored commit with the followed branch. A hidden file and a file that is
+  not JSON, such as a README, do not count at the top of a unit, because an apply passes
+  over them. The number it shows is the changes that the branch got since it last held
+  those files. A merge is one change, as a squash is. A plain count of the commits after
+  the stored one is wrong when a squash replaced that commit, or when somebody took a
+  change back. A unit whose files the branch never held shows that instead of a number.
+  The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
   follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a

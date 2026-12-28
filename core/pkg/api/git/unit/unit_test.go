@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiunit "github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
@@ -102,7 +101,7 @@ var _ = Describe("Retrieve", func() {
 		}))
 		StartRun(units.Run)
 		apiSvc := MustSucceed(apiunit.NewService(apiunit.ServiceConfig{Unit: units}))
-		retrieve := bind.Read(NewBinder(db, svc), apiSvc.Retrieve)
+		retrieve := apiSvc.RetrieveHandler(NewBinder(db, svc))
 		u := CreateUser(ctx, db, svc)
 		current := unit.State{Variant: unit.CurrentState{}}
 		Expect(retrieve(AuthedCtx(ctx, u), apiunit.RetrieveRequest{})).To(HaveField(
@@ -115,5 +114,28 @@ var _ = Describe("Retrieve", func() {
 				unit.Unit{Project: &open.Key, State: current},
 			),
 		))
+	})
+
+	It("Should hold up no write while it waits for the first compare", func(
+		ctx SpecContext,
+	) {
+		units := MustOpen(unit.OpenService(unit.ServiceConfig{
+			DB: db, Git: svc.Git, Remote: svc.GitRemote, Commit: svc.Commit,
+		}))
+		apiSvc := MustSucceed(apiunit.NewService(apiunit.ServiceConfig{Unit: units}))
+		retrieve := apiSvc.RetrieveHandler(NewBinder(db, svc))
+		u := CreateUser(ctx, db, svc)
+		answered, wrote := make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, err := retrieve(AuthedCtx(ctx, u), apiunit.RetrieveRequest{})
+			answered <- err
+		}()
+		Consistently(answered, "50ms").ShouldNot(Receive())
+		go func() {
+			wrote <- db.WithTx(ctx, func(gorp.Tx) error { return nil })
+		}()
+		Eventually(wrote).Should(Receive(Succeed()))
+		StartRun(units.Run)
+		Eventually(answered).Should(Receive(Succeed()))
 	})
 })

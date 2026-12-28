@@ -1533,7 +1533,11 @@ func (l *Layer) BindTo(t Transport) {
 	t.GitRemoteDelete.BindHandler(bind.Write(l.binder, l.GitRemote.Delete))
 
 	// GIT UNIT
-	bind.Retrieve(l.binder, t.GitUnitRetrieve, l.GitUnit.Retrieve)
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitUnitRetrieve,
+		l.GitUnit.RetrieveHandler(l.binder),
+	)
 
 	// SIFT ENVIRONMENT
 	bind.Create(
