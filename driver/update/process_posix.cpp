@@ -18,9 +18,10 @@
 
 #include "driver/update/process.h"
 
-// NOLINTNEXTLINE(readability-redundant-declaration,cppcoreguidelines-avoid-non-const-global-variables):
+// NOLINTBEGIN(readability-redundant-declaration,cppcoreguidelines-avoid-non-const-global-variables):
 // no header of macOS declares it.
 extern char **environ;
+// NOLINTEND(readability-redundant-declaration,cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace driver::update {
 namespace {
