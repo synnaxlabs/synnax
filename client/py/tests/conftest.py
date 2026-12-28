@@ -17,9 +17,9 @@ import pytest
 import synnax as sy
 from tests.channel import RetrieveCounter
 from tests.proxy import Proxy
+from tests.rack import create_silent_racks
 from tests.task_targets import TaskTargets
 from x.strings import random_name
-from x.testutil import assert_eventually
 
 HOST = os.environ.get("SYNNAX_TEST_HOST", "localhost")
 PORT = int(os.environ.get("SYNNAX_TEST_PORT", "9090"))
@@ -161,20 +161,17 @@ def rack(client: sy.Synnax) -> sy.Rack:
 
 
 @pytest.fixture(scope="session")
-def silent_rack(client: sy.Synnax) -> sy.Rack:
-    """A rack that no Driver serves, whose outage the Core has already reported. The
-    outage comes 5 to 10 seconds after the create, and it ends any command wait it
-    lands in, so a test that waits for a command takes this rack."""
-    r = client.racks.create(name=random_name())
-    owner = sy.rack.resource_id(r.key)
-    [created] = client.statuses.retrieve(owners=[owner])
+def silent_racks(client: sy.Synnax) -> list[sy.Rack]:
+    """Two racks that no Driver serves and that the Core has reported as down, so a test
+    can answer task commands on them. A test must not bring them back to life, because
+    the next outage would end the command wait of another test."""
+    return create_silent_racks(client, 2)
 
-    def outage_reported() -> None:
-        [current] = client.statuses.retrieve(owners=[owner])
-        assert current.time != created.time
 
-    assert_eventually(outage_reported, timeout=15)
-    return r
+@pytest.fixture(scope="session")
+def silent_rack(silent_racks: list[sy.Rack]) -> sy.Rack:
+    """The first of the silent racks."""
+    return silent_racks[0]
 
 
 @pytest.fixture
