@@ -38,9 +38,6 @@ const (
 	archiveType = "application/x-tar"
 )
 
-// errCut marks the error of a download that began and did not end.
-var errCut = errors.New("the download was cut short")
-
 // backupTask keeps the newest backups of one linked Core.
 type backupTask struct {
 	*driver.Runner
@@ -178,9 +175,6 @@ func (r *backupRun) backUp(ctx context.Context, l link.Link) (Backup, error) {
 		return Backup{}, err
 	}
 	made, err := r.factoryCfg.Backup.store(l, at, body)
-	if err != nil && !errors.IsAny(err, errHere, storage.ErrInvalidBackup) {
-		err = errors.Mark(err, errCut)
-	}
 	if closeErr := body.Close(); closeErr != nil {
 		r.factoryCfg.L.Warn("failed to close a download", zap.Error(closeErr))
 	}
@@ -236,7 +230,7 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	case errors.Is(err, link.ErrDown):
 		return status.VariantWarning, "Not backed up", "The link to " + name +
 			" is down. Its own status says why. This Core tries again each minute."
-	case errors.IsAny(err, errCut, freighter.ErrInterrupted):
+	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."
 	case errors.Is(err, storage.ErrInvalidBackup):
