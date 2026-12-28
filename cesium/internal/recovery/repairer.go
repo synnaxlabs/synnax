@@ -513,21 +513,28 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 	if block := (off + log.BlockSize - 1) &^ (log.BlockSize - 1); !ok && block < at {
 		count, entries, ok = log.DecodeUnchecked(b[block-off:])
 	}
+	if !ok {
+		return nil, nil
+	}
+	return r.recordsOf(bf, count, entries), nil
+}
+
+// recordsOf returns the records of the count entries of bf, up to the first entry that
+// does not decode.
+func (r *Recovery) recordsOf(bf BadFrame, count uint32, entries []byte) []RepairRecord {
 	var out []RepairRecord
 	sequence := bf.FirstSequence
-	if ok {
-		for range count {
-			records, n, err := decodeEntry(&r.dec, entries)
-			if err != nil || sequence > bf.LastSequence {
-				break
-			}
-			for _, rec := range records {
-				out = append(out, recordOf(sequence, rec))
-			}
-			entries, sequence = entries[n:], sequence+1
+	for range count {
+		records, n, err := decodeEntry(&r.dec, entries)
+		if err != nil || sequence > bf.LastSequence {
+			break
 		}
+		for _, rec := range records {
+			out = append(out, recordOf(sequence, rec))
+		}
+		entries, sequence = entries[n:], sequence+1
 	}
-	return out, nil
+	return out
 }
 
 // decodeEntry decodes the entry at the start of b with dec, and returns its records and
