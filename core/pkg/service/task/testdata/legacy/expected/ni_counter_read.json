@@ -17,9 +17,9 @@
         "upper": 385.230769231
       },
       "scale": {
-        "input_unit": "Hz",
+        "raw_unit": "Hz",
         "offset": -1.5,
-        "output_unit": "rpm-custom",
+        "scaled_unit": "rpm-custom",
         "slope": 3.25,
         "type": "linear"
       },
@@ -55,9 +55,9 @@
         "upper": 0.00074983333333
       },
       "scale": {
-        "input_unit": "s",
-        "output_unit": "ms-custom",
-        "pre_scaled": {
+        "raw_unit": "s",
+        "scaled_unit": "ms-custom",
+        "raw": {
           "lower": 0.0005,
           "upper": 0.75
         },
@@ -117,9 +117,9 @@
         "upper": 0.00072463768116
       },
       "scale": {
-        "input_unit": "s",
+        "raw_unit": "s",
         "offset": 0.125,
-        "output_unit": "sep-custom",
+        "scaled_unit": "sep-custom",
         "slope": 1000.5,
         "type": "linear"
       },

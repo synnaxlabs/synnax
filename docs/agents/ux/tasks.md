@@ -61,9 +61,9 @@
   its calibration is due. A date past due warns and never blocks a deploy. Rejected: a
   scale editor in a dialog, and a preview of the port before a task is deployed.
 - The last item of the Scaling section of an input is **Save raw reading**, a checkbox
-  with the name of the raw channel beside it. With it on, the header shows the reading,
-  an arrow, and the value. After an edit, it also shows the value after a redeploy. It
-  hides each number that repeats another.
+  with the name of the raw channel beside it. With it on, the header shows the raw
+  reading, an arrow, and the value. After an edit, it also shows the value after a
+  redeploy. It hides each number that repeats another.
 - A task that lists its channels in a record table, such as Modbus read, names the scale
   of each channel in a Scale column. A click on it opens the Scaling section under the
   item.
