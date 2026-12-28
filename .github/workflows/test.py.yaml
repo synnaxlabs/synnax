@@ -367,11 +367,10 @@ jobs:
         shell: bash
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
-      # Without a limit, a hung test run holds the job for up to 6 hours. A Windows row
-      # with a native Core takes almost 5 minutes, so native rows get 10. On an
-      # Intel Mac such a row takes up to 10 minutes, so it gets 20. Only Python 3.15
-      # measures coverage. A newest run still tests after a type error, as a new type
-      # stub must not hide a runtime break.
+      # Without a limit, a hung test run holds the job for up to 6 hours. A row takes up to
+      # 5 minutes, so it gets 10. On an Intel Mac, a row with a native Core takes up to 10
+      # minutes, so it gets 20. Only Python 3.15 measures coverage. A newest run still
+      # tests after a type error, as a new type stub must not hide a runtime break.
       - name: Test
         if:
           inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
