@@ -580,8 +580,8 @@ class Forwarder {
     size_t unconfirmed_bytes = 0;
     /// @brief when the live writer last committed, or opened.
     std::chrono::steady_clock::time_point confirmed_at;
-    /// @brief cleared frames that went to the Core, which writes reuse. Only the task
-    /// thread touches it.
+    /// @brief frames that went to the Core, which writes reuse. Only the task thread
+    /// touches it.
     std::vector<x::telem::Frame> reusable;
 
     std::mutex mu;
@@ -3896,6 +3896,14 @@ class Forwarder {
     /// @returns a cleared frame that went to the Core, or an empty frame when none is
     /// left.
     x::telem::Frame reuse() {
+        auto fr = this->take_spent();
+        fr.clear();
+        return fr;
+    }
+
+    /// @returns a frame that went to the Core, with its old series but no groups and no
+    /// writer, or an empty frame when none is left.
+    x::telem::Frame take_spent() {
         if (this->reusable.empty()) {
             if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
@@ -3912,7 +3920,6 @@ class Forwarder {
         if (this->reusable.empty()) return {};
         auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
-        fr.clear();
         // A frame with groups gives each emplaced series no group, so a frame filled
         // again by emplace would lose the time of its groups.
         fr.groups.reset();
@@ -4142,7 +4149,7 @@ public:
     /// then.
     x::errors::Error write(x::telem::Frame &fr, control::Routed routed = {}) {
         if (auto err = this->write_frame(fr, std::move(routed))) return err;
-        if (fr.channels == nullptr) fr = this->reuse();
+        if (fr.channels == nullptr) fr = this->take_spent();
         return x::errors::NIL;
     }
 

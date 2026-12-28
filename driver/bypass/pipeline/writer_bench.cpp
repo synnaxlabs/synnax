@@ -169,8 +169,9 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
                     std::vector<x::telem::Timestamp>{x::telem::Timestamp(1)}
                 )
             );
-        auto err = writer.write_and_clear(frame);
+        auto err = writer.write_and_swap(frame);
         benchmark::DoNotOptimize(err);
+        frame.clear();
     }
     state.SetItemsProcessed(state.iterations());
 }
