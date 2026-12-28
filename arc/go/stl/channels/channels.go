@@ -471,11 +471,15 @@ func (s *source) Next(ctx node.Context) {
 		given.add(out, timeSeries)
 		s.take(number, ser, ab)
 	}
-	if given.series == 0 {
-		return
+	if given.series > 0 {
+		s.emit(ctx, &given)
 	}
-	*s.Output(0) = given.data
-	*s.OutputTime(0) = given.time
+}
+
+// emit outputs the samples of g with their time.
+func (s *source) emit(ctx node.Context, g *gathered) {
+	*s.Output(0) = g.data
+	*s.OutputTime(0) = g.time
 	s.Emit(ctx, 0)
 }
 

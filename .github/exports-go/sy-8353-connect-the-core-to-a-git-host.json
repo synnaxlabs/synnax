@@ -1,0 +1,29 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "receiver": "Service",
+    "name": "NewReader",
+    "caller": "sy-8353-connect-the-core-to-a-git-host"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "receiver": "Service",
+    "name": "NewWriter",
+    "caller": "sy-8353-connect-the-core-to-a-git-host"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "name": "Writer",
+    "caller": "sy-8353-connect-the-core-to-a-git-host"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/git",
+    "receiver": "Reader",
+    "name": "Retrieve",
+    "caller": "sy-8353-connect-the-core-to-a-git-host"
+  }
+]

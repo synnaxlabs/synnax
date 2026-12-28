@@ -117,6 +117,13 @@ func (c *connections) Close() error {
 
 func (*connections) Addr() net.Addr { return &net.TCPAddr{} }
 
+var errAcceptFailed = errors.New("accept failed")
+
+// failingListener gives no connection, because its Accept fails.
+type failingListener struct{ *connections }
+
+func (failingListener) Accept() (net.Conn, error) { return nil, errAcceptFailed }
+
 var _ = Describe("Connections", func() {
 	var (
 		router *fhttp.Router
@@ -131,8 +138,12 @@ var _ = Describe("Connections", func() {
 		)
 		secure = make(chan bool, 1)
 	})
-	// open serves the router and gRPC, on a Core that uses TLS when tlsCfg is set.
-	open := func(lis net.Listener, tlsCfg *tls.Config) *server.Server {
+	// open serves the router and gRPC, on a Core that uses TLS when tlsCfg is set. The
+	// returned stop ends the run and closes the Server.
+	open := func(
+		lis net.Listener,
+		tlsCfg *tls.Config,
+	) (stop func(ctx context.Context)) {
 		GinkgoHelper()
 		router.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
@@ -145,7 +156,7 @@ var _ = Describe("Connections", func() {
 			return next(ctx)
 		}))
 		StartRun(router.Run)
-		srv := MustSucceed(server.Serve(server.Config{
+		_, stop = start(server.Config{
 			Listeners: []server.Listener{
 				{Address: loopbackAddress, TLS: tlsCfg, Loopback: true},
 			},
@@ -158,9 +169,8 @@ var _ = Describe("Connections", func() {
 				server.NewHTTPRedirectBranch(),
 			},
 			Connections: lis,
-		}))
-		DeferCleanup(srv.Close)
-		return srv
+		})
+		return stop
 	}
 	// dialer returns a client that sends each request on a connection of lis.
 	dialer := func(lis *connections, http2 bool) *http.Client {
@@ -276,7 +286,7 @@ var _ = Describe("Connections", func() {
 			},
 		)
 		lis := newConnections(carrierTLS())
-		srv := open(lis, &tls.Config{})
+		stop := open(lis, &tls.Config{})
 		req := MustSucceed(http.NewRequestWithContext(
 			ctx, http.MethodGet, "http://core/api/raw", http.NoBody,
 		))
@@ -288,7 +298,7 @@ var _ = Describe("Connections", func() {
 			answers <- string(MustSucceed(httptestutil.Send(client.Do, req)).Body)
 		}()
 		Eventually(entered).Should(BeClosed())
-		Expect(srv.Close()).To(Succeed())
+		stop(ctx)
 		Eventually(answers).Should(Receive(Equal("finished")))
 	})
 
@@ -307,14 +317,18 @@ var _ = Describe("Connections", func() {
 			},
 		)
 		lis := newConnections(carrierTLS())
-		srv := open(lis, &tls.Config{})
+		stop := open(lis, &tls.Config{})
 		inFlight := MustSucceed(lis.dial(ctx))
 		DeferCleanup(inFlight.Close)
 		MustSucceed(io.WriteString(inFlight, "GET /api/raw HTTP/1.1\r\nHost: core\r\n"+
 			"Authorization: Bearer key\r\n\r\n"))
 		Eventually(entered).Should(BeClosed())
-		closed := make(chan error, 1)
-		go func() { closed <- srv.Close() }()
+		closed := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(closed)
+			stop(ctx)
+		}()
 		Eventually(stopping).Should(BeClosed())
 
 		lis.closeErr = errors.New("the close failed")
@@ -324,7 +338,7 @@ var _ = Describe("Connections", func() {
 			Expect(late.Read(make([]byte, 1))).Error().To(MatchError(io.EOF))
 		}
 		close(finish)
-		Eventually(closed).Should(Receive(Succeed()))
+		Eventually(closed).Should(BeClosed())
 	}, SpecTimeout(20*time.Second))
 
 	It("Should end every connection when the Server closes", func(ctx SpecContext) {
@@ -341,7 +355,7 @@ var _ = Describe("Connections", func() {
 			},
 		)
 		lis := newConnections(carrierTLS())
-		srv := open(lis, &tls.Config{})
+		stop := open(lis, &tls.Config{})
 		silent := MustSucceed(lis.dial(ctx))
 		idle := dialer(lis, false)
 		Expect(call(ctx, idle, "Bearer key").StatusCode).To(Equal(http.StatusOK))
@@ -351,13 +365,37 @@ var _ = Describe("Connections", func() {
 			"Authorization: Bearer key\r\n\r\n"))
 		Eventually(entered).Should(BeClosed())
 
-		closed := make(chan error, 1)
-		go func() { closed <- srv.Close() }()
-		Eventually(closed, 5*time.Second).Should(Receive(Succeed()))
+		closed := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(closed)
+			stop(ctx)
+		}()
+		Eventually(closed, 5*time.Second).Should(BeClosed())
 		for _, conn := range []net.Conn{silent, upgraded} {
 			Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.EOF))
 			Expect(conn.Close()).To(Succeed())
 		}
+		Expect(lis.dial(ctx)).Error().To(MatchError(net.ErrClosed))
+	})
+
+	It("Should end the run when Accept fails", func(ctx SpecContext) {
+		s := MustOpenContext(server.Open(ctx, server.Config{
+			Listeners:   []server.Listener{{Address: loopbackAddress, Loopback: true}},
+			Security:    server.SecurityConfig{Insecure: new(true)},
+			Connections: failingListener{newConnections(nil)},
+		}))
+		Expect(s.Run(ctx)).To(MatchError(errAcceptFailed))
+	}, SpecTimeout(10*time.Second))
+
+	It("Should close Connections on a Server that never ran", func(ctx SpecContext) {
+		lis := newConnections(nil)
+		s := MustSucceed(server.Open(ctx, server.Config{
+			Listeners:   []server.Listener{{Address: loopbackAddress, Loopback: true}},
+			Security:    server.SecurityConfig{Insecure: new(true)},
+			Connections: lis,
+		}))
+		Expect(s.Close(ctx)).To(Succeed())
 		Expect(lis.dial(ctx)).Error().To(MatchError(net.ErrClosed))
 	})
 

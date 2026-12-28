@@ -327,8 +327,15 @@ var _ = Describe("Head checks", func() {
 		record = append(record, make([]byte, 6)...)
 		Expect(decode(withRecord(empty, 5, record))).Error().To(And(
 			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("1 segment and 0 pointer records, but the "+
-				"channels name 0 and 0")),
+			MatchError(ContainSubstring("1 segment records, but no channel record")),
+		))
+	})
+
+	It("Should refuse pointer records in a head with no segment record", func() {
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{}))
+		Expect(decode(withRecord(empty, 6, make([]byte, 36)))).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("1 pointer records, but no segment record")),
 		))
 	})
 
