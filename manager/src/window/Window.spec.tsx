@@ -460,14 +460,14 @@ describe("Window", () => {
       const { change, setCore } = renderWindow(withFirewall(false), "windows");
       const warning = /^Windows Firewall may block other computers/;
       expect(screen.getByText(warning)).toBeTruthy();
-      fireEvent.click(button(/^Add rule/));
+      fireEvent.click(button(/Add rule$/));
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "set_other_computers",
         on: true,
       });
       setCore(withFirewall(true));
       expect(screen.queryByText(warning)).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Add rule/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Add rule$/ })).toBeNull();
     });
   });
 
