@@ -26,7 +26,7 @@ import {
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
@@ -225,7 +225,7 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
+}: Device.ConnectProps): ReactElement => {
   const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
@@ -249,7 +249,7 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.MQTT />}
       header={HEADER}
@@ -260,7 +260,7 @@ const Connect = ({
     >
       <Form.Section title="Connection">
         <AddressField />
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Security">
         <TransportFields />
@@ -284,16 +284,13 @@ const Connect = ({
       >
         {advancedShown && <AdvancedFields />}
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "MQTT",
   title: "MQTT broker",

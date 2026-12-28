@@ -10,6 +10,7 @@
 package commit_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -73,7 +74,7 @@ var _ = Describe("OpenService", func() {
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		svc := MustOpen(commit.OpenService(ctx, commit.ServiceConfig{DB: other}))
-		before := telem.Now()
+		before := telem.NewTimeStamp(time.Now())
 		c := commit.Commit{Hash: hashA}
 		Expect(svc.NewWriter(other).Set(ctx, &c)).To(Succeed())
 		Expect(c.Time).To(BeNumerically(">=", before))
@@ -81,5 +82,28 @@ var _ = Describe("OpenService", func() {
 	It("Should fail with no DB", func(ctx SpecContext) {
 		Expect(commit.OpenService(ctx)).Error().
 			To(MatchError(ContainSubstring("db: must be non-nil")))
+	})
+})
+
+var _ = Describe("Observe", func() {
+	It("Should tell of a stored commit and of one that a delete takes", func(
+		ctx SpecContext,
+	) {
+		stand3 := createProject(ctx)
+		var changed []commit.Key
+		DeferCleanup(svc.Observe().OnChange(func(
+			_ context.Context,
+			r gorp.TxReader[commit.Key, *commit.Commit],
+		) {
+			for c := range r {
+				changed = append(changed, c.Key)
+			}
+		}))
+		set(ctx, commit.Commit{Project: stand3, Hash: hashA})
+		Expect(changed).To(Equal([]commit.Key{*stand3}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return projectSvc.NewWriter(tx).Delete(ctx, *stand3)
+		})).To(Succeed())
+		Expect(changed).To(Equal([]commit.Key{*stand3, *stand3}))
 	})
 })

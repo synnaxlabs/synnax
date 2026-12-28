@@ -117,21 +117,14 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	}
 	src, err := b.extract(name)
 	defer func() {
-		if rmErr := b.fs.Remove(extractedDir(name)); rmErr != nil {
+		if rmErr := xfs.Remove(b.fs, extractedDir(name)); rmErr != nil {
 			res, err = Restored{}, errors.Combine(err, rmErr)
 		}
 	}()
 	if err != nil {
 		return Restored{}, err
 	}
-	if exists, err := src.Exists(kvDir); err != nil {
-		return Restored{}, err
-	} else if !exists {
-		return Restored{}, errors.Newf("backup %s has no %s directory", name, kvDir)
-	}
-	// A backup of a database on the pointer log holds no Cesium directory, and the
-	// restore leaves the Cesium files as they are.
-	holdsTS, err := src.Exists(cesiumDir)
+	holdsTS, err := holdsCesium(src, name)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -150,26 +143,7 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err = b.replaceKV(src); err != nil {
 		return Restored{}, err
 	}
-	// A data directory that no Core recorded a version for has no version file.
-	if backup.Version == UnknownVersion {
-		err = b.fs.Remove(versionFile)
-	} else {
-		err = xfs.WriteFile(b.fs, versionFile, []byte(backup.Version))
-	}
-	if err != nil {
-		return Restored{}, err
-	}
-	// Each sync makes the changes before it durable. The update marker goes last: the
-	// next start restores again while it exists, but refuses a restore marker alone.
-	for _, marker := range []string{restoreMarkerFile, updateMarkerFile} {
-		if err = b.fs.SyncDir(""); err != nil {
-			return Restored{}, err
-		}
-		if err = b.fs.Remove(marker); err != nil {
-			return Restored{}, err
-		}
-	}
-	if err = b.fs.SyncDir(""); err != nil {
+	if err = b.finishRestore(backup.Version); err != nil {
 		return Restored{}, err
 	}
 	res = Restored{Backup: backup}
@@ -177,6 +151,46 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 		res.OrphanedDir = filepath.Join(b.cfg.Dirname, filepath.FromSlash(orphaned))
 	}
 	return res, nil
+}
+
+// holdsCesium returns whether src, the extracted backup name, holds a Cesium directory.
+// A backup of a database on the pointer log holds none, and its restore leaves the
+// Cesium files as they are. It returns an error when src holds no key-value store.
+func holdsCesium(src xfs.FS, name string) (bool, error) {
+	exists, err := src.Exists(kvDir)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, errors.Newf("backup %s has no %s directory", name, kvDir)
+	}
+	return src.Exists(cesiumDir)
+}
+
+// finishRestore records version, the version of the restored backup, and removes the
+// update and restore markers.
+func (b *Backups) finishRestore(version string) error {
+	// A data directory that no Core recorded a version for has no version file.
+	var err error
+	if version == UnknownVersion {
+		err = xfs.Remove(b.fs, versionFile)
+	} else {
+		err = xfs.WriteFile(b.fs, versionFile, []byte(version))
+	}
+	if err != nil {
+		return err
+	}
+	// Each sync makes the changes before it durable. The update marker goes last: the
+	// next start restores again while it exists, but refuses a restore marker alone.
+	for _, marker := range []string{restoreMarkerFile, updateMarkerFile} {
+		if err = b.fs.SyncDir(""); err != nil {
+			return err
+		}
+		if err = xfs.Remove(b.fs, marker); err != nil {
+			return err
+		}
+	}
+	return b.fs.SyncDir("")
 }
 
 // ErrUndone is returned when an earlier undo already restored the newest backup.
@@ -266,6 +280,29 @@ func (b *Backups) undoRestoresOldLayout() (bool, error) {
 	return b.holdsOldLayout(name)
 }
 
+// needOldFiles reports whether a Restore or an Undo can go back to the old layout,
+// which reads the old time-series files: a backup holds that layout, or a Core that
+// does not convert those files recorded the version of the data.
+func (b *Backups) needOldFiles() (bool, error) {
+	recorded, err := b.readVersion()
+	if err != nil {
+		return false, err
+	}
+	if converts(recorded) {
+		return true, nil
+	}
+	backups, err := b.List()
+	if err != nil {
+		return false, err
+	}
+	for _, backup := range backups {
+		if held, err := b.holdsOldLayout(backup.Name); err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
 // holdsOldLayout reports whether the named backup holds the Cesium metadata of the old
 // layout.
 func (b *Backups) holdsOldLayout(name string) (bool, error) {
@@ -312,7 +349,7 @@ func (b *Backups) LosesTelemetry(name string) (bool, error) {
 // it.
 func (b *Backups) extract(name string) (xfs.FS, error) {
 	dir := extractedDir(name)
-	if err := b.fs.Remove(dir); err != nil {
+	if err := xfs.Remove(b.fs, dir); err != nil {
 		return nil, err
 	}
 	dst, err := b.fs.Sub(dir)
@@ -507,7 +544,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 		return err
 	}
 	for _, info := range stale {
-		if err = staged.Remove(info.Name()); err != nil {
+		if err = xfs.Remove(staged, info.Name()); err != nil {
 			return err
 		}
 	}
@@ -524,7 +561,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 		return err
 	}
 	for _, name := range replaced {
-		if err = live.Remove(name); err != nil {
+		if err = xfs.Remove(live, name); err != nil {
 			return err
 		}
 	}
@@ -534,11 +571,11 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 	}
 	for _, info := range restored {
 		name := info.Name()
-		if err = live.Rename(path.Join(stagedDir, name), name); err != nil {
+		if err = xfs.Replace(live, path.Join(stagedDir, name), name); err != nil {
 			return err
 		}
 	}
-	if err = live.Remove(stagedDir); err != nil {
+	if err = xfs.Remove(live, stagedDir); err != nil {
 		return err
 	}
 	return live.SyncDir("")
@@ -583,5 +620,5 @@ func (b *Backups) recoverRetiredKV() error {
 			return err
 		}
 	}
-	return b.fs.Remove(oldStagedDir)
+	return xfs.Remove(b.fs, oldStagedDir)
 }

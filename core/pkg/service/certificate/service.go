@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -243,11 +244,21 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
-		secrets:    s.cfg.Secret.NewWriter(tx),
+		named:      s.indexes.named(s.table),
+		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored certificate whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of certificates.

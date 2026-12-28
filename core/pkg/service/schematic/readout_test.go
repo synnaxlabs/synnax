@@ -232,7 +232,10 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 					ctx,
 					tx,
 					LoadEnvelope("testdata/released/v0.62.0/readouts.json"),
-					imex.ImportOptions{Parent: proj.ResourceID()},
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					},
 				)
 				return err
 			})).To(Succeed())

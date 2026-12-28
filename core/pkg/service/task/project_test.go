@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Projects", Ordered, func() {
@@ -38,6 +40,7 @@ var _ = Describe("Projects", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: env.Status,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:      db,
@@ -47,9 +50,9 @@ var _ = Describe("Projects", Ordered, func() {
 			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
 		}))
 	})
-	createProject := func(ctx SpecContext, name string) *project.Key {
+	createProject := func(ctx SpecContext) *project.Key {
 		GinkgoHelper()
-		p := project.Project{Name: name}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
@@ -75,7 +78,7 @@ var _ = Describe("Projects", Ordered, func() {
 	}
 
 	It("Should store the project of a task", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		t := newDraft("read_pressures", stand3)
 		Expect(create(ctx, &t)).To(Succeed())
 		Expect(stored(ctx, t.Key).Project).To(Equal(stand3))
@@ -89,8 +92,8 @@ var _ = Describe("Projects", Ordered, func() {
 	})
 
 	It("Should move a task into a project and back", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
-		t := newDraft("read_pressures", nil)
+		stand3 := createProject(ctx)
+		t := newDraft("read_flows", nil)
 		Expect(create(ctx, &t)).To(Succeed())
 		apply := func(a task.Action) {
 			GinkgoHelper()
@@ -107,12 +110,58 @@ var _ = Describe("Projects", Ordered, func() {
 		Expect(stored(ctx, t.Key).Project).To(BeNil())
 	})
 
+	Describe("An edit of the project and the config in one apply", func() {
+		// moveAndEdit moves the task key to the project p and edits its sample rate.
+		moveAndEdit := func(ctx SpecContext, key task.Key, p project.Key) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					key,
+					task.NewSetAction(
+						task.SetPayload{Path: []string{"project"}, Value: p},
+					),
+					task.NewSetAction(task.SetPayload{
+						Path:  []string{"config", "sample_rate"},
+						Value: 25,
+					}),
+				)
+				return err
+			})
+		}
+
+		It("Should store both", func(ctx SpecContext) {
+			stand3 := createProject(ctx)
+			t := newDraft("read_levels", nil)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(moveAndEdit(ctx, t.Key, *stand3)).To(Succeed())
+			moved := stored(ctx, t.Key)
+			Expect(moved.Project).To(Equal(stand3))
+			Expect(moved.Config).
+				To(HaveKeyWithValue("sample_rate", BeNumerically("==", 25)))
+		})
+
+		It("Should change neither when a task of the project has the name", func(
+			ctx SpecContext,
+		) {
+			from, to := createProject(ctx), createProject(ctx)
+			t, taken := newDraft("read_valves", from), newDraft("read_valves", to)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(create(ctx, &taken)).To(Succeed())
+			before := stored(ctx, t.Key)
+			Expect(moveAndEdit(ctx, t.Key, *to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(t.Name)),
+			))
+			Expect(stored(ctx, t.Key)).To(Equal(before))
+		})
+	})
+
 	Describe("MatchProjects", func() {
 		It("Should return only the tasks in the given projects", func(
 			ctx SpecContext,
 		) {
-			stand3 := createProject(ctx, "stand_3")
-			stand4 := createProject(ctx, "stand_4")
+			stand3 := createProject(ctx)
+			stand4 := createProject(ctx)
 			own, other := newDraft("own", stand3), newDraft("other", stand4)
 			wide := newDraft("wide", nil)
 			for _, t := range []*task.Task{&own, &other, &wide} {

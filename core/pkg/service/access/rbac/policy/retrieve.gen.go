@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -29,9 +30,10 @@ const tableName = "policy"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Policy, string]
-	role   *gorp.KeyReference[Key, *Policy, role.Key]
-	search *gorp.SearchIndex[Key, *Policy]
+	name    *gorp.SortedIndex[Key, *Policy, string]
+	role    *gorp.KeyReference[Key, *Policy, role.Key]
+	search  *gorp.SearchIndex[Key, *Policy]
+	sibling *gorp.UniqueIndex[Key, *Policy, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -69,6 +71,30 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Policy records, and false when e can
+// share its name.
+func siblingOf(e *Policy) (group.Sibling, bool) {
+	if e.Internal {
+		return group.Sibling{}, false
+	}
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Policy],
+) group.NamedTable[Key, *Policy] {
+	return group.NamedTable[Key, *Policy]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Policy, name string) { e.Name = name },
 	}
 }
 
@@ -78,6 +104,7 @@ func (i indexes) all() []gorp.Index[Key, *Policy] {
 	return []gorp.Index[Key, *Policy]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

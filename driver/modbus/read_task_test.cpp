@@ -11,10 +11,12 @@
 #include <iostream>
 #include <optional>
 #include <thread>
+#include <tuple>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
@@ -313,7 +315,7 @@ TEST_F(ModbusReadTest, testUnboundDisabledChannel) {
     auto p = x::json::Parser(cfg);
     const auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
     ASSERT_NIL(p.error());
-    EXPECT_EQ(task_cfg->data_channel_count, 1);
+    EXPECT_EQ(task_cfg->inputs.size(), 1);
 }
 
 /// @brief it should bound the samples in one read across the enabled channels only.
@@ -585,6 +587,62 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.at<uint16_t>(data_channel.key, 0), 12345);
+}
+
+/// @brief it should write the value of each scaled register in the type of its channel.
+/// An integer channel gets the value without its fraction, as the task warns.
+TEST_F(ModbusReadTest, testScalesRegisters) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.holding_registers[0] = 25;
+    slave_cfg.input_registers[1] = 25;
+    slave_cfg.host = "127.0.0.1";
+    auto slave = testutil::Slave(slave_cfg);
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
+
+    const auto scale = synnax::scale::testutil::line(0.1, 100);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    const auto real = create_virtual_channel(*this->client, x::telem::FLOAT32_T);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    for (const auto &[type, ch, address]:
+         {std::tuple{"holding_register", real, 0},
+          std::tuple{"input_register", whole, 1}}) {
+        auto j = create_channel_config(type, ch, address);
+        j["data_type"] = "uint16";
+        j["scale"] = scale.key.to_string();
+        cfg["channels"].push_back(j);
+    }
+
+    auto read_task = ASSERT_NIL_P(
+        this->create_read_task("scales", cfg, this->mock_factory)
+    );
+    read_task->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(this->mock_factory->writes->size(), 1);
+    const auto &fr = this->mock_factory->writes->at(0);
+    EXPECT_FLOAT_EQ(fr.at<float>(real.key, 0), 102.5F);
+    EXPECT_EQ(fr.at<std::int16_t>(whole.key, 0), 102);
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        this->ctx->snapshot().back().message,
+        "Scaled values lose their fraction",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    read_task->stop("stop_cmd", true);
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(ModbusReadTest, testRefusesMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    const auto ch = create_virtual_channel(*this->client, x::telem::FLOAT32_T);
+    auto cfg = this->create_base_config();
+    auto j = create_channel_config("holding_register", ch, 0);
+    j["scale"] = x::uuid::create().to_string();
+    cfg["channels"].push_back(j);
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(this->client, p);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "channels");
 }
 
 /// @brief reads one float32 holding register at address 0 from a device whose

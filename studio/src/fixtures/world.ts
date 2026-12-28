@@ -322,6 +322,28 @@ const hardware = async (
       channels: Object.fromEntries(SENSORS.map((s, port) => [port, key(s)])),
     },
   });
+  const level = await client.scales.create({
+    name: "Level probe",
+    project: proj,
+    inputUnit: "V",
+    outputUnit: "%",
+    curve: {
+      type: "map",
+      preScaled: { lower: 0, upper: 10 },
+      scaled: { lower: 0, upper: 100 },
+    },
+  });
+  const pressure = await client.scales.create({
+    name: "Pressure transducer",
+    project: proj,
+    inputUnit: "V",
+    outputUnit: "psi",
+    curve: {
+      type: "map",
+      preScaled: { lower: 0.5, upper: 4.5 },
+      scaled: { lower: 0, upper: 1000 },
+    },
+  });
   const channels = SENSORS.map((name, port) => {
     const base = {
       key: `ch${port}`,
@@ -335,30 +357,16 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        range: { lower: 0, upper: 100 },
-        // A 0 to 10 V level probe over the tank's capacity.
-        customScale: {
-          type: "linear" as const,
-          slope: 10,
-          yIntercept: 0,
-          preScaledUnits: "Volts" as const,
-          scaledUnits: "%",
-        },
+        range: { lower: 0, upper: 10 },
+        scale: level.key,
       };
     if (!name.includes("_tc_"))
       return {
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        range: { lower: 0, upper: 1000 },
-        // A 0.5 to 4.5 V transducer over 0 to 1000 psi.
-        customScale: {
-          type: "linear" as const,
-          slope: 250,
-          yIntercept: -125,
-          preScaledUnits: "Volts" as const,
-          scaledUnits: "psi",
-        },
+        range: { lower: 0, upper: 5 },
+        scale: pressure.key,
       };
     const cryogenic = name.startsWith("ox");
     return {

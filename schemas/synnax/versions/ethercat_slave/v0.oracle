@@ -575,7 +575,7 @@ Slave struct {
     }
     project            project.Key?        {
         @doc value """
-            is the project that holds the slave. Absent when the slave is Core-wide. A
+            is the project that holds the slave. Absent when the slave is global. A
             slave of a master in a project is always in that project.
         """
     }

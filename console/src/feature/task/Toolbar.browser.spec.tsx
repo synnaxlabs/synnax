@@ -74,7 +74,6 @@ import {
   createTaskStatus,
 } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -1047,8 +1046,6 @@ describe("task/Toolbar", () => {
         },
       });
       const { store } = await renderToolbar();
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
       await openContextMenuUntil(t.name, "Plot");
       fireEvent.click(screen.getByText("Plot"));
       const tab = await resolveFocusedTab(
@@ -1057,7 +1054,7 @@ describe("task/Toolbar", () => {
         (tab) => tab.variant === "resource" && tab.resource.type === "lineplot",
       );
       assert(tab.variant === "resource", "the plot did not open in a resource tab");
-      const plot = await client.lineplots.retrieve(tab.resource.key);
+      const plot = await client.linePlots.retrieve(tab.resource.key);
       expect(plot.name).toBe(`Plot for ${t.name}`);
       expect(plot.channels.y1).toEqual([shown.key]);
     });
@@ -1076,23 +1073,21 @@ describe("task/Toolbar", () => {
             }),
         ),
       );
-      const { store } = await renderToolbar();
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
+      const { created: panel } = await renderToolbar();
       const plotRows = async (...names: string[]) => {
         await selectRows(names[0], ...names.slice(1));
         await openContextMenuUntil(names[0], "Plot");
         fireEvent.click(screen.getByText("Plot"));
       };
       const findPlots = async () =>
-        await client.lineplots.retrieve({ projects: [proj.key] });
+        await client.linePlots.retrieve({ projects: [panel.project] });
       await plotRows(first.name, second.name);
       const plot = await waitFor(async () => {
         const [created] = await findPlots();
         assertDefined(created, "the line plot was not created");
         return created;
       });
-      await client.lineplots.dispatch(plot.key, [
+      await client.linePlots.dispatch(plot.key, [
         lineplot.removeChannel({ axisKey: "y1", channel: b.key }),
       ]);
       await plotRows(second.name, first.name);

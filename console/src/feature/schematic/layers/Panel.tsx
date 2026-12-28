@@ -135,7 +135,7 @@ export const Panel = (): ReactElement => {
   };
   const content = (
     <Toolbar.Content {...(open ? null : island)} full={open}>
-      <Toolbar.Header>
+      <Toolbar.Header className={CSS.BE("schematic-layers", "header")}>
         <Flex.Box
           x
           align="center"

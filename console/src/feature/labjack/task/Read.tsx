@@ -40,9 +40,11 @@ import {
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
+  type TemperatureUnits,
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -105,6 +107,49 @@ const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
   );
 };
 
+const TEMPERATURE_UNITS: Record<TemperatureUnits, string> = {
+  C: "°C",
+  F: "°F",
+  K: "K",
+};
+
+interface ScalingProps {
+  path: deep.Path<ReadChannel>;
+  identifier: string;
+}
+
+/** The scale of the channel at path. A digital channel takes none. */
+const Scaling = ({ path, identifier }: ScalingProps) => {
+  const ch = PForm.useFieldValue(path);
+  const scales = Scale.keysOf(PForm.useFieldValue(root.config.channels));
+  const shared = {
+    channel: ch.channel,
+    defaultName: channelName(ch, identifier),
+    scales,
+  };
+  switch (ch.type) {
+    case "analog":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          unit="V"
+          range={{ lower: -ch.range, upper: ch.range }}
+          {...shared}
+        />
+      );
+    case "thermocouple":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          unit={TEMPERATURE_UNITS[ch.units]}
+          {...shared}
+        />
+      );
+    case "digital":
+      return null;
+  }
+};
+
 interface ChannelDetailsProps extends Task.Views.DetailsProps<ReadChannel> {
   device: Device.View;
 }
@@ -160,11 +205,7 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
           <TypeForm deviceModel={model} path={path} />
         </PForm.Section>
       )}
-      {"scale" in ch && (
-        <PForm.Section title="Scale">
-          <Task.ScaleForm path={deep.variant(path, "type", ch.type).scale} />
-        </PForm.Section>
-      )}
+      <Scaling path={path} identifier={identifier} />
     </PForm.Sections>
   );
 };
@@ -350,6 +391,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = (): string =>
+  Task.redeployTooltip(
+    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(root.config.channels))),
+  );
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -357,4 +403,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "labjack_read",
   onConfigure,
+  useRedeployTooltip,
 });

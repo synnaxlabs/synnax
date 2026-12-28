@@ -57,7 +57,7 @@ const filter = (task: task.Task) => !task.internal;
 const Content = () => {
   const [selected, setSelected] = useState<task.Key[]>([]);
   const menuProps = Menu.useContextMenu();
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const openSelector = useOpenSelector();
   const hasCreatePermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const { data, getItem, subscribe, more, answered } = Task.useList({
@@ -69,11 +69,9 @@ const Content = () => {
   const { update: rename } = Task.useRename();
   const sendCommand = useCommand();
   const { update: setDataSaving } = DataSaving.useSet();
-  const handleEdit = (key: task.Key) =>
-    openTab({ variant: "resource", resource: task.resourceID(key) });
+  const handleEdit = (key: task.Key) => openResource({ id: task.resourceID(key) });
   const { update: renameArc } = Arc.useRename();
-  const handleEditArc = (key: arc.Key) =>
-    openTab({ variant: "resource", resource: arc.resourceID(key) });
+  const handleEditArc = (key: arc.Key) => openResource({ id: arc.resourceID(key) });
   // The row of an Arc edits the name of the Arc.
   const handleRename = (tsk: task.Task) =>
     Text.edit(`text-${arc.task.arcKeyOf(tsk) ?? tsk.key}`);

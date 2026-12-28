@@ -39,13 +39,9 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 		open := func(ctx context.Context) {
 			GinkgoHelper()
-			db = MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-			))
+			db = DeferCloseContext(
+				openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2))),
+			)
 			stop = StartRun(db.Run)
 		}
 		BeforeEach(func(ctx SpecContext) {
@@ -114,16 +110,10 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				left []int64,
 				want []int64,
 			) {
+				Expect(commitOn(
+					ctx, db, idx, 5*telem.SecondTS, types, frame(5, 6),
+				)).To(Succeed())
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    5 * telem.SecondTS,
-					Types:    types,
-				}))
-				MustSucceed2(w.Write(ctx, frame(5, 6), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-				w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,

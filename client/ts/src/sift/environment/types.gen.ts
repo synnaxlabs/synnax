@@ -173,7 +173,7 @@ const environmentZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /**
    * project is the project that holds the environment. Absent when the environment is
-   * Core-wide.
+   * global.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

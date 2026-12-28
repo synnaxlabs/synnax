@@ -27,17 +27,16 @@ var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 type Key = uuid.UUID
 
 // Commit is the commit that a unit last applied, or last pushed to the branch that it
-// follows. A unit is one project, or the Core-wide part.
+// follows. A unit is one project, or the Global tier.
 type Commit struct {
-	// Key is the key of the project that is the unit, or a fixed key for the Core-wide
-	// part.
+	// Key is the key of the project that is the unit, or a fixed key for the Global
+	// tier.
 	Key Key `json:"key" msgpack:"key"`
-	// Project is the project that is the unit. Absent for the Core-wide part.
+	// Project is the project that is the unit. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Hash is the hash of the commit.
 	Hash string `json:"hash" msgpack:"hash"`
-	// Path is the folder of the unit in the repository at that commit. Empty for the
-	// root.
+	// Path is the folder of the unit in the tree at that commit. Empty for the root.
 	Path string `json:"path" msgpack:"path"`
 	// User is who applied or pushed the commit. Absent after that user is deleted.
 	User *user.Key `json:"user,omitzero" msgpack:"user,omitempty"`

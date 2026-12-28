@@ -18,7 +18,6 @@ import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
-import { coverageOf, type RowLayout } from "@/table/layout";
 import { transform } from "@/table/shift";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -41,8 +40,10 @@ export interface ColumnsProps extends Pick<
   "onMovePress" | "onResizeStart" | "onFit"
 > {
   columns: table.Column[];
-  rows: RowLayout[];
-  selected: string[];
+  /** The indices of the columns that hold a selected cell. */
+  selected: number[];
+  /** True when every cell of the table is selected. */
+  allSelected: boolean;
   editable: boolean;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   onSelectAll: () => void;
@@ -52,8 +53,8 @@ export interface ColumnsProps extends Pick<
 
 export const Columns = ({
   columns,
-  rows,
   selected,
+  allSelected,
   editable,
   onSelect,
   onSelectAll,
@@ -61,35 +62,31 @@ export const Columns = ({
   onFit,
   onMovePress,
   shifts,
-}: ColumnsProps): ReactElement => {
-  const { touched, whole } = coverageOf(rows, selected);
-  const allSelected = rows.length > 0 && whole.rows.length === rows.length;
-  return (
-    <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
-      <td
-        className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
-        onClick={onSelectAll}
-        onContextMenu={onSelectAll}
+}: ColumnsProps): ReactElement => (
+  <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
+    <td
+      className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
+      onClick={onSelectAll}
+      onContextMenu={onSelectAll}
+    />
+    {columns.map((col, i) => (
+      <Item
+        key={col.key}
+        direction="x"
+        index={i}
+        itemKey={col.key}
+        value={col.size}
+        selected={selected.includes(i)}
+        editable={editable}
+        onResizeStart={onResizeStart}
+        onFit={onFit}
+        onSelect={onSelect}
+        onMovePress={onMovePress}
+        shift={shifts?.[i]}
       />
-      {columns.map((col, i) => (
-        <Item
-          key={col.key}
-          direction="x"
-          index={i}
-          itemKey={col.key}
-          value={col.size}
-          selected={touched.columns.includes(i)}
-          editable={editable}
-          onResizeStart={onResizeStart}
-          onFit={onFit}
-          onSelect={onSelect}
-          onMovePress={onMovePress}
-          shift={shifts?.[i]}
-        />
-      ))}
-    </tr>
-  );
-};
+    ))}
+  </tr>
+);
 Columns.displayName = "Indicator.Columns";
 
 /** A drag of the edge of a row or column. */

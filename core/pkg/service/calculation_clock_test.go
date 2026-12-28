@@ -272,8 +272,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 	}
 	// holder returns the text by which the warning names the record of type noun named
 	// record, which loses the channel named name that it holds through ref.
-	holder := func(noun resource.Type, record, ref, name string) string {
-		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
+	holder := func(t resource.Type, record, ref, name string) string {
+		return resource.Noun(t) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
 	}
 	const (
 		deletedMessage = "Retired the time channels of calculated channels"
@@ -520,7 +520,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Expect(description).To(ContainSubstring(use))
 		}
 		for _, view := range []string{
-			"lineplot",
+			"line plot",
 			"log ",
 			"nodes.config.channel",
 			"rows.cells.config.state channel",
@@ -1183,7 +1183,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Description).To(ContainSubstring(
 			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
 				"it. These use it: Arc \"automation\" at line 4, column 1, " +
-				"channel \"shared\" (index), lineplot \"plot\" (channels).",
+				"channel \"shared\" (index), line plot \"plot\" (channels).",
 		))
 	})
 
@@ -1192,15 +1192,21 @@ var _ = Describe("Calculation clock upgrade", func() {
 		func(ctx SpecContext, expression, want string) {
 			virtual(ctx, "live")
 			inputs := map[string]channel.Channel{"empty": stored(ctx, "empty")}
-			for name, span := range map[string]telem.TimeSpan{
-				"slow": telem.Second,
-				"fast": 100 * telem.Millisecond,
+			other := stored(ctx, "other").Key()
+			calculated(ctx, "derived", "return other * 2", &other)
+			for name, spans := range map[string][]telem.TimeSpan{
+				// slow was the fastest one before its newest samples.
+				"slow": {telem.Millisecond, telem.Second},
+				"fast": {100 * telem.Millisecond},
 			} {
 				ch := stored(ctx, name)
 				inputs[name] = ch
-				stamps := make([]telem.TimeStamp, 17)
-				for i := range stamps {
-					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
+				stamps := make([]telem.TimeStamp, 1, 1+17*len(spans))
+				stamps[0] = telem.SecondTS
+				for _, span := range spans {
+					for range 17 {
+						stamps = append(stamps, stamps[len(stamps)-1].Add(span))
+					}
 				}
 				// A v0.62 Core stored the samples on the clock of their index.
 				index, key := uint32(indexOf(old, ctx, ch.Key())), uint32(ch.Key())
@@ -1246,6 +1252,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		},
 		Entry("the fastest one", "return slow + fast", "fast"),
 		Entry("the stored one when none has data", "return live + empty", "empty"),
+		Entry("the stored one when none has data, after a calculated one",
+			"return derived + empty", "empty"),
 	)
 
 	It("Should take the clock of the stored channel at the end of a chain of "+

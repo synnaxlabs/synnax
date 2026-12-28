@@ -22,7 +22,6 @@ import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
 import { Canvas } from "@/vis/canvas";
 import { LatestSample } from "@/vis/latestSample";
-import { Staleness } from "@/vis/staleness";
 import { value } from "@/vis/value/aether";
 import { sparklineSources } from "@/vis/value/telem";
 import { use } from "@/vis/value/use";
@@ -108,7 +107,7 @@ const Live = ({ gutter }: LiveProps): ReactElement => (
 interface StoppedProps extends PreviewProps, LiveProps {}
 
 const Stopped = ({ channel, gutter }: StoppedProps): ReactElement | null => {
-  const last = LatestSample.use({ channel });
+  const last = LatestSample.use({ channel })?.time;
   // The age counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   if (last == null) return null;
@@ -141,7 +140,7 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
     box: b,
     telem: telem.streamChannelValue({ channel }),
     level: "h3",
-    stalenessColor: Staleness.resolveColor(undefined, theme),
+    stalenessColor: theme.colors.warning.m1,
     location: location.TOP_LEFT,
     side: SIDE,
     sparkline: {

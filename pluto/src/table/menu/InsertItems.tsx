@@ -16,66 +16,65 @@ import { useContext } from "@/table/menu/context";
 import { targetsOf } from "@/table/menu/targets";
 import { useRows } from "@/table/queries";
 
-const named = ({ length }: number[], noun: string): string =>
-  length === 1 ? noun : strings.count(length, noun);
+const ITEMS = [
+  {
+    itemKey: "addRowAbove",
+    direction: "y",
+    noun: "row",
+    side: "above",
+    glyph: <Icon.Insert.Row.Above />,
+  },
+  {
+    itemKey: "addRowBelow",
+    direction: "y",
+    noun: "row",
+    side: "below",
+    glyph: <Icon.Insert.Row.Below />,
+  },
+  {
+    itemKey: "addColLeft",
+    direction: "x",
+    noun: "column",
+    side: "left",
+    glyph: <Icon.Insert.Col.Left />,
+  },
+  {
+    itemKey: "addColRight",
+    direction: "x",
+    noun: "column",
+    side: "right",
+    glyph: <Icon.Insert.Col.Right />,
+  },
+] as const;
 
 /**
  * The items that add rows and columns beside a selection in edit mode, as many as it
  * holds. Renders nothing otherwise.
  */
 export const InsertItems = (): ReactElement | null => {
-  const { editable, cells, addRows, addColumns } = useContext();
+  const { editable, cells, insert } = useContext();
   const { rows, columns } = targetsOf(useRows(), cells);
   if (!editable) return null;
-  const count = { rows: rows.length, columns: columns.length };
-  const bottom = rows[count.rows - 1];
-  const right = columns[count.columns - 1];
   return (
     <>
-      {count.rows > 0 && (
-        <>
+      {ITEMS.map(({ itemKey, direction, noun, side, glyph }) => {
+        const targets = direction === "y" ? rows : columns;
+        const count = targets.length;
+        if (count === 0) return null;
+        const isAfter = side === "below" || side === "right";
+        const like = isAfter ? targets[count - 1] : targets[0];
+        const index = isAfter ? like + 1 : like;
+        return (
           <Menu.Item
-            itemKey="addRowAbove"
-            onClick={() =>
-              addRows({ index: rows[0], count: count.rows, like: rows[0] })
-            }
+            key={itemKey}
+            itemKey={itemKey}
+            onClick={() => insert(direction, { index, count, like })}
           >
-            <Icon.Insert.Row.Above />
-            {`Add ${named(rows, "row")} above`}
+            {glyph}
+            {`Add ${count === 1 ? noun : strings.count(count, noun)} ${side}`}
           </Menu.Item>
-          <Menu.Item
-            itemKey="addRowBelow"
-            onClick={() =>
-              addRows({ index: bottom + 1, count: count.rows, like: bottom })
-            }
-          >
-            <Icon.Insert.Row.Below />
-            {`Add ${named(rows, "row")} below`}
-          </Menu.Item>
-        </>
-      )}
-      {count.columns > 0 && (
-        <>
-          <Menu.Item
-            itemKey="addColLeft"
-            onClick={() =>
-              addColumns({ index: columns[0], count: count.columns, like: columns[0] })
-            }
-          >
-            <Icon.Insert.Col.Left />
-            {`Add ${named(columns, "column")} left`}
-          </Menu.Item>
-          <Menu.Item
-            itemKey="addColRight"
-            onClick={() =>
-              addColumns({ index: right + 1, count: count.columns, like: right })
-            }
-          >
-            <Icon.Insert.Col.Right />
-            {`Add ${named(columns, "column")} right`}
-          </Menu.Item>
-        </>
-      )}
+        );
+      })}
     </>
   );
 };

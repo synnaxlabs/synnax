@@ -20,7 +20,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { caseconv, deep, narrow, patch, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
@@ -87,7 +87,7 @@ export interface getInitialValuesParams {
 export interface GetInitialValues<S extends task.Schemas = task.Schemas> {
   (
     params: getInitialValuesParams,
-  ): PTask.InitialValues<S> | Promise<PTask.InitialValues<S>>;
+  ): Task.InitialValues<S> | Promise<Task.InitialValues<S>>;
 }
 
 export interface FormTabProps {
@@ -142,9 +142,17 @@ const copyConfig = <T,>(config: T): T => {
 
 const useDefaultRedeployTooltip = (): undefined => undefined;
 
+const PARTS_FORMAT = new Intl.ListFormat("en", { type: "disjunction" });
+
+/**
+ * Returns the tooltip of Redeploy for a task that an edit to one of parts also changes,
+ * such as "its device".
+ */
+export const redeployTooltip = (parts: string[]): string =>
+  `${PARTS_FORMAT.format(["This task", ...parts])} changed since deploy. Redeploy to apply.`;
+
 /** Returns the tooltip of Redeploy for a task that an edit to its device changes. */
-export const useDeviceRedeployTooltip = (): string =>
-  "This task or its device changed since deploy. Redeploy to apply.";
+export const useDeviceRedeployTooltip = (): string => redeployTooltip(["its device"]);
 
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
@@ -251,7 +259,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): TaskForm => {
-  const useForm = PTask.createForm({ schemas });
+  const useForm = Task.createForm({ schemas });
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
     return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
@@ -266,7 +274,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
-    const { clear, show } = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
+    const { clear, show } = useFieldErrors<Task.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -353,7 +361,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         empty
       >
         <Flex.Box grow>
-          <PForm.Form<PTask.FormSchema<S>>
+          <PForm.Form<Task.FormSchema<S>>
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >

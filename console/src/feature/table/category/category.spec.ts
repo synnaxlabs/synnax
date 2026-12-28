@@ -92,14 +92,13 @@ describe("Category", () => {
 
     it("should paste the staleness with the telemetry, as its tab groups it", () => {
       const stalenessTimeout = TimeSpan.seconds(9).nanoseconds;
-      const source = create("readout", { stalenessTimeout, stalenessColor: RED });
+      const source = create("readout", { stalenessTimeout });
       const target = create("readout");
       expect(Category.paste(source, target, ["style"])).toEqual(
         table.cellConfigZ.parse(target),
       );
       expect(Category.paste(source, target, ["telemetry"])).toMatchObject({
         stalenessTimeout,
-        stalenessColor: RED,
       });
     });
 

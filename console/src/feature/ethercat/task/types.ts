@@ -142,7 +142,7 @@ const isAt =
   (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
 
-const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
+const isScaled = (ch: EntryReadChannel): boolean => ch.scale != null;
 
 /**
  * @returns whether the Driver turns the samples of the input entry at the address into

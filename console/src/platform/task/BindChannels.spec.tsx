@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/platform/task";
@@ -186,6 +188,33 @@ describe("BindChannels", () => {
       expect(command("a")).toEqual({ type: "channel", channel: MAPPED[1] }),
     );
     expect(command("b")).toEqual({ type: "none" });
+  });
+
+  it("should keep an edit that lands between its render and its write", async () => {
+    const Edit = (): null => {
+      const { set } = Form.useContext();
+      useEffect(() => set(CHANNELS.b.channel, 9), [set]);
+      return null;
+    };
+    const { form } = await renderInTaskFormWithClient(
+      <>
+        <Edit />
+        <Task.BindChannels<Entry> path={CHANNELS} resolve={resolveMapped} />
+      </>,
+      {
+        client,
+        values: {
+          config: {
+            channels: [
+              { key: "a", port: 1, channel: 0 },
+              { key: "b", port: 2, channel: 7 },
+            ],
+          },
+        },
+      },
+    );
+    await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
+    expect(channelOf(form, "b")).toBe(9);
   });
 
   it("should leave a preview form alone", async () => {

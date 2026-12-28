@@ -13,7 +13,7 @@ import { Color, Log } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ContextMenu as LogContextMenu } from "@/feature/log/ContextMenu";
+import { ContextMenu } from "@/feature/log/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Log />;
@@ -51,7 +51,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Log",
   useRename: Log.useRename,
   Fields,
-  ContextMenu: LogContextMenu,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { log: ListItem };

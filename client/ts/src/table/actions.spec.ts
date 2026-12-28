@@ -235,7 +235,8 @@ describe("table edits after an insert in one batch", () => {
       index: 2,
       key: "r2",
       size: 36,
-      cells: [{ key: "e", config: text("Old") }],
+      cells: { k0: { key: "e", config: text("Old") } },
+      cellTemplate: { key: "t", config: text("") },
     });
     // A dispatch applies the actions before the last one alone to encode the batch.
     table.reduceAll(create(), [insert]);
@@ -256,18 +257,36 @@ describe("table edits after an insert in one batch", () => {
     expect(next.rows[2].cells.map((c) => c.config)).toEqual([text("New"), text("Old")]);
   });
 
-  it.each([
-    ["fill the gap after", ["x"], ["x", "t-0000"]],
-    ["drop the extra of", ["x", "y", "z"], ["x", "y"]],
-  ])("should %s the given cells when there is a template", (_, given, want) => {
-    const cells = given.map((key) => ({ key, config: text(key) }));
-    const cellTemplate = { key: "t", config: text("") };
-    const keys = (row: table.Row): string[] => row.cells.map(({ key }) => key);
-    const row = table.addRow({ index: 2, key: "r2", size: 36, cells, cellTemplate });
-    expect(keys(table.reduceAll(create(), [row]).next.rows[2])).toEqual(want);
-    const col = table.addCol({ index: 2, key: "k2", size: 72, cells, cellTemplate });
-    const { rows } = table.reduceAll(create(), [col]).next;
-    expect(rows.map((r) => keys(r)[2])).toEqual(want);
+  it("should put each given cell in its own column, and fill the others", () => {
+    const { next } = table.reduceAll(create(), [
+      table.addRow({
+        index: 2,
+        key: "r2",
+        size: 36,
+        cells: {
+          k1: { key: "x", config: text("X") },
+          gone: { key: "y", config: text("Y") },
+        },
+        cellTemplate: { key: "t", config: text("") },
+      }),
+    ]);
+    expect(next.rows[2].cells.map(({ key }) => key)).toEqual(["t-0000", "x"]);
+  });
+
+  it("should put each given cell in its own row, and fill the others", () => {
+    const { next } = table.reduceAll(create(), [
+      table.addCol({
+        index: 0,
+        key: "k2",
+        size: 72,
+        cells: {
+          r1: { key: "x", config: text("X") },
+          gone: { key: "y", config: text("Y") },
+        },
+        cellTemplate: { key: "t", config: text("") },
+      }),
+    ]);
+    expect(next.rows.map(({ cells }) => cells[0].key)).toEqual(["t-0000", "x"]);
   });
 
   it("should give each replica of a cell template its own fill and lines", () => {
