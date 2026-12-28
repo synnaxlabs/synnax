@@ -124,12 +124,22 @@ const progress = (
         ? "Restarting the Driver"
         : `Installing ${Version.format(version)} and restarting the Driver`,
     };
-  if (check.request === key && !restarts)
-    return {
-      variant: "loading",
-      message: `Getting ${Version.format(version)} ready`,
-      description: "The Driver downloads and checks the release. Its tasks run on.",
-    };
+  if (check.request === key)
+    return restarts
+      ? {
+          variant: "loading",
+          message: "Waiting to restart the Driver",
+          description:
+            "The Driver started a moment ago. It must run for 30 seconds first, or its " +
+            "service can refuse to start it again. Its tasks run on.",
+        }
+      : {
+          variant: "loading",
+          message: `Getting ${Version.format(version)} ready`,
+          description:
+            "The Driver downloads and checks the release. It also runs for at least 30 " +
+            "seconds before it restarts. Its tasks run on.",
+        };
   return { variant: "loading", message: "Waiting for the Driver to start" };
 };
 

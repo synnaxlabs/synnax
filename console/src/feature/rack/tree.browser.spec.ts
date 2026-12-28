@@ -819,6 +819,19 @@ describe("rack update", () => {
     expect(dialogText()).not.toContain(again.name);
   });
 
+  it("should say why a restart waits", async () => {
+    const r = await createRack();
+    const requested: rack.update.Request = {
+      key: uuid.create(),
+      version: CHECK.version,
+      tasks: [],
+    };
+    answerUpdates({ requested, check: { ...CHECK, request: requested.key } });
+    await openUpdate(r);
+    expect(await screen.findByText("Waiting to restart the Driver")).toBeTruthy();
+    expect(dialogText()).toContain("It must run for 30 seconds first");
+  });
+
   it("should show why the last update failed, and offer it again", async () => {
     const r = await createRack();
     answerUpdates({

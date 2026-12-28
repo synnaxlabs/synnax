@@ -8,20 +8,26 @@
 // included in the file licenses/APL.txt.
 
 // Stands in for the Driver in test_driver_service.sh. It installs the real units of the
-// Driver service, and trusts the throwaway keys of driver/update/testdata.
+// Driver service, and trusts the throwaway keys of driver/update/testdata. Its Core
+// asks for a restart in each check until the service started RESTARTS times.
 
+#include <algorithm>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <mutex>
 #include <string>
 
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/daemon/daemon.h"
 #include "driver/daemon/handoff.h"
 #include "driver/daemon/update_units.h"
+#include "driver/update/updater.h"
 
 namespace fs = std::filesystem;
 
@@ -31,6 +37,10 @@ const fs::path RELEASE_DIR = "/opt/driver-release";
 const std::string NAME = "synnax-driver-v0.63.0-linux";
 /// @brief the last line is the outcome of the update.
 const fs::path RESULT = "/var/lib/synnax-driver/data/result";
+/// @brief holds how often the service must start. Without it, the Driver updates.
+const fs::path RESTARTS = RELEASE_DIR / "restarts";
+/// @brief one line for each start.
+const fs::path STARTS = "/var/lib/synnax-driver/data/starts";
 
 std::string read(const fs::path &path) {
     std::ifstream f(path, std::ios::binary);
@@ -50,6 +60,44 @@ x::errors::Error update() {
     auto err = driver::daemon::install_update(dir / NAME, breaker);
     breaker.stop();
     return err;
+}
+
+/// @brief does each restart that the Core asks for, with the real wait before it.
+int restart(const int want) {
+    std::ofstream(STARTS, std::ios::app) << "start\n";
+    std::ifstream f(STARTS);
+    const auto starts = std::count(
+        std::istreambuf_iterator<char>(f),
+        std::istreambuf_iterator<char>(),
+        '\n'
+    );
+    if (starts >= want) return EXIT_SUCCESS;
+    const driver::update::Request request{
+        .key = x::uuid::create(),
+        .version = "0.63.0",
+    };
+    std::mutex mu;
+    std::condition_variable stopped;
+    bool stop = false;
+    driver::update::Updater updater({
+        .self = {.version = request.version, .updatable = true},
+        .check = [&](const driver::update::Check &, x::telem::TimeSpan)
+            -> std::pair<driver::update::Answer, x::errors::Error> {
+            return {{.request = request}, x::errors::NIL};
+        },
+        .running_tasks = [] { return std::vector<driver::update::RunningTask>{}; },
+        .restart =
+            [&] {
+                const std::lock_guard lock{mu};
+                stop = true;
+                stopped.notify_all();
+            },
+    });
+    std::unique_lock lock{mu};
+    stopped.wait(lock, [&] { return stop; });
+    lock.unlock();
+    updater.stop();
+    return EXIT_FAILURE;
 }
 
 /// @brief does the part of root, with the throwaway keys.
@@ -82,6 +130,7 @@ int main(const int argc, char **argv) {
     if (command == "internal-update") return report(serve());
     if (command == "internal-start")
         return driver::daemon::run({.callback = [] {
+            if (fs::exists(RESTARTS)) return restart(std::stoi(read(RESTARTS)));
             const auto err = update();
             std::ofstream(RESULT) << (err ? err.data() : "installed") << '\n';
             return EXIT_SUCCESS;

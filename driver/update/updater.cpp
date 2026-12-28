@@ -160,6 +160,11 @@ bool Updater::is_connecting() {
     return this->connecting;
 }
 
+bool Updater::settled() const {
+    return std::chrono::steady_clock::now() - this->started >=
+           this->cfg.min_uptime.chrono();
+}
+
 void Updater::end_connect(std::optional<Failure> failure) {
     const std::lock_guard lock{this->mu};
     if (!this->connecting) return;
@@ -273,6 +278,9 @@ void Updater::run() {
                 );
             binary = prepared->first;
         }
+        // An update at a connect does not repeat, so it needs no wait.
+        if (!failure.has_value() && job->request.has_value() && !this->settled())
+            continue;
         if (!failure.has_value())
             failure = this->finish(job->request, job->version, binary);
         if (failure.has_value())
@@ -341,6 +349,12 @@ std::optional<Failure> Updater::finish(
                 err,
                 "No task was stopped."
             );
+        // The install can take seconds, in which a task can start.
+        if (auto unknown = this->check_tasks(agreed)) {
+            unknown->description += " Version " + version +
+                                    " is in place for the next start of the Driver.";
+            return unknown;
+        }
     }
     LOG(INFO) << "[update] restarting the Driver";
     this->cfg.restart();

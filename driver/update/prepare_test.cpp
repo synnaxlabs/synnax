@@ -72,10 +72,9 @@ protected:
         if (this->server != nullptr) this->server->stop();
     }
 
-    void serve() {
-        this->server = std::make_unique<http::testutil::Server>(
-            http::testutil::ServerConfig{.routes = this->routes}
-        );
+    void serve(http::testutil::ServerConfig config = {}) {
+        config.routes = this->routes;
+        this->server = std::make_unique<http::testutil::Server>(config);
         ASSERT_NIL(this->server->start());
         this->source.url = this->server->base_url();
     }
@@ -108,6 +107,21 @@ TEST_F(PrepareTest, StartsAfterSignatures) {
     this->serve();
     ASSERT_OCCURRED_AS(this->run(), START_ERROR);
     this->expect_empty();
+}
+
+/// @brief it should download from a Core that accepts ML-KEM-1024 only, as one with
+/// --key-exchange=cnsa2 does.
+TEST_F(PrepareTest, ReachesMLKEM1024Core) {
+    const std::string cert = "driver/http/testutil/test_cert.pem";
+    this->serve({
+        .secure = true,
+        .cert_path = cert,
+        .key_path = "driver/http/testutil/test_key.pem",
+        .key_exchange_groups = "MLKEM1024",
+    });
+    this->source.tls.certificate_authority = read(cert);
+    // Only the start fails, so the download went through.
+    ASSERT_OCCURRED_AS(this->run(), START_ERROR);
 }
 
 /// @brief it should refuse a file that its signatures do not name, before a start.

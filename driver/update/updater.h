@@ -87,6 +87,10 @@ struct Config {
     /// Core can need long to get it, and the tasks work without it. The time of the
     /// install comes on top.
     x::telem::TimeSpan patience = x::telem::SECOND * 30;
+    /// @brief how long this Updater must run before it does the request of a person. A
+    /// service manager stops a service that starts too often: systemd and the init
+    /// script of NI Linux after 3 starts in 60 s.
+    x::telem::TimeSpan min_uptime = x::telem::SECOND * 30;
 };
 
 /// @brief updates this Driver from a thread of its own: when a person asks the Core for
@@ -96,6 +100,7 @@ class Updater {
     using TimePoint = std::chrono::steady_clock::time_point;
 
     const Config cfg;
+    const TimePoint started = std::chrono::steady_clock::now();
     x::breaker::Breaker breaker;
     /// @brief guards wake, connecting, connected_at, and failure.
     std::mutex mu;
@@ -116,6 +121,8 @@ class Updater {
     /// @returns when an update to version that nobody asked for must end.
     std::optional<TimePoint> own_limit(const std::string &version);
     [[nodiscard]] bool is_connecting();
+    /// @returns whether this Updater ran for min_uptime.
+    [[nodiscard]] bool settled() const;
     /// @brief lets connect return with failure.
     void end_connect(std::optional<Failure> failure);
     /// @brief does the last checks of an update, then installs and restarts.

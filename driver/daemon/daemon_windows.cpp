@@ -535,10 +535,9 @@ x::errors::Error can_update() {
     const auto [binary, err] = binary_path();
     if (err) return err;
     std::error_code ec;
-    // The service manager starts services in session 0, where no user can log in.
-    DWORD session = 1;
-    ProcessIdToSessionId(GetCurrentProcessId(), &session);
-    if (session == 0 && fs::equivalent(executable_path(), binary, ec) && !ec)
+    // Only the service manager calls service_main, which sets the handle.
+    const bool is_service = running != nullptr && running->handle != nullptr;
+    if (is_service && fs::equivalent(executable_path(), binary, ec) && !ec)
         return x::errors::NIL;
     return x::errors::Error(
         "The Driver does not run as a service, so nothing starts it again. Run "

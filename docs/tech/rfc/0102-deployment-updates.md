@@ -247,13 +247,17 @@ with a running task waits for a person, and its rack status names the way in the
 when the minors differ. On the same minor, the tasks wait at most 30 s for the release
 to be ready. Then the Driver goes on with its version and tries again at its next
 connect. The tasks also wait for the install of a release that is ready, which gives up
-after 90 s on Linux. A Driver that is not the binary its service starts never updates,
-so it cannot start again on its old version without end.
+after 90 s on Linux. A Driver that its service did not start, or that is not the binary
+its service starts, never updates.
 
 A person can also update or restart a Driver from the Console. The Driver asks its Core
 every 5 s for such a request, also when their minors differ. The request names the tasks
 that the person agreed to stop. The Core keeps it in memory, and it ends when the Driver
 starts again or does not ask for 30 s, so a request never acts late.
+
+A service manager counts a requested restart as a failure, and systemd and the init
+script refuse a fourth start in 60 s. So the Driver does a request only after it ran for
+30 s. An update at a connect does not repeat, and needs no wait.
 
 The Driver does these steps in order, and its tasks go on until the last one:
 
@@ -262,7 +266,8 @@ The Driver does these steps in order, and its tasks go on until the last one:
 3. Asks the Core again. It goes on only when the request still stands and no other task
    started.
 4. Puts the new binary in place.
-5. Stops its tasks and exits with an error, so its service starts it again.
+5. Stops its tasks and exits with an error, so its service starts it again. If another
+   task started during step 4, it goes on, and its next start uses the new binary.
 
 | Platform    | Who puts the binary in place | What starts the Driver again          |
 | ----------- | ---------------------------- | ------------------------------------- |
@@ -271,6 +276,10 @@ The Driver does these steps in order, and its tasks go on until the last one:
 | Windows     | The Driver, as LocalSystem   | The recovery actions of the service   |
 | macOS       | The Driver, which is root    | `KeepAlive` of the launchd service    |
 | `start -s`  | Nobody: no self-update       | The rack status names what to install |
+
+An update replaces only the binary. A change to a unit, the init script, or the settings
+of the service arrives with the next `install`, so a new binary must work with the older
+ones.
 
 On Linux, the binary moves to `/var/lib/synnax-driver/bin/synnax-driver`. `install`
 creates the folder and makes `/usr/local/bin/synnax-driver` a link to the new binary, so

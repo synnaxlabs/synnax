@@ -33,6 +33,16 @@ cc_library(
 )
 
 cc_library(
+    name = "supervisor",
+    srcs = ["supervisor.cpp"],
+    hdrs = ["supervisor.h"],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+cc_library(
     name = "handoff",
     srcs = ["handoff.cpp"],
     hdrs = ["handoff.h"],
@@ -85,7 +95,10 @@ cc_library(
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
     ] + select({
-        ":nilinuxrt": [":common"],
+        ":nilinuxrt": [
+            ":common",
+            ":supervisor",
+        ],
         "@platforms//os:linux": [
             ":common",
             ":handoff",
@@ -132,6 +145,8 @@ cc_binary(
         "//driver/update",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 
@@ -162,7 +177,10 @@ cc_test(
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        ":supervisor",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(

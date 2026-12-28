@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -87,6 +88,7 @@ protected:
                 },
             .restart = [this] { this->call("restart"); },
             .interval = x::telem::MILLISECOND,
+            .min_uptime = x::telem::TimeSpan::ZERO(),
         };
     }
 
@@ -130,6 +132,37 @@ TEST_F(UpdaterTest, Restarts) {
     updater.stop();
     const std::vector<std::string> want = {"confirm", "restart"};
     EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should get the release ready at once, but restart only after min_uptime,
+/// so the service manager does not count too many starts.
+TEST_F(UpdaterTest, WaitsForUptime) {
+    auto cfg = this->config();
+    cfg.min_uptime = 100 * x::telem::MILLISECOND;
+    int waiting = 0;
+    this->on_check = [&waiting](const Check &check) {
+        if (check.request.has_value() && !check.stopping) waiting++;
+        return x::errors::NIL;
+    };
+    const auto start = std::chrono::steady_clock::now();
+    Updater updater(std::move(cfg));
+    ASSERT_EVENTUALLY_TRUE(this->has_restarted());
+    EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(100));
+    updater.stop();
+    // The checks go on, so the Core keeps the request.
+    EXPECT_GT(waiting, 1);
+    const std::vector<std::string> want =
+        {"prepare 0.64.0", "confirm", "install new", "restart"};
+    EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should report a release that cannot start here without the wait.
+TEST_F(UpdaterTest, FailsBeforeUptime) {
+    auto cfg = this->config();
+    cfg.min_uptime = x::telem::HOUR;
+    this->prepare_err = x::errors::Error("test", "it does not start");
+    Updater updater(std::move(cfg));
+    ASSERT_EVENTUALLY_EQ(this->failure_message(), "Could not get version 0.64.0 ready");
 }
 
 /// @brief it should stop no task when the release cannot start here.
@@ -187,6 +220,24 @@ TEST_F(UpdaterTest, UnknownTaskInLastCheck) {
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
     updater.stop();
+    EXPECT_FALSE(this->has_restarted());
+}
+
+/// @brief it should stop no task when one starts during the install.
+TEST_F(UpdaterTest, UnknownTaskDuringInstall) {
+    auto cfg = this->config();
+    cfg.install = [this](const std::filesystem::path &, x::breaker::Breaker &) {
+        const std::lock_guard lock{this->mu};
+        this->running = {AGREED, LATE};
+        return x::errors::NIL;
+    };
+    Updater updater(std::move(cfg));
+    ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
+    updater.stop();
+    EXPECT_NE(
+        this->failure->description.find("Version 0.64.0 is in place"),
+        std::string::npos
+    );
     EXPECT_FALSE(this->has_restarted());
 }
 
@@ -279,6 +330,15 @@ TEST_F(UpdaterConnectTest, UpdatesAtConnect) {
     EXPECT_FALSE(this->breaker.running());
     const std::vector<std::string> want = {"prepare 0.63.1", "install new", "restart"};
     EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should not hold back the tasks for min_uptime at a connect.
+TEST_F(UpdaterConnectTest, UpdatesAtConnectBeforeUptime) {
+    auto cfg = this->connect_config();
+    cfg.min_uptime = x::telem::HOUR;
+    Updater updater(std::move(cfg));
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_TRUE(this->has_restarted());
 }
 
 /// @brief it should not update by itself while a task runs.

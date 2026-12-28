@@ -89,7 +89,11 @@ cc_test(
 cc_test(
     name = "prepare_test",
     srcs = ["prepare_test.cpp"],
-    data = [":testdata"],
+    data = [
+        ":testdata",
+        "//driver/http/testutil:test_cert.pem",
+        "//driver/http/testutil:test_key.pem",
+    ],
     deps = [
         ":update",
         "//driver/http/testutil",

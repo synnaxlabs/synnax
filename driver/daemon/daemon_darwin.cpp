@@ -146,7 +146,10 @@ std::string platform() {
 x::errors::Error can_update() {
     const auto [binary, err] = executable_path();
     if (err) return err;
-    if (!installed() || geteuid() != 0 || binary != BINARY_PATH) return NOT_SERVICE;
+    // launchd sets it to the label of the job that it starts.
+    const char *job = std::getenv("XPC_SERVICE_NAME");
+    if (job == nullptr || job != LABEL || geteuid() != 0 || binary != BINARY_PATH)
+        return NOT_SERVICE;
     return x::errors::NIL;
 }
 

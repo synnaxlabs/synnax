@@ -12,7 +12,6 @@
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 
 #include "absl/log/log.h"
 #include <fcntl.h>
@@ -25,6 +24,7 @@
 #include "driver/daemon/common.h"
 #include "driver/daemon/daemon.h"
 #include "driver/daemon/init_script.h"
+#include "driver/daemon/supervisor.h"
 
 namespace fs = std::filesystem;
 
@@ -105,7 +105,9 @@ std::string platform() {
 x::errors::Error can_update() {
     std::error_code ec;
     const auto binary = fs::read_symlink("/proc/self/exe", ec);
-    if (ec || !installed() || geteuid() != 0 || binary != BINARY_PATH)
+    // The service and a start by hand use the same command, and both can be root.
+    if (ec || geteuid() != 0 || binary != BINARY_PATH ||
+        !supervised(getpid(), DRIVER_PID_FILE))
         return x::errors::Error(
             INSTALL_ERROR,
             "The Driver does not run as a service, so nothing starts it again. Run "
@@ -262,23 +264,6 @@ int run(const Config &config) {
     return code;
 }
 
-namespace {
-/// @brief returns the parent of pid, or 0 when /proc does not hold it.
-pid_t parent_pid(const pid_t pid) {
-    std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
-    std::string line;
-    if (!std::getline(file, line)) return 0;
-    // The process name, in parentheses, can hold spaces and parentheses.
-    const auto name_end = line.rfind(')');
-    if (name_end == std::string::npos) return 0;
-    std::istringstream fields(line.substr(name_end + 1));
-    char state = 0;
-    pid_t parent = 0;
-    fields >> state >> parent;
-    return parent;
-}
-}
-
 x::errors::Error check_stranded_processes() {
     pid_t current_pid = getpid();
     FILE *pipe = popen("pgrep -x synnax-driver", "r");
@@ -301,9 +286,8 @@ x::errors::Error check_stranded_processes() {
 
     bool found_stranded = false;
     for (pid_t pid: pids) {
-        // The PID file holds the supervisor, which runs the Driver of the service.
-        const bool supervised = official_pid != 0 && parent_pid(pid) == official_pid;
-        if (pid != official_pid && pid != current_pid && !supervised) {
+        if (pid != official_pid && pid != current_pid &&
+            !supervised(pid, DRIVER_PID_FILE)) {
             LOG(WARNING) << "found stranded Driver process with PID: " << pid;
             found_stranded = true;
             if (kill(pid, SIGTERM) != 0) {

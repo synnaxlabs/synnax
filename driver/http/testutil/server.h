@@ -85,6 +85,9 @@ struct ServerConfig {
     /// @brief path to the CA that client certificates must chain to (when secure).
     /// Empty accepts clients without a certificate.
     std::string client_ca_path;
+    /// @brief the only TLS key exchange groups to accept (when secure), as OpenSSL
+    /// names with colons between them. Empty accepts the defaults of OpenSSL.
+    std::string key_exchange_groups;
 };
 
 /// @brief a mock HTTP server for testing, backed by cpp-httplib.

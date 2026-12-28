@@ -22,6 +22,7 @@ name=synnax-driver-v0.63.0-linux
 release=/opt/driver-release
 binary=/var/lib/synnax-driver/bin/synnax-driver
 result=/var/lib/synnax-driver/data/result
+starts=/var/lib/synnax-driver/data/starts
 
 show_logs() {
     systemctl status --no-pager synnax-driver-update.path || true
@@ -77,6 +78,20 @@ esac
 cmp "$driver" "$binary"
 expect "root still waits for a request" \
     "$(systemctl is-active synnax-driver-update.path)" active
+
+# systemd refuses the fourth start in 60 s, so quick restarts must not reach it.
+echo 6 > "$release/restarts"
+systemctl reset-failed synnax-driver
+systemctl start synnax-driver
+for _ in $(seq 300); do
+    [ "$(systemctl is-active synnax-driver)" = inactive ] && break
+    systemctl is-failed --quiet synnax-driver && break
+    sleep 1
+done
+expect "the Driver comes back from each restart that a person asks for" \
+    "$(wc -l < "$starts") $(systemctl is-active synnax-driver)" "6 inactive"
+rm "$release/restarts"
+systemctl reset-failed synnax-driver
 
 printf driver > "$release/$name"
 expect "root installs the release" "$(update)" installed

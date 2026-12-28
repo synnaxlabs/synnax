@@ -24,6 +24,10 @@ constexpr long CONNECT_TIMEOUT_SECONDS = 30;
 /// @brief far above the size of an ML-DSA statement, about 6.5 kB. The Core has the
 /// same limit.
 constexpr std::uint64_t MAX_STATEMENTS_SIZE = 32 << 10;
+/// @brief the groups that the gRPC connection to the Core offers, because a Core can
+/// accept ML-KEM-1024 only, which OpenSSL does not offer by default.
+constexpr const char *KEY_EXCHANGE_GROUPS = "X25519MLKEM768:MLKEM1024:X25519:P-256:"
+                                            "P-384";
 const std::vector<std::string> SIGNATURE_EXTENSIONS{".ed25519", ".mldsa"};
 
 /// @brief one file that curl writes to the disk.
@@ -97,6 +101,7 @@ x::errors::Error download(
     curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, on_progress);
     curl_easy_setopt(h, CURLOPT_XFERINFODATA, &transfer);
     curl::set_tls(h, source.tls);
+    curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES, KEY_EXCHANGE_GROUPS);
     const auto code = curl_easy_perform(h);
     long status = 0;
     curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);

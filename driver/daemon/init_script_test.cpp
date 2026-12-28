@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "driver/daemon/init_script.h"
+#include "driver/daemon/supervisor.h"
 
 namespace fs = std::filesystem;
 
@@ -127,5 +128,17 @@ TEST_F(InitScriptTest, StartFailed) {
 /// start.
 TEST_F(InitScriptTest, RestartFailed) {
     EXPECT_NE(this->run("restart"), 0);
+}
+
+/// @brief it should find the Driver supervised only when its parent is the process in
+/// the PID file. A start by hand and an init script with no supervisor are not.
+TEST_F(InitScriptTest, Supervised) {
+    EXPECT_FALSE(supervised(getpid(), this->pid_file));
+    this->write_pid("");
+    EXPECT_FALSE(supervised(getpid(), this->pid_file));
+    this->write_pid(getpid());
+    EXPECT_FALSE(supervised(getpid(), this->pid_file));
+    this->write_pid(getppid());
+    EXPECT_TRUE(supervised(getpid(), this->pid_file));
 }
 }
