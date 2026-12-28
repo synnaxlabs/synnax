@@ -17,7 +17,8 @@
   the Console checks the tab when the wait ends. When the Console cannot check, it
   toasts. A problem that did not toast because its tab showed does not toast later when
   the tab closes, unless it turns from a warning into an error while no focused window
-  shows the tab.
+  shows the tab. A failed tare or clear always toasts: the task still runs, so its own
+  status replaces the reply in the footer at once.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as

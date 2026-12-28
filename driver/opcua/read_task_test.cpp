@@ -33,6 +33,7 @@
 #include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/common/last_stored.h"
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/read_task.h"
@@ -1183,6 +1184,37 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
     EXPECT_NEAR(fr.at<double>(this->int16_channel.key, 0), 2.71828, 0.0001);
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(TestReadTask, testTareEndsWithTheSettings) {
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->ctx->client,
+            this->task.rack.value(),
+            {.endpoint = this->server->endpoint()}
+        )
+    );
+    common::expect_tare_ends(
+        this->create_cfg(x::json::json::array({this->float_channel_cfg()})),
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->ctx->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/node_id", "NS=1;S=TestDouble"},
+            {"/device", other.key.to_string()},
+        },
+        {
+            {"/channels/0/key", "other"},
+            {"/channels/0/name", "PT-1"},
+            {"/channels/0/node_name", "Pressure"},
+            {"/sample_rate", 100},
+        }
+    );
 }
 
 /// @brief it should read the samples of a scaled array node as float64.

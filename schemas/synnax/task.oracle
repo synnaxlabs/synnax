@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/resource"
@@ -61,6 +62,33 @@ Status<Data? = record> = status.Status<StatusDetails<Data>> {
     """
 }
 
+Tare struct {
+    channel channel.Key     {
+        @doc value     "is the channel whose values the offset is subtracted from."
+        @ref kind      use
+        @ref on_delete detach
+    }
+    offset  float64         {
+        @doc value "is what the task subtracts from each value, in its unit."
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
+
 Task struct<
     Type extends string = string,
     Config extends record = record,
@@ -105,6 +133,13 @@ Task struct<
         @doc value """
             is the Core-assigned hash of config, rewritten on every write and ignored on
             writes from clients. Compare against a status's config_hash to detect drift.
+        """
+    }
+    tares       Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            The Core changes them only through the tare commands of the task, and
+            ignores them on every other write.
         """
     }
     internal    bool = false {

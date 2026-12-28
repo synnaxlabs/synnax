@@ -11,7 +11,8 @@ place a new fact, or review such a design. The principles behind it are in
 - Default: a design that moves one of these facts is a deviation.
   - Records and integrations:
     - Commands and config stay apart. The owner stores a command's lasting result, and a
-      deploy always builds from config.
+      deploy always builds from config. So a task holds its tares outside its config,
+      and only its Driver writes them.
     - The ICD, the device record, and the task split a device's facts by one test:
       picture a second unit of the same kind, set up the same way, on another stand.
       What stays the same goes in the ICD, what changes with the unit goes on the

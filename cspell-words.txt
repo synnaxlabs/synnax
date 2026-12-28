@@ -202,6 +202,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -989,6 +990,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb

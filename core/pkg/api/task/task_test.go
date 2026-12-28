@@ -35,6 +35,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -201,6 +202,64 @@ var _ = Describe("Dispatch rename", func() {
 		Entry("without update on the task", statusOf, taskID),
 		Entry("without update on its status", taskID, statusOf),
 	)
+})
+
+var _ = Describe("Tare", func() {
+	var (
+		u  user.User
+		t  task.Task
+		ch channel.Channel
+	)
+	tareRequest := func() apitask.TareRequest {
+		return apitask.TareRequest{Key: t.Key, Tares: []task.Tare{{
+			Channel: ch.Key(),
+			Offset:  2.5,
+			Input:   "input",
+			Time:    telem.TimeStamp(telem.Second),
+		}}}
+	}
+	BeforeEach(func(ctx SpecContext) {
+		u, t = createUser(ctx), createTask(ctx)
+		ch = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, node.DB, svc.Channel, &ch)
+	})
+	It("Should store the tares, then clear them", func(ctx SpecContext) {
+		grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		req := tareRequest()
+		MustSucceed(tare(AuthedCtx(ctx, u), req))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(Equal(req.Tares))
+		MustSucceed(tare(AuthedCtx(ctx, u), apitask.TareRequest{
+			Key:   t.Key,
+			Clear: channel.Keys{ch.Key()},
+		}))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(BeEmpty())
+	})
+	It("Should refuse a subject that cannot update the task", func(ctx SpecContext) {
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		Expect(tare(AuthedCtx(ctx, u), tareRequest())).
+			Error().To(denied(u, access.ActionUpdate, t.ResourceID()))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(BeEmpty())
+	})
+	It("Should let the Driver of a rack store a tare", func(ctx SpecContext) {
+		req := tareRequest()
+		MustSucceed(tare(SubjectCtx(ctx, svc.Rack.EmbeddedKey.ResourceID()), req))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(Equal(req.Tares))
+	})
+	It("Should not count a tare as a use of its channel", func(ctx SpecContext) {
+		grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		MustSucceed(tare(AuthedCtx(ctx, u), tareRequest()))
+		Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			uses, err := svc.Channel.Uses(ctx, snap, channel.Keys{ch.Key()})
+			Expect(uses).To(HaveExactElements(BeEmpty()))
+			return err
+		})).To(Succeed())
+	})
 })
 
 var _ = Describe("Dispatch", func() {

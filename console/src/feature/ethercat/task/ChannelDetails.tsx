@@ -130,6 +130,7 @@ const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) =
           : getPortLabel(ch)
       }
       scales={Scale.keysOf(channels)}
+      tareable
     />
   );
 };

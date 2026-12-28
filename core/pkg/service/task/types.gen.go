@@ -32,6 +32,10 @@ type StatusDetails = versions.StatusDetails
 // task-specific data.
 type Status = versions.Status
 
+// Tare is an offset that a task subtracts from each value of a channel, so that the
+// value at one time reads zero.
+type Tare = versions.Tare
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
