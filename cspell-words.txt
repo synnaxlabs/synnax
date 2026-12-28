@@ -361,6 +361,7 @@ gofumpt
 goldens
 golines
 gomega
+gomegatypes
 gomod
 goprimitives
 goproxy
