@@ -30,7 +30,9 @@ export interface FitOptions {
   duration?: number;
 }
 
-const PADDING = "2.4%";
+// The canvas controls stand over the top of the diagram, so a fit ends below them. Small
+// contents stay in the center, as the padding only pushes what would go under it.
+const PADDING = { top: "48px", x: "2.4%", bottom: "2.4%" } as const;
 
 const isAt = (fitted: Viewport, { x, y, zoom }: Viewport): boolean =>
   fitted.x === x && fitted.y === y && fitted.zoom === zoom;

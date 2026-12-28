@@ -27,13 +27,6 @@ import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-// The controls stand over the top of the canvas, so a fit ends below them. A small
-// schematic stays in the center, as the padding only pushes what would go under it.
-const FIT_VIEW_OPTIONS: Diagram.FitViewOptions = {
-  maxZoom: 1,
-  padding: { top: "48px", x: "2.4%", bottom: "2.4%" },
-};
-
 const EmptyContent = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
@@ -102,7 +95,6 @@ const Internal = (): ReactElement => {
         onViewportModeChange={handleViewportModeChange}
         editable={editing}
         onEditableChange={handleEditableChange}
-        fitViewOptions={FIT_VIEW_OPTIONS}
         tooltipsDisabled={tooltipsDisabled}
         lens={lensPreview ?? lens}
         snap={snap}
