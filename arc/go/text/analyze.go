@@ -4470,22 +4470,42 @@ func lowerSequence(
 		scope.Steps = ir.Members{{Scope: new(flowScope(kg.generate("step", ""), nil))}}
 	}
 
-	var allEdges []ir.Edge
+	members, nodes, edges, ok := lowerSteps(ctx, steps, frame, kg, shell)
+	if !ok {
+		return ir.Scope{}, nil, nil, false
+	}
+	scope.Steps = append(scope.Steps, members...)
+	scope.Steps = append(scope.Steps, copies...)
+	scope.Transitions = frame.transitions
+	scope.Activations = shell.frameStarts(frame)
+	return scope, append(allNodes, nodes...), edges, true
+}
+
+// lowerSteps lowers steps in order. Each one is the active step of frame while it
+// lowers.
+func lowerSteps(
+	ctx acontext.Context[parser.ISequenceDeclarationContext],
+	steps []stepInfo,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	var (
+		allMembers ir.Members
+		allNodes   []ir.Node
+		allEdges   []ir.Edge
+	)
 	for i, si := range steps {
 		frame.activeIdx = i
 		members, nodes, edges, ok := lowerStep(ctx, si, frame.nextMember(), kg, shell)
 		if !ok {
-			return ir.Scope{}, nil, nil, false
+			return nil, nil, nil, false
 		}
-		scope.Steps = append(scope.Steps, members...)
+		allMembers = append(allMembers, members...)
 		allNodes = append(allNodes, nodes...)
 		allEdges = append(allEdges, edges...)
 	}
-
-	scope.Steps = append(scope.Steps, copies...)
-	scope.Transitions = frame.transitions
-	scope.Activations = shell.frameStarts(frame)
-	return scope, allNodes, allEdges, true
+	return allMembers, allNodes, allEdges, true
 }
 
 // keyStepCopies gives a key to the copy that frame makes of each step that a variable
