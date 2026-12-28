@@ -554,10 +554,17 @@ describe("zod.parse", () => {
 
   describe("non-ZodError exceptions", () => {
     it("should not wrap non-zod errors", () => {
+      const boom = new Error("boom");
       const schema = z.string().transform(() => {
-        throw new Error("boom");
+        throw boom;
       });
-      expect(() => zod.parse(schema, "hi")).toThrow();
+      let caught: unknown;
+      try {
+        zod.parse(schema, "hi");
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBe(boom);
     });
   });
 

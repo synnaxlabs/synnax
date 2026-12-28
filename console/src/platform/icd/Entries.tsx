@@ -50,7 +50,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import { type Field, type Messages, readFields } from "@/platform/icd/read";
+import { type Field, type Messages, readFields, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
 import {
   addHomeMessages,
@@ -354,6 +354,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         field={current.field}
         format={format}
         prefix={sourcePrefix(prefix, entries, entry.key)}
+        scales={scalesOf(entries)}
       />
     );
   } else if (entry != null && format != null && current?.kind === "message") {
