@@ -718,6 +718,9 @@ func (e *Engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.State.Replay(sequence, records)
+	if errors.Is(err, state.ErrRefused) {
+		return errors.Mark(err, recovery.ErrRecordRefused)
+	}
 	if !errors.Is(err, checkpoint.ErrPartReadFailed) {
 		return err
 	}

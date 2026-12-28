@@ -736,6 +736,9 @@ func openOrRepairTS(
 		return nil, errors.Wrap(err, identityRefusal)
 	case errors.Is(err, cesium.ErrHeadsLost):
 		return nil, errors.Wrap(err, headsLostRefusal)
+	// In an update, the undo puts back the version that wrote the record.
+	case update == nil && errors.Is(err, cesium.ErrRecordRefused):
+		return nil, errors.Wrap(err, recordRefusal)
 	case err != nil:
 		return nil, err
 	}

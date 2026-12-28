@@ -20,8 +20,9 @@ import (
 // parts that do not read, and the bytes that it cannot place, and hands the report to
 // confirm. opts are those of Open. When no head of the root passes its checks, Repair
 // rebuilds the state from the parts and the logs, and lists each head and part that it
-// does not load. A root with a bad frame, a bad part, a bad file, or a buried segment
-// gets the report, also when it opens, and Repair writes only when confirm returns
+// does not load. It skips and lists each record that the state refuses. A root with a
+// bad frame, a refused record, a bad part, a bad file, or a buried segment gets the
+// report, also when it opens, and Repair writes only when confirm returns
 // true: the unrecovered segment files renamed aside, a new log and head, whose header
 // sector is the commit point, then the bad logs and bad files renamed aside. Any other
 // root that opens gets no confirm and no write. When confirm returns false, or ctx ends

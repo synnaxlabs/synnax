@@ -40,12 +40,13 @@ const longText = "" +
 	"there is one. Each way says what it keeps, then asks before it writes. Without " +
 	"a terminal, pass --yes.\n\n" +
 	"With no flag, the command finds the damage of the telemetry files, such as bad " +
-	"frames of the storage log or a part of a checkpoint that does not read, lists " +
-	"the data that it rebuilds and the data that is lost, then asks. It also " +
-	"repairs a part that does not read when the Core can start. It sets aside each " +
-	"file that it cannot use, and deletes none. It refuses while an update of the " +
-	"data did not commit. A start of the Core makes the same repair without a " +
-	"question, unless the heads and logs of the storage log are all lost.\n\n" +
+	"frames of the storage log, a record that breaks a rule, or a part of a " +
+	"checkpoint that does not read, lists the data that it rebuilds and the data " +
+	"that is lost, then asks. It also repairs a part that does not read when the " +
+	"Core can start. It sets aside each file that it cannot use, and deletes none. " +
+	"It refuses while an update of the data did not commit. A start of the Core " +
+	"makes the same repair without a question, unless a record breaks a rule or " +
+	"the heads and logs of the storage log are all lost.\n\n" +
 	"Pass --adopt or --convert when the telemetry files belong to a database other " +
 	"than the one that the metadata store records. Each changes nothing when the " +
 	"two agree.\n\n" +

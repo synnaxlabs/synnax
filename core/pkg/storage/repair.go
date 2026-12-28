@@ -88,11 +88,18 @@ const headsLostRefusal = "the heads and logs of the telemetry files are lost. Pu
 	"the lost `.head` and `.log` files back in the cesium directory, or run " +
 	"`synnax repair`, which sets aside every segment file and starts an empty database"
 
+// recordRefusal is the text of an open that found a record that breaks a rule, which a
+// start does not repair.
+const recordRefusal = "the storage log of the telemetry files holds a record that " +
+	"breaks a rule. Run `synnax repair`, which lists the record, then asks before it " +
+	"skips it"
+
 // repairAndOpen repairs the time-series data of cfg on fs, which an open refused with
 // damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
 // database identity that db stores. A read fault can pass, so it opens again also when
-// the repair found nothing. It sends the error handler of cfg a RepairedError once the
-// repair commits. The caller holds the lock of the directory.
+// the repair found nothing. It repairs nothing when the state refuses a record, since
+// only a person can skip one. It sends the error handler of cfg a RepairedError once
+// the repair commits. The caller holds the lock of the directory.
 func repairAndOpen(
 	ctx context.Context,
 	cfg LayerConfig,
@@ -118,12 +125,15 @@ func repairAndOpen(
 				"found this damage in the time-series files",
 				zap.Any("report", rep),
 			)
-			return true
+			return !rep.Refused
 		},
 		opts...,
 	)
 	if committed, ok := errors.AsType[cesium.CommittedError](err); ok {
 		rep = committed.Report
+	}
+	if rep.Refused && !rep.Repaired {
+		return nil, errors.Mark(damage, cesium.ErrRecordRefused)
 	}
 	if err != nil && !rep.Repaired {
 		return nil, errors.Join(

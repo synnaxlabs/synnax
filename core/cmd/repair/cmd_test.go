@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -402,6 +403,23 @@ var _ = Describe("Repair", func() {
 					`Repaired\. The Core can start\.`,
 			))
 			Expect(Stamps(ctx, dir)).To(HaveLen(4))
+		})
+
+		It("Should list a record that breaks a rule, and skip it on a yes answer", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
+			cesiumtestutil.AppendRefusedSeal(
+				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+			)
+			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+				To(MatchError(cesium.ErrRecordRefused))
+			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir))
+			Expect(out).To(MatchRegexp(
+				`(?s)Records that break a rule.*Seal.*which no create made.*` +
+					`Repair the data\? \[y/N\] .*Repaired\. The Core can start\.`,
+			))
+			Expect(Stamps(ctx, dir)).To(HaveLen(3))
 		})
 
 		It("Should change nothing on an answer that is not yes", func(ctx SpecContext) {

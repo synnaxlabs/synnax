@@ -95,7 +95,14 @@ func RepairRoot(
 		}
 		return rp.rep, nil
 	}
-	if err = rp.find(ctx); err != nil {
+	if err = rp.find(ctx); errors.Is(err, state.ErrRefused) {
+		if rp, err = openRepair(cfg); err != nil {
+			return Report{}, err
+		}
+		rp.rep.Refused = true
+		err = rp.find(ctx)
+	}
+	if err != nil {
 		return Report{}, err
 	}
 	if !rp.rep.needed() {
@@ -348,10 +355,11 @@ func bury(s *state.Snapshot) []RepairSegment {
 // find reads the logs: it applies each entry before the first bad frame to the state,
 // and lists the bad frames and their records. With a bad part, the state lacks the
 // records of that part, which an entry can name, so find applies each record alone,
-// as after a bad frame, once it knows every later entry.
+// as after a bad frame, once it knows every later entry. It does the same when the
+// report is Refused.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
-	strict := len(rp.rep.BadParts) == 0
+	strict := len(rp.rep.BadParts) == 0 && !rp.rep.Refused
 	var err error
 	rp.rep.BadFrames, rp.rep.Lost, err = rp.r.walk(
 		ctx,

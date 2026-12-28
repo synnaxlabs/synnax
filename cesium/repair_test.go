@@ -1341,6 +1341,29 @@ var _ = Describe("Repair", func() {
 		},
 	)
 
+	It("Should skip a record that the state refuses, and keep every sample",
+		func(ctx SpecContext) {
+			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12},
+				[]telem.TimeStamp{13})
+			testutil.AppendRefusedSeal(fs)
+			before := snapshotFS(fs)
+			Expect(open(ctx)).Error().To(MatchError(cesium.ErrRecordRefused))
+			rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return false }))
+			Expect(rep.Refused).To(BeTrue())
+			Expect(rep.Repaired).To(BeFalse())
+			Expect(rep.Skipped).To(HaveExactElements(SatisfyAll(
+				HaveField("Kind", "Seal"),
+				HaveField("Reason", ContainSubstring("which no create made")),
+			)))
+			Expect(snapshotFS(fs)).To(Equal(before))
+			Expect(MustSucceed(repair(ctx, yes)).Repaired).To(BeTrue())
+			expectRead(ctx, seconds(10, 11, 12, 13), []int64{10, 11, 12, 13})
+			write(ctx, []telem.TimeStamp{14})
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
+			Expect(MustSucceed(repair(ctx, yes))).To(BeZero())
+		},
+	)
+
 	It("Should set aside the segments that a lost Create made when no later record "+
 		"names them", func(ctx SpecContext) {
 		session(ctx, func(db *cesium.DB) {

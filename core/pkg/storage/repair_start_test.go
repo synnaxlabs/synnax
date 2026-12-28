@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -389,6 +390,59 @@ var _ = Describe("A start on damaged time-series files", func() {
 		}
 		Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
 		Expect(h.all()).To(ConsistOf(repaired(HaveField("Repaired", BeTrue()))))
+	})
+
+	Describe("with a log record that breaks a rule", func() {
+		refuse := func() {
+			GinkgoHelper()
+			cesiumtestutil.AppendRefusedSeal(
+				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+			)
+		}
+
+		DescribeTable("Should refuse the start, name the command, and change no file",
+			func(ctx SpecContext, breakHead bool) {
+				refuse()
+				if breakHead {
+					head := filepath.Join(dir, "cesium", firstHead)
+					b := MustSucceed(xfs.ReadFile(xfs.Default, head))
+					b[24] ^= 0xFF
+					writeFile(head, string(b))
+				}
+				before := files()
+				Expect(start(ctx, false)).Error().To(And(
+					markedBy(cesium.ErrRecordRefused),
+					MatchError(ContainSubstring("Run `synnax repair`")),
+				))
+				Expect(files()).To(Equal(before))
+				Expect(h.all()).To(BeEmpty())
+			},
+			Entry("with a whole head", false),
+			Entry("with a damaged head, which a start repairs", true),
+		)
+
+		It("Should fail an update without the command, and open after a repair", func(
+			ctx SpecContext,
+		) {
+			cfg.Version = "0.63.0"
+			MustSucceed(start(ctx, true))
+			refuse()
+			before := files()
+			cfg.Version = "0.64.0"
+			Expect(start(ctx, false)).Error().To(And(
+				MatchError(HavePrefix("Update to Core 0.64.0 failed")),
+				Not(MatchError(ContainSubstring("synnax repair"))),
+			))
+			Expect(files()).To(Equal(before))
+			rep := MustSucceed(storage.Repair(
+				ctx,
+				func(cesium.Report) bool { return true },
+				cfg,
+			))
+			Expect(rep.Refused).To(BeTrue())
+			cfg.Version = "0.63.0"
+			Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
+		})
 	})
 
 	Describe("inside an update", func() {

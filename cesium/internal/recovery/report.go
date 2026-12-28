@@ -32,7 +32,7 @@ type Report struct {
 	Revived []Revived
 	// BadFrames holds each bad frame of the logs that a valid frame or a later log
 	// follows, in log order. A root with none, no bad part, no bad file, and no buried
-	// segment opens.
+	// segment opens, unless Refused is true.
 	BadFrames []BadFrame
 	// BadParts holds each part of the head that does not read, or each part file of a
 	// root whose heads and logs are lost, in order of identity. The repair writes the
@@ -76,10 +76,13 @@ type Report struct {
 	// Lost holds the records of the bad frames, as far as they decode. A repair never
 	// applies them.
 	Lost []RepairRecord
-	// Skipped holds each record of a valid frame after a bad frame that breaks a rule,
-	// which the repair skips. Reason names the rule. A repair skips only the channels
-	// of a Commit that break a rule, unless the rule covers the whole Commit. Unplaced
-	// lists the samples that it skips.
+	// Refused is true when a record before the first bad frame breaks a rule. The root
+	// does not open, and the repair skips each record that breaks one.
+	Refused bool
+	// Skipped holds each record of a valid frame after a bad frame, or of any frame
+	// when Refused is true, that breaks a rule, which the repair skips. Reason names
+	// the rule. A repair skips only the channels of a Commit that break a rule, unless
+	// the rule covers the whole Commit. Unplaced lists the samples that it skips.
 	Skipped []RepairRecord
 	// Repaired is true when the repair committed.
 	Repaired bool
@@ -90,7 +93,7 @@ type Report struct {
 // needed reports whether the root of r needs a repair to open.
 func (r *Report) needed() bool {
 	return len(r.BadFiles) > 0 || len(r.BadFrames) > 0 || len(r.BadParts) > 0 ||
-		len(r.Buried) > 0
+		len(r.Buried) > 0 || r.Refused
 }
 
 // sort sorts each list of r.
