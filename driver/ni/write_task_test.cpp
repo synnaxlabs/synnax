@@ -460,7 +460,7 @@ TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
 
 /// @brief a config of one analog output of 0 to 5 V with a scale, and its errors.
 struct ScaledOutputConfig {
-    std::optional<x::json::Parser> parser;
+    std::unique_ptr<x::json::Parser> parser;
     std::unique_ptr<WriteTaskConfig> cfg;
     synnax::channel::Channel cmd;
 
@@ -479,12 +479,10 @@ struct ScaledOutputConfig {
         this->cmd = ASSERT_NIL_P(create_channel("cmd"));
         auto output = ao_voltage_channel(dev, "ao0", 0, 5, state.key, this->cmd.key);
         output["scale"] = key.to_string();
-        this->parser.emplace(
-            x::json::json{
-                {"state_rate", 25},
-                {"channels", x::json::json::array({output})}
-            }
-        );
+        this->parser = std::make_unique<x::json::Parser>(x::json::json{
+            {"state_rate", 25},
+            {"channels", x::json::json::array({output})}
+        });
         this->cfg = std::make_unique<WriteTaskConfig>(
             client,
             *this->parser,

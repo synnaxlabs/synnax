@@ -29,6 +29,7 @@ import { useDeleteModal } from "@/feature/scale/Delete";
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Scale as PlatformScale } from "@/platform/scale";
 import { UsedBy } from "@/platform/used-by";
 
 const COLUMNS: List.Column[] = [
@@ -126,7 +127,7 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
           className={CSS.BE("scale-settings", "fields")}
           onContextMenu={(ev) => ev.stopPropagation()}
         >
-          <Scale.Editor scale={s.key} />
+          <Scale.Editor scale={s.key} tableActions={<PlatformScale.LoadPoints />} />
         </div>
       )}
     </>
