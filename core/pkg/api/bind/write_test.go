@@ -2090,6 +2090,7 @@ var _ = Describe("RehearseRights", func() {
 		rights rbac.Rights,
 		l label.Label,
 	) (label.Label, error) {
+		GinkgoHelper()
 		Expect(rights.Allows(access.ActionCreate, l.ResourceID())).To(
 			Equal(l.Name == "allowed"),
 		)
