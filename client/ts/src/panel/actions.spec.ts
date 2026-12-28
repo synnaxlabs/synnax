@@ -678,6 +678,6 @@ describe("project patches", () => {
   it("should refuse a set of a group", () => {
     expect(() =>
       panel.reduceAll(state(leaf()), [panel.set({ path: ["group"], value: P1 })]),
-    ).toThrow();
+    ).toThrow('no editable field at "group"');
   });
 });

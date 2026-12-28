@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -44,6 +45,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Enumeration *enumeration.Service
+	// Scale holds the scales that the read bindings of tasks use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	// Signals publishes the actions that edit ICDs on sy_icd_action_set and ICD deletes
 	// on sy_icd_delete.
 	//
@@ -63,6 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
@@ -73,6 +79,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("enumeration", c.Enumeration)
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -82,6 +89,7 @@ type Service struct {
 	indexes      indexes
 	state        *actions.State[Key, Action]
 	enumerations *enumeration.Service
+	scales       *scale.Service
 	ins          alamos.Instrumentation
 	closer       xio.MultiCloser
 }
@@ -97,6 +105,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		indexes:      newIndexes(),
 		state:        actions.NewState[Key, Action](cfg.DB),
 		enumerations: cfg.Enumeration,
+		scales:       cfg.Scale,
 		ins:          cfg.Instrumentation,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
@@ -155,6 +164,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // Close releases the resources held by the service. Close is not safe to call
 // concurrently with any other service method.
 func (s *Service) Close() error { return s.closer.Close() }
+
+// Scales returns the service of the scales that the read bindings of tasks use.
+func (s *Service) Scales() *scale.Service { return s.scales }
 
 // OnAction calls handler with each action batch that a transaction attaches, after the
 // transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not

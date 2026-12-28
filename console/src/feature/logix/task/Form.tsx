@@ -9,7 +9,7 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { channel, logix, query } from "@synnaxlabs/client";
+import { channel, logix, query, type scale } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -18,7 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
-import { createContext, type FC, type ReactElement, useContext } from "react";
+import { createContext, type FC, type ReactElement, useContext, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
 import {
@@ -30,11 +30,17 @@ import type { Side } from "@/feature/logix/task/side";
 import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const COLUMNS: List.Column[] = [
   { name: "Tag", width: "minmax(32rem, 1.2fr)", field: true },
   { name: "Data type", width: "20rem", field: true },
+];
+
+const SCALED_COLUMNS: List.Column[] = [
+  ...COLUMNS,
+  { name: "Scale", width: "22rem", field: true },
 ];
 
 interface FieldProps {
@@ -123,6 +129,8 @@ export interface CreateFormParams<C extends Channel> {
   side: Side<C>;
   createChannel: (channels: C[], copy?: string) => C;
   tareable?: boolean;
+  /** @returns the path of a channel's scale. Absent for a task that takes no scales. */
+  getScalePath?: (channel: deep.Path<C>) => deep.Target<scale.Key | undefined>;
 }
 
 /** @returns the channel list of a task, with a tag and a data type for each channel. */
@@ -131,6 +139,7 @@ export const createForm = <C extends Channel>({
   side,
   createChannel,
   tareable,
+  getScalePath,
 }: CreateFormParams<C>): FC => {
   const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
     const entry = path[itemKey];
@@ -140,7 +149,15 @@ export const createForm = <C extends Channel>({
     const controller = useContext(ControllerContext);
     const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
-    return (
+    const [open, setOpen] = useState(false);
+    const scalePath = Scale.shows(channel) ? getScalePath?.(entry) : undefined;
+    const { set } = PForm.useContext();
+    // A new channel keeps the fraction of its scaled values. The user can pick another
+    // data type after.
+    const handleScaled = () => {
+      if (bound === 0) set(fields.dataType, "float64");
+    };
+    const item = (
       <Task.Views.ListChannelItem
         {...rest}
         itemKey={itemKey}
@@ -154,7 +171,28 @@ export const createForm = <C extends Channel>({
         <List.Cell>
           <DataTypeField path={fields} channel={bound} />
         </List.Cell>
+        {getScalePath != null && (
+          <List.Cell>
+            {scalePath != null && (
+              <Scale.Toggle path={scalePath} open={open} onOpenChange={setOpen} />
+            )}
+          </List.Cell>
+        )}
       </Task.Views.ListChannelItem>
+    );
+    return (
+      <>
+        {item}
+        {open && scalePath != null && (
+          <Scale.Drawer
+            path={scalePath}
+            channels={path}
+            channel={side.get(channel)}
+            defaultName={planned ?? name ?? ""}
+            onScaled={handleScaled}
+          />
+        )}
+      </>
     );
   };
   const listItem = Component.renderProp(ChannelListItem);
@@ -231,7 +269,7 @@ export const createForm = <C extends Channel>({
             tareable={tareable}
             listItem={listItem}
             resolve={resolve}
-            columns={COLUMNS}
+            columns={getScalePath == null ? COLUMNS : SCALED_COLUMNS}
             checkable
             emptyContent={isPreview ? undefined : EMPTY_CONTENT}
             {...(isPreview ? {} : dropProps)}

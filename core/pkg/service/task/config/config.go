@@ -794,71 +794,95 @@ func (s *Service[T, E]) Decode(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	e := E(&t)
+	d := decoding[T, E]{svc: s, data: data, entry: E(&t), older: older}
 	if older {
 		t = defaults.Fill(t)
 		if s.cfg.UpgradeEntry != nil {
-			s.cfg.UpgradeEntry(e)
+			s.cfg.UpgradeEntry(d.entry)
 		}
 	}
-	migrate := older && s.cfg.MigrateEntry != nil
-	// convert returns e in its stored form, after change when change is not nil. It
-	// moves the targets of e as move says before it drops those that do not exist.
-	convert := func(
-		ctx context.Context,
-		tx gorp.Tx,
-		move gorp.MoveFunc,
-		change func() error,
-	) (msgpack.EncodedJSON, error) {
-		settle := func() error {
-			if err := s.moveTargets(ctx, tx, e, move); err != nil {
-				return err
-			}
-			_, err := s.table.DropDangling(ctx, tx, e)
-			return err
-		}
-		if migrate {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-				return nil, err
-			}
-		} else if err := settle(); err != nil {
+	return Decoded{normalize: d.normalize, importAs: d.importAs}, nil
+}
+
+// decoding is a config that Decode decoded, before the changes that need the store.
+type decoding[T any, E entry[T]] struct {
+	svc *Service[T, E]
+	// data is the config as its file or its caller holds it, after a legacy rewrite.
+	data  msgpack.EncodedJSON
+	entry E
+	// older is true when the version of data is before the latest one.
+	older bool
+}
+
+func (d decoding[T, E]) normalize(
+	ctx context.Context,
+	tx gorp.Tx,
+) (msgpack.EncodedJSON, error) {
+	return d.convert(ctx, tx, nil, nil)
+}
+
+func (d decoding[T, E]) importAs(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	opts imex.ImportOptions,
+) (msgpack.EncodedJSON, error) {
+	importEntry := d.svc.cfg.ImportEntry
+	if importEntry == nil {
+		return d.convert(ctx, tx, opts.Move, nil)
+	}
+	return d.convert(ctx, tx, opts.Move, func() error {
+		return importEntry(ctx, tx, name, opts, d.older, d.entry)
+	})
+}
+
+// convert returns the entry in its stored form, after change when change is not nil. It
+// moves the targets of the entry as move says before it drops those that do not exist.
+func (d decoding[T, E]) convert(
+	ctx context.Context,
+	tx gorp.Tx,
+	move gorp.MoveFunc,
+	change func() error,
+) (msgpack.EncodedJSON, error) {
+	cfg := d.svc.cfg
+	migrate := d.older && cfg.MigrateEntry != nil
+	if migrate {
+		if err := cfg.MigrateEntry(ctx, tx, d.data, d.entry); err != nil {
 			return nil, err
 		}
-		if s.cfg.ReconcileEntry != nil {
-			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
-				return nil, err
-			}
-		}
-		if change != nil {
-			if err := change(); err != nil {
-				return nil, err
-			}
-		}
-		if migrate {
-			if err := settle(); err != nil {
-				return nil, err
-			}
-		}
-		return encode(e)
+	} else if err := d.settle(ctx, tx, move); err != nil {
+		return nil, err
 	}
-	return Decoded{
-		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			return convert(ctx, tx, nil, nil)
-		},
-		importAs: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			name string,
-			opts imex.ImportOptions,
-		) (msgpack.EncodedJSON, error) {
-			if s.cfg.ImportEntry == nil {
-				return convert(ctx, tx, opts.Move, nil)
-			}
-			return convert(ctx, tx, opts.Move, func() error {
-				return s.cfg.ImportEntry(ctx, tx, name, opts, older, e)
-			})
-		},
-	}, nil
+	if cfg.ReconcileEntry != nil {
+		if err := cfg.ReconcileEntry(ctx, tx, d.entry); err != nil {
+			return nil, err
+		}
+	}
+	if change != nil {
+		if err := change(); err != nil {
+			return nil, err
+		}
+	}
+	if migrate {
+		if err := d.settle(ctx, tx, move); err != nil {
+			return nil, err
+		}
+	}
+	return encode(d.entry)
+}
+
+// settle moves the targets of the entry as move says, then drops those that do not
+// exist in tx.
+func (d decoding[T, E]) settle(
+	ctx context.Context,
+	tx gorp.Tx,
+	move gorp.MoveFunc,
+) error {
+	if err := d.svc.moveTargets(ctx, tx, d.entry, move); err != nil {
+		return err
+	}
+	_, err := d.svc.table.DropDangling(ctx, tx, d.entry)
+	return err
 }
 
 // moveTargets moves the targets of the references of e and the channels of its

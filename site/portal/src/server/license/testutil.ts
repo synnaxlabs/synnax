@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { license as client } from "@synnaxlabs/client";
+import type { license } from "@synnaxlabs/client";
 import { uuid } from "@synnaxlabs/x";
 
 import type { schema } from "@/server/db";
@@ -50,7 +50,7 @@ export const activationOf = (
   ...overrides,
 });
 
-export const CLAIMS: client.License = {
+export const CLAIMS: license.License = {
   jti: LICENSE.key,
   iat: 1_789_646_400,
   exp: 1_803_859_200,

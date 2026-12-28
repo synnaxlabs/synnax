@@ -24,3 +24,9 @@ cpp_grpc_library(
     visibility = ["//visibility:public"],
     deps = ["//x/go/spatial:spatial_grpc"],
 )
+
+# The values of each curve that the Core and the Driver give.
+exports_files(
+    ["testdata/values.json"],
+    visibility = ["//x/cpp/curve:__pkg__"],
+)
