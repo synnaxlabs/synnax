@@ -342,9 +342,13 @@ func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
 			ends = append(ends, g.clock)
 			g.ends = false
 		}
+		// The clock of the samples here means nothing on the other Core.
+		stamps.Clock = uint32(g.clock)
 		fr = fr.Append(g.clock, stamps)
 		for _, key := range g.keys {
-			fr = fr.Append(w.cfg.Copies[key].Key, p.series[key].Downsample(every))
+			samples := p.series[key].Downsample(every)
+			samples.Clock = uint32(g.clock)
+			fr = fr.Append(w.cfg.Copies[key].Key, samples)
 		}
 	}
 	for key := range p.series {
