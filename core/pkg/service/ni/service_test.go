@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"maps"
 	"math"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -37,9 +40,10 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat  *status.Service
-		svc   *ni.Service
-		tasks *tasktestutil.Tasks
+		stat   *status.Service
+		scales *scale.Service
+		svc    *ni.Service
+		tasks  *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
 		MustOpen(
@@ -50,9 +54,11 @@ var _ = Describe("Service", func() {
 		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -65,13 +71,14 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*ni.ServiceConfig)) {
-				cfg := ni.ServiceConfig{DB: db, Status: stat}
+				cfg := ni.ServiceConfig{DB: db, Status: stat, Scale: scales}
 				unset(&cfg)
 				Expect(ni.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
 			Entry("db", "db", func(c *ni.ServiceConfig) { c.DB = nil }),
 			Entry("status", "status", func(c *ni.ServiceConfig) { c.Status = nil }),
+			Entry("scale", "scale", func(c *ni.ServiceConfig) { c.Scale = nil }),
 		)
 
 		It("Should open the chassis and device services", func() {
@@ -183,29 +190,18 @@ var _ = Describe("Service", func() {
 		It("Should keep a deliberate zero on a grouped default", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{
 				"channels": []any{map[string]any{
-					"type":  "ai_voltage",
+					"type":  "ao_voltage",
 					"range": map[string]any{"lower": -10, "upper": 0},
-					"custom_scale": map[string]any{
-						"type":       "map",
-						"scaled_min": -5,
-						"scaled_max": 0,
-					},
 				}},
 			}))
-			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
+			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
 			ch := channel(data)
 			Expect(ch["range"]).To(SatisfyAll(
 				HaveKeyWithValue("lower", BeNumerically("==", -10)),
 				HaveKeyWithValue("upper", BeNumerically("==", 0)),
 			))
-			scale, ok := ch["custom_scale"].(map[string]any)
-			Expect(ok).To(BeTrue())
-			Expect(scale["scaled_min"]).To(BeNumerically("==", -5))
-			Expect(scale["scaled_max"]).To(BeNumerically("==", 0))
-			// The untouched pre-scaled pair is all zero, so its group still fills.
-			Expect(scale["pre_scaled_max"]).To(BeNumerically("==", 1))
 		})
 
 		It("Should fill a grouped default when every member is zero", func(
@@ -283,16 +279,13 @@ var _ = Describe("Service", func() {
 						"",
 						msgpack.EncodedJSON{
 							"channels": []any{map[string]any{
-								"type": "ao_voltage",
-								"custom_scale": map[string]any{
-									"type":             "linear",
-									"pre_scaled_units": "BOGUS",
-								},
+								"type":      "ao_func_gen",
+								"wave_type": "BOGUS",
 							}},
 						},
 					),
 				).Error().
-					To(MatchError(ContainSubstring("invalid pre_scaled_units: BOGUS")))
+					To(MatchError(ContainSubstring("invalid wave_type: BOGUS")))
 			},
 		)
 
@@ -485,24 +478,107 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("must be less than or equal to 31")))
 		})
 	})
-	Describe("Explicit zeros", func() {
-		It("Should keep a linear custom scale slope of 0", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
-				"channels": []any{map[string]any{
-					"type": "ai_voltage",
-					"key":  "ai",
-					"custom_scale": map[string]any{
-						"type":        "linear",
-						"slope":       0,
-						"y_intercept": 5,
-					},
-				}},
-			}))
-			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
-			Expect(channel(data)["custom_scale"]).
-				To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
-		})
 
+	Describe("Scales", func() {
+		var key scale.Key
+		BeforeEach(func(ctx SpecContext) {
+			key = MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+		})
+		set := func(ctx context.Context, value any, path ...string) {
+			GinkgoHelper()
+			Expect(scaletestutil.Set(ctx, db, scales, key, value, path...)).
+				To(Succeed())
+		}
+		create := func(
+			ctx context.Context, store config.Store, chs ...any,
+		) task.Key {
+			GinkgoHelper()
+			return MustSucceed(
+				tasks.Create(ctx, store, msgpack.EncodedJSON{"channels": chs}),
+			)
+		}
+		port := func(typ string, disabled bool) map[string]any {
+			return map[string]any{
+				"key": "port", "type": typ, "port": 3,
+				"scale": key, "disabled": disabled,
+			}
+		}
+
+		DescribeTable("Should change the config hash with the curve that an enabled "+
+			"channel uses",
+			func(ctx SpecContext, store func() config.Store, typ string) {
+				used := create(ctx, store(), port(typ, false))
+				unused := create(ctx, store(), port(typ, true))
+				before := MustSucceed(store().Hash(ctx, db, used))
+				beforeUnused := MustSucceed(store().Hash(ctx, db, unused))
+				set(ctx, "Renamed "+uuid.New().String(), "name")
+				Expect(store().Hash(ctx, db, used)).To(Equal(before))
+				set(ctx, 250, "curve", "slope")
+				Expect(store().Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(store().Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			},
+			Entry(
+				"analog", func() config.Store { return svc.AnalogRead }, "ai_voltage",
+			),
+			Entry(
+				"counter",
+				func() config.Store { return svc.CounterRead },
+				"ci_frequency",
+			),
+			Entry(
+				"output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_voltage",
+			),
+		)
+
+		DescribeTable("Should refuse the start of a task that is in another unit",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				typ, unit, message string,
+			) {
+				set(ctx, unit, "input_unit")
+				key := create(ctx, store(), port(typ, false))
+				Expect(store().Check(ctx, db, key)).To(Succeed())
+				set(ctx, "psi", "input_unit")
+				Expect(store().Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("a voltage",
+				func() config.Store { return svc.AnalogRead },
+				"ai_voltage", "V", "ai3 is in V, but its scale",
+			),
+			Entry("a current",
+				func() config.Store { return svc.AnalogRead },
+				"ai_current", "A", "ai3 is in A, but its scale",
+			),
+			Entry("a sound pressure",
+				func() config.Store { return svc.AnalogRead },
+				"ai_microphone", "Pa", "ai3 is in Pa, but its scale",
+			),
+			Entry("the frequency of a voltage",
+				func() config.Store { return svc.AnalogRead },
+				"ai_freq_voltage", "Hz", "ai3 is in Hz, but its scale",
+			),
+			Entry("a frequency",
+				func() config.Store { return svc.CounterRead },
+				"ci_frequency", "Hz", "ctr3 is in Hz, but its scale",
+			),
+			Entry("a voltage output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_voltage", "V", "ao3 is in V, but its scale",
+			),
+			Entry("a current output",
+				func() config.Store { return svc.AnalogWrite },
+				"ao_current", "A", "ao3 is in A, but its scale",
+			),
+		)
+	})
+
+	Describe("Explicit zeros", func() {
 		It("Should bound the samples that one read holds", func(ctx SpecContext) {
 			in := msgpack.EncodedJSON{
 				"sample_rate": 1e9,

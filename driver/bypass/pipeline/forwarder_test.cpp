@@ -450,18 +450,20 @@ public:
     /// @returns a ReadTimes that reads stamp(v) of each value v that the Core holds.
     ReadTimes read_times() {
         return [this](
-                   std::uint32_t,
-                   const x::telem::DataType &,
-                   const x::telem::TimeRange bounds,
+                   const spool::ChannelBounds &bounds,
+                   const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
             std::lock_guard lock(this->mu);
-            std::vector<x::telem::Timestamp> times;
-            for (const auto v: this->values)
-                if (const auto t = stamp(v); t >= bounds.start && t < bounds.end)
-                    times.push_back(t);
-            std::ranges::sort(times);
-            return std::pair{times, x::errors::NIL};
+            spool::StoredTimes stored;
+            for (const auto &[channel, range]: bounds) {
+                auto &times = stored[channel];
+                for (const auto v: this->values)
+                    if (const auto t = stamp(v); t >= range.start && t < range.end)
+                        times.push_back(t);
+                std::ranges::sort(times);
+            }
+            return std::pair{stored, x::errors::NIL};
         };
     }
 
@@ -1086,8 +1088,8 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
     EXPECT_EQ(two.at<float>(2, 0), 20.0f);
 }
 
-/// @brief it should give a frame that it takes the cleared vectors of a frame that
-/// went to the Core, and send each frame with only its own channels and data.
+/// @brief it should swap a frame that it takes for one that went to the Core, with the
+/// old series of that one, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
     // A commit after each frame confirms that the Core took it.
@@ -1104,9 +1106,11 @@ TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
         fr.emplace(2, x::telem::Series(static_cast<float>(10 * written)));
         written++;
         EXPECT_NIL(forwarder.write(fr));
-        EXPECT_EQ(fr.size(), 0);
-        return fr.channels != nullptr;
+        const auto held = fr.size();
+        fr.clear();
+        return held > 0;
     };
+    ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->size(), static_cast<size_t>(written));
@@ -1203,18 +1207,86 @@ TEST(ForwarderTest, CommitsWithinTheBoundsDuringALargeBatch) {
     auto first = large(0);
     ASSERT_NIL(forwarder.write(first));
     ASSERT_AWAITED_SAME(server->started.load(), 1);
-    constexpr size_t frames = 300;
+    constexpr size_t frames = 700;
     for (size_t i = 1; i <= frames; i++) {
         auto fr = large(i);
         ASSERT_NIL(forwarder.write(fr));
     }
     server->allow(1000);
     ASSERT_AWAITED_SAME(server->written.load(), frames + 1);
-    // 512 KB of frames of 4 KB, and the frame that reaches it.
-    ASSERT_LE(server->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    // 2 MB of frames of 4 KB, and the frame that reaches it.
+    ASSERT_LE(server->most_uncommitted.load(), size_t{2048} * 1024 / 4000 + 1);
+    ASSERT_GT(server->most_uncommitted.load(), size_t{1024} * 1024 / 4000);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(budget->used(), 0);
     ASSERT_EQ(budget->held_sent(), 0);
+}
+
+/// @brief it should commit after 512 KB once the frames that all forwarders of a budget
+/// hold for a commit reach a share of it, so many fast tasks keep a bound.
+TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
+    // A share of 2 MB, of which a holds 1.6 MB.
+    const auto budget = std::make_shared<Budget>(size_t{32} * 1024 * 1024);
+    const auto first = std::make_shared<GatedFactory>();
+    const auto second = std::make_shared<GatedFactory>();
+    constexpr size_t held = 400;
+    constexpr size_t frames = 500;
+    first->allow(held);
+    second->allow(1000);
+    const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
+    Forwarder a(first, {.channels = {1}}, cfg);
+    Forwarder b(second, {.channels = {1}}, cfg);
+    x::defer::defer release([&first] { first->allow(1000); });
+    const auto write = [](Forwarder &forwarder, const size_t n) {
+        for (size_t i = 0; i < n; i++) {
+            auto fr = x::telem::Frame(
+                1,
+                x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
+            );
+            ASSERT_NIL(forwarder.write(fr));
+        }
+    };
+    // The write that waits for a credit shows that a decided not to commit.
+    write(a, held + 1);
+    ASSERT_AWAITED_SAME(first->started.load(), held + 1);
+    ASSERT_EQ(first->live_commits.load(), 0);
+    write(b, frames);
+    ASSERT_AWAITED_SAME(second->written.load(), frames);
+    ASSERT_LE(second->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    ASSERT_NIL(b.close());
+    first->allow(1);
+    ASSERT_NIL(a.close());
+    ASSERT_EQ(budget->held_sent(), 0);
+}
+
+/// @brief it should give back each frame of a commit of 2 MB, so the task thread
+/// allocates no frame while it sends the next one.
+TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(5000);
+    Forwarder forwarder(server, {.channels = {1}}, {.commit_interval = x::telem::HOUR});
+    size_t written = 0;
+    const auto write = [&] {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(1000, static_cast<float>(written++)))
+        );
+        EXPECT_NIL(forwarder.write(fr));
+        return fr.channels != nullptr;
+    };
+    while (server->live_commits.load() == 0) {
+        write();
+        ASSERT_AWAITED_SAME(server->written.load(), written);
+    }
+    const auto sent = server->committed.load();
+    ASSERT_GT(sent, size_t{1024} * 1024 / 4000);
+    // The forwarder thread gives the frames back when it waits for the next one.
+    ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
+    size_t reused = 1;
+    while (reused < sent && write())
+        reused++;
+    ASSERT_EQ(reused, sent);
+    ASSERT_NIL(forwarder.close());
 }
 
 /// @brief it should count the large live frames that wait for a commit across the
@@ -6414,15 +6486,14 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) 
          .segment_header = fixed_header(header),
          .read_times =
              [stored, reads](
-                 const std::uint32_t channel,
-                 const x::telem::DataType &type,
-                 const x::telem::TimeRange bounds,
+                 const spool::ChannelBounds &bounds,
+                 const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
                  const std::shared_ptr<freighter::Canceler> &canceler
-             ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+             ) -> std::pair<spool::StoredTimes, x::errors::Error> {
              // The first read fails, as when the Core is lost again right after
              // the open that it refused.
              if (reads->fetch_add(1) == 0) return {{}, freighter::UNREACHABLE};
-             return stored(channel, type, bounds, canceler);
+             return stored(bounds, types, canceler);
          }}
     );
     ASSERT_NIL(forwarder.write(timed(4)));
@@ -6465,11 +6536,10 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
              .segment_header = fixed_header(header),
              .read_times =
                  [reads](
-                     const std::uint32_t,
-                     const x::telem::DataType &,
-                     const x::telem::TimeRange,
+                     const spool::ChannelBounds &,
+                     const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                      const std::shared_ptr<freighter::Canceler> &
-                 ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+                 ) -> std::pair<spool::StoredTimes, x::errors::Error> {
                  reads->fetch_add(1);
                  return {{}, freighter::UNREACHABLE};
              }}
@@ -6714,16 +6784,19 @@ public:
 
     ReadTimes read_times() {
         return [this](
-                   const std::uint32_t channel,
-                   const x::telem::DataType &,
-                   const x::telem::TimeRange bounds,
+                   const spool::ChannelBounds &bounds,
+                   const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
-            auto at = this->stored(channel);
-            std::erase_if(at, [&bounds](const x::telem::Timestamp t) {
-                return t < bounds.start || t >= bounds.end;
-            });
-            return std::pair{at, x::errors::NIL};
+            spool::StoredTimes stored;
+            for (const auto &[channel, range]: bounds) {
+                auto &at = stored[channel];
+                at = this->stored(channel);
+                std::erase_if(at, [&range](const x::telem::Timestamp t) {
+                    return t < range.start || t >= range.end;
+                });
+            }
+            return std::pair{stored, x::errors::NIL};
         };
     }
 
@@ -6850,13 +6923,12 @@ protected:
             .segment_header = fixed_header(header),
             .read_times =
                 [this, read = this->server->read_times()](
-                    const std::uint32_t channel,
-                    const x::telem::DataType &type,
-                    const x::telem::TimeRange bounds,
+                    const spool::ChannelBounds &bounds,
+                    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
                     const std::shared_ptr<freighter::Canceler> &canceler
                 ) {
                     this->on_read();
-                    return read(channel, type, bounds, canceler);
+                    return read(bounds, types, canceler);
                 },
             .clock = [clock = this->clock] { return clock->now(); },
         };
@@ -11756,6 +11828,7 @@ TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
         }
         written++;
         EXPECT_NIL(forwarder.write(fr));
+        fr.clear();
         return fr.channels != nullptr;
     };
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));

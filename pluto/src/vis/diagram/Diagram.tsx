@@ -21,14 +21,14 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, type dimensions, record, TimeSpan, xy } from "@synnaxlabs/x";
 import {
-  type Connection as RFConnection,
+  type Connection,
   ConnectionMode,
-  type Edge as RFEdge,
-  type EdgeChange as RFEdgeChange,
+  type Edge,
+  type EdgeChange,
   type EdgeTypes,
   type IsValidConnection,
   type Node as RFNode,
-  type NodeChange as RFNodeChange,
+  type NodeChange,
   type NodeChangeset,
   type NodeTypes,
   type ProOptions,
@@ -65,6 +65,7 @@ import {
 } from "@/vis/diagram/Commands";
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
+import { useOpened } from "@/vis/diagram/useOpened";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import { useWriteZoom } from "@/vis/diagram/useWriteZoom";
 import {
@@ -88,6 +89,7 @@ const EDITABLE_PROPS: ReactFlowProps = {
   nodesFocusable: true,
   zoomOnDoubleClick: false,
   nodeDragThreshold: 5,
+  connectionDragThreshold: 5,
   connectionRadius: 30,
 };
 
@@ -390,7 +392,9 @@ export const Diagram = ({
     setState((prev) => ({ ...prev, region }));
   });
 
-  View.useInitialFit(visible && isSized);
+  const drawn = visible && isSized;
+  View.useInitialFit(drawn);
+  const opened = useOpened(drawn);
 
   const flowRef = useRef<HTMLDivElement>(null);
   const writeZoom = useWriteZoom(flowRef);
@@ -423,7 +427,7 @@ export const Diagram = ({
     itself,
   );
 
-  const changeSelection = (changes: Iterable<RFNodeChange | RFEdgeChange>): void => {
+  const changeSelection = (changes: Iterable<NodeChange | EdgeChange>): void => {
     const next = new Set(selectedRef.current);
     let changed = false;
     for (const change of changes) {
@@ -485,7 +489,7 @@ export const Diagram = ({
 
   const handleBeforeDelete = async (removed: {
     nodes: RFNode[];
-    edges: RFEdge[];
+    edges: Edge[];
   }): Promise<boolean> => {
     const edges = removed.edges.filter((e) => e.selected === true);
     onDelete([...removed.nodes, ...edges].map((el) => el.id));
@@ -496,7 +500,7 @@ export const Diagram = ({
     return false;
   };
 
-  const handleConnect = (conn: RFConnection) =>
+  const handleConnect = (conn: Connection) =>
     onConnect(diagram.createEdgeFromConnection(conn));
 
   const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;
@@ -636,14 +640,14 @@ export const Diagram = ({
           <Shortcut.Handler command={TOGGLE_SNAP_COMMAND} onRun={handleToggleSnap} />
         )}
         <Aether.Composite path={path}>
-          {visible && isSized && (
+          {drawn && (
             <ReactFlow
               {...gestureProps}
               className={CSS.cls(
                 className,
                 CSS.B("diagram"),
+                opened && CSS.BM("diagram", "opened"),
                 CSS.editable(editable),
-                CSS.BE("symbol", "container"),
               )}
               nodes={rfNodes}
               edges={rfEdges}
@@ -662,6 +666,7 @@ export const Diagram = ({
               maxZoom={diagram.MAX_ZOOM}
               isValidConnection={isValidConnection}
               connectionMode={ConnectionMode.Loose}
+              connectOnClick={false}
               selectionMode={SelectionMode.Partial}
               multiSelectionKeyCode={MULTI_SELECT_KEYS}
               proOptions={PRO_OPTIONS}

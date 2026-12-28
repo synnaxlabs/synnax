@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Color } from "@/color";
-import type { Scale as VisScale } from "@/vis/scale";
+import type { Scale } from "@/vis/scale";
 
 /** Stored shape of a live scale indicator, shared by every symbol that renders one. */
 export type Config = schematic.ScaleIndicatorConfig;
@@ -50,7 +50,7 @@ export const useVisProps = ({
   side,
   caretSide,
   level,
-}: VisConfig): Omit<VisScale.UseProps, "aetherKey" | "box"> & {
+}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
   showScale: boolean;
 } => {
   const resolve = Color.useResolve();

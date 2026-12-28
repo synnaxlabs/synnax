@@ -20,17 +20,6 @@ import { renderHookWithConsole, type TestStore } from "@/testutil";
 
 const client = createTestClient();
 
-const createLogID = async (): Promise<resource.ID> => {
-  const proj = await client.projects.create({
-    name: uniqueName("project"),
-  });
-  const created = await client.logs.create({
-    project: proj.key,
-    name: uniqueName("log"),
-  });
-  return log.resourceID(created.key);
-};
-
 const renderImportBatch = async () => {
   const proj = await client.projects.create({
     name: uniqueName("project"),
@@ -42,7 +31,14 @@ const renderImportBatch = async () => {
     }),
     { client, preloadedState: { project: { version: 0, selected: proj.key } } },
   );
-  return { result, store };
+  const createLogID = async (): Promise<resource.ID> => {
+    const { key } = await client.logs.create({
+      project: proj.key,
+      name: uniqueName("log"),
+    });
+    return log.resourceID(key);
+  };
+  return { result, store, createLogID };
 };
 
 const awaitPanel = async (store: TestStore): Promise<panel.Key> =>
@@ -63,8 +59,8 @@ const resourceKeys = async (panelKey: panel.Key): Promise<string[]> => {
 
 describe("Import.useImportBatch", () => {
   it("opens the created resources as one batch of tabs in item order", async () => {
+    const { result, store, createLogID } = await renderImportBatch();
     const [first, second] = [await createLogID(), await createLogID()];
-    const { result, store } = await renderImportBatch();
     await act(
       async () =>
         await result.current.importBatch({
@@ -95,10 +91,27 @@ describe("Import.useImportBatch", () => {
     expect(Session.Panel.selectSelected(store.getState())).toBeUndefined();
   });
 
+  it("opens no tabs when the selected project changes during the import", async () => {
+    const { result, store, createLogID } = await renderImportBatch();
+    const id = await createLogID();
+    const other = await client.projects.create({ name: uniqueName("project") });
+    await act(
+      async () =>
+        await result.current.importBatch({
+          items: [{ name: "a.json" }],
+          importItem: async () => {
+            store.dispatch(Session.Project.select(other.key));
+            return id;
+          },
+        }),
+    );
+    expect(Session.Panel.selectSelected(store.getState())).toBeUndefined();
+  });
+
   it("reports a failed item by name and still opens tabs for the rest", async () => {
+    const { result, store, createLogID } = await renderImportBatch();
     const id = await createLogID();
     const onSuccess = vi.fn();
-    const { result, store } = await renderImportBatch();
     await act(
       async () =>
         await result.current.importBatch({
@@ -126,10 +139,10 @@ describe("Import.useImportBatch", () => {
   });
 
   it("imports concurrently and orders tabs by item, not by finish order", async () => {
+    const { result, store, createLogID } = await renderImportBatch();
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const [slow, fast] = [await createLogID(), await createLogID()];
     const finished: string[] = [];
-    const { result, store } = await renderImportBatch();
     let batch!: Promise<void>;
     act(() => {
       batch = result.current.importBatch({
@@ -153,10 +166,10 @@ describe("Import.useImportBatch", () => {
   });
 
   it("imports one item at a time when sequential", async () => {
+    const { result, store, createLogID } = await renderImportBatch();
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const [first, second] = [await createLogID(), await createLogID()];
     const started: string[] = [];
-    const { result, store } = await renderImportBatch();
     let batch!: Promise<void>;
     act(() => {
       batch = result.current.importBatch({

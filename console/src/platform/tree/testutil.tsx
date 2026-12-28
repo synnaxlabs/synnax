@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -29,14 +30,16 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
+import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import type { Session } from "@/session";
+import { Session } from "@/session";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   CaptureStatuses,
   type ConsolePreloadedState,
@@ -146,6 +149,22 @@ export const createGroupItem = (
       ),
     ...params,
   });
+
+export interface SpiedGroupItems {
+  items: Tree.Items;
+  /** Called with the props of each render of the menu. */
+  menuSpy: Mock<(props: Tree.ContextMenuProps) => void>;
+}
+
+/** @returns group items whose menu shows "group service menu" and spies its props. */
+export const createSpiedGroupItems = (): SpiedGroupItems => {
+  const menuSpy = vi.fn<(props: Tree.ContextMenuProps) => void>();
+  const ContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
+    menuSpy(props);
+    return <span>group service menu</span>;
+  };
+  return { items: { group: createGroupItem({ ContextMenu }) }, menuSpy };
+};
 
 const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
   Tree.createSource(
@@ -390,7 +409,10 @@ export const renderLiveTree = async ({
     preloadedState,
     bindings,
   });
-  await selectTestProject(store, projectClient);
+  // The Console shows only the tree of the selected project.
+  if (root?.type === "project" && root.key !== "")
+    store.dispatch(Session.Project.select(root.key));
+  else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
     <>
@@ -653,6 +675,33 @@ export const renderTreeContextMenu = async (
     { wrapper, onCaughtError },
   );
   return { store: resolvedStore, props, wrapper };
+};
+
+export interface ExpectCopiesLinkOptions {
+  client: Synnax;
+  id: resource.ID;
+  name: string;
+}
+
+/**
+ * Renders the context menu on the resource, clicks "Copy link", and expects the deep
+ * link to the resource on the clipboard.
+ */
+export const expectCopiesLink = async (
+  TreeContextMenu: Tree.ContextMenu,
+  { client, id, name }: ExpectCopiesLinkOptions,
+): Promise<void> => {
+  const writeText = stubClipboardWriteText();
+  const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  await renderTreeContextMenu(TreeContextMenu, {
+    client,
+    resources: [createResource(id, name)],
+    store: await createTestStore({ preloadedState: createCoreState([core], core.key) }),
+  });
+  fireEvent.click(await screen.findByText("Copy link"));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
+  );
 };
 
 export interface RenderResourceMenuOptions {

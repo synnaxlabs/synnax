@@ -37,6 +37,7 @@ const BINDINGS = {
   [Table.BOLD_COMMAND]: ["Mod+B"],
   [Table.EDIT_TEXT_COMMAND]: ["Enter", "F2"],
   [Table.CLEAR_SELECTION_COMMAND]: ["Escape"],
+  [Table.ERASE_COMMAND]: ["Delete"],
   [Table.SELECT_VARIANT_COMMAND]: ["Mod+Alt+A"],
 };
 
@@ -284,6 +285,16 @@ describe("Table editing", () => {
       await choose("Select same type");
       expect(onSelectionChange).toHaveBeenLastCalledWith(["b1", "b2", "b3"]);
     });
+
+    it("should leave the keys at the place of a row that it deletes", async () => {
+      const { onSelectionChange } = await setup();
+      await openMenu("b1");
+      await choose("Delete row 1");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b2"]);
+      await userEvent.keyboard("{ArrowDown}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b3"]);
+    });
   });
 
   describe("keys", () => {
@@ -370,6 +381,16 @@ describe("Table editing", () => {
       fireEvent.click(cellOf("a2"), { shiftKey: true });
       await userEvent.keyboard("{Enter}");
       await expectAlways(() => expect(editing()).toBeNull());
+    });
+
+    it("should edit the one cell that is left when Delete removes the others", async () => {
+      await setup({ start: ["a1"] });
+      fireEvent.click(get("#resizer-y-r2"), { ctrlKey: true });
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(() => document.querySelector("#a2")).toBeNull();
+      await userEvent.keyboard("{F2}");
+      await expect.poll(editing).not.toBeNull();
+      expect(cellOf("a1").contains(editing())).toBe(true);
     });
 
     it("should clear the selection on Escape, but not from a text under edit", async () => {
@@ -966,6 +987,20 @@ describe("Table editing", () => {
       ]);
       const [name, readout] = cells.map(({ key }) => key);
       expect(onSelectionChange).toHaveBeenLastCalledWith([readout, name]);
+    });
+
+    it("should leave the keys at the end when Delete removes a dropped row", async () => {
+      const { items } = await createChannels("_a");
+      const { onSelectionChange } = await setup({ items, confirmLosses: allow() });
+      const numbers = () => document.querySelectorAll('[id^="resizer-y-"]').length;
+      const before = numbers();
+      startDrag();
+      fireDragEvent(blank(), "drop", dragOver(blank()));
+      await expect.poll(numbers).toBe(before + 1);
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(numbers).toBe(before);
+      await userEvent.keyboard("{ArrowDown}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
     });
 
     it("should show a name in one line in the column that it widens", async () => {

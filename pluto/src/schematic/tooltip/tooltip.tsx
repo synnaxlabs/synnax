@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
-import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, type primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
@@ -85,7 +85,7 @@ export interface PanelProps {
   commandChannels: channel.Key[];
 }
 
-const LOCATION: Base.FrameProps["location"] = { x: "center", y: "bottom" };
+const LOCATION: Tooltip.FrameProps["location"] = { x: "center", y: "bottom" };
 const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
@@ -134,7 +134,7 @@ interface SampleAgeProps {
 
 // Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
 const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
-  const time = LatestSample.use({ channel });
+  const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(
@@ -164,7 +164,7 @@ export const Panel = ({
   stateChannels,
   commandChannels,
 }: PanelProps): ReactElement | null => {
-  const { delay, isWarm, markClosed } = Base.useConfig();
+  const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (isWarm()) return setVisible(true);
@@ -248,7 +248,7 @@ export const Panel = ({
     <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
   );
   return (
-    <Base.Frame
+    <Tooltip.Frame
       anchor={anchor}
       location={LOCATION}
       className={CSS.B("schematic-tooltip")}
@@ -270,6 +270,6 @@ export const Panel = ({
           <SampleAge key={followed.key} channel={followed.key} />
         </>
       )}
-    </Base.Frame>
+    </Tooltip.Frame>
   );
 };

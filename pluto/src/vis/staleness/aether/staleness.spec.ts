@@ -9,7 +9,7 @@
 
 import { type CrudeTimeSpan, type state, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
@@ -609,13 +609,13 @@ describe("staleness", () => {
 
     // A non-positive timeout would pin a source stale from its first sample onward.
     it.each([0, -1])("should reject a non-positive timeout of %s", (t) => {
-      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow();
+      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow(z.ZodError);
     });
   });
 
   describe("Provider", () => {
     it("should require a sweep interval", () => {
-      expect(() => staleness.Provider.z.parse({})).toThrow();
+      expect(() => staleness.Provider.z.parse({})).toThrow(z.ZodError);
     });
 
     // TimeSpan.z alone would read this as nanoseconds, leaving a sweep so short it pegs

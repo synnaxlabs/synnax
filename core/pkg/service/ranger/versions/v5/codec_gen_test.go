@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -26,6 +27,31 @@ import (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Configuration", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v5.Configuration) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v5.Configuration
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v5.Configuration{
+				Time: telem.TimeStamp(2),
+				Commits: []v5.UnitCommit{
+					{
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+						Hash:    "test_4",
+						Path:    "test_5",
+					},
+				},
+			}),
+			Entry("zero values", v5.Configuration{Time: telem.TimeStamp(0), Commits: []v5.UnitCommit{}}),
+			Entry("empty collections", v5.Configuration{Time: telem.TimeStamp(2), Commits: []v5.UnitCommit{}}),
+		)
+	})
 	Describe("Range", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v5.Range) {
@@ -44,22 +70,34 @@ var _ = Describe("Codec", func() {
 				Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
 				Labels:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
 				Parent:    new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Configuration: new(v5.Configuration{
+					Time: telem.TimeStamp(12),
+					Commits: []v5.UnitCommit{
+						{
+							Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+							Hash:    "test_14",
+							Path:    "test_15",
+						},
+					},
+				}),
 			}),
 			Entry("zero values", v5.Range{
-				Key:       uuid.Nil(),
-				Name:      "",
-				TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
-				Color:     nil,
-				Labels:    []uuid.UUID{},
-				Parent:    nil,
+				Key:           uuid.Nil(),
+				Name:          "",
+				TimeRange:     telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+				Color:         nil,
+				Labels:        []uuid.UUID{},
+				Parent:        nil,
+				Configuration: nil,
 			}),
 			Entry("empty collections", v5.Range{
-				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:      "test_2",
-				TimeRange: telem.TimeRange{Start: telem.TimeStamp(5), End: telem.TimeStamp(6)},
-				Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
-				Labels:    []uuid.UUID{},
-				Parent:    new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Key:           uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:          "test_2",
+				TimeRange:     telem.TimeRange{Start: telem.TimeStamp(5), End: telem.TimeStamp(6)},
+				Color:         new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Labels:        []uuid.UUID{},
+				Parent:        new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Configuration: new(v5.Configuration{Time: telem.TimeStamp(12), Commits: []v5.UnitCommit{}}),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -67,7 +105,56 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v5.Range]()).To(Equal("Range"))
 		})
 	})
+	Describe("UnitCommit", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v5.UnitCommit) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v5.UnitCommit
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v5.UnitCommit{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Hash:    "test_2",
+				Path:    "test_3",
+			}),
+			Entry("zero values", v5.UnitCommit{
+				Project: nil,
+				Hash:    "",
+				Path:    "",
+			}),
+		)
+	})
 })
+
+func BenchmarkEncodeDecodeConfiguration(b *testing.B) {
+	seed := v5.Configuration{
+		Time: telem.TimeStamp(2),
+		Commits: []v5.UnitCommit{
+			{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Hash:    "test_4",
+				Path:    "test_5",
+			},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v5.Configuration
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeRange(b *testing.B) {
 	seed := v5.Range{
@@ -77,6 +164,16 @@ func BenchmarkEncodeDecodeRange(b *testing.B) {
 		Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
 		Labels:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
 		Parent:    new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Configuration: new(v5.Configuration{
+			Time: telem.TimeStamp(12),
+			Commits: []v5.UnitCommit{
+				{
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+					Hash:    "test_14",
+					Path:    "test_15",
+				},
+			},
+		}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -93,6 +190,83 @@ func BenchmarkEncodeDecodeRange(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeUnitCommit(b *testing.B) {
+	seed := v5.UnitCommit{
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Hash:    "test_2",
+		Path:    "test_3",
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v5.UnitCommit
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func FuzzDecodeConfiguration(f *testing.F) {
+	{
+		seed := v5.Configuration{
+			Time: telem.TimeStamp(2),
+			Commits: []v5.UnitCommit{
+				{
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+					Hash:    "test_4",
+					Path:    "test_5",
+				},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.Configuration{Time: telem.TimeStamp(0), Commits: []v5.UnitCommit{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.Configuration{Time: telem.TimeStamp(2), Commits: []v5.UnitCommit{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v5.Configuration
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v5.Configuration
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeRange(f *testing.F) {
 	{
 		seed := v5.Range{
@@ -102,6 +276,16 @@ func FuzzDecodeRange(f *testing.F) {
 			Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
 			Labels:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
 			Parent:    new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Configuration: new(v5.Configuration{
+				Time: telem.TimeStamp(12),
+				Commits: []v5.UnitCommit{
+					{
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+						Hash:    "test_14",
+						Path:    "test_15",
+					},
+				},
+			}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -111,12 +295,13 @@ func FuzzDecodeRange(f *testing.F) {
 	}
 	{
 		seed := v5.Range{
-			Key:       uuid.Nil(),
-			Name:      "",
-			TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
-			Color:     nil,
-			Labels:    []uuid.UUID{},
-			Parent:    nil,
+			Key:           uuid.Nil(),
+			Name:          "",
+			TimeRange:     telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+			Color:         nil,
+			Labels:        []uuid.UUID{},
+			Parent:        nil,
+			Configuration: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -126,12 +311,13 @@ func FuzzDecodeRange(f *testing.F) {
 	}
 	{
 		seed := v5.Range{
-			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:      "test_2",
-			TimeRange: telem.TimeRange{Start: telem.TimeStamp(5), End: telem.TimeStamp(6)},
-			Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
-			Labels:    []uuid.UUID{},
-			Parent:    new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Key:           uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:          "test_2",
+			TimeRange:     telem.TimeRange{Start: telem.TimeStamp(5), End: telem.TimeStamp(6)},
+			Color:         new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Labels:        []uuid.UUID{},
+			Parent:        new(v5.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Configuration: new(v5.Configuration{Time: telem.TimeStamp(12), Commits: []v5.UnitCommit{}}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -151,6 +337,53 @@ func FuzzDecodeRange(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v5.Range
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeUnitCommit(f *testing.F) {
+	{
+		seed := v5.UnitCommit{
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Hash:    "test_2",
+			Path:    "test_3",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.UnitCommit{
+			Project: nil,
+			Hash:    "",
+			Path:    "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v5.UnitCommit
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v5.UnitCommit
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

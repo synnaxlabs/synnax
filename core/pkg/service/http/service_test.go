@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
@@ -33,6 +34,7 @@ import (
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -87,7 +89,7 @@ var _ = Describe("Service", func() {
 			}}
 			var srv server.Server
 			srv.SetDefaults()
-			srv.Rack, srv.Name = racks.EmbeddedKey, "Weather API"
+			srv.Rack, srv.Name = racks.EmbeddedKey, "Weather API "+uuid.New().String()
 			srv.Address = net.Address{Host: "10.0.0.5"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				err := secretSvc.NewWriter(tx).Create(ctx, &token, []byte("hunter2"))
@@ -190,6 +192,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statusSvc,
@@ -221,6 +226,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statuses,
@@ -689,6 +697,93 @@ var _ = Describe("Service", func() {
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
+
+	Describe("Points", func() {
+		var (
+			srv server.Key
+			chs channel.Keys
+		)
+		BeforeEach(func(ctx SpecContext) {
+			srv = uuid.New()
+			createServer(ctx, svc, racks.EmbeddedKey, srv)
+			chs = MustSucceed(CreateVirtual(ctx, db, channelSvc, 2))
+		})
+
+		It("Should return the server for each channel that a read task writes", func(
+			ctx SpecContext,
+		) {
+			m := jsonMessage(
+				"Weather",
+				jsonField("wind", "/wind", icd.FloatJSONField{}),
+			)
+			ic := icd.ICD{
+				Name:     uuid.New().String(),
+				Messages: []icd.Message{httpMessage(xhttp.MethodGet, "/wind", m), m},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			bound := func(ch channel.Key) map[string]any {
+				return readMessage(
+					m,
+					map[string]any{"field": fieldKey(m, 0), "channel": ch},
+				)
+			}
+			skipped := endpointOf(ic, bound(chs[1]))
+			skipped["disabled"] = true
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device":    srv,
+				"endpoints": []any{endpointOf(ic, bound(chs[0])), skipped},
+			}))
+			id := server.ResourceID(srv)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0], Device: id},
+				{Channel: chs[1], Device: id, Disabled: true},
+			}))
+		})
+
+		It("Should return the server for each channel that a write task sends, and "+
+			"nothing for an endpoint with no message", func(ctx SpecContext) {
+			m := jsonMessage(
+				"Setpoint",
+				jsonField("value", "/value", icd.FloatJSONField{}),
+			)
+			m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			endpoint := func(key string, ch channel.Key) map[string]any {
+				return map[string]any{
+					"key": key,
+					"icd": ic.Key,
+					"message": map[string]any{
+						"message": m.Key,
+						"bindings": []any{map[string]any{
+							"type":    "channel",
+							"field":   fieldKey(m, 0),
+							"channel": ch,
+						}},
+					},
+				}
+			}
+			skipped := endpoint("b", chs[1])
+			skipped["disabled"] = true
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": srv,
+				"endpoints": []any{
+					endpoint("a", chs[0]),
+					skipped,
+					map[string]any{"key": "c"},
+				},
+			}))
+			id := server.ResourceID(srv)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0], Device: id},
+				{Channel: chs[1], Device: id, Disabled: true},
+			}))
+		})
+	})
 })
 
 var _ = bustestutil.DescribeDeviceEdits(
@@ -720,7 +815,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 			) error {
 				var d server.Server
 				d.SetDefaults()
-				d.Key, d.Rack, d.Name = key, rack, "Weather API"
+				d.Key, d.Rack, d.Name = key, rack, "Weather API "+key.String()
 				d.Address = net.Address{Host: "10.0.0.5"}
 				return svc.Servers.NewWriter(tx).Create(ctx, &d)
 			},

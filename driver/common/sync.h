@@ -72,7 +72,8 @@ struct Store {
     /// @returns no resource when none matches.
     virtual std::pair<std::optional<D>, x::errors::Error> find(const D &found) = 0;
 
-    /// @brief creates the resources, and sets the key of each one.
+    /// @brief creates the resources, and sets the key and the name of each one. The
+    /// Core numbers a name that is taken.
     virtual x::errors::Error create(std::vector<D> &resources) = 0;
 
     /// @brief writes the identity fields of merged that differ from stored, and keeps
@@ -350,8 +351,10 @@ public:
                 keep(err);
                 to_create.clear();
             } else
-                for (std::size_t i = 0; i < created.size(); i++)
+                for (std::size_t i = 0; i < created.size(); i++) {
+                    created[i].status->name = created[i].name;
                     to_create[i].resource = std::move(created[i]);
+                }
         }
         std::vector<D> statuses;
         {

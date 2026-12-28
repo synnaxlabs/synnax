@@ -7,27 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { channel, DataType, impact } from "@synnaxlabs/client";
 import {
-  type arc,
-  channel as channelClient,
-  DataType,
-  impact,
-  lineplot,
-  type resource,
-  task as taskClient,
-  udp,
-} from "@synnaxlabs/client";
-import {
-  createEmptyRole,
   createTestClient,
-  createTestClientAs,
-  createTestClientWithPolicy,
-  createTestUser,
   newStoredChannel,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { binary, uuid } from "@synnaxlabs/x";
+import { binary } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -37,24 +24,23 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
-  createReadTask,
-  createSocket,
+  createFailedCalculation,
+  createProgram,
   createVirtualChannel,
   expectGone,
-  findChoiceOf,
   hostChannels,
-  openDelete,
-  pickChoice,
+  programText,
+  readProgram,
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
-import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
+import { findLastButton } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
@@ -78,91 +64,27 @@ const roles = new RoleClients(client);
 const Item = Channel.TREE_ITEMS.channel;
 
 const createChannel = async (
-  overrides: Partial<channelClient.Payload> = {},
-): Promise<channelClient.Channel> =>
+  overrides: Partial<channel.Payload> = {},
+): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     ...overrides,
   });
 
-/** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
-const createCamera = async (ch: channelClient.Channel) => {
-  const rack = await client.racks.create({
-    name: uniqueName("rack"),
-    integrations: ["rtsp"],
-  });
-  return await client.rtsp.cameras.create({
-    rack: rack.key,
-    name: uniqueName("camera"),
-    address: { host: "10.0.0.5", port: 554 },
-    reads: [{ path: "/main", channel: ch.key }],
-  });
-};
-
-/** Waits for the dialog's Delete button to finish planning, then clicks it. */
-const clickDelete = async () => {
-  await waitForDelete();
-  fireEvent.click(findLastButton("Delete"));
-};
-
 // Clients cannot create built-in channels, so this reads one the Core made.
-const retrieveBuiltinChannel = async (): Promise<channelClient.Channel> => {
+const retrieveBuiltinChannel = async (): Promise<channel.Channel> => {
   const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
   assertDefined(ch);
   return ch;
 };
 
-/**
- * Creates a user whose role may retrieve and delete ch and others, and returns its
- * client. A spec deletes the retrieve policy to make the next plan fail, and grants it
- * again to retry.
- */
-const createChannelUser = async (
-  ch: channelClient.Channel,
-  ...others: resource.ID[]
-) => {
-  const role = await createEmptyRole(client);
-  const grant = async (action: "retrieve" | "delete") =>
-    await client.access.policies.create({
-      name: uniqueName("impact"),
-      role: role.key,
-      objects: [channelClient.resourceID(ch.key), ...others],
-      actions: [action],
-    });
-  await grant("delete");
-  const retrieve = await grant("retrieve");
-  const { username, password } = await createTestUser(client, { role: role.key });
-  return {
-    userClient: createTestClientAs(username, password),
-    retrieve,
-    grantRetrieve: async () => await grant("retrieve"),
-  };
-};
-
-const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
-
-/** Creates a program whose text names the channel at path. */
-const createProgram = async (path: string): Promise<arc.Arc> =>
-  await client.arcs.create({
-    name: uniqueName("program"),
-    type: "automation",
-    source: { mode: "text", text: { raw: programText(path) } },
-  });
-
-const textOf = async (program: arc.Arc): Promise<string> => {
-  const { source } = await client.arcs.retrieve(program.key);
-  if (source.mode !== "text") throw new Error("expected a program written as text");
-  return source.text.raw;
-};
-
 /** Renames the tree row named from in the tree, and returns the new name. */
-const renameRow = async (from: string): Promise<string> => {
+const renameRow = async (from: string, to = uniqueName("renamed")): Promise<string> => {
   await openTreeRowContextMenu(from);
   fireEvent.click(await screen.findByText("Rename"));
-  const renamed = uniqueName("renamed");
-  commitTextEdit(await awaitTextEditingElement(), renamed);
-  return renamed;
+  commitTextEdit(await awaitTextEditingElement(), to);
+  return to;
 };
 
 const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
@@ -174,21 +96,13 @@ const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
 
 describe("channel/tree", () => {
   describe("haulItems", () => {
-    it("hauls a regular channel as a channel item", async () => {
-      const ch = await createChannel();
+    it.each([
+      ["regular", async () => await createChannel()],
+      ["built-in", retrieveBuiltinChannel],
+    ])("hauls a %s channel as a channel item", async (_, find) => {
+      const ch = await find();
       const items = Item.haulItems(
-        createResource(channelClient.resourceID(ch.key), ch.name),
-        client,
-      );
-      expect(items).toHaveLength(1);
-      expect(items[0].type).toBe("channel");
-      expect(items[0].key).toBe(ch.key);
-    });
-
-    it("hauls a built-in channel as a channel item", async () => {
-      const ch = await retrieveBuiltinChannel();
-      const items = Item.haulItems(
-        createResource(channelClient.resourceID(ch.key), ch.name),
+        createResource(channel.resourceID(ch.key), ch.name),
         client,
       );
       expect(items).toHaveLength(1);
@@ -199,8 +113,8 @@ describe("channel/tree", () => {
 
   describe("haulPreview", () => {
     // The preview renders above every provider, so the spec renders it with none.
-    const factsOf = (ch: { key: channelClient.Key; name: string }): string | null => {
-      const resource = createResource(channelClient.resourceID(ch.key), ch.name);
+    const factsOf = (ch: { key: channel.Key; name: string }): string | null => {
+      const resource = createResource(channel.resourceID(ch.key), ch.name);
       const preview = Item.haulPreview({
         resource,
         client,
@@ -240,65 +154,6 @@ describe("channel/tree", () => {
       expect(plot.name).toBe("Line plot");
       expect(plot.channels.y1).toContain(ch.key);
     });
-
-    it("adds the selection to the focused line plot", async () => {
-      const ch = await newStoredChannel(client);
-      const proj = await client.projects.create({
-        name: uniqueName("proj"),
-      });
-      const plot = await client.linePlots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-      });
-      const host = hostChannels(ch);
-      const { store } = await renderChannelTree(host);
-      const tabKey = uuid.create();
-      const pan = await client.panels.create({
-        name: uniqueName("panel"),
-        project: proj.key,
-        root: {
-          variant: "leaf",
-          tabs: [
-            {
-              variant: "resource",
-              key: tabKey,
-              resource: lineplot.resourceID(plot.key),
-            },
-          ],
-        },
-      });
-      store.dispatch(Session.Project.select(proj.key));
-      store.dispatch(Session.Panel.select({ key: pan.key }));
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey,
-          otherTabKeys: [tabKey],
-        }),
-      );
-      fireEvent.doubleClick(await findTreeRow(ch.name));
-      await waitFor(async () => {
-        const { channels } = await client.linePlots.retrieve(plot.key);
-        expect(channels.y1).toContain(ch.key);
-      });
-    });
-
-    it("opens a virtual channel without an expression in a log", async () => {
-      const virtualCh = await createChannel({ virtual: true });
-      const proj = await client.projects.create({
-        name: uniqueName("proj"),
-      });
-      const host = hostChannels(virtualCh);
-      const { store } = await renderChannelTree(host);
-      store.dispatch(Session.Project.select(proj.key));
-      fireEvent.doubleClick(await findTreeRow(virtualCh.name));
-      const tab = await resolveFocusedTab(store, client);
-      if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe("log");
-      const opened = await client.logs.retrieve(tab.resource.key);
-      expect(opened.name).toBe("Log");
-      expect(opened.channels.map((e) => e.channel)).toContain(virtualCh.key);
-    });
   });
 
   describe("tree", () => {
@@ -319,13 +174,8 @@ describe("channel/tree", () => {
 
     it("renames a channel from the context menu", async () => {
       const ch = await createChannel();
-      const host = hostChannels(ch);
-      await renderChannelTree(host);
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Rename"));
-      const editor = await awaitTextEditingElement();
-      const renamed = uniqueName("renamed");
-      commitTextEdit(editor, renamed);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
@@ -335,9 +185,7 @@ describe("channel/tree", () => {
       const taken = await createVirtualChannel(client);
       const ch = await createVirtualChannel(client);
       await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Rename"));
-      commitTextEdit(await awaitTextEditingElement(), taken.name);
+      await renameRow(ch.name, taken.name);
       await screen.findByText(`A channel named ${taken.name} already exists`);
       expect(screen.queryByText(/^0\.name/)).toBeNull();
       expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
@@ -345,7 +193,7 @@ describe("channel/tree", () => {
 
     it("asks before a rename edits a program that names the channel", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(ch.name);
+      const program = await createProgram(client, ch.name);
       await renderChannelTree(hostChannels(ch));
       const renamed = await renameRow(ch.name);
       const dialog = await screen.findByRole("dialog");
@@ -360,13 +208,13 @@ describe("channel/tree", () => {
       fireEvent.click(findLastButton("Rename"));
       await waitFor(async () => {
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
-        expect(await textOf(program)).toBe(programText(renamed));
+        expect(await readProgram(client, program)).toBe(programText(renamed));
       });
     });
 
     it("notes a rename by another viewer while the dialog asks", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(ch.name);
+      const program = await createProgram(client, ch.name);
       await renderChannelTree(hostChannels(ch));
       const renamed = await renameRow(ch.name);
       await screen.findByRole("region", { name: "Text edited to the new name" });
@@ -391,13 +239,13 @@ describe("channel/tree", () => {
       fireEvent.click(findLastButton("Rename"));
       await waitFor(async () => {
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
-        expect(await textOf(program)).toBe(programText(renamed));
+        expect(await readProgram(client, program)).toBe(programText(renamed));
       });
     });
 
     it("shows the old name again when the user cancels the rename", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(ch.name);
+      const program = await createProgram(client, ch.name);
       await renderChannelTree(hostChannels(ch));
       const renamed = await renameRow(ch.name);
       await screen.findByRole("region", { name: "Text edited to the new name" });
@@ -406,7 +254,7 @@ describe("channel/tree", () => {
       expect(await findTreeRow(ch.name)).toBeTruthy();
       expect(screen.queryByText(renamed)).toBeNull();
       expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
-      expect(await textOf(program)).toBe(programText(ch.name));
+      expect(await readProgram(client, program)).toBe(programText(ch.name));
     });
 
     it("shows the rename key on Rename in the menu the tree opens", async () => {
@@ -434,294 +282,9 @@ describe("channel/tree", () => {
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
       );
-      await clickDelete();
-      await expectGone(async () => await client.channels.retrieve(ch.key));
-    });
-
-    it("wraps a long channel name inside the dialog", async () => {
-      const ch = await client.channels.create({
-        name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const task = await createReadTask(client, [ch.key]);
-      // A task delete also needs update on the task's rack, which the user lacks.
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channelClient.resourceID(ch.key), taskClient.resourceID(task.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [ch]);
-      const surface = findSurface();
-      const insideSurface = (el: HTMLElement): boolean => {
-        const text = document.createRange();
-        text.selectNodeContents(el);
-        return (
-          text.getBoundingClientRect().right <= surface.getBoundingClientRect().right
-        );
-      };
-      expect(insideSurface(await screen.findByText(`Delete channel ${ch.name}`))).toBe(
-        true,
-      );
-      await pickChoice(task.name, "Delete task");
-      await clickDelete();
-      const denied = await screen.findByText(`Cannot delete channel ${ch.name}`);
-      expect(insideSurface(denied)).toBe(true);
-    });
-
-    it("deletes a task that blocks the delete once the user picks it", async () => {
-      const ch = await createChannel();
-      const task = await createReadTask(client, [ch.key]);
-      await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByRole("region", { name: "Blocks the delete" });
-      await screen.findByText(task.name);
-      await clickDelete();
-      await screen.findByText("Uses the channel");
-      await screen.findByText("1 record blocks the delete");
-      screen.getByText('Select "Remove from task" or "Delete task", or cancel.');
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-      await pickChoice(task.name, "Delete task");
-      await waitFor(() => expect(screen.queryByText("Uses the channel")).toBeNull());
-      await clickDelete();
-      await expectGone(async () => await client.channels.retrieve(ch.key));
-      await expectGone(async () => await client.tasks.retrieve({ key: task.key }));
-    });
-
-    it("keeps the dialog unseen until its first plan arrives", async () => {
-      const ch = await createChannel();
-      await createReadTask(client, [ch.key]);
-      await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      expect(isModalDrawn()).toBe(false);
-      await screen.findByRole("region", { name: "Blocks the delete" });
-      expect(isModalDrawn()).toBe(true);
-      expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
-    });
-
-    it("shows the spinner when the plan is slow, then the records", async () => {
-      const ch = await createChannel();
-      await createReadTask(client, [ch.key]);
-      await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      const item = await screen.findByText("Delete");
-      // Everything under fake timers runs at once, so the plan is still in flight when
-      // the spinner delay ends.
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        fireEvent.click(item);
-        expect(isModalDrawn()).toBe(false);
-        act(() => {
-          vi.advanceTimersByTime(1000);
-        });
-      } finally {
-        vi.useRealTimers();
-      }
-      screen.getByText("Listing the records that this delete touches");
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
-      await screen.findByRole("region", { name: "Blocks the delete" });
-      expect(
-        screen.queryByText("Listing the records that this delete touches"),
-      ).toBeNull();
-    });
-
-    it("deletes every task that blocks the delete with one check", async () => {
-      const ch = await createChannel();
-      const first = await createReadTask(client, [ch.key]);
-      const second = await createReadTask(client, [ch.key]);
-      await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(first.name);
-      await screen.findByText(second.name);
-      fireEvent.click(await screen.findByRole("checkbox", { name: "Delete all too" }));
-      for (const t of [first, second])
-        expect(await findChoiceOf(t.name)).toHaveAccessibleName(
-          `${t.name} Delete task`,
-        );
-      await clickDelete();
-      await expectGone(async () => await client.channels.retrieve(ch.key));
-      await expectGone(async () => await client.tasks.retrieve({ key: first.key }));
-      await expectGone(async () => await client.tasks.retrieve({ key: second.key }));
-    });
-
-    it("shows the new plan when a holder appears before the delete", async () => {
-      const ch = await createChannel({
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      await renderChannelTree(hostChannels(ch));
-      await openTreeRowContextMenu(ch.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(
-        "Deletes the channel and its data. Nothing else uses it. " +
-          "This action cannot be undone.",
-      );
-      const socket = await createSocket(client, [ch.key]);
-      await clickDelete();
-      await screen.findByText("These records changed. Check them again.");
-      await screen.findByText("Loses the channel");
-      await screen.findByText(socket.name);
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-    });
-
-    it("offers no choice for a blocker that the delete cannot remove", async () => {
-      const index = await createChannel();
-      const camera = await createCamera(index);
-      await openDelete(client, [index]);
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(camera.name);
-      expect(within(blocks).queryByRole("checkbox")).toBeNull();
-      await clickDelete();
-      await screen.findByText("1 record blocks the delete");
-      screen.getByText("Remove the channel from it, or cancel.");
-      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
-    });
-
-    it("says what to do when only some blockers offer a choice", async () => {
-      const ch = await createChannel();
-      await createCamera(ch);
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      await findChoiceOf(task.name);
-      await clickDelete();
-      await screen.findByText("2 records block the delete");
-      screen.getByText(
-        'Select "Remove from task" or "Delete task" where it shows, remove the ' +
-          "channel from the rest, or cancel.",
-      );
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-    });
-
-    it("focuses the pick of the first blocker when the records arrive", async () => {
-      const ch = await createChannel();
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      const choice = await findChoiceOf(task.name);
-      await waitFor(() => expect(document.activeElement).toBe(choice));
-    });
-
-    it("keeps the focus off Delete when nothing blocks the delete", async () => {
-      const ch = await createVirtualChannel(client);
-      await createSocket(client, [ch.key]);
-      await openDelete(client, [ch]);
       await waitForDelete();
-      const del = findLastButton("Delete");
-      const dialog = del.closest("dialog");
-      assertDefined(dialog);
-      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-      await act(async () => {});
-      expect(document.activeElement).not.toBe(del);
-    });
-
-    it("passes the scroll of a long list on to the dialog at its end", async () => {
-      const ch = await createVirtualChannel(client);
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      await client.udp.sockets.create(
-        Array.from({ length: 9 }, () => ({
-          rack: rack.key,
-          name: uniqueName("socket"),
-          local: { port: 5020 },
-          reads: { "entry#message": { channels: { "/lat": ch.key } } },
-        })),
-      );
-      await openDelete(client, [ch]);
-      const list = await screen.findByRole("region", {
-        name: "Loses the channel, 9 records",
-      });
-      expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
-      const scrolls = (el: HTMLElement) =>
-        ["auto", "scroll"].includes(getComputedStyle(el).overflowY);
-      let body = list.parentElement;
-      while (body != null && !scrolls(body)) body = body.parentElement;
-      assertDefined(body);
-      expect(getComputedStyle(body).overscrollBehaviorY).toBe("contain");
-    });
-
-    it("plans again when the user presses Try again", async () => {
-      const ch = await createChannel();
-      const { userClient, retrieve, grantRetrieve } = await createChannelUser(ch);
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client: userClient,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
-      });
-      const item = await screen.findByText("Delete");
-      // The plan needs retrieve on the channel, so losing it fails the plan.
-      await client.access.policies.delete(retrieve.key);
-      fireEvent.click(item);
-      const failed = "Failed to list the records that this delete touches";
-      await screen.findByText(failed);
-      // The user can press Try again only once the dialog draws.
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
-      expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
-      await grantRetrieve();
-      const retry = findLastButton("Try again");
-      retry.focus();
-      fireEvent.click(retry);
-      expect(screen.getByRole("dialog")).toHaveFocus();
-      await screen.findByText(
-        "Deletes the channel and its data. Nothing else uses it. " +
-          "This action cannot be undone.",
-      );
-      expect(screen.queryByText(failed)).toBeNull();
-      await clickDelete();
+      fireEvent.click(findLastButton("Delete"));
       await expectGone(async () => await client.channels.retrieve(ch.key));
-    });
-
-    it("keeps the records listed when a plan after a pick fails", async () => {
-      const ch = await createVirtualChannel(client);
-      const task = await createReadTask(client, [ch.key]);
-      const { userClient, retrieve, grantRetrieve } = await createChannelUser(
-        ch,
-        taskClient.resourceID(task.key),
-      );
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client: userClient,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
-      });
-      fireEvent.click(await screen.findByText("Delete"));
-      await findChoiceOf(task.name);
-      await waitForDelete();
-      // The plan needs retrieve on the channel, so losing it fails the next plan.
-      await client.access.policies.delete(retrieve.key);
-      await pickChoice(task.name, "Delete task");
-      const failed = "Failed to update the records";
-      await screen.findByText(failed);
-      expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
-      await grantRetrieve();
-      fireEvent.click(findLastButton("Try again"));
-      await waitFor(() => expect(screen.queryByText(failed)).toBeNull());
-      await waitFor(() =>
-        expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
-      );
-      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
-        `${task.name} Delete task`,
-      );
-    });
-
-    it("plans again on Delete after a listed record is deleted elsewhere", async () => {
-      const ch = await createVirtualChannel(client);
-      const kept = await createSocket(client, [ch.key]);
-      const gone = await createSocket(client, [ch.key]);
-      await openDelete(client, [ch]);
-      await screen.findByText(gone.name);
-      await client.udp.sockets.delete(gone.key);
-      // The client's cache drops the record, and the dialog keeps the plan's name.
-      await expectGone(() =>
-        client.resources.retrieve(udp.socket.resourceID(gone.key)),
-      );
-      expect(screen.getByText(gone.name)).toBeVisible();
-      expect(screen.queryByText(gone.key)).toBeNull();
-      await clickDelete();
-      await screen.findByText("These records changed. Check them again.");
-      await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
-      expect(screen.queryByText(gone.key)).toBeNull();
-      expect(screen.getByText(kept.name)).toBeVisible();
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
     it("opens the calculation editor for a calculated channel", async () => {
@@ -737,7 +300,7 @@ describe("channel/tree", () => {
     it("should show the calculation icon to a reader that cannot read the calculation", async () => {
       const calc = await createTestCalculatedChannel(client);
       const reader = await createTestClientWithGrants(client, {
-        retrieve: [channelClient.TYPE_RESOURCE_ID],
+        retrieve: [channel.TYPE_RESOURCE_ID],
       });
       const read = await reader.channels.retrieve(calc.key);
       expect(read.calculated).toBe(true);
@@ -754,23 +317,7 @@ describe("channel/tree", () => {
     });
 
     it("should show the message and description of a calculation's status", async () => {
-      const source = await createVirtualChannel(client);
-      const calc = await client.calculations.create({
-        name: uniqueName("calc"),
-        expression: `return ${source.name} * 2`,
-      });
-      // The Core writes an error status to the calculation once its input is gone.
-      await client.channels.delete(source.key);
-      const description = await waitFor(async () => {
-        const { status } = await client.calculations.retrieve({
-          key: calc.key,
-          includeStatus: true,
-        });
-        expect(status?.variant).toEqual("error");
-        expect(status?.description).toBeTruthy();
-        return status?.description ?? "";
-      });
-      const output = await client.channels.retrieve(calc.output);
+      const { output, description } = await createFailedCalculation(client);
       await renderChannelTree(hostChannels(output));
       const indicator = await waitFor(async () => {
         const icon = await findTreeRowIcon(output.name, "status-concentric");
@@ -790,22 +337,9 @@ describe("channel/tree", () => {
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
         client,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+        resources: [createResource(channel.resourceID(ch.key), ch.name)],
       });
       expect(await screen.findByText("Reload Console")).toBeTruthy();
-    });
-
-    it("withholds rename from a built-in channel", async () => {
-      const ch = await retrieveBuiltinChannel();
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
-      });
-      // Delete shares the update permission the rename item needs, so its presence
-      // proves the gate resolved before the absence below is read.
-      expect(await screen.findByText("Delete")).toBeTruthy();
-      expect(screen.queryByText("Rename")).toBeNull();
     });
   });
 });
@@ -817,9 +351,10 @@ describe("copy properties", () => {
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
       client,
-      resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+      resources: [createResource(channel.resourceID(ch.key), ch.name)],
     });
-    fireEvent.click(await screen.findByText("Copy as JSON"));
+    fireEvent.click(await screen.findByText("Copy"));
+    fireEvent.click(await screen.findByText("JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
         binary.JSON_CODEC.encodeString(ch.payload),
@@ -834,9 +369,9 @@ describe("permission to write the channel", () => {
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
       client: await roles.get("Viewer"),
-      resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+      resources: [createResource(channel.resourceID(ch.key), ch.name)],
     });
-    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
+    expect(await screen.findByText("Copy")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

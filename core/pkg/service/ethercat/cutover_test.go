@@ -10,12 +10,14 @@
 package ethercat_test
 
 import (
+	"context"
 	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -24,15 +26,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/curve"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -52,6 +62,7 @@ var _ = Describe("Cutover", func() {
 		devices  *device.Service
 		channels *channel.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
@@ -67,15 +78,8 @@ var _ = Describe("Cutover", func() {
 			HealthCheckInterval: telem.Hour,
 		}))
 		groups = channeltestutil.OpenGroups(ctx, cdb)
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      cdb,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, cdb, statuses, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
@@ -85,9 +89,11 @@ var _ = Describe("Cutover", func() {
 	open := func(ctx SpecContext) *ethercat.Service {
 		GinkgoHelper()
 		return MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-			DB:     cdb,
-			Status: statuses,
-			Legacy: devices,
+			DB:      cdb,
+			Status:  statuses,
+			Legacy:  devices,
+			Channel: channels,
+			Scale:   scales,
 		}))
 	}
 
@@ -236,6 +242,8 @@ var _ = Describe("Cutover", func() {
 				DB:              cdb,
 				Status:          statuses,
 				Legacy:          devices,
+				Channel:         channels,
+				Scale:           scales,
 			}))
 			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
 			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
@@ -253,6 +261,28 @@ var _ = Describe("Cutover", func() {
 		Expect(ms).To(ConsistOf(
 			HaveField("Name", "eth0"),
 			HaveField("Name", "igh:0"),
+		))
+	})
+
+	It("Should number the masters of two racks that have one interface", func(
+		ctx SpecContext,
+	) {
+		other := rack.Rack{Name: "Other"}
+		create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := racks.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			d.Rack = other.Key
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
+		})).To(Succeed())
+		Expect(masters(ctx, open(ctx))).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Rack", racks.EmbeddedKey),
+				HaveField("Name", "eth0"),
+			),
+			SatisfyAll(HaveField("Rack", other.Key), HaveField("Name", "eth0 (1)")),
 		))
 	})
 
@@ -486,8 +516,11 @@ var _ = Describe("Cutover", func() {
 			})
 			svc := open(ctx)
 			s := slaveOf(ctx, svc, d)
-			Expect(s.Name).To(Equal(d.Name))
-			Expect(slaveOf(ctx, svc, onNetwork).Master).ToNot(Equal(s.Master))
+			Expect(s.Name).To(Equal(d.Name + " (1)"))
+			Expect(slaveOf(ctx, svc, onNetwork)).To(SatisfyAll(
+				HaveField("Name", onNetwork.Name),
+				HaveField("Master", Not(Equal(s.Master))),
+			))
 			var mst master.Master
 			Expect(svc.Masters.NewRetrieve().
 				Where(master.MatchKeys(s.Master)).
@@ -502,7 +535,7 @@ var _ = Describe("Cutover", func() {
 			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
 				return s.Message == "No network interface"
 			})).To(HaveExactElements(And(
-				HaveField("Name", d.Name),
+				HaveField("Name", s.Name),
 				HaveField("Owner", BeNil()),
 				HaveField("Description", ContainSubstring(next)),
 			)))
@@ -554,6 +587,151 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().
 			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
+	})
+
+	Describe("The scales of a stored read config", func() {
+		entry := func(
+			key string,
+			ch channel.Key,
+			old taskv2.ScaleVariant,
+		) v3.ReadChannel {
+			return v3.ReadChannel{Variant: v3.EntryReadChannel{
+				BaseReadChannel: v1.BaseReadChannel{Key: key, Channel: ch},
+				Index:           0x6000,
+				DataType:        "int16",
+				Scale:           taskv2.Scale{Variant: old},
+			}}
+		}
+		// move stores a read config with chs as a 0.62 Core did, opens the service,
+		// moves the scales of the config as the Core does once the tasks open, and
+		// returns the channels of the config by key.
+		move := func(
+			ctx context.Context,
+			chs ...v3.ReadChannel,
+		) map[string]ethercat.EntryReadChannel {
+			GinkgoHelper()
+			cfg := v3.ReadConfig{Key: uuid.New(), Channels: chs}
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        cdb,
+				Namespace: types.Name[*v3.ReadConfig](),
+				Migrations: []gorp.Migration{
+					v2.NewReadMigration(func(
+						context.Context, gorp.Snapshot, []string,
+					) (map[string]v2.Slave, error) {
+						return nil, nil
+					}),
+					v3.ReadMigration,
+				},
+			})).To(Succeed())
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().Entry(&cfg).
+					Exec(ctx, tx)
+			})).To(Succeed())
+			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+				DB:      cdb,
+				Status:  statuses,
+				Legacy:  devices,
+				Channel: channels,
+				Scale:   scales,
+			}))
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ScaleMigration(func(
+					_ context.Context, _ gorp.Tx, keys []uuid.UUID,
+				) (map[uuid.UUID]string, error) {
+					Expect(keys).To(Equal([]uuid.UUID{cfg.Key}))
+					return map[uuid.UUID]string{cfg.Key: "Stand"}, nil
+				}).Run(ctx, tx, alamos.Instrumentation{})
+			})).To(Succeed())
+			var got ethercat.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *ethercat.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *ethercat.ReadConfig](cfg.Key)),
+				&got,
+			).Exec(ctx, cdb)).To(Succeed())
+			Expect(got.Inline).To(BeNil())
+			byKey := make(map[string]ethercat.EntryReadChannel, len(got.Channels))
+			for _, ch := range got.Channels {
+				v := variant[ethercat.EntryReadChannel](ch.Variant)
+				byKey[v.Key] = v
+			}
+			return byKey
+		}
+		stored := func(ctx context.Context) []scale.Scale {
+			GinkgoHelper()
+			var found []scale.Scale
+			Expect(scales.NewRetrieve().Entries(&found).Exec(ctx, cdb)).To(Succeed())
+			return found
+		}
+
+		DescribeTable("Should become a record named after the channel",
+			func(
+				ctx SpecContext,
+				old taskv2.ScaleVariant,
+				expected curve.CurveVariant,
+			) {
+				key := MustSucceed(
+					channeltestutil.CreateVirtual(ctx, cdb, channels, 1),
+				)[0]
+				var named channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(key)).
+					Entry(&named).
+					Exec(ctx, cdb)).To(Succeed())
+				got := move(ctx, entry("a", key, old))
+				found := stored(ctx)
+				Expect(found).To(HaveLen(1))
+				Expect(found[0]).To(Equal(scale.Scale{
+					Key:   found[0].Key,
+					Name:  named.Name,
+					Curve: curve.Curve{Variant: expected},
+				}))
+				Expect(got["a"].Scale).To(HaveValue(Equal(found[0].Key)))
+				Expect(got["a"].Disabled).To(BeFalse())
+			},
+			Entry("a line",
+				taskv2.LinearScale{Slope: 2.25, Offset: -1},
+				curve.LinearCurve{Slope: 2.25, Offset: -1},
+			),
+			Entry("a map whose readings fall",
+				taskv2.MapScale{PreScaledMin: 20, PreScaledMax: 4, ScaledMax: 500},
+				curve.MapCurve{
+					PreScaled: spatial.ClosedBounds{Lower: 4, Upper: 20},
+					Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+				},
+			),
+			Entry("a table out of order",
+				taskv2.TableScale{
+					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
+				},
+				curve.TableCurve{Breakpoints: []curve.Breakpoint{
+					{PreScaled: 0, Scaled: 0}, {PreScaled: 1, Scaled: 10},
+				}},
+			),
+			Entry("a polynomial",
+				taskv2.PolynomialScale{Coeffs: []float64{1, 2}},
+				curve.PolynomialCurve{Coeffs: []curve.Coefficient{1, 2}},
+			),
+		)
+
+		It("Should disable a channel whose scale was not finished, and keep the rest",
+			func(ctx SpecContext) {
+				got := move(
+					ctx,
+					entry("open", 0, taskv2.PolynomialScale{}),
+					entry("plain", 0, taskv2.NoneScale{}),
+					entry("done", 0, taskv2.LinearScale{Slope: 2}),
+				)
+				Expect(got["open"].Disabled).To(BeTrue())
+				Expect(got["open"].Scale).To(BeNil())
+				Expect(got["plain"].Disabled).To(BeFalse())
+				Expect(got["plain"].Scale).To(BeNil())
+				Expect(got["done"].Disabled).To(BeFalse())
+				Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
+					HaveField("Key", HaveValue(Equal(*got["done"].Scale))),
+					HaveField("Name", "Stand"),
+				)))
+			},
+		)
 	})
 
 	Describe("Configuration", func() {
@@ -697,6 +875,8 @@ var _ = Describe("Cutover", func() {
 					DB:              cdb,
 					Status:          statuses,
 					Legacy:          devices,
+					Channel:         channels,
+					Scale:           scales,
 				}))
 				s := slaveOf(ctx, svc, d)
 				Expect(s.ReadBindings).To(HaveLen(1))

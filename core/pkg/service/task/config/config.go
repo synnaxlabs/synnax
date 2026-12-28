@@ -107,19 +107,28 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
+	// Points returns where the record stored under key reads and writes each of its
+	// channels, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Points.
+	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
-	// OnRewrite sets the hook that runs in the transaction of each delete or retarget
-	// that rewrites a record, with the key of the record. An error from the hook fails
-	// the delete or retarget. Set it before the store serves either.
-	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
-	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record depends on, as the OnTargetSet of
-	// gorp.TableConfig defines it, with the key of the record. The hook runs once for
-	// each record that the write sets, so it can run more than once in one write. An
-	// error from the hook fails the write. Set it before the store serves writes.
-	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
+	// SetHooks sets the hooks of the store. Call it before the store serves writes.
+	SetHooks(hooks Hooks)
+}
+
+// Hooks holds the functions that a Store runs in the transactions that affect its
+// records, each with the key of the record. A nil hook does nothing.
+type Hooks struct {
+	// OnRewrite runs in the transaction of each delete or retarget that rewrites a
+	// record. An error from it fails the delete or retarget.
+	OnRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
+	// OnTargetSet runs in the transaction of each write that sets a record of one of
+	// HashedTables that a record depends on, as the OnTargetSet of gorp.TableConfig
+	// defines it. It runs once for each record that the write sets, so it can run more
+	// than once in one write. An error from it fails the write.
+	OnTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 }
 
 // Decoded is a config blob in the current stored shape that is not yet checked against
@@ -325,6 +334,10 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry has no such rate.
 	Rates func(E) []*telem.Rate
+	// Points returns where an entry reads and writes each of its channels.
+	//
+	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
+	Points func(E) []Point
 	alamos.Instrumentation
 }
 
@@ -352,6 +365,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
+	c.Points = override.Nil(c.Points, other.Points)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -388,10 +402,7 @@ func (c ServiceConfig[T, E]) Validate() error {
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
-	// onRewrite is nil until OnRewrite sets it.
-	onRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
-	// onTargetSet is nil until OnTargetSet sets it.
-	onTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
+	hooks Hooks
 }
 
 // OpenService opens a Service for one task type. The service must be closed by
@@ -429,10 +440,10 @@ func OpenService[T any, E entry[T]](
 			cfg.References...,
 		),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
-			if s.onRewrite == nil {
+			if s.hooks.OnRewrite == nil {
 				return nil
 			}
-			return s.onRewrite(ctx, tx, e.GorpKey())
+			return s.hooks.OnRewrite(ctx, tx, e.GorpKey())
 		},
 		OnTargetSet:     onTargetSet,
 		Instrumentation: cfg.Instrumentation,
@@ -481,6 +492,7 @@ func newTaskReference[E gorp.Entry[uuid.UUID]]() *gorp.KeyReference[uuid.UUID, E
 		Table:    string(resource.TypeTask),
 		OnDelete: gorp.Cascade,
 		Kind:     gorp.Place,
+		Owner:    true,
 		Targets:  func(e E) []uuid.UUID { return []uuid.UUID{e.GorpKey()} },
 	})
 }
@@ -773,71 +785,95 @@ func (s *Service[T, E]) Decode(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	e := E(&t)
+	d := decoding[T, E]{svc: s, data: data, entry: E(&t), older: older}
 	if older {
 		t = defaults.Fill(t)
 		if s.cfg.UpgradeEntry != nil {
-			s.cfg.UpgradeEntry(e)
+			s.cfg.UpgradeEntry(d.entry)
 		}
 	}
-	migrate := older && s.cfg.MigrateEntry != nil
-	// convert returns e in its stored form, after change when change is not nil. It
-	// moves the targets of e as move says before it drops those that do not exist.
-	convert := func(
-		ctx context.Context,
-		tx gorp.Tx,
-		move gorp.MoveFunc,
-		change func() error,
-	) (msgpack.EncodedJSON, error) {
-		settle := func() error {
-			if err := s.moveTargets(ctx, tx, e, move); err != nil {
-				return err
-			}
-			_, err := s.table.DropDangling(ctx, tx, e)
-			return err
-		}
-		if migrate {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-				return nil, err
-			}
-		} else if err := settle(); err != nil {
+	return Decoded{normalize: d.normalize, importAs: d.importAs}, nil
+}
+
+// decoding is a config that Decode decoded, before the changes that need the store.
+type decoding[T any, E entry[T]] struct {
+	svc *Service[T, E]
+	// data is the config as its file or its caller holds it, after a legacy rewrite.
+	data  msgpack.EncodedJSON
+	entry E
+	// older is true when the version of data is before the latest one.
+	older bool
+}
+
+func (d decoding[T, E]) normalize(
+	ctx context.Context,
+	tx gorp.Tx,
+) (msgpack.EncodedJSON, error) {
+	return d.convert(ctx, tx, nil, nil)
+}
+
+func (d decoding[T, E]) importAs(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	opts imex.ImportOptions,
+) (msgpack.EncodedJSON, error) {
+	importEntry := d.svc.cfg.ImportEntry
+	if importEntry == nil {
+		return d.convert(ctx, tx, opts.Move, nil)
+	}
+	return d.convert(ctx, tx, opts.Move, func() error {
+		return importEntry(ctx, tx, name, opts, d.older, d.entry)
+	})
+}
+
+// convert returns the entry in its stored form, after change when change is not nil. It
+// moves the targets of the entry as move says before it drops those that do not exist.
+func (d decoding[T, E]) convert(
+	ctx context.Context,
+	tx gorp.Tx,
+	move gorp.MoveFunc,
+	change func() error,
+) (msgpack.EncodedJSON, error) {
+	cfg := d.svc.cfg
+	migrate := d.older && cfg.MigrateEntry != nil
+	if migrate {
+		if err := cfg.MigrateEntry(ctx, tx, d.data, d.entry); err != nil {
 			return nil, err
 		}
-		if s.cfg.ReconcileEntry != nil {
-			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
-				return nil, err
-			}
-		}
-		if change != nil {
-			if err := change(); err != nil {
-				return nil, err
-			}
-		}
-		if migrate {
-			if err := settle(); err != nil {
-				return nil, err
-			}
-		}
-		return encode(e)
+	} else if err := d.settle(ctx, tx, move); err != nil {
+		return nil, err
 	}
-	return Decoded{
-		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			return convert(ctx, tx, nil, nil)
-		},
-		importAs: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			name string,
-			opts imex.ImportOptions,
-		) (msgpack.EncodedJSON, error) {
-			if s.cfg.ImportEntry == nil {
-				return convert(ctx, tx, opts.Move, nil)
-			}
-			return convert(ctx, tx, opts.Move, func() error {
-				return s.cfg.ImportEntry(ctx, tx, name, opts, older, e)
-			})
-		},
-	}, nil
+	if cfg.ReconcileEntry != nil {
+		if err := cfg.ReconcileEntry(ctx, tx, d.entry); err != nil {
+			return nil, err
+		}
+	}
+	if change != nil {
+		if err := change(); err != nil {
+			return nil, err
+		}
+	}
+	if migrate {
+		if err := d.settle(ctx, tx, move); err != nil {
+			return nil, err
+		}
+	}
+	return encode(d.entry)
+}
+
+// settle moves the targets of the entry as move says, then drops those that do not
+// exist in tx.
+func (d decoding[T, E]) settle(
+	ctx context.Context,
+	tx gorp.Tx,
+	move gorp.MoveFunc,
+) error {
+	if err := d.svc.moveTargets(ctx, tx, d.entry, move); err != nil {
+		return err
+	}
+	_, err := d.svc.table.DropDangling(ctx, tx, d.entry)
+	return err
 }
 
 // moveTargets moves the targets of the references of e and the channels of its
@@ -885,25 +921,14 @@ func (s *Service[T, E]) moveTargets(
 // Version implements Store.
 func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
 
-// OnRewrite implements Store.
-func (s *Service[T, E]) OnRewrite(
-	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
-) {
-	s.onRewrite = hook
-}
-
-// OnTargetSet implements Store.
-func (s *Service[T, E]) OnTargetSet(
-	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
-) {
-	s.onTargetSet = hook
-}
+// SetHooks implements Store.
+func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }
 
 func (s *Service[T, E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
-	if s.onTargetSet == nil {
+	if s.hooks.OnTargetSet == nil {
 		return nil
 	}
-	return s.onTargetSet(ctx, tx, e.GorpKey())
+	return s.hooks.OnTargetSet(ctx, tx, e.GorpKey())
 }
 
 func (s *Service[T, E]) retrieve(
@@ -949,6 +974,33 @@ func (r Registry) IsZero() bool { return r.stores == nil }
 func (r Registry) Store(t string) (Store, bool) {
 	s, ok := r.stores[t]
 	return s, ok
+}
+
+// Points returns where the task whose config record holder is uses each of its
+// channels, as Store.Points does, by channel and in the order of the config. It returns
+// none when holder is not a config record.
+func (r Registry) Points(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	holder gorp.Target,
+) (map[channel.Key][]Point, error) {
+	t, ok := strings.CutSuffix(holder.Table, tableSuffix)
+	if !ok {
+		return nil, nil
+	}
+	s, ok := r.stores[t]
+	if !ok {
+		return nil, nil
+	}
+	key, err := uuid.Parse(holder.Key)
+	if err != nil {
+		return nil, err
+	}
+	points, err := s.Points(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
 }
 
 // Types returns the task types the registry routes, in no particular order.
