@@ -13,7 +13,7 @@ import { resource } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import {
   type DragEvent,
@@ -72,7 +72,7 @@ export const Part = ({
   };
 
   const dropProps = Haul.useDrop({
-    type: Base.HAUL_TYPE,
+    type: Tree.HAUL_TYPE,
     canDrop: (dragging) => {
       setOver(false);
       return resolve(dragging) != null;
@@ -84,7 +84,7 @@ export const Part = ({
       const moved = resolve(dragging);
       if (moved == null) return [];
       handleError(async () => await onMove(moved), "Failed to move the records");
-      return moved.map(({ id }) => Base.createHaulItem(resource.idToString(id)));
+      return moved.map(({ id }) => Tree.createHaulItem(resource.idToString(id)));
     },
   });
   const droppable = resolve(Haul.useDraggingState()) != null;
