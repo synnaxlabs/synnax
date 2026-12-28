@@ -119,6 +119,7 @@ export type FrameProps<
 > = MultipleFrameProps<K, E> | SingleFrameProps<K, E>;
 
 const EMPTY: never[] = [];
+const NONE_SELECTED = { keys: EMPTY, pending: EMPTY };
 
 const NOOP_SUBSCRIBE = (): destructor.Destructor => () => {};
 
@@ -134,40 +135,50 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
   const { visible } = Dialog.useContext();
   const [opened, setOpened] = useState(false);
   const [front, setFront] = useState<K[]>(EMPTY);
-  const [pending, setPending] = useState<K[]>(EMPTY);
+  const [selected, setSelected] = useState<{ keys: K[]; pending: K[] }>(NONE_SELECTED);
   // Only a readable entry goes first. A fixed item keeps its own place, and a deleted
   // entry stays out of the list.
   const readable = (key: K): boolean =>
     getItem == null ? data.includes(key) : getItem(key) != null;
   if (opened !== visible) {
     setOpened(visible);
-    const selected = visible && value != null ? value : EMPTY;
-    setFront(selected.filter(readable));
+    const keys = visible && value != null ? value : EMPTY;
+    const first = keys.filter(readable);
+    setFront(first);
     const loading = (key: K): boolean => !registry.hasItem(key) && !readable(key);
-    setPending(getItem == null ? EMPTY : selected.filter(loading));
+    const pending = getItem == null ? EMPTY : keys.filter(loading);
+    setSelected({ keys: [...first, ...pending], pending });
   }
   // An entry still loading when the dialog opens goes first once it loads, after the
-  // entries already there, until the user's first input. Subscribing can fetch, so only
-  // the keys still loading subscribe.
+  // entries already there, until the user's first input. An entry that is deleted while
+  // the dialog is open leaves the front. Subscribing fetches only what is not loaded.
   const readRef = useSyncedRef({ getItem, subscribe });
   useEffect(() => {
-    const { subscribe } = readRef.current;
-    if (subscribe == null || pending.length === 0) return;
-    const waiting = new Set(pending);
-    const stops: destructor.Destructor[] = [];
-    const stop = (): void => stops.splice(0).forEach((s) => s());
-    const join = (key: K): void => {
-      if (!waiting.has(key) || readRef.current.getItem?.(key) == null) return;
-      waiting.delete(key);
-      setFront((keys) => [...keys, key]);
-      if (waiting.size === 0) stop();
+    const { getItem, subscribe } = readRef.current;
+    if (getItem == null || subscribe == null || selected.keys.length === 0) return;
+    const waiting = new Set(selected.pending);
+    const read = (key: K): void => {
+      const loaded = readRef.current.getItem?.(key) != null;
+      if (loaded) {
+        if (waiting.delete(key)) setFront((keys) => [...keys, key]);
+      } else if (!waiting.has(key)) setFront((keys) => keys.filter((k) => k !== key));
     };
-    stops.push(
-      onFirstInput(registry, stop),
-      ...pending.map((key) => subscribe(() => join(key), key)),
+    const stops = new Map(
+      selected.keys.map((key) => [key, subscribe(() => read(key), key)]),
     );
-    return stop;
-  }, [pending, readRef, registry]);
+    const stopWaiting = (): void => {
+      waiting.forEach((key) => {
+        stops.get(key)?.();
+        stops.delete(key);
+      });
+      waiting.clear();
+    };
+    const stopInput = onFirstInput(registry, stopWaiting);
+    return () => {
+      stopInput();
+      stops.forEach((stop) => stop());
+    };
+  }, [selected, readRef, registry]);
   const isSearching = (): boolean => registry.getTerm() !== "";
   const searching = useSyncExternalStore(
     value == null ? NOOP_SUBSCRIBE : registry.subscribe,
@@ -177,8 +188,8 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
   if (searching || front.length === 0) return data;
   const first = front.filter(readable);
   if (first.length === 0) return data;
-  const selected = new Set(first);
-  return [...first, ...data.filter((k) => !selected.has(k))];
+  const placed = new Set(first);
+  return [...first, ...data.filter((k) => !placed.has(k))];
 };
 
 /**
