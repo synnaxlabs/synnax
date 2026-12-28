@@ -27,6 +27,9 @@ import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
+// The bottom of the canvas controls, in pixels, with a small gap.
+const CONTROLS_INSET = 48;
+
 const EmptyContent = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
@@ -100,6 +103,7 @@ const Internal = (): ReactElement => {
         snap={snap}
         onSnapChange={handleSnapChange}
         gestures={gestures}
+        topInset={CONTROLS_INSET}
         onDoubleClick={handleDoubleClick}
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}

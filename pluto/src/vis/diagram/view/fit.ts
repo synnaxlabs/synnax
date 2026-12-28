@@ -19,7 +19,7 @@ import { useEffect, useRef } from "react";
 
 import { diagram } from "@/vis/diagram/aether";
 import { selectNodesScreenBounds } from "@/vis/diagram/util";
-import { useFittedContext } from "@/vis/diagram/view/FitProvider";
+import { useFittedContext, useTopInset } from "@/vis/diagram/view/FitProvider";
 
 export interface FitOptions {
   /** Fits only the selected nodes and edges. */
@@ -30,9 +30,7 @@ export interface FitOptions {
   duration?: number;
 }
 
-// The canvas controls stand over the top of the diagram, so a fit ends below them. Small
-// contents stay in the center, as the padding only pushes what would go under it.
-const PADDING = { top: "48px", x: "2.4%", bottom: "2.4%" } as const;
+const PADDING = "2.4%";
 
 const isAt = (fitted: Viewport, { x, y, zoom }: Viewport): boolean =>
   fitted.x === x && fitted.y === y && fitted.zoom === zoom;
@@ -74,6 +72,7 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const { screenToFlowPosition, setViewport } = useReactFlow();
   const fittedRef = useFittedContext();
+  const topInset = useTopInset();
   return ({ selected = false, maxZoom = 1, duration }: FitOptions = {}) => {
     const { domNode } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
@@ -94,7 +93,11 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
       height,
       diagram.MIN_ZOOM,
       maxZoom,
-      PADDING,
+      {
+        top: topInset > 0 ? `${topInset}px` : PADDING,
+        x: PADDING,
+        bottom: PADDING,
+      },
     );
     if (fittedRef != null && !selected)
       fittedRef.current = { ...viewport, width, height };

@@ -102,6 +102,11 @@ export interface SchematicProps extends Pick<
    * what a person controls. Defaults to everything.
    */
   lens?: Lens.Key;
+  /**
+   * The height, in screen pixels, of what the caller puts over the top of the canvas. A
+   * fit ends below it. Defaults to 0.
+   */
+  topInset?: number;
 }
 
 const [SelectContext, useSelectContext] = context.create<(keys: string[]) => string[]>({
@@ -131,7 +136,7 @@ const Canvas = ({
   lens = "all",
   children,
   ...props
-}: SchematicProps): ReactElement => {
+}: Omit<SchematicProps, "topInset">): ReactElement => {
   const read = useRead();
   const readConfig = useReadConfig();
   const nodes = useAllNodes();
@@ -324,12 +329,12 @@ const Provider = ({ snap, children }: ProviderProps): ReactElement => {
 };
 
 /** Schematic draws the schematic in scope, for a person to operate or to edit. */
-export const Schematic = (props: SchematicProps): ReactElement => {
+export const Schematic = ({ topInset, ...props }: SchematicProps): ReactElement => {
   const { editable, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
       <Control.Focus />
-      <Diagram.Provider>
+      <Diagram.Provider topInset={topInset}>
         <Provider snap={snap}>
           <Canvas {...props} />
         </Provider>

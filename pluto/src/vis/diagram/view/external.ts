@@ -8,6 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/vis/diagram/view/fit";
-export { FitProvider } from "@/vis/diagram/view/FitProvider";
+export { FitProvider, type FitProviderProps } from "@/vis/diagram/view/FitProvider";
 export * from "@/vis/diagram/view/onChange";
 export * from "@/vis/diagram/view/zoom";

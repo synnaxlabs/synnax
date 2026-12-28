@@ -176,6 +176,39 @@ describe("View.useFit", () => {
     expect(result.current.flow.getViewport().zoom).toBe(zoom);
   });
 
+  describe("top inset", () => {
+    const INSET = 48;
+
+    const renderInset = () => {
+      const Flow = createWrapper();
+      return renderHook(() => ({ fitView: View.useFit(), flow: useReactFlow() }), {
+        wrapper: ({ children }: PropsWithChildren): ReactElement => (
+          <View.FitProvider topInset={INSET}>
+            <Flow>{children}</Flow>
+          </View.FitProvider>
+        ),
+      });
+    };
+
+    it("ends a fit of tall contents below the inset", () => {
+      const { result } = renderInset();
+      const node = document.querySelector('[data-id="a"]')!;
+      rect(node, 0, 0, 100, 1000);
+      rect(node.querySelector('[data-testid="label"]')!, 0, 0, 100, 1000);
+      act(() => void result.current.fitView());
+      const { y, zoom } = result.current.flow.getViewport();
+      expect(y).toBeGreaterThanOrEqual(INSET);
+      expect(y + 1000 * zoom).toBeLessThanOrEqual(CONTAINER.height);
+    });
+
+    it("keeps small contents in the center", () => {
+      const { result } = renderInset();
+      layoutNode();
+      act(() => void result.current.fitView());
+      expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
+    });
+  });
+
   it("leaves the viewport alone when no node is rendered", () => {
     const { result } = renderFitView({ defaultNodes: [] });
     let fitted: boolean | undefined;

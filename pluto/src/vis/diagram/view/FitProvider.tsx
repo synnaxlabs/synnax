@@ -28,10 +28,30 @@ const [FittedContext, useFittedContext] =
     displayName: "Diagram.View.Fitted",
   });
 
-export { useFittedContext };
+const [TopInsetContext, useTopInset] = context.create<number>({
+  defaultValue: 0,
+  displayName: "Diagram.View.TopInset",
+});
+
+export { useFittedContext, useTopInset };
+
+export interface FitProviderProps extends PropsWithChildren {
+  /**
+   * The height, in screen pixels, of what stands over the top of the diagram. A fit ends
+   * below it. Defaults to 0.
+   */
+  topInset?: number;
+}
 
 /** Shares the view that the last whole fit made between the hooks of one diagram. */
-export const FitProvider = ({ children }: PropsWithChildren): ReactElement => {
+export const FitProvider = ({
+  topInset = 0,
+  children,
+}: FitProviderProps): ReactElement => {
   const fittedRef = useRef<Fitted | null>(null);
-  return <FittedContext value={fittedRef}>{children}</FittedContext>;
+  return (
+    <TopInsetContext value={topInset}>
+      <FittedContext value={fittedRef}>{children}</FittedContext>
+    </TopInsetContext>
+  );
 };

@@ -45,7 +45,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
-  type PropsWithChildren,
   type ReactElement,
   useEffect,
   useRef,
@@ -302,11 +301,13 @@ const ZOOMS = record.keys(ZOOM_COMMANDS);
 // A held key steps these zooms again on each repeat, as a held arrow key scrolls.
 const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
 
+export interface ProviderProps extends View.FitProviderProps {}
+
 /** Provider holds the view and the elements of one diagram. Render the diagram inside,
  * with each part that reads them. */
-export const Provider = ({ children }: PropsWithChildren): ReactElement => (
+export const Provider = (props: ProviderProps): ReactElement => (
   <ReactFlowProvider>
-    <View.FitProvider>{children}</View.FitProvider>
+    <View.FitProvider {...props} />
   </ReactFlowProvider>
 );
 
