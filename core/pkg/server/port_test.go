@@ -11,6 +11,8 @@ package server_test
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -188,7 +190,7 @@ var _ = Describe("Listener", func() {
 
 	expectSilentRefusal := func(ctx SpecContext, host string, ip net.IP) {
 		GinkgoHelper()
-		port := bindSilently(ip)
+		port := holdSilently(ip)
 		listener := server.Listener{Address: xnet.Address{Host: host, Port: &port}}
 		inUse := MustBeOK(
 			errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
@@ -410,6 +412,22 @@ var _ = Describe("PortInUseError", func() {
 			To(MatchError("port 9090 is in use by another program"))
 	})
 })
+
+// holdSilently binds a port on ip until the spec ends and does not listen on it. The
+// port is below the ephemeral ports of Linux, macOS, and Windows, so no other spec or
+// program that binds port 0 can listen on it at another address.
+func holdSilently(ip net.IP) uint16 {
+	GinkgoHelper()
+	var err error
+	for range 100 {
+		port := 20000 + rand.N[uint16](10000)
+		if _, err = bindSilently(ip, port); err == nil {
+			return port
+		}
+	}
+	Fail(fmt.Sprintf("no port below the ephemeral ports is free on %s: %v", ip, err))
+	return 0
+}
 
 // freePort returns a port that no program holds.
 func freePort() uint16 {
