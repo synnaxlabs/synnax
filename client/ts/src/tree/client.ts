@@ -76,9 +76,9 @@ export interface ExportOptions {
 
 /** The inputs of a {@link Client}. */
 export interface ClientConfig {
-  /** unary exports a tree, and finds the project of a unit. */
+  /** unary finds the project of a unit. */
   unary: UnaryClient;
-  /** file sends the files of a unit, and makes one attempt. */
+  /** file moves the files of a tree with no time limit, and makes one attempt. */
   file: FileTransport;
 }
 
@@ -109,12 +109,14 @@ export class Client {
     projects = [],
     global = false,
   }: ExportOptions = {}): Promise<imex.ExportedFiles> {
-    return await this.cfg.unary.send(
+    const stream = await this.cfg.file.download(
       "/impact/tree/export",
       { projects, global },
       impact.treeExportRequestZ,
-      imex.exportedFilesZ,
+      { encoding: "JSON" },
     );
+    const body = await new Response(stream).arrayBuffer();
+    return binary.JSON_CODEC.decode(body, imex.exportedFilesZ);
   }
 
   /**
