@@ -177,6 +177,42 @@ var _ = Describe("ExportTree", func() {
 			To(HaveKey("projects/stand/channels/channels.json"))
 	})
 
+	It("Should refuse a file with a link to a channel the subject cannot read", func(
+		ctx SpecContext,
+	) {
+		site := channel.Channel{
+			Name: "site_pressure", DataType: telem.Float32T, Virtual: true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &site); err != nil {
+				return err
+			}
+			pressures := defaults.Fill(log.Log{
+				Name:     "Pressures",
+				Project:  &proj.Key,
+				Channels: []log.ChannelEntry{{Channel: site.Key()}},
+			})
+			return layer.Log.NewWriter(tx).Create(ctx, &pressures)
+		})).To(Succeed())
+		req := apiimpact.TreeExportRequest{Projects: []project.Key{proj.Key}}
+		shown := []resource.ID{
+			proj.ResourceID(), {Type: resource.TypeLog}, program.ResourceID(),
+		}
+		Expect(export(ctx, reader(ctx, shown...), req)).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring(
+				"projects/stand/logs/pressures.json links to a record that user:",
+			)),
+			Not(MatchError(ContainSubstring(site.Key().String()))),
+			Not(MatchError(ContainSubstring(site.Name))),
+		))
+		files := MustSucceed(export(
+			ctx, reader(ctx, append(shown, channel.ResourceID(site.Key()))...), req,
+		))
+		Expect(string(files["projects/stand/logs/pressures.json"])).
+			To(ContainSubstring(`"channel": "site_pressure"`))
+	})
+
 	It("Should refuse a project that the subject cannot read", func(ctx SpecContext) {
 		u := reader(ctx, events.ResourceID(), program.ResourceID())
 		Expect(export(ctx, u, apiimpact.TreeExportRequest{

@@ -102,7 +102,7 @@ export class Client {
    * Exports the records of the Core as a zip archive of a tree, with one JSON file per
    * record. With no options, it holds every record. Throws a `NotFoundError` when a
    * project does not exist, and an `AccessDeniedError` when the caller cannot retrieve
-   * one of the records.
+   * one of the records, or a record that one of them links to.
    */
   async export({ projects = [], global = false }: ExportOptions = {}): Promise<
     ReadableStream<Uint8Array>

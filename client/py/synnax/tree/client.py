@@ -116,7 +116,8 @@ class Client:
             projects, they include those in the old folder of a project with a new name,
             when the project was applied from that folder.
         :raises NotFoundError: If a project does not exist.
-        :raises AccessDenied: If the caller cannot retrieve one of the records.
+        :raises AccessDenied: If the caller cannot retrieve one of the records, or a
+            record that one of them links to.
         :raises ValidationError: If prune would delete the files of a folder that is not
             the root of a tree. Then it writes nothing.
         """

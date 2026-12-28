@@ -171,7 +171,7 @@ func (s *Service) compareUnit(
 	p *project.Project,
 	allowed func(resource.ID) bool,
 ) (comparison, error) {
-	files, hidden, err := s.cfg.Applier.ExportLinked(ctx, snap, unitsOf(p), allowed)
+	files, hidden, err := s.cfg.Applier.Export(ctx, snap, unitsOf(p), allowed)
 	if err != nil {
 		return comparison{}, err
 	}

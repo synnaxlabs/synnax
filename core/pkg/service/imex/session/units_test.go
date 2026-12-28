@@ -144,16 +144,19 @@ var _ = Describe("Applier.Export", func() {
 		)).Lines).To(BeEmpty())
 	})
 
-	It("Should return each record and folder that the files show", func(
+	It("Should name the records and the folders of each file, also a refused one", func(
 		ctx SpecContext,
 	) {
 		l := createLog(ctx, first, nil)
-		files, shown := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+		files, hidden := MustSucceed2(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{first.Key},
 		}, func(id resource.ID) bool { return id != l.ResourceID() }))
+		Expect(hidden).To(BeEmpty())
+		var shown []resource.ID
 		folders := make(map[string][]resource.ID)
 		for _, f := range files {
 			folders[f.Path] = f.Folders
+			shown = append(append(shown, f.Records...), f.Folders...)
 		}
 		Expect(folders).To(SatisfyAll(
 			HaveKeyWithValue(
@@ -175,7 +178,7 @@ var _ = Describe("Applier.Export", func() {
 	})
 })
 
-var _ = Describe("Applier.ExportLinked", func() {
+var _ = Describe("The links of Applier.Export", func() {
 	const (
 		events = "projects/stand 3/logs/events.json"
 		states = "projects/stand 3/enumerations/chiller.json"
@@ -219,7 +222,7 @@ var _ = Describe("Applier.ExportLinked", func() {
 	DescribeTable(
 		"Should write each link and return the files with a hidden one",
 		func(ctx SpecContext, hide func() resource.ID, hidden string) {
-			files, got := MustSucceed2(applier.ExportLinked(ctx, c.db, units, func(
+			files, got := MustSucceed2(applier.Export(ctx, c.db, units, func(
 				id resource.ID,
 			) bool {
 				return id != hide()
@@ -246,14 +249,8 @@ var _ = Describe("Applier.ExportLinked", func() {
 	It("Should return no file when the subject can read each record", func(
 		ctx SpecContext,
 	) {
-		_, hidden := MustSucceed2(applier.ExportLinked(ctx, c.db, units, nil))
+		_, hidden := MustSucceed2(applier.Export(ctx, c.db, units, nil))
 		Expect(hidden).To(BeEmpty())
-	})
-
-	It("Should refuse a project that does not exist", func(ctx SpecContext) {
-		Expect(applier.ExportLinked(ctx, c.db, session.Units{
-			Projects: []project.Key{uuid.New()},
-		}, nil)).Error().To(MatchError(query.ErrNotFound))
 	})
 })
 
