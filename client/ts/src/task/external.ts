@@ -10,4 +10,10 @@
 export * from "@/task/actions";
 export * from "@/task/actions.gen";
 export * from "@/task/client";
+export {
+  type RackOf,
+  StartHolds,
+  StartSupersededError,
+  type StatusHandlers,
+} from "@/task/hold";
 export * from "@/task/types.gen";
