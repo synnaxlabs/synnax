@@ -1,0 +1,568 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { channel, DataType, type framer } from "@synnaxlabs/client";
+import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it } from "vitest";
+
+import { Framer } from "@/platform/framer";
+import {
+  findButton,
+  type ModalOpenerHandle,
+  pressEscape,
+  pressSubmit,
+  renderModalOpener,
+  type RenderModalOpenerOptions,
+} from "@/platform/modals/testutil";
+import { createTestRange } from "@/platform/range/testutil";
+import { CaptureStatuses, createTestClientWithGrants, resizePage } from "@/testutil";
+
+const client = createTestClient();
+
+type Params = Parameters<ReturnType<typeof Framer.useDeleteDataModal>>[0];
+
+const open = async (
+  params: Params,
+  options: RenderModalOpenerOptions = {},
+): Promise<ModalOpenerHandle<void>> => {
+  // The browser opens at the size of a phone, where the timeline sits below the list.
+  await resizePage(1440, 900);
+  const handle = await renderModalOpener(Framer.useDeleteDataModal, [params], {
+    client,
+    ...options,
+  });
+  await screen.findByRole("checkbox", { name: "Select All channels" });
+  return handle;
+};
+
+/**
+ * @returns the second of the minute, in a minute that no other spec uses. A dialog
+ * reads the ranges of every spec on the Core, so each spec needs its own time.
+ */
+const createClock = (): ((second: number) => TimeStamp) => {
+  const start = TimeStamp.seconds(Math.floor(Math.random() * 1e7) * 60);
+  return (second) => start.add(TimeSpan.seconds(second));
+};
+
+interface Written {
+  ch: channel.Channel;
+  at: (second: number) => TimeStamp;
+  /** @returns the time from one second to another. */
+  between: (start: number, end: number) => TimeRange;
+}
+
+/** Creates a channel that holds 1 to 10, one sample each second. */
+const createWritten = async (init: Partial<channel.New> = {}): Promise<Written> => {
+  const ch = await client.channels.create({
+    name: uniqueName("data"),
+    dataType: DataType.FLOAT64,
+    ...init,
+  });
+  const at = createClock();
+  const seconds = Array.from({ length: 10 }, (_, i) => i + 1);
+  await client.write(at(1), { time: seconds.map(at), [ch.key]: seconds });
+  return { ch, at, between: (start, end) => new TimeRange(at(start), at(end)) };
+};
+
+const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
+  Array.from(await client.read(TimeRange.MAX, key)).map(Number);
+
+const expectSamples = async (ch: channel.Channel, samples: number[]): Promise<void> =>
+  await waitFor(async () => expect(await samplesOf(ch)).toEqual(samples));
+
+/** Waits until the delete button shows the size and takes a click or its shortcut. */
+const findSizedDelete = async (): Promise<HTMLElement> => {
+  const button = await waitFor(() => {
+    const found = findButton(/^Delete \d/);
+    expect(found.getAttribute("aria-disabled")).toBeNull();
+    return found;
+  });
+  // The shortcut registers in an effect, after the button shows.
+  await act(async () => {});
+  return button;
+};
+
+const choose = async (kind: string): Promise<void> => {
+  fireEvent.click(await screen.findByText(kind));
+};
+
+const isDisabled = (button: HTMLElement): boolean =>
+  button.getAttribute("aria-disabled") === "true";
+
+/** Types a time into the empty field that shows the placeholder. */
+const typeTime = async (placeholder: string, time: TimeStamp): Promise<void> => {
+  fireEvent.click(await screen.findByText(placeholder));
+  const field = await waitFor(() => {
+    const { activeElement } = document;
+    if (!(activeElement instanceof HTMLInputElement)) throw new Error("no time field");
+    return activeElement;
+  });
+  fireEvent.change(field, { target: { value: time.toPreciseString("local") } });
+  fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+};
+
+const pressDelete = async (): Promise<void> => {
+  const button = await findSizedDelete();
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await waitFor(() => expect(screen.queryByText("This cannot be undone.")).toBeNull());
+};
+
+describe("useDeleteDataModal", () => {
+  it("should not let the user delete before a time is chosen", async () => {
+    const { ch } = await createWritten();
+    await open({ channels: [ch.key] });
+    expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
+    expect(findButton("Delete").getAttribute("aria-disabled")).toEqual("true");
+    await choose("All time");
+    expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
+  });
+
+  it("should delete all the data of the chosen channels alone", async () => {
+    const [{ ch }, { ch: other }] = await Promise.all([
+      createWritten(),
+      createWritten(),
+    ]);
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await pressDelete();
+    await expectSamples(ch, []);
+    expect(await samplesOf(other)).toHaveLength(10);
+  });
+
+  it("should delete on the shortcut that the button shows", async () => {
+    const { ch } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await findSizedDelete();
+    await act(async () => {
+      pressSubmit();
+    });
+    await expectSamples(ch, []);
+  });
+
+  it("should not let the user delete until the size is that of the new time", async () => {
+    const { ch, between } = await createWritten();
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    await open({ channels: [ch.key], range: range.key });
+    expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
+    await choose("All time");
+    expect(isDisabled(findButton(/^Delete \d/))).toBe(true);
+    expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
+  });
+
+  it("should ask for the size again when the user comes back to a time", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await findSizedDelete();
+    await choose("Between");
+    expect(isDisabled(findButton("Delete"))).toBe(true);
+    await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+    await choose("All time");
+    expect((await findSizedDelete()).textContent).toContain("Delete 176 B");
+  });
+
+  it("should delete the data between two typed times", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("Between");
+    await typeTime("Set a start time", at(3));
+    await typeTime("Set an end time", at(6));
+    await pressDelete();
+    await expectSamples(ch, [1, 2, 6, 7, 8, 9, 10]);
+  });
+
+  it("should not take an end that is before the start", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("Between");
+    await typeTime("Set a start time", at(6));
+    await typeTime("Set an end time", at(3));
+    expect(
+      await screen.findByText("The end time is before the start time"),
+    ).toBeTruthy();
+    expect(isDisabled(findButton("Delete"))).toBe(true);
+  });
+
+  it("should say what it deleted, or that the delete failed", async () => {
+    const { ch } = await createWritten();
+    let statuses: Status.NotificationSpec[] = [];
+    const extra = createElement(CaptureStatuses, {
+      onStatuses: (next) => (statuses = next),
+    });
+    let fails = true;
+    failRequests(client, (t) => fails && t === "/frame/delete", new Error("disk gone"));
+    const { reopen } = await open({ channels: [ch.key] }, { extra });
+    await choose("All time");
+    await pressDelete();
+    await waitFor(() =>
+      expect(statuses.map(({ message }) => message)).toContain(
+        "Failed to delete saved data",
+      ),
+    );
+    expect(await samplesOf(ch)).toHaveLength(10);
+    fails = false;
+    reopen();
+    await choose("All time");
+    await pressDelete();
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "success",
+          name: ch.name,
+          message: "Deleted 160 B of saved data",
+        }),
+      ),
+    );
+  });
+
+  it("should delete nothing when the user leaves", async () => {
+    const { ch } = await createWritten();
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await findSizedDelete();
+    await pressEscape();
+    await waitFor(() =>
+      expect(screen.queryByText("This cannot be undone.")).toBeNull(),
+    );
+    expect(await samplesOf(ch)).toHaveLength(10);
+  });
+
+  it("should name the ranges that lose data, and keep them on request", async () => {
+    const { ch, between } = await createWritten();
+    const range = await createTestRange(client, {
+      timeRange: between(3, 5),
+    });
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+    await screen.findByText("Kept");
+    await pressDelete();
+    await expectSamples(ch, [3, 4]);
+  });
+
+  it("should have nothing to delete when ranges keep all the data", async () => {
+    const { ch, between } = await createWritten();
+    await createTestRange(client, { timeRange: between(0, 11) });
+    await open({ channels: [ch.key] });
+    await choose("All time");
+    await findSizedDelete();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+    expect(
+      await screen.findByText("All of the data at this time is in ranges."),
+    ).toBeTruthy();
+    expect(isDisabled(findButton("Delete"))).toBe(true);
+  });
+
+  it("should count only a channel that saves data now as live", async () => {
+    const [first, last] = (
+      await Promise.all([createWritten(), createWritten()])
+    ).toSorted((a, b) => Number(a.at(0).valueOf() - b.at(0).valueOf()));
+    await open(
+      { channels: [first.ch.key, last.ch.key] },
+      { clock: () => first.at(12) },
+    );
+    await choose("All time");
+    expect(
+      await screen.findByText("1 channel is live. It keeps saving new data."),
+    ).toBeTruthy();
+  });
+
+  it("should start with the time of a range, in every channel", async () => {
+    const { ch, between } = await createWritten();
+    const range = await createTestRange(client, {
+      timeRange: between(3, 5),
+    });
+    await open({ range: range.key });
+    const all = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Select All channels",
+    });
+    expect(all.checked).toBe(true);
+    // The specs share the Core, so this one leaves only its own channel chosen.
+    fireEvent.click(all);
+    fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+      target: { value: ch.name },
+    });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+    await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+    expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
+    await pressDelete();
+    await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("should start with the channels in a folder, at any depth", async () => {
+    const outer = await client.groups.create({
+      name: uniqueName("outer"),
+      scope: "channel",
+    });
+    const inner = await client.groups.create({
+      name: uniqueName("inner"),
+      parent: { type: "group", key: outer.key },
+    });
+    await Promise.all([
+      createWritten({ group: outer.key }),
+      createWritten({ group: inner.key }),
+      createWritten(),
+    ]);
+    await open({ folders: [outer.key] });
+    expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should say that the channels hold no data", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("empty"),
+      dataType: DataType.FLOAT64,
+    });
+    await open({ channels: [ch.key] });
+    expect(await screen.findByText("These channels have no saved data")).toBeTruthy();
+    expect(findButton("Delete").getAttribute("aria-disabled")).toEqual("true");
+  });
+
+  it("should say why it cannot read the data, and read again on request", async () => {
+    const { ch } = await createWritten();
+    let fails = true;
+    failRequests(
+      client,
+      (target) => fails && target === "/frame/delete/preview",
+      new Error("the records are gone"),
+    );
+    await open({ channels: [ch.key] });
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    expect(screen.getByText("the records are gone")).toBeTruthy();
+    fails = false;
+    fireEvent.click(findButton("Try again"));
+    expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
+    expect(screen.queryByText("Failed to read the saved data")).toBeNull();
+  });
+
+  it("should let a user delete data that they cannot read", async () => {
+    const { ch } = await createWritten();
+    // The Core refuses to measure the channel, and leaves it out when asked for all.
+    failRequests(
+      client,
+      (target, req) =>
+        target === "/frame/disk-usage" &&
+        (req as framer.DiskUsageRequest).keys.length > 0,
+      new Error("access denied"),
+    );
+    await open({ channels: [ch.key] });
+    expect(await screen.findByText("access denied")).toBeTruthy();
+    await choose("All time");
+    expect(await screen.findByText("will be deleted")).toBeTruthy();
+    await pressDelete();
+    await expectSamples(ch, []);
+  });
+
+  it("should not let a user delete who may only read", async () => {
+    const { ch } = await createWritten();
+    const reader = await createTestClientWithGrants(client, {
+      retrieve: [channel.TYPE_RESOURCE_ID],
+    });
+    await open({ channels: [ch.key] }, { client: reader });
+    await choose("All time");
+    await waitFor(() =>
+      expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
+    );
+    expect(isDisabled(findButton("Delete"))).toBe(true);
+    // The lower card pads what it holds, which must not be the button.
+    const [first, second] = screen.getAllByText("Try again");
+    expect(first.closest("button")?.offsetHeight).toEqual(
+      second.closest("button")?.offsetHeight,
+    );
+  });
+
+  describe("timeline", () => {
+    interface At {
+      clientX: number;
+      clientY: number;
+      pointerId: number;
+      button: number;
+    }
+
+    interface Surface {
+      surface: HTMLElement;
+      /** @returns a pointer over the bars, at the part of the width from the left. */
+      at: (part: number) => At;
+    }
+
+    const findSurface = async (): Promise<Surface> => {
+      await screen.findByText(/^Saved data per/);
+      const surface = screen.getByRole("group", { name: "Saved data over time" });
+      const { left, top, width, height } = surface.getBoundingClientRect();
+      return {
+        surface,
+        at: (part) => ({
+          clientX: left + width * part,
+          clientY: top + height / 2,
+          pointerId: 1,
+          button: 0,
+        }),
+      };
+    };
+
+    const drag = ({ surface, at }: Surface, from: number, to: number): void => {
+      fireEvent.pointerDown(surface, at(from));
+      fireEvent.pointerMove(surface, at((from + to) / 2));
+      fireEvent.pointerMove(surface, at(to));
+      fireEvent.pointerUp(surface, at(to));
+    };
+
+    const click = (surface: HTMLElement, at: At): void => {
+      fireEvent.pointerDown(surface, at);
+      fireEvent.pointerUp(surface, at);
+    };
+
+    /** Waits for the samples that a delete at one end leaves: some, and not all. */
+    const findLeft = async (ch: channel.Channel): Promise<number[]> =>
+      await waitFor(async () => {
+        const samples = await samplesOf(ch);
+        expect(samples.length).toBeGreaterThan(0);
+        expect(samples.length).toBeLessThan(10);
+        return samples;
+      });
+
+    it("should choose the time that the user drags over", async () => {
+      const { ch } = await createWritten();
+      await open({ channels: [ch.key] });
+      drag(await findSurface(), 0.5, 0.99);
+      await pressDelete();
+      // The drag took the end, so the first samples stay.
+      const left = await findLeft(ch);
+      expect(left).toEqual(left.map((_, i) => i + 1));
+    });
+
+    it("should ask what a drag takes once it rests, not on each move", async () => {
+      const { ch } = await createWritten();
+      let previews = 0;
+      const counted = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/frame/delete/preview")) previews++;
+            return await next(ctx);
+          },
+        ],
+      });
+      await open({ channels: [ch.key] }, { client: counted });
+      const { surface, at } = await findSurface();
+      previews = 0;
+      fireEvent.pointerDown(surface, at(0.2));
+      for (let part = 0.3; part < 0.9; part += 0.03) {
+        fireEvent.pointerMove(surface, at(part));
+        // A browser sends each move in a task of its own.
+        await act(async () => await sleep.sleep(1));
+      }
+      fireEvent.pointerUp(surface, at(0.9));
+      await findSizedDelete();
+      // Two for each of the 20 moves is 40. A slow machine can rest during the drag.
+      expect(previews).toBeLessThan(20);
+    });
+
+    it("should move only the edge that the user drags", async () => {
+      const { ch } = await createWritten();
+      await open({ channels: [ch.key] });
+      const surface = await findSurface();
+      drag(surface, 0.3, 0.5);
+      await findSizedDelete();
+      drag(surface, 0.5, 0.99);
+      await pressDelete();
+      const left = await findLeft(ch);
+      expect(left).toEqual(left.map((_, i) => i + 1));
+      // A new time from the middle would leave the samples of the first drag.
+      expect(left.length).toBeLessThan(4);
+    });
+
+    it("should hold the view still while the user drags in a range", async () => {
+      const { ch, at, between } = await createWritten();
+      await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+      const range = await createTestRange(client, { timeRange: between(4, 6) });
+      await open({ channels: [ch.key], range: range.key });
+      // The bars stand for a second each once the view is the range, with 5 seconds on
+      // each side of it.
+      await screen.findByText("Saved data per second");
+      const { surface, at: over } = await findSurface();
+      fireEvent.pointerDown(surface, over(0.2));
+      for (const part of [0.3, 0.45, 0.6]) {
+        fireEvent.pointerMove(surface, over(part));
+        await findSizedDelete();
+      }
+      fireEvent.pointerUp(surface, over(0.6));
+      await pressDelete();
+      const left = await waitFor(async () => {
+        const samples = await samplesOf(ch);
+        expect(samples.length).toBeLessThan(11);
+        return samples;
+      });
+      expect(left).toEqual(expect.arrayContaining([8, 9, 10, 11]));
+      expect(left).not.toContain(4);
+    });
+
+    it("should choose the time of a bar on a click on it", async () => {
+      const { ch } = await createWritten();
+      await open({ channels: [ch.key] });
+      const { surface, at } = await findSurface();
+      click(surface, at(0.5));
+      await pressDelete();
+      expect(await findLeft(ch)).toHaveLength(9);
+    });
+
+    it("should set only the end of a time that has no start", async () => {
+      const { ch } = await createWritten();
+      await open({ channels: [ch.key] });
+      await choose("Before");
+      const { surface, at } = await findSurface();
+      click(surface, at(0.5));
+      await pressDelete();
+      const left = await findLeft(ch);
+      expect(left).toEqual(left.map((_, i) => 11 - left.length + i));
+    });
+
+    it("should choose a range on a click on it", async () => {
+      const { ch, between } = await createWritten();
+      const range = await createTestRange(client, {
+        timeRange: between(2, 8),
+      });
+      await open({ channels: [ch.key] });
+      const { surface, at } = await findSurface();
+      const label = await screen.findByText(range.name);
+      const { left, top, width, height } = label.getBoundingClientRect();
+      const middle = { clientX: left + width / 2, clientY: top + height / 2 };
+      click(surface, { ...at(0), ...middle });
+      await pressDelete();
+      await expectSamples(ch, [1, 8, 9, 10]);
+    });
+  });
+
+  describe("video", () => {
+    const KEPT = /^Video channels keep the frames/;
+
+    it("should say that it keeps frames only for a time that has an end", async () => {
+      const { ch, between } = await createWritten();
+      const [video, range] = await Promise.all([
+        client.channels.create({
+          name: uniqueName("video"),
+          dataType: DataType.VIDEO,
+        }),
+        createTestRange(client, { timeRange: between(1, 8) }),
+      ]);
+      await open({ channels: [ch.key, video.key], range: range.key });
+      expect(await screen.findByText(KEPT)).toBeTruthy();
+      await choose("All time");
+      await findSizedDelete();
+      await waitFor(() => expect(screen.queryByText(KEPT)).toBeNull());
+    });
+  });
+});

@@ -411,8 +411,8 @@ func streamGroups(
 	for _, g := range groups {
 		streamed.Add(g.data[0].Key())
 	}
-	outlet, closeRequests := openStreamer(ctx, streamed.Slice()...)
-	return streamed, outlet, closeRequests
+	requests, outlet := attachStreamer(ctx, streamed.Slice()...)
+	return streamed, outlet, requests.Close
 }
 
 func statusText(stat task.Status) string {
