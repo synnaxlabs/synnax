@@ -151,6 +151,7 @@ projects/stand_3/panels/operations.json
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
+  Cleanup rules are not in it until their file form lands.
 
 ### 4.1 Projects and tiers
 

@@ -265,6 +265,7 @@ var outside = set.New(
 	resource.TypeUser,
 	resource.TypeView,
 	resource.TypeNode,
+	resource.TypeCleanupRule,
 )
 
 // inTree reports whether a file can name a record of type t.
