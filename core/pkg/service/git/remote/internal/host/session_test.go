@@ -502,10 +502,30 @@ var _ = Describe("Session", func() {
 			),
 			Entry("with no answer", "",
 				MatchError(ContainSubstring(
-					"the command on the host ended before it read the request",
+					"the host ended the command with no answer",
 				)),
 			),
 		)
+
+		It("Should tell a host that reads the request and gives no answer", func(
+			ctx SpecContext,
+		) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			private, public := testutil.NewKeyPair()
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
+				defer GinkgoRecover()
+				MustSucceed(io.WriteString(c, "004b"+hash+
+					" refs/heads/main\x00side-band-64k\n0000"))
+				MustSucceed(io.Copy(io.Discard, c))
+				Expect(c.Close()).To(Succeed())
+				return true
+			})
+			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, patient))
+			Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(
+				ContainSubstring("the host ended the command with no answer"),
+			))
+		})
 
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
