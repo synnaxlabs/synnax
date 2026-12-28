@@ -83,10 +83,9 @@ export class Neighbor {
    * Reads the range unless it is held and fresh, it is being read, or reads are held
    * off.
    * @param tr - The range, or null for none.
-   * @param settling - True to read nothing.
    */
-  update(tr: TimeRange | null, settling: boolean): void {
-    if (tr == null || settling || this.failure != null) return;
+  update(tr: TimeRange | null): void {
+    if (tr == null || this.failure != null) return;
     if (this.reading?.tr.equals(tr) === true) return;
     if (this.held?.tr.equals(tr) === true && !this.held.stale) return;
     void this.read(tr);

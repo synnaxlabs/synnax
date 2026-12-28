@@ -338,7 +338,7 @@ describe("Read", () => {
 
   it("should keep the width of the server browser when a scale opens", async () => {
     // A table of points is the widest curve.
-    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const breakpoints = [0, 1].map((v) => ({ raw: v, scaled: v }));
     const s = await createScale(client, { curve: { type: "table", breakpoints } });
     const dev = await createOPCServer(client);
     const channels = [createReadChannel({ scale: s.key })];

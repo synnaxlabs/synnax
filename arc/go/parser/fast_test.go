@@ -279,6 +279,17 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 		p.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		tree = rule(p)
 	}
+	if next := stream.LT(1); len(errs.errs) == 0 &&
+		next.GetTokenType() != antlr.TokenEOF {
+		errs.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
+	}
 	return tree, errs.errs
 }
 

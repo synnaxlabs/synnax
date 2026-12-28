@@ -17,6 +17,7 @@ package filter
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -156,6 +157,8 @@ type orderData struct {
 	Access string
 	// Compare is the function that orders two sort values.
 	Compare string
+	// Then is the order of records with the same sort value, for an enum's order.
+	Then *orderData
 }
 
 type lineData struct {
@@ -473,6 +476,13 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 		),
 	}
 	switch {
+	case sort.Then != nil:
+		od.Compare = "compare.ranked([" + strings.Join(
+			lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return strconv.Quote(v.StringValue())
+			}), ", ",
+		) + "])"
+		od.Then = new(orderOf(*sort.Then, data, outputPath))
 	case sort.Textual:
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
@@ -613,9 +623,16 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
+{{- with .Then }}
+      {
+        field: "{{ .Name }}",
+        value: (cursor: Cursor) => cursor.{{ .Cursor }},
+        compare: {{ .Compare }},
+      },
+{{- end }}
     ),
 {{- end }}
   },

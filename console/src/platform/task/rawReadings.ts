@@ -58,12 +58,6 @@ type RawChannel = Pick<
   "name" | "dataType" | "virtual" | "group" | "project"
 >;
 
-const NUMBERS: ReadonlySet<payload.Kind | undefined> = new Set([
-  "float",
-  "integer",
-  "unsigned",
-]);
-
 /**
  * @returns the channel that saves the raw readings of ch, beside it. Undefined when ch
  * holds no numbers, so it has none.
@@ -71,7 +65,7 @@ const NUMBERS: ReadonlySet<payload.Kind | undefined> = new Set([
 const rawChannelOf = (ch: channel.Channel): RawChannel | undefined => {
   const { name, dataType, virtual, group, project } = ch;
   const kind = payload.kindOf(dataType);
-  if (!NUMBERS.has(kind)) return undefined;
+  if (!payload.isNumber(kind)) return undefined;
   return {
     name: rawChannelName(name),
     // Volts need the fraction that an integer drops.

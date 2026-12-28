@@ -195,8 +195,8 @@ describe("Read", () => {
     fireEvent.click(await findChannelListItem("AIN0"));
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
-    expect(s.inputUnit).toBe("V");
-    expect(s.curve).toMatchObject({ type: "map", preScaled: { lower: -1, upper: 1 } });
+    expect(s.rawUnit).toBe("V");
+    expect(s.curve).toMatchObject({ type: "map", raw: { lower: -1, upper: 1 } });
   });
 
   it("should warn when a TC channel picks a scale that takes volts", async () => {
