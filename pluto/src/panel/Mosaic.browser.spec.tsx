@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { computed, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -344,7 +345,10 @@ describe("Panel.Mosaic", () => {
     it("should fade a name longer than its tab", async () => {
       const { name } = await renderTabs(3);
       expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-      expect(getComputedStyle(name).maskImage).toContain("linear-gradient");
+      await withMotionAsync(
+        async () =>
+          await expect.poll(() => computed(name, "mask-image")).toContain("gradient"),
+      );
     });
 
     it("should shrink every tab of a full strip together", async () => {
