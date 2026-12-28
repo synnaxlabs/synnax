@@ -23,3 +23,7 @@ export const kindOf = (dataType: CrudeDataType): Kind | undefined => {
   const parsed = kindZ.safeParse(dt.toString());
   return parsed.success ? parsed.data : undefined;
 };
+
+/** @returns whether a field of the given kind holds numbers. */
+export const isNumber = (kind: Kind | undefined): boolean =>
+  kind === "float" || kind === "integer" || kind === "unsigned";

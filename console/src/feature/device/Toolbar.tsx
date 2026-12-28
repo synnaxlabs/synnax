@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
+import { Channel } from "@/platform/channel";
 import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
@@ -71,18 +72,21 @@ const Content = (): ReactElement => {
         )}
       </Toolbar.Header>
       <Toolbar.Body>
-        <Tree.Tree
-          root={Device.SCOPE_RESOURCE_ID}
-          listRoot={listTreeRoot}
-          emptyContent={
-            <Empty.Action
-              message="No devices"
-              action={canCreate ? "Connect device" : undefined}
-              onClick={() => openConnect()}
-            />
-          }
-          search={search}
-        />
+        {/* A toolbar that closes unmounts its content. */}
+        <Channel.Values visible>
+          <Tree.Tree
+            root={Device.SCOPE_RESOURCE_ID}
+            listRoot={listTreeRoot}
+            emptyContent={
+              <Empty.Action
+                message="No devices"
+                action={canCreate ? "Connect device" : undefined}
+                onClick={() => openConnect()}
+              />
+            }
+            search={search}
+          />
+        </Channel.Values>
       </Toolbar.Body>
     </Toolbar.Content>
   );

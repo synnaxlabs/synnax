@@ -91,10 +91,8 @@ export class Tiles {
   /**
    * Reads each tile, except a fresh held one, one being read, and one whose reads are
    * held off.
-   * @param settling - True to read nothing.
    */
-  request(specs: cacheTile.Spec[], settling: boolean): void {
-    if (settling) return;
+  request(specs: cacheTile.Spec[]): void {
     for (const spec of specs) {
       const key = cacheTile.requestKey(spec);
       if (this.held.get(key)?.stale !== false && !this.reads.has(key))

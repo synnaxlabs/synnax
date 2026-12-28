@@ -17,7 +17,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -63,7 +64,7 @@ func invertedStep(reverse []float64, limits v3.MinMaxVal) step {
 		Upper: max(limits.MinVal, limits.MaxVal),
 	})
 	readings := slices.Clone(values)
-	curve.Evaluate(
+	live.Evaluate(
 		curve.Curve{Variant: curve.PolynomialCurve{Coeffs: reverse}}, readings,
 	)
 	if readings[0] > readings[len(readings)-1] {
@@ -91,7 +92,7 @@ func (s step) invert(lower, upper float64) (lowest, highest float64, ok bool) {
 		if len(s.reverse) == 0 {
 			return 0, 0, false
 		}
-		curve.Evaluate(
+		live.Evaluate(
 			curve.Curve{Variant: curve.PolynomialCurve{Coeffs: s.reverse}}, ends,
 		)
 	default:
@@ -283,8 +284,8 @@ func sample(first, second curve.Curve, readings spatial.ClosedBounds) curve.Curv
 	}
 	at := samplesOf(readings)
 	values := slices.Clone(at)
-	curve.Evaluate(first, values)
-	curve.Evaluate(second, values)
+	live.Evaluate(first, values)
+	live.Evaluate(second, values)
 	return newTable(at, values)
 }
 

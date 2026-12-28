@@ -25,6 +25,16 @@ export const useRedeployParts = (keys: scale.Key[]): string[] => {
   return [data == null ? "a scale it uses" : `the scale ${data.name}`];
 };
 
-/** Returns the tooltip of Redeploy for a task that deploys its device and scales. */
-export const useRedeployTooltip = (keys: scale.Key[]): string =>
-  Task.redeployTooltip(["its device", ...useRedeployParts(keys)]);
+interface RedeployTooltipOptions {
+  /** Whether an edit to the task's device also changes what the task deploys. */
+  deploysDevice?: boolean;
+}
+
+/** Returns the tooltip of Redeploy for a task that uses the scales of keys. */
+export const useRedeployTooltip = (
+  keys: scale.Key[],
+  { deploysDevice = false }: RedeployTooltipOptions = {},
+): string => {
+  const parts = useRedeployParts(keys);
+  return Task.redeployTooltip(deploysDevice ? ["its device", ...parts] : parts);
+};

@@ -229,6 +229,8 @@ export interface FieldDetailsProps {
   prefix: string;
   /** The scale of each input of the task that has one. */
   scales: scale.Key[];
+  /** The task can tare its float channels. */
+  tareable?: boolean;
 }
 
 interface FieldSectionProps {
@@ -298,6 +300,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   format,
   prefix,
   scales,
+  tareable,
   children,
 }) => {
   const readPath = path.messages[read];
@@ -372,10 +375,13 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         {scalable && binding != null && preview != null && (
           <Scale.Section
             path={readPath.bindings[i].scale}
+            rawPath={readPath.bindings[i].raw}
             channel={binding.channel}
             defaultName={preview.defaultName}
             unit={formatted.units}
             scales={scales}
+            tareable={tareable}
+            skipped={sourceDisabled}
           />
         )}
       </Form.Sections>

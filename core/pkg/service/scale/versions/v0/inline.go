@@ -23,9 +23,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/spatial"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
 // NewInline returns old, the scale that a task config held for its channel with the

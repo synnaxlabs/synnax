@@ -126,12 +126,15 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
     channel: ch.channel,
     defaultName: channelName(ch, identifier),
     scales,
+    tareable: true,
+    skipped: ch.disabled,
   };
   switch (ch.type) {
     case "analog":
       return (
         <Scale.Section
           path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
           unit="V"
           range={{ lower: -ch.range, upper: ch.range }}
           {...shared}
@@ -141,6 +144,7 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
       return (
         <Scale.Section
           path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
           unit={TEMPERATURE_UNITS[ch.units]}
           {...shared}
         />
@@ -226,9 +230,11 @@ const createChannelOn = (
   const next: ReadChannel = {
     ...(template == null
       ? zero
-      : deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type])),
-    ...Task.READ_CHANNEL_OVERRIDE,
+      : Task.unbindRead(
+          deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type]),
+        )),
     key: id.create(),
+    name: "",
     port: port.key,
   };
   // A differential copy reads against the pair of its own port.
@@ -388,10 +394,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(root.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
 
 export const Read = Task.wrapForm({
   Properties,
@@ -400,5 +404,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "labjack_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

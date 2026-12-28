@@ -11,7 +11,8 @@ place a new fact, or review such a design. The principles behind it are in
 - Default: a design that moves one of these facts is a deviation.
   - Records and integrations:
     - Commands and config stay apart. The owner stores a command's lasting result, and a
-      deploy always builds from config.
+      deploy always builds from config. So a task holds its tares outside its config,
+      and only its Driver writes them.
     - The ICD, the device record, and the task split a device's facts by one test:
       picture a second unit of the same kind, set up the same way, on another stand.
       What stays the same goes in the ICD, what changes with the unit goes on the
@@ -69,7 +70,7 @@ place a new fact, or review such a design. The principles behind it are in
       the channels and the actuation of a button, is written once, in `vis`. Each view
       extends it with only its own layout and style.
   - Standing rules, which a person sets once and the Core then applies on its own, such
-    as a cleanup rule:
+    as a retention rule:
     - Each kind has its own record type and service. No general policy record or engine
       goes over them. In code, `policy` means the access policy only.
     - A kind has up to three parts, each with one writer. The rule holds only what a

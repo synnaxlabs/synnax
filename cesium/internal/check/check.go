@@ -68,8 +68,6 @@ type Checker struct {
 	// retry is the time from a round that a claim or a change cut short to the next
 	// one.
 	retry time.Duration
-	// Stop is closed to end Run.
-	Stop chan struct{}
 	// targets holds the targets of the next round, newest last stamp first.
 	targets []target
 	// blocks holds the three reads of a block.
@@ -77,9 +75,7 @@ type Checker struct {
 	// sg is the segment in progress.
 	sg pass
 	// cuts holds what the round in progress cut from each clock.
-	cuts    map[channel.Key]cuts
-	step    func()
-	stepped chan error
+	cuts map[channel.Key]cuts
 }
 
 // pass is the check of one segment of key.
@@ -140,15 +136,12 @@ func NewChecker(
 		l:       l,
 		history: history,
 		retry:   retry,
-		Stop:    make(chan struct{}),
-		stepped: make(chan error, 1),
 	}
 	for i := range c.blocks {
 		c.blocks[i] = make([]byte, segment.BlockSize)
 	}
-	c.reads = rewrite.NewPacer(e.Clock, reads, c.Stop)
-	c.files = rewrite.NewPacer(e.Clock, files, c.Stop)
-	c.step = func() { c.stepped <- c.readBlocks() }
+	c.reads = rewrite.NewPacer(e.Clock, reads)
+	c.files = rewrite.NewPacer(e.Clock, files)
 	return c
 }
 
@@ -174,32 +167,25 @@ func (c *Checker) sortTargets() {
 }
 
 // Run checks the targets in rounds: once at the start, and again retry after a round
-// that a claim or a change cut short. It returns nil after a round that cut none short
-// or once Stop is closed, and the error of ctx or of a failed state otherwise.
+// that a claim or a change cut short. It returns nil after a round that cut none short,
+// and the error of ctx or of a failed state otherwise.
 func (c *Checker) Run(ctx context.Context) error {
 	c.sortTargets()
-	select {
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		return ctx.Err()
-	case <-c.Stop:
-		return nil
-	default:
 	}
 	for {
 		again, err := c.round(ctx)
-		if err == nil {
-			c.l.Debug("finished a round of the check pass")
-			// The compactor waits for the checks of each segment of an old data file.
-			c.e.Rewrites.Signal()
-			if !again {
-				return nil
-			}
-			err = c.reads.Wait(ctx, c.e.Clock.Now().Add(c.retry))
+		if err != nil {
+			return err
 		}
-		if errors.Is(err, rewrite.ErrStopped) {
+		c.l.Debug("finished a round of the check pass")
+		// The compactor waits for the checks of each segment of an old data file.
+		c.e.Rewrites.Signal()
+		if !again {
 			return nil
 		}
-		if err != nil {
+		if err = c.reads.Wait(ctx, c.e.Clock.Now().Add(c.retry)); err != nil {
 			return err
 		}
 	}
@@ -226,8 +212,8 @@ func (c *Checker) round(ctx context.Context) (again bool, err error) {
 }
 
 // check checks t, and logs a failure. It reports whether a claim or a change cut the
-// check short, so that the next round tries t again. It returns only an error of ctx,
-// of Stop, or of a failed state.
+// check short, so that the next round tries t again. It returns only an error of ctx or
+// of a failed state.
 func (c *Checker) check(ctx context.Context, t target) (retry bool, err error) {
 	defer func() { c.sg = pass{} }()
 	// A wait after the read would give a change more time to make the check stale.
@@ -267,9 +253,6 @@ func (c *Checker) check(ctx context.Context, t target) (retry bool, err error) {
 // readFailed logs err, a failure to read t, with fields. It returns err when err must
 // end the pass, and nil when the pass goes on without t.
 func (c *Checker) readFailed(t target, err error, fields []zap.Field) error {
-	if errors.Is(err, rewrite.ErrStopped) {
-		return err
-	}
 	fields = append(fields, zap.Error(err))
 	switch {
 	case errors.Is(err, state.ErrStale):
@@ -344,8 +327,7 @@ func (c *Checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	c.sg.file = file.ReaderAt
 	for c.sg.next*segment.BlockSize < c.sg.com.Length && err == nil {
 		read := c.sg.read
-		c.e.Exec(c.step)
-		err = <-c.stepped
+		err = c.e.ExecWait(c.readBlocks)
 		// The reads of a job that fails count too, so a bad disk is not read faster.
 		if paceErr := c.reads.Pace(ctx, c.sg.read-read); paceErr != nil {
 			err = paceErr
@@ -367,7 +349,7 @@ func usersOf(
 	snap *state.Snapshot,
 	clock channel.Key,
 ) (set.Set[channel.Key], error) {
-	users := store.ClockUsers(snap)[clock]
+	users := store.SnapshotClockUsers(snap)[clock]
 	if users == nil {
 		users = set.New[channel.Key]()
 	}
