@@ -235,9 +235,9 @@ type WriterConfig struct {
 	// late.
 	SkipsLate bool `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
 	// answers_echoes is true for a client that answers each echo_requested. The Core sends
-	// echo_requested to no other client, and counts the writes of such a client from their
-	// arrival when they are late on the link. When a client that sets it does not answer,
-	// the Core holds its writes once, for at most 2 s, and then no more until it answers.
+	// echo_requested to no other client, and counts a late write of another client from
+	// its arrival. When a client that sets it does not answer, the Core holds its writes
+	// once, for at most 2 s, and then no more until it answers.
 	AnswersEchoes  bool               `protobuf:"varint,16,opt,name=answers_echoes,json=answersEchoes,proto3" json:"answers_echoes,omitempty"`
 	ControlSubject *pb1.WriterSubject `protobuf:"bytes,15,opt,name=control_subject,json=controlSubject,proto3" json:"control_subject,omitempty"`
 	unknownFields  protoimpl.UnknownFields

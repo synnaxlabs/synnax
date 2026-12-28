@@ -77,9 +77,9 @@ message WriterConfig {
   // late.
   bool skips_late = 14;
   // answers_echoes is true for a client that answers each echo_requested. The Core sends
-  // echo_requested to no other client, and counts the writes of such a client from their
-  // arrival when they are late on the link. When a client that sets it does not answer,
-  // the Core holds its writes once, for at most 2 s, and then no more until it answers.
+  // echo_requested to no other client, and counts a late write of another client from
+  // its arrival. When a client that sets it does not answer, the Core holds its writes
+  // once, for at most 2 s, and then no more until it answers.
   bool answers_echoes = 16;
   .x.control.pb.WriterSubject control_subject = 15;
 }
