@@ -867,8 +867,7 @@ func (r *refusedRequest) run(s *State) {
 			seg := s.core.segments[rec.Segment]
 			switch {
 			case seg == nil:
-			case seg.unused() && seg.atDurable() && !seg.sealRetried &&
-				!s.core.intents.Contains(seg.key):
+			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
 				seg.sealRetried = true
 				seal := seg.logSeal()
 				e.AddDeleteSeal(&seal)
@@ -1552,11 +1551,11 @@ type switchRequest struct{ generation uint64 }
 // run takes the durable snapshot that the head of the new log holds. It then seals each
 // unheld open segment that is at a bound, then, while the durable pointers of the rest
 // pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
-// with each Seal that the log refused, and hands the snapshot over. An unheld open
-// segment that no durable Create made has no durable byte, so it leaves the state for
-// the database to unlink. It logs no Seal of a key with a live delete intent, not even
-// a refused one: the new log can hold the Drop of the key first, and the Drop takes the
-// segments out.
+// with each Seal that the log refused and that waits for no take back, and hands the
+// snapshot over. An unheld open segment that no durable Create made has no durable
+// byte, so it leaves the state for the database to unlink. It logs no Seal of a key
+// with a live delete intent, not even a refused one: the new log can hold the Drop of
+// the key first, and the Drop takes the segments out.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.switchHead(r.generation)
 	var (
@@ -1643,9 +1642,10 @@ func (s *State) discard(seg *segEntry) {
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals the open segments that no writer holds and
 // that are at a bound, or past the OpenPointers of s, and appends their Seals to the
-// new log with each Seal that the log refused. It logs no Seal of a key with a live
-// delete intent, whose Drop takes its segments out. Every other open segment stays open
-// for a later writer to take over. Switch returns at once.
+// new log with each Seal that the log refused, unless that Seal waits for the take back
+// of its writer. It logs no Seal of a key with a live delete intent, whose Drop takes
+// its segments out. Every other open segment stays open for a later writer to take
+// over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }

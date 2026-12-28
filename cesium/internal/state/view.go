@@ -58,7 +58,8 @@ func (s *segEntry) atDurable() bool {
 	return s.dur.created && s.vis.Length == s.dur.length
 }
 
-// logSeal returns the Seal of s at its visible length, which the state logs.
+// logSeal notes that the state gave the Seal of s to the log, and returns that Seal, at
+// the visible length of s, for the caller to log.
 func (s *segEntry) logSeal() log.Seal {
 	s.seal = sealLogged
 	return log.Seal{Segment: s.vis.ID, Length: s.vis.Length, TailCRC: s.vis.TailCRC}
