@@ -477,6 +477,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -675,6 +676,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 packfile
 packp
