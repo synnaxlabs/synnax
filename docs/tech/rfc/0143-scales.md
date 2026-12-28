@@ -171,10 +171,10 @@ it counts as a deploy.
 
 The **Scaling** section of an input holds a scale picker, and under it the fields of the
 scale that is picked. These fields edit the record, as the ICD fields of a task do. The
-section shows "Used by N tasks" when others use it, and the live reading and value when
-the channels of the task carry them. It is in every read form. The reference is the
-channel list of HBK's test software, which shows the sensor and the zero value beside
-each reading.
+section says how many other inputs and tasks share the scale, and shows the live reading
+and value when the channels of the task carry them. It is in every read form. The
+reference is the channel list of HBK's test software, which shows the sensor and the
+zero value beside each reading.
 
 - **New scale** makes a record in place, named after the channel. The form saves as the
   user types, so the input uses the record at once. When the user picks another scale or
@@ -287,9 +287,9 @@ records. `config.StagedMigration` does this for ICDs today
 too.
 
 - **One record for each scaled input**: It takes the name of the input's channel, or of
-  the task when the input has no channel, with a number when the name is taken. It takes
-  the project of the task. Two inputs with equal numbers get two records, because
-  nothing says that they share a sensor.
+  the task when the input has no channel, with a number when the name is taken. It is in
+  no project, as each task of 0.62 is. Two inputs with equal numbers get two records,
+  because nothing says that they share a sensor.
 - **Units**: `input_unit` is the unit that the input reads in. An NI scale names that
   unit again, and DAQmx uses the one of the scale. So the input takes it, and the curve
   keeps the numbers that the user typed.
