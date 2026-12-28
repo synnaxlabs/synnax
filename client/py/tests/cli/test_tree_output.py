@@ -325,6 +325,22 @@ class TestTreeOutput:
             "again to see the new plan.\n",
         )
 
+    def test_unnamed(self, core: Core, command: Command) -> None:
+        """Should warn about each link that the files of an export leave out."""
+        link = {
+            "path": f"{UNIT}/panels/operations.json",
+            "record": {"type": "panel", "key": PROJECT},
+            "field": "root.tabs.0.resource",
+            "target": {"type": "range", "key": PROJECT},
+        }
+        files = {"synnax.json": '{"format": 1}'}
+        core.reply({"files": files, "unnamed": [{**link, "name": "Fill 1"}, link]})
+        code, out, err = command("export", unit="")
+        assert (code, out) == (0, f"Wrote the records to {core.root}.\n")
+        at = f"  {UNIT}/panels/operations.json  root.tabs.0.resource  range "
+        assert f'{at}"Fill 1"\n' in err
+        assert f"{at}a record that you cannot read, or that is gone\n" in err
+
     def test_global(self, core: Core, command: Command) -> None:
         """Should say that a plan of the root leaves the projects out."""
         core.reply({"candidates": []})

@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import impact, project
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
+from synnax.imex import ExportedFiles, UnnamedLink
 from synnax.impact import (
     TreeExportRequest,
     TreeSchemaResponse,
@@ -41,6 +42,23 @@ class _Upload:
     params: UnitPlanParams
     files: dict[str, bytes]
     base: dict[str, bytes]
+
+
+@dataclass(frozen=True)
+class Export:
+    """What an export did to the files of a tree.
+
+    Attributes:
+        not_written: Are the paths of the files of the tree that the export did not
+            write, sorted. With projects, they include those in the old folder of a
+            project with a new name, when the project was applied from that folder.
+        unnamed: Are the links that the files leave out, since no path names the record
+            of the link alone. An apply to the same Core keeps them, and another Core
+            gets none.
+    """
+
+    not_written: list[str]
+    unnamed: list[UnnamedLink]
 
 
 @dataclass(frozen=True)
@@ -101,7 +119,7 @@ class Client:
         projects: project.Key | str | list[project.Key] | list[str] | None = None,
         global_: bool = False,
         prune: bool = False,
-    ) -> list[str]:
+    ) -> Export:
         """Writes the records of the Core to the tree at root, one JSON file per record.
         It overwrites the file of a record, with the changes in it that are in no
         commit. With neither projects nor global_, it writes every record.
@@ -113,13 +131,13 @@ class Client:
             write. The record of such a file is one that a person deleted in the Core,
             one that an apply left out, or one that the export wrote to another file. It
             does not delete the files of a tree in a folder of root.
-        :returns: The paths of the files of the tree that the export did not write. With
-            projects, they include those in the old folder of a project with a new name,
-            when the project was applied from that folder.
+        :returns: The files that the export did not write, and the links that the files
+            leave out.
         :raises NotFoundError: If a project does not exist.
         :raises AccessDenied: If the caller cannot retrieve one of the records.
         :raises ValidationError: If prune would delete the files of a folder that is not
-            the root of a tree. Then it writes nothing.
+            the root of a tree, or if the Core sends a file that is not in the tree.
+            Then it writes nothing.
         """
         if prune and not (Path(root) / git.FORMAT_FILE).is_file():
             others = _not_written(Path(root), set(), set(), every=True)
@@ -134,23 +152,19 @@ class Client:
             given = projects if isinstance(projects, list) else [projects]
             keys = [self._project_key(p) for p in given]
         root = Path(root)
-        with tempfile.TemporaryDirectory() as folder:
-            dest = Path(folder) / "tree.zip"
-            self._file_transport.download(
-                "/impact/tree/export",
-                TreeExportRequest(projects=keys, global_=global_),
-                dest=dest,
-            )
-            with zipfile.ZipFile(dest) as archive:
-                names = archive.namelist()
-                archive.extractall(root)
-        written = set(names)
+        res = self._client.send(
+            "/impact/tree/export",
+            TreeExportRequest(projects=keys, global_=global_),
+            ExportedFiles,
+        )
+        _write(root, res.files)
+        written = set(res.files)
         old = self._old_folders(root, written, keys)
         gone = _not_written(root, written, old, every=not keys and not global_)
         if prune:
             for path in gone:
                 _delete(root, path)
-        return gone
+        return Export(not_written=gone, unnamed=res.unnamed)
 
     def schema(self) -> str:
         """Returns the text of one JSON Schema for every JSON file of a tree, in the
@@ -473,6 +487,21 @@ def _has_record(file: Path) -> bool:
         and isinstance(fields.get("type"), str)
         and isinstance(fields.get("version"), int)
     )
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    """Writes each text of files to its path in the tree at root. It writes nothing when
+    a path is outside root.
+    """
+    top = os.path.abspath(root)
+    for path in files:
+        if not Path(os.path.abspath(root / path)).is_relative_to(top):
+            raise ValidationError(f"The Core sent a file outside the tree: {path}")
+    for path, text in files.items():
+        file = root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        # A text write changes the line ends on Windows.
+        file.write_bytes(text.encode())
 
 
 def _delete(root: Path, path: str) -> None:

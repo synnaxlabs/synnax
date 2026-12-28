@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { impact } from "@/impact";
@@ -18,7 +18,9 @@ import {
   ValidationError,
 } from "@/index";
 import { log } from "@/log";
+import { panel } from "@/panel";
 import type { project } from "@/project";
+import { ranger } from "@/ranger";
 import { createTestClient } from "@/testutil";
 import type { tree } from "@/tree";
 
@@ -98,31 +100,58 @@ const retrievePrecision = async (key: log.Key): Promise<number> =>
 
 describe("Tree", () => {
   describe("export", () => {
-    const exportText = async (options?: tree.ExportOptions): Promise<string> =>
-      await new Response(await client.tree.export(options)).text();
-
     it("should export only the projects that the call names", async () => {
       const { project, unit } = await createRig();
-      // A zip archive holds the names of its files as plain text.
-      const text = await exportText({ projects: [project.key] });
-      expect(text.startsWith("PK")).toBe(true);
-      expect(text).toContain("synnax.json");
-      expect(text).toContain(`${unit.path}/${EVENTS}`);
-      expect(text).not.toContain("colors/colors.json");
+      const { files, unnamed } = await client.tree.export({ projects: [project.key] });
+      const events = `${unit.path}/${EVENTS}`;
+      expect(Object.keys(files).sort()).toEqual(
+        [events, `${unit.path}/project.json`, "synnax.json"].sort(),
+      );
+      expect(JSON.parse(files[events])).toEqual(JSON.parse(unit.files[events]));
+      expect(unnamed).toEqual([]);
     });
 
     it("should export the records in no project", async () => {
       const { unit } = await createRig();
-      const text = await exportText({ global: true });
-      expect(text).toContain("colors/colors.json");
-      expect(text).not.toContain(unit.path);
+      const paths = Object.keys((await client.tree.export({ global: true })).files);
+      expect(paths).toContain("colors/colors.json");
+      expect(paths).not.toContain(`${unit.path}/${EVENTS}`);
     });
 
     it("should export every record with no options", async () => {
       const { unit } = await createRig();
-      const text = await exportText();
-      expect(text).toContain("colors/colors.json");
-      expect(text).toContain(unit.path);
+      const paths = Object.keys((await client.tree.export()).files);
+      expect(paths).toContain("colors/colors.json");
+      expect(paths).toContain(`${unit.path}/${EVENTS}`);
+    });
+
+    it("should list a link that the files leave out", async () => {
+      const { project, unit } = await createRig();
+      const fill = await client.ranges.create({
+        name: "Fill 1",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      const target = ranger.resourceID(fill.key);
+      const view = await client.panels.create({
+        name: "Operations",
+        project: project.key,
+        root: {
+          variant: "leaf",
+          tabs: [{ key: uuid.create(), variant: "resource", resource: target }],
+        },
+      });
+      const { files, unnamed } = await client.tree.export({ projects: [project.key] });
+      const path = `${unit.path}/panels/operations.json`;
+      expect(files[path]).not.toContain(fill.key);
+      expect(unnamed).toEqual([
+        {
+          path,
+          record: panel.resourceID(view.key),
+          field: "root.tabs.0.resource",
+          target,
+          name: "Fill 1",
+        },
+      ]);
     });
 
     it("should throw for a project that does not exist", async () => {

@@ -312,6 +312,20 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	return name, nil
 }
 
+// shownName returns the name of the record id, in a tree or not. It returns an empty
+// name when id names no record, and when readable refuses the record.
+func (r *records) shownName(id resource.ID) (string, error) {
+	found, err := r.resources.Retrieve(r.ctx, r.snap, r.readable, id)
+	if _, denied := errors.AsType[resource.DeniedError](err); denied {
+		return "", nil
+	}
+	// A stored link can hold a key that no record can have.
+	if err = errors.Skip(err, validate.ErrValidation); err != nil || len(found) == 0 {
+		return "", err
+	}
+	return found[0].Name, nil
+}
+
 // findAnywhere returns the one record of type t that name names, as nameAnywhere wrote
 // it. It returns a validation error when name names no record or more than one.
 func (r *records) findAnywhere(
