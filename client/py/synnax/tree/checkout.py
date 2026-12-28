@@ -22,7 +22,7 @@ from x.fs import FilePath
 FORMAT_FILE = "synnax.json"
 """The file at the root of every tree."""
 
-PROJECTS_FOLDER = "projects"
+_PROJECTS_FOLDER = "projects"
 PROJECT_FILE = "project.json"
 _EXTENSIONS = {".json", ".arc"}
 
@@ -44,7 +44,7 @@ def in_unit(path: str, unit: str) -> bool:
     project, or an empty string for the records in no project.
     """
     if unit == "":
-        return not path.startswith(f"{PROJECTS_FOLDER}/")
+        return not path.startswith(f"{_PROJECTS_FOLDER}/")
     return path.startswith(f"{unit}/")
 
 
@@ -78,11 +78,11 @@ class Checkout:
         at = Path(path).resolve()
         root, unit = at, ""
         if not (at / FORMAT_FILE).is_file():
-            root, unit = at.parent.parent, f"{PROJECTS_FOLDER}/{at.name}"
-            if at.parent.name != PROJECTS_FOLDER or not (root / FORMAT_FILE).is_file():
+            root, unit = at.parent.parent, f"{_PROJECTS_FOLDER}/{at.name}"
+            if at.parent.name != _PROJECTS_FOLDER or not (root / FORMAT_FILE).is_file():
                 raise ValidationError(
                     f"{path} is not the root of a tree, which holds {FORMAT_FILE}, and "
-                    f"not a folder in {PROJECTS_FOLDER} of one"
+                    f"not a folder in {_PROJECTS_FOLDER} of one"
                 )
         prefix = _prefix(root)
         if unit != "":
@@ -101,7 +101,7 @@ class Checkout:
     def _spec(self) -> list[str]:
         """Returns the arguments that limit a git command to the files of the unit."""
         if self.unit == "":
-            return ["--", ".", f":(exclude,literal){PROJECTS_FOLDER}"]
+            return ["--", ".", f":(exclude,literal){_PROJECTS_FOLDER}"]
         return ["--", f":(literal){self.unit}"]
 
     def check_clean(self) -> None:
@@ -220,7 +220,7 @@ def project_names(files: dict[str, bytes]) -> dict[str, str]:
 def is_project_file(path: str) -> bool:
     """Returns whether the file at path in a tree holds a project."""
     parts = PurePosixPath(path).parts
-    return len(parts) == 3 and (parts[0], parts[2]) == (PROJECTS_FOLDER, PROJECT_FILE)
+    return len(parts) == 3 and (parts[0], parts[2]) == (_PROJECTS_FOLDER, PROJECT_FILE)
 
 
 def _split(out: bytes) -> list[str]:

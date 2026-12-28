@@ -187,7 +187,7 @@ class TestTreeOutput:
         """Should print what the apply does with a line, and what to know of it."""
         core.reply_plan(line(**fields))
         code, out, err = command("plan")
-        assert (code, err) == (tree.CHANGES, "")
+        assert (code, err) == (3, "")
         assert out.endswith(f' onto "Stand 3" (never applied)\n{expected}')
 
     @pytest.mark.parametrize("change", ["update", "rename"])
@@ -211,7 +211,7 @@ class TestTreeOutput:
         core.reply({"racks": racks})
         options = ["--rack", "arc/a.json", "Rig", "--rack", "arc/b.json", "3"]
         code, out, _ = command("plan", *options)
-        assert code == tree.CHANGES
+        assert code == 3
         assert (
             "  pick    logs/events.json  needs a rack: --rack PATH RACK, with "
             '"Rig" or 2 ("Bench") or 3 ("Bench")\n'
@@ -241,7 +241,7 @@ class TestTreeOutput:
         overview = {"id": entries[0]["record"], "name": "Overview"}
         core.reply({"resources": [overview]})
         code, out, err = command("plan", "--holder", OVERVIEW, "delete")
-        assert (code, err) == (tree.CHANGES, "")
+        assert (code, err) == (3, "")
         assert out.endswith(
             "  The deletes also touch these records:\n"
             f'    restrict  "Overview"  {OVERVIEW}  To change it: --holder ID EFFECT, '
