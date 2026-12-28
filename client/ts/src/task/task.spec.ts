@@ -32,6 +32,7 @@ import {
   type Synnax,
   ValidationError,
 } from "@/index";
+import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -548,6 +549,62 @@ describe("Task", async () => {
       expect(retrieved.map(({ key }) => key).sort()).toEqual(
         [first.key, second.key].sort(),
       );
+    });
+
+    describe("by device", () => {
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: testRack.key,
+          name: `LabJack ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          ports: { model: "t7" },
+        });
+      const createReading = async ({ key }: labjack.device.Device) =>
+        await testRack.createTask({
+          name: `Read ${id.create()}`,
+          type: "labjack_read",
+          config: { device: key },
+        });
+      const using = ({ key }: labjack.device.Device) => ({
+        where: { devices: [labjack.device.resourceID(key)] },
+      });
+
+      it("should retrieve the tasks whose config uses the device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        await createReading(right);
+        const retrieved = await client.tasks.retrieve(using(left));
+        expect(retrieved.map(({ key }) => key)).toEqual([reading.key]);
+      });
+
+      // The reader is another session, which hears of the change from the Core.
+      it("should follow a task that moves to another device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        const reader = createTestClient();
+        onTestFinished(async () => await reader.close());
+        await reader.connect();
+        await waitForStreamLive(reader.connection);
+        const watch = async (device: labjack.device.Device) => {
+          const live = reader.tasks.watch(using(device));
+          onTestFinished(live.onChange(() => {}));
+          await live.retrieve();
+          return () => live.getCached()?.records.map(({ key }) => key);
+        };
+        const [onLeft, onRight] = [await watch(left), await watch(right)];
+        expect(onLeft()).toEqual([reading.key]);
+        expect(onRight()).toEqual([]);
+        await client.tasks.configure({
+          key: reading.key,
+          name: reading.name,
+          type: "labjack_read",
+          config: { device: right.key },
+        });
+        await expect.poll(onRight).toEqual([reading.key]);
+        await expect.poll(onLeft).toEqual([]);
+      });
     });
 
     it("should retrieve a task by its key", async () => {

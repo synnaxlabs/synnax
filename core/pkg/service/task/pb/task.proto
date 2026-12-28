@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.task.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "google/protobuf/struct.proto";
 import "x/go/filter/pb/filter.proto";
@@ -106,10 +107,13 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // Where is a filter that selects tasks.
 message Where {
-  reserved 12;
+  reserved 13;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -132,6 +136,8 @@ message Where {
   UuidList arcs = 10;
   // icds matches the tasks that use any of the ICDs with the given keys.
   UuidList icds = 11;
+  // devices matches the tasks that use any of the given devices.
+  ResourceIdList devices = 12;
 }
 
 // Command is a command to execute on a task in the Driver system.
