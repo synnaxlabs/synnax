@@ -37,6 +37,7 @@ import {
   spyOnSend,
   waitForCacheCurrent,
   waitForStreamLive,
+  waitForUnreachable,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -830,7 +831,7 @@ describe("cached reads", () => {
       await proxy.sever();
       // A change made while the stream is down never arrives, so the path can name
       // another channel by now.
-      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
+      await waitForUnreachable(local.connection);
       await expect(local.channels.retrieve(ch.name)).rejects.toSatisfy(
         DisconnectedError.matches,
       );
@@ -892,6 +893,7 @@ describe("cached reads", () => {
       });
       const ch = await createVirtual(local);
       await proxy.sever();
+      await waitForUnreachable(local.connection);
       // The store cannot prove it holds every virtual channel named this, so
       // any field narrowing the request beyond names disqualifies it.
       await expect(
