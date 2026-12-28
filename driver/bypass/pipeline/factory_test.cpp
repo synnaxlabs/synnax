@@ -556,7 +556,7 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
     const auto write_around = [&] {
         for (int i = 0; i < 3; i++) {
             const auto value = std::to_string(written);
-            write(i == 1 ? std::string(5'000'000, 'a') : value);
+            write(i == 1 ? std::string(34'000'000, 'a') : value);
             if (i != 1) want.push_back(value);
         }
     };

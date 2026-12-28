@@ -120,8 +120,9 @@ protected:
         ASSERT_TRUE(file.good());
     }
 
-    /// @brief the length of a text that is over the 4 MiB that the Core receives.
-    static constexpr std::size_t TOO_LONG_TEXT = 5'000'000;
+    /// @brief the length of a text that is over 32 MiB, so the Core receives no message
+    /// with it.
+    static constexpr std::size_t TOO_LONG_TEXT = 34'000'000;
 
     /// @brief a channel key that the Core does not have, as after a delete.
     static constexpr std::uint32_t DELETED = 0x7FFFFFF0;
