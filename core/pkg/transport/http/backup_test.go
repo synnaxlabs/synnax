@@ -102,8 +102,12 @@ var _ = Describe("Core backup", func() {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/x-tar")
 		req.Header.Set("Authorization", logIn(app))
-		res := MustSucceed(srv.Client().Do(req))
-		DeferClose(res.Body)
+		send := func() *http.Response {
+			GinkgoHelper()
+			return MustSucceed(srv.Client().Do(req))
+		}
+		res := send()
+		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		Eventually(func() ([]string, error) {
 			return kvFS.List("kv/synnax-kv.checkpoints")
