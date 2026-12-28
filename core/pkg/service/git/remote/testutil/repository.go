@@ -42,7 +42,20 @@ func NewRepository() Repository {
 	r.Git(nil, "init", "--quiet", "--bare", "--initial-branch=main")
 	// A cleanup after a commit goes on in the background and can outlast the spec.
 	r.Git(nil, "config", "maintenance.auto", "false")
+	// Without this, Git takes no push over HTTPS.
+	r.Git(nil, "config", "http.receivepack", "true")
 	return r
+}
+
+// Hook makes git run a shell script at the hook with name, such as pre-receive, which
+// refuses a push when it fails. The pusher sees what the script prints.
+func (r Repository) Hook(name, script string) {
+	ginkgo.GinkgoHelper()
+	p := filepath.Join(r.dir(), "hooks", name)
+	gomega.Expect(os.MkdirAll(filepath.Dir(p), 0o750)).To(gomega.Succeed())
+	gomega.Expect(os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o600)).
+		To(gomega.Succeed())
+	gomega.Expect(os.Chmod(p, 0o700)).To(gomega.Succeed())
 }
 
 func (r Repository) dir() string { return filepath.Join(r.root, filepath.FromSlash(Path)) }

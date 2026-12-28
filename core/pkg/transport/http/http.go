@@ -1037,6 +1037,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/git/unit/retrieve",
 		),
+		GitPush: unary[unit.PushRequest, unit.PushResponse](
+			router,
+			"/api/v1/git/push",
+		),
 
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[
