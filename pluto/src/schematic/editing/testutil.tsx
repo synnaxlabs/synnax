@@ -345,7 +345,7 @@ export const pointsOf = (edge: string): xy.XY[] =>
 
 export const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
-  return xy.scale(xy.translate(a, b), 0.5);
+  return xy.average(a, b);
 };
 
 /** toFlow converts a point on the screen to the coordinates of the diagram. */
