@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
@@ -30,18 +31,33 @@ import (
 
 // LoaderConfig is the configuration for creating a new Loader.
 type LoaderConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// FS is the filesystem to use.
+	//
+	// [OPTIONAL] - Defaults to an FS that makes owner-only files.
 	FS xfs.FS
 	// CertsDir is the directory where the certificates are stored.
+	//
+	// [OPTIONAL] - Defaults to /usr/local/synnax/certs.
 	CertsDir string
 	// CAKeyPath is the path to the CA private key. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to ca.key.
 	CAKeyPath string
 	// CACertPath is the path to the CA certificate. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to ca.crt.
 	CACertPath string
 	// NodeKeyPath is the path to the node private key. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to node.key.
 	NodeKeyPath string
 	// NodeCertPath is the path to the node certificate. This is relative to CertsDir.
+	//
+	// [OPTIONAL] - Defaults to node.crt.
 	NodeCertPath string
 }
 
@@ -249,5 +265,7 @@ func (l *Loader) readAll(name string) ([]byte, error) {
 			)
 		}
 	}()
-	return io.ReadAll(f)
+	data, err := io.ReadAll(f)
+	// pem.Decode does not find a block after a byte order mark on the same line.
+	return encoding.TrimBOM(data), err
 }

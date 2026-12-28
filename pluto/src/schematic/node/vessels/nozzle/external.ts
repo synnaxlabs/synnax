@@ -7,5 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { Cut } from "@/schematic/node/vessels/nozzle/Cut";
 export * from "@/schematic/node/vessels/nozzle/nozzle";
 export * from "@/schematic/node/vessels/nozzle/Openings";

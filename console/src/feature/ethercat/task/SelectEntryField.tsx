@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ethercat } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
@@ -42,7 +42,7 @@ export const SelectEntryField = ({
   pdoType,
   schema,
 }: SelectEntryFieldProps): ReactElement => {
-  const ch = PForm.useFieldValue(path);
+  const ch = Form.useFieldValue(path);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const entries = slave == null ? [] : usableEntries(slave, pdoType);
   const used = new Set(entries.map(addressKey));
@@ -56,7 +56,7 @@ export const SelectEntryField = ({
   let emptyContent = `This device has no ${DIRECTIONS[pdoType]} entries. Scan the network again.`;
   if (ch.device == null) emptyContent = "Select a device first.";
   else if (reader != null) emptyContent = `Only ${reader} can use this device.`;
-  const channels = PForm.useFieldValue(CHANNELS_PATH);
+  const channels = Form.useFieldValue(CHANNELS_PATH);
   const inUse = new Set(
     channels
       .filter((o) => !o.disabled && o.key !== ch.key && o.device === ch.device)
@@ -64,7 +64,7 @@ export const SelectEntryField = ({
       .map(addressKey),
   );
   return (
-    <PForm.Field path={path} label="Entry" grow>
+    <Form.Field path={path} label="Entry" grow>
       {({ value, onChange }) => (
         <Select.Simple<string>
           value={hasEntry(value) ? addressKey(value) : ""}
@@ -108,6 +108,6 @@ export const SelectEntryField = ({
           })}
         </Select.Simple>
       )}
-    </PForm.Field>
+    </Form.Field>
   );
 };

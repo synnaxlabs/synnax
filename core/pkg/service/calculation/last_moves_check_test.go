@@ -96,7 +96,7 @@ var _ = Describe(
 		write := func(w *writer.Writer, first, last int, ch channel.Channel) {
 			GinkgoHelper()
 			fr := frame.NewUnary(
-				w.Clocks[ch.Key()],
+				w.Clocks()[ch.Key()],
 				telem.NewSeries(seconds(first, last)),
 			).Append(ch.Key(), values(ch.DataType, first, last))
 			Expect(w.Write(fr)).To(BeTrue())
@@ -216,7 +216,7 @@ var _ = Describe(
 				)
 				clockOf := func(second int) channel.Key {
 					turn, _ := slices.BinarySearch(ends, second)
-					return ws[turn%2].Clocks[ch.Key()]
+					return ws[turn%2].Clocks()[ch.Key()]
 				}
 				for i, n := range turns {
 					w := ws[i%2]
@@ -256,7 +256,7 @@ var _ = Describe(
 				ch := create(ctx, telem.Int64T)
 				first := open(ctx, "first", 1, ch.Key())
 				Expect(first.Write(frame.NewMulti(
-					channel.Keys{first.Clocks[ch.Key()], ch.Key()},
+					channel.Keys{first.Clocks()[ch.Key()], ch.Key()},
 					[]telem.Series{
 						telem.NewSeries(seconds(1, 8)),
 						telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8),
@@ -274,9 +274,9 @@ var _ = Describe(
 				write(later, 9, 20, ch)
 				clockOf := func(second int) channel.Key {
 					if second <= 8 {
-						return first.Clocks[ch.Key()]
+						return first.Clocks()[ch.Key()]
 					}
-					return later.Clocks[ch.Key()]
+					return later.Clocks()[ch.Key()]
 				}
 				expectReads(ctx, ch, 20, clockOf, 1, 4, 8, 9, 10, 20)
 				Expect(later.Close()).To(Succeed())

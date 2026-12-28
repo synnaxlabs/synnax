@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
@@ -103,6 +104,24 @@ describe("block", () => {
         alignment,
         timeRange: new TimeRange(0n, span.mult(3).valueOf()),
       });
+
+    it("should put each series of a read in the raw block of its own stamps", () => {
+      const edge = Number(span.milliseconds);
+      const reads = [
+        [0, 1, 2],
+        [edge, edge + 1, edge + 2],
+      ].map((ms) => createIndex(500n, ...ms));
+      const values = reads.map((t, i) =>
+        createValues(
+          500n,
+          [1, 2, 3].map((v) => v + 6 * i),
+          t.timeRange,
+        ),
+      );
+      const parts = cacheBlock.split(values, reads);
+      expect(parts.get(0)?.series.flatMap((s) => Array.from(s))).toEqual([1, 2, 3]);
+      expect(parts.get(1)?.series.flatMap((s) => Array.from(s))).toEqual([7, 8, 9]);
+    });
 
     it("should split series at block edges and keep their Core alignments", () => {
       const edge = Number(span.milliseconds);
@@ -556,6 +575,16 @@ describe("block", () => {
     });
 
     describe("addStamps", () => {
+      it("should find a slice of a read after stamps that the stream brought", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.addStamps(createStamps(2, 3, 4, 5));
+        // A slice keeps the time range of the whole read.
+        block.addStamps(createStamps(0, 1, 2, 3, 4, 5, 6, 7, 8).slice(5));
+        expect(Array.from(block.stampsOf(createOn(5, 3))!)).toEqual(
+          [seconds(6), seconds(7), seconds(8)].map((t) => t.valueOf()),
+        );
+      });
+
       it("should return the stamps that came with other channels' samples", () => {
         const block = new cacheBlock.Raw(5, 0);
         block.addStamps(createStamps(0, 1, 2, 3));
@@ -581,6 +610,21 @@ describe("block", () => {
         expect(Array.from(block.stampsOf(createOn(1, 2))!)).toEqual(
           [seconds(2), seconds(3)].map((t) => t.valueOf()),
         );
+      });
+
+      it.each([
+        ["keep the read stamps of a stored clock", channel.MIN_KEY + 5, 2],
+        ["drop the read stamps of a calculation's clock", 5, 0],
+      ])("should %s when they expire", (_, clock, count) => {
+        const block = new cacheBlock.Raw(clock, 0);
+        const { data, dataType, alignment, timeRange } = createStamps(0, 1, 2);
+        block.fill(
+          [new Series({ data, dataType, alignment, timeRange, clock })],
+          seconds(3),
+        );
+        expect(block.expire()).toBe(true);
+        expect(block.stampsOf(createOn(0, 2))?.length ?? 0).toBe(count);
+        expect(block.covers(seconds(1).range(seconds(3)))).toBe(false);
       });
 
       it("should keep the stamps when the block's samples expire", () => {

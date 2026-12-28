@@ -74,6 +74,19 @@ TEST(CertificateTest, CreateExistingKey) {
     ASSERT_OCCURRED_AS(client.certificates.create(again), x::errors::VALIDATION);
 }
 
+/// @brief it should refuse a certificate whose name is taken, or number the name when
+/// the options ask for a free one.
+TEST(CertificateTest, CreateTakenName) {
+    const auto client = new_test_client();
+    const auto r = create_rack(client);
+    auto file = create_file(client, r.key);
+    file.key = x::uuid::UUID();
+    Certificate again = file;
+    ASSERT_OCCURRED_AS(client.certificates.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.certificates.create(again, "", {.rename_if_taken = true}));
+    ASSERT_EQ(std::get<FileCertificate>(again).name, file.name + " (1)");
+}
+
 /// @brief it should rename a certificate.
 TEST(CertificateTest, Rename) {
     const auto client = new_test_client();
@@ -188,6 +201,15 @@ TEST(CertificateTest, RetrieveMissing) {
     ASSERT_OCCURRED_AS_P(
         client.certificates.retrieve(x::uuid::create()),
         x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should refuse a name that is not valid UTF-8.
+TEST(CertificateTest, RenameRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.certificates.rename(x::uuid::create(), "\xFF"),
+        x::errors::VALIDATION
     );
 }
 }

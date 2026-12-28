@@ -20,7 +20,7 @@
 set -euxo pipefail
 
 NODE_MAJOR=26
-UV_VERSION=0.13.0
+UV_VERSION=0.13.17
 PNPM_VERSION=12.30.1
 export DEBIAN_FRONTEND=noninteractive
 

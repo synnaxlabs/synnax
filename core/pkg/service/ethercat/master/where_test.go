@@ -12,6 +12,7 @@ package master_test
 import (
 	"context"
 
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -24,7 +25,7 @@ var _ = racktestutil.DescribeWhere(
 	"interface",
 	func(c master.Master) rack.Key { return c.Rack },
 	func(ctx context.Context, env *racktestutil.Services) func() master.Retrieve {
-		svc := MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc := MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))

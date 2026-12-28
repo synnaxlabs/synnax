@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
@@ -109,5 +110,6 @@ func (s *source) readAll(path string) (b []byte, err error) {
 		return nil, err
 	}
 	defer func() { err = errors.Combine(err, f.Close()) }()
-	return io.ReadAll(f)
+	b, err = io.ReadAll(f)
+	return encoding.TrimBOM(b), err
 }

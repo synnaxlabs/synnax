@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -54,11 +55,11 @@ var _ = Describe("Dispatch", func() {
 		env := racktestutil.OpenServicesOn(ctx, db, 1)
 		stat = env.Status
 		rackSvc := env.Rack
-		masters := MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		masters := MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))

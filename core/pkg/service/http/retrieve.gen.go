@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -273,6 +274,82 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 						for i9 := range e.Endpoints[i7].Messages[i8].Bindings {
 							if t, ok := to[e.Endpoints[i7].Messages[i8].Bindings[i9].Channel]; ok {
 								e.Endpoints[i7].Messages[i8].Bindings[i9].Channel = t
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "endpoints.messages.bindings.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Endpoints {
+					for _, v2 := range v1.Messages {
+						for _, v3 := range v2.Bindings {
+							if v3.Scale != nil {
+								if targets == nil {
+									targets = make([]scale.Key, 0, len(e.Endpoints))
+								}
+								targets = append(targets, *v3.Scale)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i10, v11 := range e.Endpoints {
+					for i12, v13 := range v11.Messages {
+						for i14, v15 := range v13.Bindings {
+							if v15.Scale != nil && *v15.Scale == t {
+								return []string{"endpoints", strconv.Itoa(i10), "messages", strconv.Itoa(i12), "bindings", strconv.Itoa(i14), "scale"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i4 := range e.Endpoints {
+					for i5 := range e.Endpoints[i4].Messages {
+						for i6 := range e.Endpoints[i4].Messages[i5].Bindings {
+							if e.Endpoints[i4].Messages[i5].Bindings[i6].Scale != nil && *e.Endpoints[i4].Messages[i5].Bindings[i6].Scale == t {
+								e.Endpoints[i4].Messages[i5].Bindings[i6].Scale = nil
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				for i16 := range e.Endpoints {
+					for i17 := range e.Endpoints[i16].Messages {
+						e.Endpoints[i16].Messages[i17].Bindings = slices.DeleteFunc(e.Endpoints[i16].Messages[i17].Bindings, func(v18 icd.ReadBinding) bool {
+							if v18.Scale != nil && *v18.Scale == t {
+								return true
+							}
+							return false
+						})
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i7 := range e.Endpoints {
+					for i8 := range e.Endpoints[i7].Messages {
+						for i9 := range e.Endpoints[i7].Messages[i8].Bindings {
+							if e.Endpoints[i7].Messages[i8].Bindings[i9].Scale != nil {
+								if t, ok := to[*e.Endpoints[i7].Messages[i8].Bindings[i9].Scale]; ok {
+									*e.Endpoints[i7].Messages[i8].Bindings[i9].Scale = t
+								}
 							}
 						}
 					}

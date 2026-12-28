@@ -90,7 +90,7 @@ func (createRequestTranslator) Backward(
 ) (task.CreateRequest, error) {
 	tasks, err := taskpb.TasksFromPB(req.Tasks)
 	if err != nil {
-		return task.CreateRequest{}, err
+		return task.CreateRequest{}, common.Invalid(err, "tasks")
 	}
 	return task.CreateRequest{Tasks: tasks}, nil
 }
@@ -157,7 +157,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return task.DeleteRequest{}, err
+		return task.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return task.DeleteRequest{Keys: keys}, nil
 }
@@ -183,7 +183,7 @@ func (dispatchRequestTranslator) Backward(
 ) (task.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return task.DispatchRequest{}, err
+		return task.DispatchRequest{}, common.Invalid(err, "key")
 	}
 	acts, err := common.DecodeActions[svctask.Action](req.Actions)
 	if err != nil {

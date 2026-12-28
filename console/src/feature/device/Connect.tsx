@@ -22,7 +22,7 @@ import { type ReactElement, startTransition, useState } from "react";
 import { ConfigureHardware } from "@/feature/device/Configure";
 import { FIND_HARDWARE, type Findable, NETWORK } from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import type { Session } from "@/session";
@@ -38,7 +38,7 @@ export interface ConnectModalParams {
 }
 
 interface EntryProps {
-  integration: PlatformDevice.Integration;
+  integration: Device.Integration;
   reason: string | null;
   onSelect: (key: string) => void;
 }
@@ -69,8 +69,8 @@ const Entry = ({ integration, reason, onSelect }: EntryProps): ReactElement => (
 
 interface GroupProps {
   title: string;
-  integrations: PlatformDevice.Integration[];
-  getReason: (integration: PlatformDevice.Integration) => string | null;
+  integrations: Device.Integration[];
+  getReason: (integration: Device.Integration) => string | null;
   onSelect: (key: string) => void;
 }
 
@@ -104,7 +104,7 @@ interface PickerProps {
 }
 
 const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement => {
-  const getReason = ({ key, name }: PlatformDevice.Integration): string | null =>
+  const getReason = ({ key, name }: Device.Integration): string | null =>
     racks == null
       ? null
       : (Rack.getBlockedReason(racks, {
@@ -113,7 +113,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
           rack: rackKey,
         })?.message ?? null);
   return (
-    <PlatformDevice.ConnectFrame className={CSS.B("device-connect")}>
+    <Device.ConnectFrame className={CSS.B("device-connect")}>
       <Modal.Header icon={<Icon.Device />}>Device.Connect</Modal.Header>
       <Modal.Body gap="huge" justify="start">
         <Group
@@ -129,7 +129,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
           onSelect={onSelect}
         />
       </Modal.Body>
-    </PlatformDevice.ConnectFrame>
+    </Device.ConnectFrame>
   );
 };
 
@@ -144,7 +144,7 @@ const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElemen
   const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
-      <PlatformDevice.Find
+      <Device.Find
         hardware={hardware}
         rack={rack}
         onBack={onBack}

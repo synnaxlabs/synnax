@@ -11,12 +11,16 @@ package cesium
 
 import (
 	"context"
-	"sync/atomic"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/check"
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/store"
+	"github.com/synnaxlabs/cesium/internal/upgrade"
+	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Open opens a Cesium database on the specified directory. If the directory is not
@@ -45,30 +49,62 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(o, changes.Notify)
+	e, recovered, err := store.OpenEngine(
+		&o.EngineConfig,
+		func(db uint64, pointers int) (*state.Snapshot, []UnreadFile, error) {
+			return upgrade.ConvertRoot(
+				&o.EngineConfig,
+				o.conversionProgress,
+				db,
+				pointers,
+			)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
+	readLimit := rewrite.NewLimiter(o.Clock, o.gcCfg.Rate)
+	fileLimit := rewrite.NewLimiter(o.Clock, o.gcCfg.Rate)
+	guard := &write.SkipGuard{}
 	db := &DB{
-		options:        o,
-		closed:         &atomic.Bool{},
+		opts:           o,
 		historyChanges: changes,
+		guard:          guard,
 		engine:         e,
+		reads:          read.NewReads(e),
+		writers: &write.Writers{
+			E:         e,
+			ClockKeys: o.clockKeys,
+			History:   changes.Notify,
+			Guard:     guard,
+		},
+		compact: rewrite.NewCompactor(
+			e,
+			readLimit,
+			fileLimit,
+			o.Version0Room,
+			o.Threshold,
+		),
+		check: check.NewChecker(
+			e,
+			o.L,
+			readLimit,
+			fileLimit,
+			o.gcCfg.TryInterval,
+			changes.Notify,
+		),
 	}
-	db.mu.skippedDirs = set.New[channel.Key]()
-	db.mu.removeFailed = make(map[channel.Key]error)
-	db.mu.removed = make(chan struct{})
-	if err = db.loadChannels(recovered); err != nil {
+	if err = store.LoadChannels(e, o.MetaCodec, recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
-	if len(db.mu.deleting) > 0 {
-		e.askDelete()
+	if len(db.engine.Keys.Deleting) > 0 {
+		e.AskDelete()
 	}
 	return db, nil
 }
 
 func openFS(opts *options) error {
-	subFS, err := opts.fs.Sub(opts.dirname)
-	opts.fs = subFS
+	subFS, err := opts.FS.Sub(opts.dirname)
+	opts.FS = subFS
 	return err
 }

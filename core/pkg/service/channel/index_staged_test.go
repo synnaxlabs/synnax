@@ -36,38 +36,7 @@ var _ = Describe("Staged index facts", func() {
 	// a v0.62 Core did.
 	write := func(ctx SpecContext, index, data channel.Key, start telem.TimeStamp) {
 		GinkgoHelper()
-		keys := []cesium.ChannelKey{uint32(index), uint32(data)}
-		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    uint32(index),
-			Types: map[cesium.ChannelKey]telem.DataType{
-				uint32(index): telem.TimestampT,
-				uint32(data):  telem.Float64T,
-			},
-			Start: start,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesV(
-				start, start.Add(telem.Second), start.Add(2*telem.Second),
-			),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-	}
-	// clockOf opens a writer of data in a group with no index and returns the clock
-	// that storage picks for it.
-	clockOf := func(ctx SpecContext, data channel.Key) channel.Key {
-		GinkgoHelper()
-		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data)}}},
-			Types:  map[cesium.ChannelKey]telem.DataType{uint32(data): telem.Float64T},
-			Start:  10 * telem.SecondTS,
-		}))
-		clocks := w.Clocks()
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(clocks).To(HaveLen(1))
-		return channel.Key(clocks[0])
+		writeTimed(ctx, n.Storage.TS, index, data, start)
 	}
 	// storeV062 stores the records of an index channel and a data channel that it
 	// times, as a v0.62 Core left them.
@@ -115,7 +84,7 @@ var _ = Describe("Staged index facts", func() {
 		Expect(channel.IndexFactsOf(ctx, n.DB, channel.Keys{data, key(999)})).
 			To(Equal(map[channel.Key]channel.IndexFact{data: want[data]}))
 		// Storage takes no index channel as the clock of a group with no index.
-		Expect(clockOf(ctx, data)).ToNot(Equal(index))
+		Expect(clockOf(ctx, n.Storage.TS, data)).ToNot(Equal(index))
 
 		failed := errors.New("failed")
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -140,7 +109,7 @@ var _ = Describe("Staged index facts", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).DeleteIndexFacts(ctx)
 		})).To(Succeed())
-		Expect(clockOf(ctx, data)).ToNot(Equal(index))
+		Expect(clockOf(ctx, n.Storage.TS, data)).ToNot(Equal(index))
 	})
 
 	It("Should read the facts that its transaction stages and clears", func(

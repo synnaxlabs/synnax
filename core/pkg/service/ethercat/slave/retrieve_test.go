@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -36,11 +37,11 @@ var _ = Describe("Retrieve", func() {
 		env := racktestutil.OpenServicesOn(ctx, retrieveDB, 1)
 		stat := env.Status
 		racks := env.Rack
-		MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: stat,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: stat,
 		}))

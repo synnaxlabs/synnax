@@ -22,7 +22,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -101,7 +103,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	if err != nil {
 		return EncryptionKey{}, err
 	}
-	k, err := ParseEncryptionKey(string(b))
+	k, err := ParseEncryptionKey(string(encoding.TrimBOM(b)))
 	if err != nil {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}
@@ -113,7 +115,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 // WriteFile returns.
 func WriteFile(path, data string) error {
 	path = filepath.Clean(path)
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := xfs.RemoveFile(path); err != nil {
 		return err
 	}
 	return createExclusive(path, data)
@@ -129,7 +131,7 @@ func createExclusive(path, data string) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
+	defer func() { err = errors.Combine(err, xfs.RemoveFile(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
 	if err := errors.Combine(err, tmp.Close()); err != nil {

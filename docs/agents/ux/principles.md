@@ -105,7 +105,7 @@ locks a rule, add it to its file in the same PR.
 - color, gray, radius, size, icon, type, focus ring, motion: `foundations.md`
 - button, keycap, tag, badge: `buttons.md`
 - top bar, window controls, toolbar, search palette: `shell.md`
-- modal, dialog, form, field, switch, table input: `forms.md`
+- modal, dialog, card, form, field, switch, table input, channel chooser: `forms.md`
 - confirm, delete, where used: `confirms.md`
 - task form, device, port map: `tasks.md`
 - shared item, named color, enumeration, picker: `shared-items.md`
@@ -114,6 +114,7 @@ locks a rule, add it to its file in the same PR.
 - menu, context menu, select, dropdown: `menus.md`
 - list, caret, group heading, record table: `lists.md`
 - explorer, view tab, filter chip, record page, Settings: `explorers.md`
+- table view, column letters, row numbers: `tables.md`
 - status, toast: `statuses.md`
 - code block, code preview, log: `code-and-logs.md`
 - plot, legend, tooltip, axis, sparkline, video view: `plots.md`

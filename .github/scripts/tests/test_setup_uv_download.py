@@ -17,7 +17,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[2] / "actions" / "setup-uv" / "download.sh"
 _match = re.search(r"^version=(\S+)$", SCRIPT.read_text(), re.MULTILINE)
@@ -96,9 +96,7 @@ class Harness:
         )
 
     def requests(self) -> list[str]:
-        if not self.curl_log.exists():
-            return []
-        return self.curl_log.read_text().splitlines()
+        return read_lines(self.curl_log)
 
 
 @pytest.fixture

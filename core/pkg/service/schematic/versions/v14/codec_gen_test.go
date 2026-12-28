@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -330,9 +330,6 @@ var (
 		},
 		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-		}}),
-		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 		}}),
 	}
 	fullyPopulatedScaledConfig    = v14.ScaledConfig{Scale: 1.5}
@@ -814,10 +811,13 @@ var _ = Describe("Codec", func() {
 			Entry("readout variant", v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				ReadoutConfig: fullyPopulatedReadoutConfig,
-				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 				}}),
-				InlineSize: new(uint16(4)),
+				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				}}),
+				InlineSize: new(uint16(6)),
 				Level:      text.Level("h1"),
 			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
@@ -2878,10 +2878,13 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		seed := v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
 			LabeledConfig: fullyPopulatedLabeledConfig,
 			ReadoutConfig: fullyPopulatedReadoutConfig,
-			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			}}),
-			InlineSize: new(uint16(4)),
+			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}}),
+			InlineSize: new(uint16(6)),
 			Level:      text.Level("h1"),
 		}}
 		w := orc.NewWriter(0)

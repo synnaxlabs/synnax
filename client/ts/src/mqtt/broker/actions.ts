@@ -42,6 +42,7 @@ const documentZ = z.object({
   writes: writeZ.array(),
   edgeCommands: edgeCommandZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Broker>, action: patch.Action): HandlerResult =>

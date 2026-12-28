@@ -15,7 +15,9 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Project table for references. Pass it as
@@ -34,8 +36,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Project, string]
-	search *gorp.SearchIndex[Key, *Project]
+	name    *gorp.SortedIndex[Key, *Project, string]
+	search  *gorp.SearchIndex[Key, *Project]
+	sibling *gorp.UniqueIndex[Key, *Project, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -53,6 +56,26 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Project records.
+func siblingOf(e *Project) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Project],
+) group.NamedTable[Key, *Project] {
+	return group.NamedTable[Key, *Project]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Project, name string) { e.Name = name },
 	}
 }
 
@@ -62,6 +85,7 @@ func (i indexes) all() []gorp.Index[Key, *Project] {
 	return []gorp.Index[Key, *Project]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -153,6 +177,25 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Project] {
 		return gorp.MatchKeys[Key, *Project](keys...)
+	}
+}
+
+// MatchNames returns a filter for
+// projects whose Name matches any of the
+// provided values.
+func MatchNames(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Project] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Project) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 

@@ -39,7 +39,7 @@ var _ = Describe("Data types", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		other = channel.Key(db.createStored(ctx, telem.Int64T))
 		ch = channel.Key(db.createStored(ctx, telem.Float64T))
 	})
@@ -86,7 +86,7 @@ var _ = Describe("Data types", func() {
 			cfg.Start = seconds[0] * telem.SecondTS
 			w := MustSucceed(openWith(ctx, cfg))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[ch], ch},
+				channel.Keys{w.Clocks()[ch], ch},
 				[]telem.Series{telem.NewSeriesSecondsTSV(seconds...), values},
 			))).To(BeTrue())
 			MustCommit(w)

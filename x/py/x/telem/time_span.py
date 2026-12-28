@@ -78,7 +78,7 @@ class TimeSpan(int):
     * TimeSpan - Creates a copy of the TimeSpan.
     * Timestamp - The difference between the Timestamp and the Unix epoch
     * timedelta - The duration of the timedelta.
-    * pands.timedelta - The duration of the timedelta.
+    * pandas.timedelta - The duration of the timedelta.
     * np.timedelta64 - The duration of the timedelta64.
     * Rate - The period of the rate, so 2 Hz is 500 milliseconds.
     * str - Parses a decimal string of nanoseconds.
