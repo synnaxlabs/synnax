@@ -145,3 +145,19 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "zz_diff_test",
+    srcs = ["zz_diff_test.cpp"],
+    deps = [
+        "//client/cpp/connection:versions",
+        "//client/cpp/framer",
+        "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

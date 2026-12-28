@@ -1,0 +1,14 @@
+empty-decodes|codec.cpp|    if (buffer.empty()) return {x::telem::Frame(), x::errors::NIL};\n|
+empty-is-an-error|codec.cpp|if (buffer.empty()) return {x::telem::Frame(), x::errors::NIL};|if (buffer.empty()) return {x::telem::Frame(), x::errors::Error(x::errors::DECODE, "empty")};
+no-versions-iterator|iterator.cpp|Codec codec(this->channel_client, this->versions);|Codec codec(this->channel_client);
+no-versions-streamer|streamer.cpp|Codec codec(this->channel_client, this->versions);|Codec codec(this->channel_client);
+channels-not-kept|streamer.cpp|    this->cfg.channels = channels;\n|
+codec-not-updated|streamer.cpp|    if (const auto err = this->codec.update(channels)) return err;\n|
+no-first-state|streamer.cpp|    codec.update_decode_only(config.channels);\n|
+marker-not-told|streamer.cpp|    if (res.missed() && this->cfg.on_missed) this->cfg.on_missed();\n|
+marker-each-read|streamer.cpp|if (res.missed() && this->cfg.on_missed)|if (this->cfg.on_missed)
+stream-error-lost|streamer.cpp|    if (err) return {x::telem::Frame(), err};\n|
+iterator-error-lost|iterator.cpp|    if (err) return err;\n    if (fr.channels != nullptr) {|    if (fr.channels != nullptr) {
+iterator-times-lost|iterator.cpp|    if (fr.times == nullptr) return x::errors::NIL;|    return x::errors::NIL;
+state-not-dropped|codec.cpp|        if (state != nullptr) state->dec.dropped = true;\n|
+old-state-unknown-ok|codec.cpp|            throw Invalid{\n                "remote sent invalid sequence number " + std::to_string(seq_n)\n            };|            return {x::telem::Frame(), x::errors::NIL};
