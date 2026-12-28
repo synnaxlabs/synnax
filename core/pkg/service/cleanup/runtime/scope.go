@@ -11,14 +11,11 @@ package runtime
 
 import (
 	"context"
-	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -114,29 +111,9 @@ func groupByRule(
 	}
 	of := make(map[cleanup.Key]channel.Keys, len(rules))
 	for i, ch := range channels {
-		if rule, ok := nearest(byTarget, ch, paths[i]); ok {
+		if rule, ok := channel.Nearest(byTarget, ch, paths[i]); ok {
 			of[rule] = append(of[rule], ch.Key())
 		}
 	}
 	return of, nil
-}
-
-func nearest(
-	byTarget map[resource.ID]cleanup.Key,
-	ch channel.Channel,
-	path channel.Path,
-) (cleanup.Key, bool) {
-	if k, ok := byTarget[ch.ResourceID()]; ok {
-		return k, true
-	}
-	for _, g := range slices.Backward(path.Folders) {
-		if k, ok := byTarget[group.ResourceID(g.Key)]; ok {
-			return k, true
-		}
-	}
-	if k, ok := byTarget[project.ResourceID(path.Project)]; ok {
-		return k, true
-	}
-	k, ok := byTarget[resource.ID{}]
-	return k, ok
 }
