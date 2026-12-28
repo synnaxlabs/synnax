@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <functional>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -140,7 +141,11 @@ spatial::ClosedBounds Inverse::values() const {
     };
 }
 
-double Inverse::evaluate(const double value) const {
+std::optional<double> Inverse::evaluate(const double value) const {
+    const auto [lowest, highest] = this->values();
+    const double slack = (highest - lowest) * 1e-9;
+    // NaN fails this test too.
+    if (!(value >= lowest - slack && value <= highest + slack)) return std::nullopt;
     const bool rises = this->at_lower < this->at_upper;
     if (rises ? value <= this->at_lower : value >= this->at_lower)
         return this->readings.lower;

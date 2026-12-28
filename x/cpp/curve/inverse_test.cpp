@@ -37,7 +37,7 @@ void expect_inverts(
                                (readings.upper - readings.lower) * i / 100;
         std::vector value{reading};
         evaluate(curve, value);
-        EXPECT_NEAR(inverse.evaluate(value[0]), reading, 1e-9);
+        EXPECT_NEAR(inverse.evaluate(value[0]).value(), reading, 1e-9);
     }
 }
 
@@ -106,10 +106,11 @@ TEST(Inverse, StaysOnPointsOfTable) {
     );
     EXPECT_DOUBLE_EQ(inverse.values().lower, 0);
     EXPECT_DOUBLE_EQ(inverse.values().upper, 500);
-    EXPECT_DOUBLE_EQ(inverse.evaluate(-1), 0.5);
-    EXPECT_DOUBLE_EQ(inverse.evaluate(0), 0.5);
-    EXPECT_DOUBLE_EQ(inverse.evaluate(250), 2.5);
-    EXPECT_DOUBLE_EQ(inverse.evaluate(501), 4.5);
+    EXPECT_FALSE(inverse.evaluate(-1).has_value());
+    EXPECT_DOUBLE_EQ(inverse.evaluate(0).value(), 0.5);
+    EXPECT_DOUBLE_EQ(inverse.evaluate(250).value(), 2.5);
+    EXPECT_DOUBLE_EQ(inverse.evaluate(500).value(), 4.5);
+    EXPECT_FALSE(inverse.evaluate(501).has_value());
 }
 
 /// @brief it should invert polynomials that rise, that fall, and that are a line.
@@ -133,27 +134,37 @@ TEST(Inverse, InvertsPolynomialWithFlatPoint) {
     const auto inverse = ASSERT_NIL_P(
         Inverse::make(PolynomialCurve{.coeffs = {0, 0, 0, 1}}, {-2, 2})
     );
-    EXPECT_DOUBLE_EQ(inverse.evaluate(-8), -2);
-    EXPECT_DOUBLE_EQ(inverse.evaluate(0), 0);
-    EXPECT_NEAR(inverse.evaluate(1), 1, 1e-12);
+    EXPECT_DOUBLE_EQ(inverse.evaluate(-8).value(), -2);
+    EXPECT_DOUBLE_EQ(inverse.evaluate(0).value(), 0);
+    EXPECT_NEAR(inverse.evaluate(1).value(), 1, 1e-12);
 }
 
-/// @brief it should never give a reading past the range.
-TEST(Inverse, StaysInRange) {
+/// @brief it should give no reading for a value that no reading in the range gives.
+TEST(Inverse, RefusesValuesOutsideRange) {
     const std::vector<Curve> curves = {
         LinearCurve{.slope = 50, .offset = 0},
-        LinearCurve{.slope = -50, .offset = 0},
+        LinearCurve{.slope = -50, .offset = 250},
         MapCurve{.pre_scaled = {0, 5}, .scaled = {0, 250}},
         TableCurve{.breakpoints = {{-20, -1000}, {20, 1000}}},
         PolynomialCurve{.coeffs = {0, 50}},
     };
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
     for (const auto &curve: curves) {
         const auto inverse = ASSERT_NIL_P(Inverse::make(curve, {0, 5}));
-        for (const double value: {-1e9, -250.1, 0.0, 250.1, 1e9}) {
-            EXPECT_GE(inverse.evaluate(value), 0);
-            EXPECT_LE(inverse.evaluate(value), 5);
-        }
+        for (const double value: {-inf, -1e9, -0.1, 250.1, 1e9, inf, nan})
+            EXPECT_FALSE(inverse.evaluate(value).has_value());
     }
+}
+
+/// @brief it should give the end of the range for a value that is past it only by a
+/// rounding error.
+TEST(Inverse, AcceptsRoundingErrors) {
+    const auto inverse = ASSERT_NIL_P(
+        Inverse::make(LinearCurve{.slope = 100.0 / 3, .offset = 0}, {0, 5})
+    );
+    EXPECT_EQ(inverse.evaluate(166.666666667).value(), 5);
+    EXPECT_EQ(inverse.evaluate(-1e-10).value(), 0);
 }
 
 /// @brief it should give the exact ends of the range for the values at the ends.
@@ -164,8 +175,8 @@ TEST(Inverse, GivesExactEnds) {
             {0.1, 0.7}
         )
     );
-    EXPECT_EQ(inverse.evaluate(inverse.values().lower), 0.1);
-    EXPECT_EQ(inverse.evaluate(inverse.values().upper), 0.7);
+    EXPECT_EQ(inverse.evaluate(inverse.values().lower).value(), 0.1);
+    EXPECT_EQ(inverse.evaluate(inverse.values().upper).value(), 0.7);
 }
 
 /// @brief it should refuse curves that give one value for more than one reading.

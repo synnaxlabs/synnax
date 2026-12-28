@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <optional>
 #include <utility>
 
 #include "x/cpp/curve/types.gen.h"
@@ -41,8 +42,9 @@ public:
     /// @returns the lowest and the highest value that a reading in the range gives.
     [[nodiscard]] spatial::ClosedBounds values() const;
 
-    /// @returns the reading in the range that gives value. A value outside of values()
-    /// gives the reading at the nearest end.
-    [[nodiscard]] double evaluate(double value) const;
+    /// @returns the reading in the range that gives value, or nullopt when value is NaN
+    /// or outside of values(). A value that is outside only by a rounding error gives
+    /// the reading at the end.
+    [[nodiscard]] std::optional<double> evaluate(double value) const;
 };
 }
