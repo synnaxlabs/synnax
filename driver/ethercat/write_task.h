@@ -114,6 +114,8 @@ class WriteTaskSink final : public common::Sink {
     std::shared_ptr<engine::Engine> engine;
     std::unique_ptr<StartSteps> steps;
     std::unique_ptr<engine::Engine::Writer> writer;
+    /// @brief the arrival times of the next write.
+    pipeline::ArrivalTimes times;
 
 public:
     /// @param steps sends the steps of each start of the task.
@@ -194,6 +196,8 @@ public:
         return Sink::read(breaker, frame, authorities);
     }
 
+    void arrived(const pipeline::ArrivalTimes &times) override { this->times = times; }
+
     x::errors::Error write(x::telem::Frame &frame) override {
         const auto &commands = this->convert(frame);
         {
@@ -204,7 +208,8 @@ public:
                 const auto &ch = this->cfg.outputs[i];
                 const auto *value = commands.find(ch->command_key, ch->entry.data_type);
                 if (value == nullptr) continue;
-                if (auto err = tx.write(i, *value); err) return err;
+                const auto at = this->times.of(ch->command_key);
+                if (auto err = tx.write(i, *value, at); err) return err;
             }
         }
         this->set_state();

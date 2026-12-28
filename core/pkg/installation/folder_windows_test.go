@@ -12,6 +12,7 @@
 package installation_test
 
 import (
+	"encoding/json/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,6 +80,17 @@ var _ = Describe("StateDir", func() {
 	It("Should be in the config folder of the service", func() {
 		GinkgoT().Setenv("ProgramData", `D:\Shared`)
 		Expect(installation.StateDir()).To(Equal(`D:\Shared\Synnax\state`))
+	})
+
+	It("Should be the folder that the management tool reads", func() {
+		var contract struct {
+			Windows struct {
+				StateFolder string `json:"state_folder"`
+			} `json:"windows"`
+		}
+		Expect(json.Unmarshal(readSample("requests.json"), &contract)).To(Succeed())
+		GinkgoT().Setenv("ProgramData", "")
+		Expect(installation.StateDir()).To(Equal(contract.Windows.StateFolder))
 	})
 })
 

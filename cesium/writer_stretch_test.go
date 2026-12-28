@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -323,6 +324,121 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		Entry("before the next session commits", false, false),
 		Entry("after the next session commits", false, true),
 		Entry("with a full file of the clock", true, true),
+	)
+
+	// openAt opens the DB again with a clock that reads at. A writer with no start
+	// opens at that time, and seals a segment whose first sample is too old by then.
+	openAt := func(ctx context.Context, at telem.TimeStamp) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(0, int64(at)))))
+	}
+
+	DescribeTable(
+		"Should leave the time before a session with no start free for a late writer",
+		func(
+			ctx SpecContext,
+			skipsLate bool,
+			late []telem.TimeStamp,
+			live ...[]telem.TimeStamp,
+		) {
+			openAt(ctx, second(100))
+			for _, stamps := range live {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:     types,
+					Channels:  keys,
+					Clock:     idx,
+					SkipsLate: skipsLate,
+				}))
+				write(ctx, w, stamps...)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			// A second segment would start a new stretch on its own.
+			Expect(entryNames(fs, strconv.Itoa(int(idx)))).To(HaveLen(1))
+			w := bounded(ctx, late[0])
+			write(ctx, w, late...)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			of := alignments(ctx)
+			for _, stamp := range late {
+				Expect(of).To(HaveKey(stamp))
+			}
+			expectNew(of, live[len(live)-2][0], live[len(live)-1][0])
+		},
+		Entry("at an uneven pace", false,
+			[]telem.TimeStamp{second(50), second(60)},
+			[]telem.TimeStamp{second(10), second(40)}, []telem.TimeStamp{second(70)}),
+		Entry("at an uneven pace, from writers that skip late samples", true,
+			[]telem.TimeStamp{second(50), second(60)},
+			[]telem.TimeStamp{second(10), second(40)}, []telem.TimeStamp{second(70)}),
+		Entry("at an even pace, with one sample in each session", false,
+			[]telem.TimeStamp{second(13)},
+			[]telem.TimeStamp{second(10)}, []telem.TimeStamp{second(12)},
+			[]telem.TimeStamp{second(14)}),
+	)
+
+	It("Should leave the time before a session with no start free when the session "+
+		"gets its clock from a writer that closes", func(ctx SpecContext) {
+		openAt(ctx, second(100))
+		cfg := cesium.WriterConfig{
+			Types:      types,
+			Channels:   keys,
+			Clock:      idx,
+			Inheriting: true,
+		}
+		first := MustSucceed(db.OpenWriter(ctx, cfg))
+		next := MustSucceed(db.OpenWriter(ctx, cfg))
+		write(ctx, first, second(10), second(40))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(first.Close(ctx)).To(Succeed())
+		write(ctx, next, second(70))
+		MustSucceed2(next.Commit(ctx, nil))
+		late := bounded(ctx, second(50))
+		write(ctx, late, second(50), second(60))
+		MustSucceed2(late.Commit(ctx, nil))
+		Expect(late.Close(ctx)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		of := alignments(ctx)
+		Expect(of).To(HaveLen(5))
+		expectNew(of, second(40), second(70))
+	})
+
+	DescribeTable(
+		"Should store each late sample before the first one of a session with no start",
+		func(ctx SpecContext, before int) {
+			openAt(ctx, second(100))
+			session(ctx, second(10), second(40))
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
+				Channels: keys,
+				Clock:    idx,
+			}))
+			late := []telem.TimeStamp{second(50), second(60), second(65)}
+			for i, stamp := range late {
+				if i == before {
+					write(ctx, next, second(70))
+				}
+				w := bounded(ctx, stamp)
+				write(ctx, w, stamp)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			if before == len(late) {
+				write(ctx, next, second(70))
+			}
+			write(ctx, next, second(80))
+			MustSucceed2(next.Commit(ctx, nil))
+			Expect(next.Close(ctx)).To(Succeed())
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(7))
+			expectNew(of, second(65), second(70))
+			Expect(of[second(80)]).To(Equal(of[second(70)].AddSamples(1)))
+		},
+		Entry("when they all come after it", 0),
+		Entry("when one comes before it", 1),
+		Entry("when they all come before it", 3),
 	)
 
 	It(

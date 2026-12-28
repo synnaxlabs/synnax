@@ -34,6 +34,9 @@ easy to get wrong by hand.
 - `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
   `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
   Include the client modules the file uses instead. The C++ test job runs it.
+- `python3 scripts/check_test_briefs_cpp.py [paths...]` reports C++ tests with no
+  `/// @brief it should ...` comment above their `TEST` or `TEST_F`. No CI job runs it
+  until the existing tests have briefs.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 

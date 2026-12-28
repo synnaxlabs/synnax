@@ -23,6 +23,7 @@ import type { Directory } from "@/arc/directory/types.gen";
 const documentZ = z.object({
   name: z.string(),
   parent: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Directory>, action: patch.Action): HandlerResult =>
@@ -34,8 +35,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a directory in order. Path actions edit only the directory's name
- * and parent.
+ * Applies actions to a directory in order. Path actions edit only the directory's name,
+ * parent, and project.
  * @throws {Error} if the directory cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

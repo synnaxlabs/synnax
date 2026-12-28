@@ -56,8 +56,12 @@ func (s *Service) legacyMigration(
 				statuses: statuses,
 				chassis:  make(map[legacy.Key]chassis.Key),
 				moved:    make(set.Set[uuid.UUID]),
+				renames:  new(legacy.Renames),
 			}
-			return c.run(ctx, devices)
+			if err := c.run(ctx, devices); err != nil {
+				return err
+			}
+			return c.renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -109,7 +113,8 @@ type cutover struct {
 	statuses *status.Service
 	chassis  map[legacy.Key]chassis.Key
 	// moved holds the key of each record that the move made.
-	moved set.Set[uuid.UUID]
+	moved   set.Set[uuid.UUID]
+	renames *legacy.Renames
 }
 
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
@@ -151,6 +156,25 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 		props[i].ResourceName = cmp.Or(props[i].ResourceName, d.Key)
 		decoded[i] = true
 	}
+	if err := c.moveRows(ctx, rows, props, decoded); err != nil {
+		return err
+	}
+	for _, d := range rows {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveRows moves each of rows that decoded marks, whose properties props holds. The
+// chassis move first, since a module names its chassis.
+func (c cutover) moveRows(
+	ctx context.Context,
+	rows []legacy.Device,
+	props []legacyProperties,
+	decoded []bool,
+) error {
 	for i, d := range rows {
 		if decoded[i] && props[i].IsChassis {
 			if err := c.moveChassis(ctx, d, props[i]); err != nil {
@@ -163,11 +187,6 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			if err := c.moveDevice(ctx, d, props[i]); err != nil {
 				return err
 			}
-		}
-	}
-	for _, d := range rows {
-		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
-			return err
 		}
 	}
 	return nil
@@ -199,23 +218,14 @@ func (c cutover) moveChassis(
 	if err := next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
-	// Simulated hardware matches by resource name only on its own rack.
-	match := chassis.MatchSerials(next.Serial)
-	if next.Serial == "" {
-		match = chassis.And(
-			chassis.MatchResourceNames(next.ResourceName),
-			chassis.MatchRacks(next.Rack),
-			chassis.MatchSerials(""),
-		)
-	}
 	var found []chassis.Chassis
 	if err := c.svc.Chassis.NewRetrieve().
-		Where(match).
+		Where(matchChassis(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Chassis.NewWriter(c.tx)
+	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true)
 	var modules []device.Device
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
@@ -241,6 +251,7 @@ func (c cutover) moveChassis(
 	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
 	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
@@ -248,6 +259,19 @@ func (c cutover) moveChassis(
 	c.moved.Add(next.Key)
 	return legacy.CarryStatus[chassis.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
+	)
+}
+
+// matchChassis matches the stored chassis that is the same hardware as c. Simulated
+// hardware has no serial, and matches by resource name only on its own rack.
+func matchChassis(c chassis.Chassis) chassis.Filter {
+	if c.Serial != "" {
+		return chassis.MatchSerials(c.Serial)
+	}
+	return chassis.And(
+		chassis.MatchResourceNames(c.ResourceName),
+		chassis.MatchRacks(c.Rack),
+		chassis.MatchSerials(""),
 	)
 }
 
@@ -340,27 +364,13 @@ func (c cutover) moveDevice(
 	if err = next.Validate(); err != nil {
 		return c.drop(ctx, d, err.Error())
 	}
-	var found []device.Device
-	if err := c.svc.Devices.NewRetrieve().
-		Where(sameHardware(next)).
-		Entries(&found).
-		Exec(ctx, c.tx); err != nil {
+	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
+	taken, err := c.replaceFound(ctx, w, &next)
+	if err != nil {
 		return err
 	}
-	w := c.svc.Devices.NewWriter(c.tx)
-	if len(found) > 0 {
-		if c.moved.Contains(found[0].Key) {
-			return c.drop(ctx, d, sharedResourceName)
-		}
-		if found[0].Hardware != nil {
-			next.Hardware = found[0].Hardware
-		}
-		if found[0].Alias != "" {
-			next.Alias = found[0].Alias
-		}
-		if err := w.Delete(ctx, found[0].Key); err != nil {
-			return err
-		}
+	if taken {
+		return c.drop(ctx, d, sharedResourceName)
 	}
 	holder := next.Rack.ResourceID()
 	if next.Chassis != nil {
@@ -376,12 +386,43 @@ func (c cutover) moveDevice(
 		return err
 	}
 	c.moved.Add(next.Key)
+	c.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
 		return err
 	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
+}
+
+// replaceFound deletes the stored device with the hardware of next, if there is one,
+// and gives next its hardware and alias.
+func (c cutover) replaceFound(
+	ctx context.Context,
+	w device.Writer,
+	next *device.Device,
+) (taken bool, err error) {
+	var found []device.Device
+	if err = c.svc.Devices.NewRetrieve().
+		Where(sameHardware(*next)).
+		Entries(&found).
+		Exec(ctx, c.tx); err != nil {
+		return false, err
+	}
+	if len(found) == 0 {
+		return false, nil
+	}
+	if c.moved.Contains(found[0].Key) {
+		return true, nil
+	}
+	if found[0].Hardware != nil {
+		next.Hardware = found[0].Hardware
+	}
+	if found[0].Alias != "" {
+		next.Alias = found[0].Alias
+	}
+	return false, w.Delete(ctx, found[0].Key)
 }
 
 // sameHardware matches typed devices with the serial of d. Simulated hardware has no

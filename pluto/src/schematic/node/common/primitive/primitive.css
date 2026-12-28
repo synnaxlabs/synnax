@@ -16,6 +16,7 @@
     /* The router draws two pixels in from the handle edge. A three-pixel box
        overlaps the drawing by half a pixel. The hit target and dot scale separately. */
     &.pluto-tank .react-flow__handle,
+    &.pluto-box .react-flow__handle,
     &.pluto-cylinder .react-flow__handle,
     &.pluto-symbol--open-ports .react-flow__handle {
         min-width: 0;

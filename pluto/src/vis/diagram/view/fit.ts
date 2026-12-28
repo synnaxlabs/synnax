@@ -17,14 +17,30 @@ import {
 } from "@xyflow/react";
 import { useEffect, useRef } from "react";
 
-import type { diagram } from "@/vis/diagram/aether";
+import { diagram } from "@/vis/diagram/aether";
 import { selectNodesScreenBounds } from "@/vis/diagram/util";
 import { useFittedContext } from "@/vis/diagram/view/FitProvider";
 
-export interface FitOptions extends diagram.FitViewOptions {
+export interface FitOptions {
   /** Fits only the selected nodes and edges. */
   selected?: boolean;
+  /** The most zoom of the fit. Defaults to 100%. */
+  maxZoom?: number;
+  /** How long the view takes to get there, in milliseconds. */
+  duration?: number;
 }
+
+const PADDING = "2.4%";
+
+const isAt = (fitted: Viewport, { x, y, zoom }: Viewport): boolean =>
+  fitted.x === x && fitted.y === y && fitted.zoom === zoom;
+
+/** @returns a function that tells whether a view is the one where the last fit of all
+ * the contents of the diagram ends. */
+export const useIsFitted = (): ((viewport: Viewport) => boolean) => {
+  const fittedRef = useFittedContext();
+  return (viewport) => fittedRef?.current != null && isAt(fittedRef.current, viewport);
+};
 
 /**
  * @returns a function that tells whether the diagram changed size since the last fit of
@@ -41,7 +57,7 @@ export const useIsFitStale = (): (() => boolean) => {
       height,
       transform: [x, y, zoom],
     } = viewportStore.getState();
-    if (x !== current.x || y !== current.y || zoom !== current.zoom) return false;
+    if (!isAt(current, { x, y, zoom })) return false;
     return width !== current.width || height !== current.height;
   };
 };
@@ -49,41 +65,38 @@ export const useIsFitStale = (): (() => boolean) => {
 /**
  * Returns a replacement for React Flow's fitView that fits the viewport around
  * everything the nodes render, not just their measured boxes, so content placed
- * outside a node (a label) stays in view. Options follow React Flow's fitView, and the
- * fit stays inside the zoom range of the diagram. The function returns false when there
- * is nothing to fit.
+ * outside a node (a label) stays in view. The function returns false when there is
+ * nothing to fit.
  */
 export const useFit = (): ((options?: FitOptions) => boolean) => {
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const { screenToFlowPosition, setViewport } = useReactFlow();
   const fittedRef = useFittedContext();
-  return (options?: FitOptions) => {
-    const { domNode, minZoom, maxZoom } = optionsStore.getState();
+  return ({ selected = false, maxZoom = 1, duration }: FitOptions = {}) => {
+    const { domNode } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
     if (domNode == null) return false;
-    const screen = selectNodesScreenBounds(domNode, options?.selected);
+    const screen = selectNodesScreenBounds(domNode, selected);
     if (screen == null) return false;
-    const toFlow = (p: xy.XY) => screenToFlowPosition(p, { snapToGrid: false });
-    const min = toFlow(box.topLeft(screen));
-    const max = toFlow(box.bottomRight(screen));
+    const min = screenToFlowPosition(box.topLeft(screen));
+    const max = screenToFlowPosition(box.bottomRight(screen));
     const bounds = {
       x: min.x,
       y: min.y,
       width: max.x - min.x,
       height: max.y - min.y,
     };
-    // React Flow limits the zoom of a gesture to its range, but not of setViewport.
     const viewport = getViewportForBounds(
       bounds,
       width,
       height,
-      Math.max(options?.minZoom ?? minZoom, minZoom),
-      Math.min(options?.maxZoom ?? maxZoom, maxZoom),
-      options?.padding ?? "4.5%",
+      diagram.MIN_ZOOM,
+      maxZoom,
+      PADDING,
     );
-    if (fittedRef != null && options?.selected !== true)
+    if (fittedRef != null && !selected)
       fittedRef.current = { ...viewport, width, height };
-    void setViewport(viewport, options);
+    void setViewport(viewport, { duration });
     return true;
   };
 };
@@ -147,12 +160,7 @@ export const useReveal = (enabled: boolean): (() => void) => {
     const to = { x: from.x + by.x, y: from.y + by.y, zoom };
     // The person did not move the view, so a fit still holds and is out of date.
     const fitted = fittedRef?.current;
-    if (
-      fittedRef != null &&
-      fitted?.x === from.x &&
-      fitted.y === from.y &&
-      fitted.zoom === zoom
-    )
+    if (fittedRef != null && fitted != null && isAt(fitted, { ...from, zoom }))
       fittedRef.current = { ...to, width: 0, height: 0 };
     panRef.current = to;
     // The smooth default zooms out and in again on the way.
@@ -168,10 +176,7 @@ export const useReveal = (enabled: boolean): (() => void) => {
  * the nodes, so a diagram that mounts empty still fits when its first nodes arrive.
  * Disabling resets the fit, so the next enable fits again.
  */
-export const useInitialFit = (
-  enabled: boolean,
-  options?: diagram.FitViewOptions,
-): void => {
+export const useInitialFit = (enabled: boolean): void => {
   const fitView = useFit();
   const nodesInitialized = useNodesInitialized();
   const done = useRef(false);
@@ -182,6 +187,6 @@ export const useInitialFit = (
     }
     if (done.current || !nodesInitialized) return;
     done.current = true;
-    fitView(options);
-  }, [enabled, nodesInitialized, fitView, options]);
+    fitView();
+  }, [enabled, nodesInitialized, fitView]);
 };

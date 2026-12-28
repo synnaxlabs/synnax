@@ -964,6 +964,102 @@ describe("Aether Main", () => {
       expect(renderCount).toBe(baseline);
     });
   });
+  describe("useControlled", () => {
+    const stateZ = z.object({
+      x: z.number(),
+      label: z.string().optional(),
+      doubled: z.number().default(0),
+      count: z.number().default(0),
+    });
+    class ReportLeaf extends aether.Leaf<typeof stateZ> {
+      static readonly TYPE = "ReportLeaf";
+      override schema = stateZ;
+      updates = vi.fn();
+      override afterUpdate(): void {
+        this.updates();
+      }
+      override afterDelete(): void {}
+      report(next: Partial<z.infer<typeof stateZ>>): void {
+        this.setState((p) => ({ ...p, ...next }));
+      }
+    }
+    const mount = async () => {
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({
+        worker: workerSide,
+        registry: { [ReportLeaf.TYPE]: ReportLeaf },
+      });
+      const rendered: number[] = [];
+      const Double = (props: { x: number; label?: string }) => {
+        const { reported } = Aether.useControlled({
+          type: ReportLeaf.TYPE,
+          schema: stateZ,
+          props,
+          select: ({ doubled }) => ({ doubled }),
+        });
+        rendered.push(reported.doubled);
+        return null;
+      };
+      const draw = (x: number, label?: string) => (
+        <Aether.Provider worker={mainSide}>
+          <Double x={x} {...(label != null && { label })} />
+        </Aether.Provider>
+      );
+      const { rerender } = render(draw(1, "a"));
+      await waitFor(() => expect(root.children.length).toBe(1));
+      const leaf = root.children[0] as ReportLeaf;
+      await scheduler.nextTask();
+      const set = async (x: number, label?: string): Promise<void> => {
+        rerender(draw(x, label));
+        await act(scheduler.nextTask);
+      };
+      const report = async (...args: Parameters<ReportLeaf["report"]>) => {
+        leaf.report(...args);
+        await act(scheduler.nextTask);
+      };
+      return { leaf, rendered, set, report };
+    };
+
+    it("should render once and update the worker once on mount", async () => {
+      const { leaf, rendered } = await mount();
+      expect(rendered).toEqual([0]);
+      expect(leaf.updates).toHaveBeenCalledTimes(1);
+      expect(leaf.state).toEqual({ x: 1, label: "a", doubled: 0, count: 0 });
+    });
+
+    it("should push changed props, and keep what the worker reported", async () => {
+      const { leaf, rendered, set, report } = await mount();
+      await report({ doubled: 2 });
+      await set(5);
+      expect(leaf.state).toEqual({ x: 5, doubled: 2, count: 0 });
+      expect(rendered).toEqual([0, 2, 2]);
+    });
+
+    it("should clear a prop that the caller leaves out", async () => {
+      const { leaf, set } = await mount();
+      await set(1);
+      expect(leaf.state.label).toBeUndefined();
+    });
+
+    it("should push nothing on a render with equal props", async () => {
+      const { leaf, set, report } = await mount();
+      // Only a change of the worker shows a push of props that it already has.
+      await report({ x: 9 });
+      leaf.updates.mockClear();
+      await set(1, "a");
+      expect(leaf.updates).not.toHaveBeenCalled();
+      expect(leaf.state.x).toEqual(9);
+    });
+
+    it("should render again only when what it selects changes", async () => {
+      const { rendered, report } = await mount();
+      await report({ count: 1 });
+      expect(rendered).toEqual([0]);
+      await report({ doubled: 2, count: 2 });
+      expect(rendered).toEqual([0, 2]);
+    });
+  });
+
   describe("useLifecycle", () => {
     it("should trigger delete on unmount", async () => {
       const [Provider, root] = await newProvider();
@@ -1561,14 +1657,16 @@ describe("Aether Main", () => {
       expect(handle.getState()).toEqual({ x: 1, y: "b" });
     });
 
-    it("should post nothing for an update that changes no field", async () => {
+    it("should do nothing for an update that changes no field", async () => {
       const { handle, toWorker } = await stageLive();
       const listener = vi.fn();
       handle.subscribe(listener);
+      const before = handle.getState();
       handle.setState((p) => ({ ...p }));
       await scheduler.nextTask();
       expect(toWorker.flat()).toEqual([]);
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).not.toHaveBeenCalled();
+      expect(handle.getState()).toBe(before);
     });
   });
 

@@ -526,12 +526,12 @@ var _ = Describe("Incremental Sync", func() {
 			Expect(
 				client.WaitForDiagnostics(baseline, 500*time.Millisecond),
 			).To(BeTrue())
-			// The document should now be "\nfunc test() {\n\tx := 42\n}". If
-			// IsFullReplacement incorrectly fires, it becomes just "\n" and semantic
-			// tokens will be empty.
 			tokens := SemanticTokens(server, ctx, docURI)
-			Expect(tokens).ToNot(BeNil())
-			Expect(tokens.Data).ToNot(BeEmpty())
+			const expectedURI = "file:///expected.arc"
+			OpenArcDocument(server, ctx, expectedURI, "\nfunc test() {\n\tx := 42\n}")
+			expected := SemanticTokens(server, ctx, expectedURI)
+			Expect(expected.Data).ToNot(BeEmpty())
+			Expect(tokens.Data).To(Equal(expected.Data))
 		},
 	)
 
@@ -564,13 +564,12 @@ var _ = Describe("Incremental Sync", func() {
 				client.WaitForDiagnostics(baseline, 500*time.Millisecond),
 			).To(BeTrue())
 
-			// After the edit the document is "\n\n    stage first {...". The exact
-			// diagnostics don't matter as much as verifying that the server still
-			// produces them (analysis didn't silently break). With the bug, the
-			// document would be wiped to just "\n".
 			tokens := SemanticTokens(server, ctx, docURI)
-			Expect(tokens).ToNot(BeNil())
-			Expect(tokens.Data).ToNot(BeEmpty())
+			const expectedURI = "file:///expected.arc"
+			OpenArcDocument(server, ctx, expectedURI, "\n"+program[16:])
+			expected := SemanticTokens(server, ctx, expectedURI)
+			Expect(expected.Data).ToNot(BeEmpty())
+			Expect(tokens.Data).To(Equal(expected.Data))
 		},
 	)
 })

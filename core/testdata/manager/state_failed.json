@@ -1,0 +1,26 @@
+{
+  "version": "0.64.0",
+  "data": "/Library/Application Support/synnax-core/data",
+  "phase": "failed",
+  "step": "port",
+  "process": 418,
+  "started": "1766500000123000000",
+  "updated": "1766500003000000000",
+  "addresses": [],
+  "activities": [],
+  "disk_full": false,
+  "cause": {
+    "type": "port_in_use",
+    "message": "address already in use",
+    "port": 9090,
+    "program": "nginx"
+  },
+  "go_back": {
+    "version": "0.63.0",
+    "created": "1766499990000000000",
+    "loses_telemetry": true,
+    "removes_tool": true
+  },
+  "setup": { "username": "synnax" },
+  "console_updates": false
+}

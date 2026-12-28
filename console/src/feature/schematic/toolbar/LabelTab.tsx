@@ -18,7 +18,12 @@ import type { ReactElement } from "react";
 
 import { LineLabelSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
 import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
-import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import {
+  isLabeled,
+  type Labeled,
+  type TabProps,
+  useChange,
+} from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
 type Label = Schematic.Node.Label.Config;
@@ -33,11 +38,6 @@ const labelsOf = (
   });
   return labels;
 };
-
-type Labeled = Schematic.Node.LabeledNodeConfig;
-
-const isLabeled = (config: Schematic.ElementConfig): config is Labeled =>
-  Schematic.Node.isConfig(config) && Schematic.Node.isLabeled(config);
 
 // The label of a button or a page reference is its face, so Show never hides it.
 const canHide = (cfg?: Schematic.ElementConfig): boolean =>
@@ -77,7 +77,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
       {labels.size > 0 && (
         <Form.Section
           title="Label"
-          actions={<Reach count={labels.size} total={total} />}
+          actions={<MultiEdit.Reach count={labels.size} total={total} />}
         >
           {hideable != null && (
             <Input.Item label="Show">
@@ -113,13 +113,7 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
         </Form.Section>
       )}
       <PlacesSection configs={configs} total={total} />
-      {lines.size > 0 && (
-        <LineLabelSection
-          configs={lines}
-          onChange={handleChange}
-          note={<Reach count={lines.size} total={total} />}
-        />
-      )}
+      {lines.size > 0 && <LineLabelSection configs={lines} total={total} />}
     </Form.Sections>
   );
 };

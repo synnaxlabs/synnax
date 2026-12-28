@@ -11,6 +11,7 @@ import {
   arc,
   ethercat,
   group,
+  logix,
   ni,
   NotFoundError,
   opcua,
@@ -18,7 +19,7 @@ import {
   type resource,
   rtsp,
   status,
-  type Synnax as Client,
+  type Synnax,
   task,
   udp,
 } from "@synnaxlabs/client";
@@ -31,6 +32,8 @@ import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library
 import { describe, expect, it } from "vitest";
 
 import { Group } from "@/feature/group";
+import { Logix } from "@/feature/logix";
+import { createController } from "@/feature/logix/testutil";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -95,7 +98,7 @@ const rackResource = (key: number, name: string) =>
 
 const renderMenu = async (
   racks: { key: number; name: string }[],
-  as: Client = client,
+  as: Synnax = client,
   onCaughtError?: RenderOptions["onCaughtError"],
 ) => {
   assertDefined(Item.ContextMenu);
@@ -147,6 +150,7 @@ describe("rack tree item", () => {
 
     it("should accept a typed device of its own rack out of a group", () => {
       const from = [group.resourceID("g"), rack.resourceID(1), root];
+      expect(canDrop(logix.controller.resourceID("c"), from)).toBe(true);
       expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
       expect(canDrop(rtsp.camera.resourceID("c"), from)).toBe(true);
       expect(canDrop(udp.socket.resourceID("u"), from)).toBe(true);
@@ -344,6 +348,26 @@ describe("rack RTSP cameras", () => {
     await findTreeRow(r.name);
     expandTreeRow(r.name);
     expect(await findTreeRow(camera.name)).toBeTruthy();
+  });
+});
+
+describe("rack Logix controllers", () => {
+  it("should list the controllers of the rack", async () => {
+    const controller = await createController(client);
+    const r = await client.racks.retrieve({ key: controller.rack });
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...Logix.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    expect(await findTreeRow(controller.name)).toBeTruthy();
   });
 });
 

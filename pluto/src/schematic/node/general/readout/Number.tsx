@@ -17,7 +17,9 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
+import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 // A percentage with no width of its own holds 100.
@@ -55,7 +57,7 @@ export const Number = ({
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
-  const sample = Value.numberSource({ channel, rollingAverage });
+  const source = telem.streamChannelValue({ channel, rollingAverage });
   const { width, groupWidth, stale, received } = Value.use({
     aetherKey: nodeKey,
     faded,
@@ -63,17 +65,16 @@ export const Number = ({
     fill: resolve(fillColor),
     level,
     box: loading ? box.ZERO : content,
-    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    telem: source,
     precision,
     notation,
     group: {
       width: inlineSize,
       range: units === "%" ? PERCENT : undefined,
       units,
-      sample: inlineSize == null ? undefined : sample,
     },
     stalenessTimeout,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   Lens.useReport(nodeKey, {
     reading: true,
@@ -99,9 +100,9 @@ export const Number = ({
             faded={faded}
             onOffNominalChange={setOffNominal}
             box={loading ? box.ZERO : stripBox}
-            source={sample}
+            source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={{
               topLeft: 0,
               topRight: 0,

@@ -264,11 +264,16 @@ class RelativeTickFactory implements TickFactory {
       RELATIVE_STEPS[RELATIVE_STEPS.length - 1];
     const magnitude = Math.max(Math.abs(lower), Math.abs(upper));
     const ticks: Tick[] = [];
-    for (let v = Math.ceil(lower / step) * step; v <= upper; v += step)
+    const first = Math.ceil(lower / step) * step;
+    // Far from zero, first + step can round back to first, so the loop counts the
+    // steps from first.
+    for (let k = 0; k * step <= upper - first; k++) {
+      const v = first + k * step;
       ticks.push({
         label: formatRelativeTime(v, step, magnitude),
         position: ((v - lower) / span) * size,
       });
+    }
     return ticks;
   }
 }

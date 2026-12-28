@@ -78,7 +78,7 @@ var _ = Describe("Groups", func() {
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
 				root := symbol.NewRoot(
-					resolver.New(channelSvc, db),
+					resolver.New(channelSvc, db, nil),
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 				)
 				module, err := arc.CompileText(ctx, prog, root)

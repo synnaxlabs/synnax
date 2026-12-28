@@ -14,7 +14,7 @@ import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { UnsupportedError } from "@/index";
+import { UnsupportedError, ValidationError } from "@/index";
 import {
   createTestClient,
   newCalculatedChannel,
@@ -47,6 +47,7 @@ describe("Client", () => {
           throw new Unreachable({ message: "core down" });
         },
         retrieveTopLevel: async () => [],
+        lookUpProject: async () => "",
         onRetry: (error) => retries.push(error),
       });
       const feed = unreachable.openFeed({
@@ -190,7 +191,7 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await expect(
         client.write(start, ["time", data.name], [[start]]),
-      ).rejects.toThrow();
+      ).rejects.toSatisfy(ValidationError.matches);
       await client.write(start, { time: [start], [data.key]: [1] });
     });
     it("should reject a read of a calculation over a virtual channel", async () => {

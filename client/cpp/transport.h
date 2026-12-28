@@ -25,12 +25,14 @@
 #include "client/cpp/http/server/server.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/device/device.h"
+#include "client/cpp/logix/controller/controller.h"
 #include "client/cpp/modbus/server/server.h"
 #include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
+#include "client/cpp/scale/scale.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/status/status.h"
@@ -103,6 +105,8 @@ struct Transport {
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
     std::unique_ptr<opcua::server::DeleteClient> opcua_server_delete;
+    std::unique_ptr<logix::controller::CreateClient> logix_controller_create;
+    std::unique_ptr<logix::controller::RetrieveClient> logix_controller_retrieve;
     std::unique_ptr<modbus::server::CreateClient> modbus_server_create;
     std::unique_ptr<modbus::server::RetrieveClient> modbus_server_retrieve;
     std::unique_ptr<tcp::server::CreateClient> tcp_server_create;
@@ -133,6 +137,7 @@ struct Transport {
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
     std::shared_ptr<icd::ShapesClient> icd_shapes;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
+    std::shared_ptr<scale::RetrieveClient> scale_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;
 };

@@ -13,7 +13,7 @@ import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
+import { Releases } from "@/components/releases";
 import { createContainer } from "@/testutil/container";
 import { elements, text } from "@/testutil/hast";
 
@@ -25,7 +25,7 @@ interface Entry {
 
 const render = async (releases: Entry[]): Promise<string> => {
   const container = await createContainer();
-  return await container.renderToString(Components.List, { props: { releases } });
+  return await container.renderToString(Releases.List, { props: { releases } });
 };
 
 const named = (node: Root | Element, tag: string): Element[] =>

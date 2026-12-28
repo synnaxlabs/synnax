@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -171,12 +171,9 @@ var _ = Describe("Legacy device drop", func() {
 
 	open := func(ctx context.Context) (*service.Layer, *observer.ObservedLogs) {
 		GinkgoHelper()
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		layer := MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 		}))
 		return layer, logs
 	}

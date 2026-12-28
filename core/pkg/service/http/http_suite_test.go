@@ -25,10 +25,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -65,6 +67,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(ctx, db)
 	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
@@ -98,6 +101,22 @@ func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	return ch
 }
 
+// createICD creates ic, and frees its name when the spec ends, because the specs share
+// one store.
+func createICD(ctx context.Context, ic *icd.ICD) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdtestutil.Create(ctx, tx, icdSvc, ic)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+				icd.SetPayload{Path: []string{"name"}, Value: ic.Key.String()},
+			))
+		})).To(Succeed())
+	})
+}
+
 func openRacks(ctx context.Context) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -110,12 +129,26 @@ func openRacks(ctx context.Context) *rack.Service {
 	}))
 }
 
+// openService opens an HTTP service on the services of the suite.
+func openService(ctx context.Context) *http.Service {
+	GinkgoHelper()
+	return MustOpen(http.OpenService(ctx, http.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+	}))
+}
+
 func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key server.Key) {
 	GinkgoHelper()
 	srv := server.Server{
 		Key:     key,
 		Rack:    rk,
-		Name:    "Weather API",
+		Name:    "Weather API " + key.String(),
 		Address: net.Address{Host: "10.0.0.5"},
 	}
 	srv.SetDefaults()

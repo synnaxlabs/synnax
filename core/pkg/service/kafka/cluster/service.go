@@ -48,14 +48,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Cluster]{
-		DB:      cfg.DB,
-		Name:    tableName,
-		Indexes: s.indexes.all(),
-		References: append(
-			s.indexes.references(),
-			passwordReference(cfg.Secret),
-			certificateReference(cfg.Certificate),
-		),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
 		// A channel delete rewrites the cluster outside any cluster write, so the
 		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, c *Cluster) error {
@@ -92,6 +88,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		certs:      s.cfg.Certificate,
 		racks:      s.cfg.Rack,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

@@ -235,7 +235,7 @@ func addCalculationSegments(
 	routeInletsTo = "calculation"
 	p.SetSegment(routeInletsTo, calcs)
 	if sizer != nil {
-		r := newReducer(sizer, sizes, calcs.timeKeys)
+		r := newReducer(sizer, sizes, calcs.numbering)
 		p.SetSegment("reducer", r)
 		p.MustConnect[paced](routeInletsTo, "reducer", 25)
 		p.SetSegment("planner", newRequestPlanner(sizer, r))
@@ -309,27 +309,13 @@ func (s *Service) openCalculated(
 	if len(modules) == 0 {
 		return nil, nil, groupSizes{}, nil
 	}
-	var bases []channel.Channel
-	if baseKeys := calcGraph.ConcreteBaseKeys(); len(baseKeys) > 0 {
-		if bases, err = s.retrieveChannels(ctx, baseKeys.Slice()); err != nil {
-			return nil, nil, groupSizes{}, err
-		}
-		if err = refuseVirtual(bases); err != nil {
-			return nil, nil, groupSizes{}, err
-		}
+	bases, err := s.retrieveBases(ctx, calcGraph)
+	if err != nil {
+		return nil, nil, groupSizes{}, err
 	}
-	var (
-		sizer *groupSizer
-		sizes groupSizes
-	)
-	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
-		sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph, modules)
-		if err != nil {
-			return nil, nil, groupSizes{}, err
-		}
-		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
-			return nil, nil, groupSizes{}, err
-		}
+	sizer, sizes, err := s.sizeGroups(ctx, cfg, channels, bases, calcGraph, modules)
+	if err != nil {
+		return nil, nil, groupSizes{}, err
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
 	storedTimes := lo.FilterMap(channels, func(
@@ -358,6 +344,50 @@ func (s *Service) openCalculated(
 		}
 	}
 	return pc, sizer, sizes, nil
+}
+
+// retrieveBases returns the stored channels at the end of the chains of calcGraph. It
+// fails when one of them is a leased virtual channel.
+func (s *Service) retrieveBases(
+	ctx context.Context,
+	calcGraph *graph.Graph,
+) ([]channel.Channel, error) {
+	var bases []channel.Channel
+	if keys := calcGraph.ConcreteBaseKeys(); len(keys) > 0 {
+		var err error
+		if bases, err = s.retrieveChannels(ctx, keys.Slice()); err != nil {
+			return nil, err
+		}
+	}
+	if err := refuseVirtual(bases); err != nil {
+		return nil, err
+	}
+	return bases, nil
+}
+
+// sizeGroups returns the group sizer for the output of modules and the group size of
+// each of channels in the bounds of cfg. It returns zero values when cfg does not
+// aggregate to a limit.
+func (s *Service) sizeGroups(
+	ctx context.Context,
+	cfg Config,
+	channels, bases []channel.Channel,
+	calcGraph *graph.Graph,
+	modules []compiler.Module,
+) (*groupSizer, groupSizes, error) {
+	limit, ok := cfg.Reduction.Variant.(telem.LimitReduction)
+	if !ok {
+		return nil, groupSizes{}, nil
+	}
+	sizer, err := s.newGroupSizer(limit, channels, bases, calcGraph, modules)
+	if err != nil {
+		return nil, groupSizes{}, err
+	}
+	sizes, err := sizer.resolve(ctx, cfg.Bounds)
+	if err != nil {
+		return nil, groupSizes{}, err
+	}
+	return sizer, sizes, nil
 }
 
 // sortedBases returns a function that gives the channels of bases that the calculation

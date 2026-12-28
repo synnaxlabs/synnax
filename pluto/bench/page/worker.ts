@@ -24,7 +24,12 @@ import { createCanvas } from "./renderer";
 
 const c = parseCase(self.location.search);
 const core = new SyntheticCore(coreProps(c));
-const client = { feed: core.openFeed(), channels: core.channels, now: core.now };
+const client = {
+  feed: core.openFeed(),
+  channels: core.channels,
+  timesWithData: async () => await Promise.resolve([]),
+  now: core.now,
+};
 
 const renderer = new BroadcastChannel(BROADCAST);
 

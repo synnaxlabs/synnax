@@ -55,22 +55,19 @@ const EmptyContent = (): ReactElement => {
 const Internal = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
-  const viewport = Session.Schematic.useSelectViewport();
+  const mode = Session.Schematic.useSelectViewportMode();
   const selected = Session.Schematic.useSelectSelected();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
   const lens = Session.Schematic.useSelectLens();
   const [lensPreview, setLensPreview] = useState<Session.Schematic.Lens | null>(null);
   const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
-  const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
+  const { editing } = Session.Schematic.useSelectEditable();
 
   const handleSelectionChange = (
     selected: string[],
     { placed }: Base.SelectionOptions = {},
   ) => dispatch(Session.Schematic.setSelected({ key, selected, placed }));
-
-  const handleViewportChange = (viewport: Diagram.Viewport) =>
-    dispatch(Session.Schematic.setViewport({ key, viewport }));
 
   const handleEditableChange = (editable: boolean) =>
     dispatch(Session.Schematic.setEditable({ key, editable }));
@@ -81,10 +78,10 @@ const Internal = (): ReactElement => {
   const handleSnapChange = (snap: Diagram.snap.State) =>
     dispatch(Session.Schematic.setSnap({ key, snap }));
 
-  const gestures = Viewport.DEFAULT_GESTURES[viewport.mode];
+  const gestures = Viewport.DEFAULT_GESTURES[mode];
 
   const handleDoubleClick = () => {
-    if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
+    if (editing) dispatch(Session.Nav.showBottom({}));
   };
 
   const handleNodeClickAction = Navigate.useHandleNodeClick(key);
@@ -101,11 +98,9 @@ const Internal = (): ReactElement => {
         menu={<CanvasMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
-        viewportMode={viewport.mode}
+        viewportMode={mode}
         onViewportModeChange={handleViewportModeChange}
-        viewport={viewport}
-        onViewportChange={handleViewportChange}
-        editable={isCurrentlyEditable}
+        editable={editing}
         onEditableChange={handleEditableChange}
         fitViewOptions={FIT_VIEW_OPTIONS}
         tooltipsDisabled={tooltipsDisabled}
@@ -117,16 +112,16 @@ const Internal = (): ReactElement => {
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
         visible={visible}
-        emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
+        emptyContent={editing ? undefined : <EmptyContent />}
       >
-        {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <EditCommands />}
+        {editing && <Diagram.Background />}
+        {editing && <EditCommands />}
         <Diagram.Overlay>
-          {isCurrentlyEditable && <Layers.Panel />}
+          {editing && <Layers.Panel />}
           <Controls lensPreview={lensPreview} onLensPreview={setLensPreview} />
         </Diagram.Overlay>
       </Base.Schematic>
-      {!isCurrentlyEditable && <Legend />}
+      {!editing && <Legend />}
     </Controller>
   );
 };

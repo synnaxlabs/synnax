@@ -14,6 +14,7 @@ package wasm
 import (
 	"math"
 
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
@@ -66,21 +67,11 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
-	if !ok {
-		return nil, query.ErrNotFound
-	}
-	fn := w.Module.ExportedFunction(cfg.Node.Type)
-	if fn == nil {
-		return nil, query.ErrNotFound
+	irFn, fn, err := w.function(cfg)
+	if err != nil {
+		return nil, err
 	}
 	def := fn.Definition()
-	if len(irFn.Inputs) != len(def.ParamTypes()) {
-		return nil, errors.Newf(
-			"node %s declares %d inputs, but %q takes %d params",
-			cfg.Node.Key, len(irFn.Inputs), cfg.Node.Type, len(def.ParamTypes()),
-		)
-	}
 	params, varInputs, err := w.literalParams(cfg.Node.Inputs, len(irFn.Inputs))
 	if err != nil {
 		return nil, err
@@ -128,6 +119,27 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	return n, nil
+}
+
+// function returns the function that cfg names, in the program and in the module. It
+// returns query.ErrNotFound when one of them does not have it, and an error when their
+// inputs differ.
+func (w *Module) function(cfg node.Config) (ir.Function, api.Function, error) {
+	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
+	if !ok {
+		return ir.Function{}, nil, query.ErrNotFound
+	}
+	fn := w.Module.ExportedFunction(cfg.Node.Type)
+	if fn == nil {
+		return ir.Function{}, nil, query.ErrNotFound
+	}
+	if params := fn.Definition().ParamTypes(); len(irFn.Inputs) != len(params) {
+		return ir.Function{}, nil, errors.Newf(
+			"node %s declares %d inputs, but %q takes %d params",
+			cfg.Node.Key, len(irFn.Inputs), cfg.Node.Type, len(params),
+		)
+	}
+	return irFn, fn, nil
 }
 
 // literalParams fills the WASM param slot of each literal input with its constant
