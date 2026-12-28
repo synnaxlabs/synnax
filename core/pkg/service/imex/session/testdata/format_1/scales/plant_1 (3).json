@@ -2,8 +2,8 @@
   "version": 0,
   "type": "scale",
   "name": "plant_1 (3)",
-  "input_unit": "Hz",
-  "output_unit": "rpm-custom",
+  "raw_unit": "Hz",
+  "scaled_unit": "rpm-custom",
   "curve": {
     "type": "linear",
     "slope": 3.25,

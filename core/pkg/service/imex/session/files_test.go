@@ -362,15 +362,15 @@ var _ = Describe("Tree", func() {
 			if err := c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
 				{
 					Name:       "TC-12",
-					OutputUnit: "K",
+					ScaledUnit: "K",
 					Curve: curve.Curve{Variant: curve.PolynomialCurve{
 						Coeffs: []curve.Coefficient{273.15, 1},
 					}},
 				},
 				{
 					Name:         "PT-104",
-					InputUnit:    "V",
-					OutputUnit:   "psi",
+					RawUnit:      "V",
+					ScaledUnit:   "psi",
 					Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 					SerialNumber: "88213",
 					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
@@ -530,7 +530,7 @@ var _ = Describe("Tree", func() {
 		}`))
 		Expect(own["projects/fridge/scales/pt-104.json"]).To(MatchJSON(`{
 			"version":0,"type":"scale","name":"PT-104",
-			"input_unit":"V","output_unit":"psi",
+			"raw_unit":"V","scaled_unit":"psi",
 			"curve":{"type":"linear","slope":125,"offset":0},
 			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))

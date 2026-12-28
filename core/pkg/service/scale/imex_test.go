@@ -71,9 +71,9 @@ var _ = Describe("ImEx", func() {
 		}
 		return write(ctx, tx, opts)
 	}
-	const pt104 = `{"version":0,"type":"scale","name":"PT-104","input_unit":"V",
-		"output_unit":"psi","curve":{"type":"map",
-			"pre_scaled":{"lower":0.5,"upper":4.5},"scaled":{"lower":0,"upper":500}},
+	const pt104 = `{"version":0,"type":"scale","name":"PT-104","raw_unit":"V",
+		"scaled_unit":"psi","curve":{"type":"map",
+			"raw":{"lower":0.5,"upper":4.5},"scaled":{"lower":0,"upper":500}},
 		"serial_number":"88213","calibrated":"2026-01-01","due":"2027-01-01"}`
 
 	It("Should report the form of its files", func() {
@@ -112,8 +112,8 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should leave out a date that the scale does not have", func(ctx SpecContext) {
-		const text = `{"version":0,"type":"scale","name":"TC-12","input_unit":"",
-			"output_unit":"K","curve":{"type":"linear","slope":1,"offset":273.15},
+		const text = `{"version":0,"type":"scale","name":"TC-12","raw_unit":"",
+			"scaled_unit":"K","curve":{"type":"linear","slope":1,"offset":273.15},
 			"serial_number":""}`
 		id := MustSucceed(importOne(ctx, read(text), imex.ImportOptions{}))
 		Expect(retrieve(ctx, id)).To(SatisfyAll(
