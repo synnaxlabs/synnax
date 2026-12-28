@@ -104,26 +104,12 @@ func (s *Service) Commit(
 	if err = checkConflicts(lines); err != nil {
 		return "", err
 	}
-	files, removed := make(tree), []string(nil)
-	for _, l := range lines {
-		maps.Copy(files, l.Write)
-		removed = append(removed, l.Remove...)
+	change, err := unit.changeOf(r, lines)
+	if err != nil {
+		return "", err
 	}
-	if len(lines) > 0 {
-		if err = unit.addHeaders(r, files); err != nil {
-			return "", err
-		}
-	}
-	removed = append(removed, r.head.emptied(files, removed)...)
-	for i, p := range removed {
-		removed[i] = path.Join(r.folder, p)
-	}
-	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, git.Change{
-		Author:  author,
-		Message: c.Message,
-		Files:   files.in(r.folder),
-		Removed: removed,
-	})
+	change.Author, change.Message = author, c.Message
+	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, change)
 }
 
 // projectOf returns the project of c, or nil for the Global tier.
@@ -188,6 +174,25 @@ func checkConflicts(lines []line) error {
 	return errors.Wrapf(
 		ErrPullFirst, "Git has another change of %s", strings.Join(conflicts, ", "),
 	)
+}
+
+// changeOf returns what a commit of lines, which are lines of c, writes and removes.
+func (c comparison) changeOf(r *repository, lines []line) (git.Change, error) {
+	files, removed := make(tree), []string(nil)
+	for _, l := range lines {
+		maps.Copy(files, l.Write)
+		removed = append(removed, l.Remove...)
+	}
+	if len(lines) > 0 {
+		if err := c.addHeaders(r, files); err != nil {
+			return git.Change{}, err
+		}
+	}
+	removed = append(removed, r.head.emptied(files, removed)...)
+	for i, p := range removed {
+		removed[i] = path.Join(r.folder, p)
+	}
+	return git.Change{Files: files.in(r.folder), Removed: removed}, nil
 }
 
 // addHeaders adds to files the two files without which no apply reads the unit, when
