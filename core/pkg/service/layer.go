@@ -2326,11 +2326,11 @@ var typedDevices = []resource.Type{
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
-// deleted key. A command field and an Arc input that can write keep it because a heal
-// with no dialog, such as a create, must never send commands or Arc output to a channel
-// that no person picked. The lists of an Arc only cache the channels that its text or
-// functions name at each compile.
+// typed devices, Kafka clusters, the index, statuses, tares, and calculation outputs
+// keep the deleted key. A command field and an Arc input that can write keep it because
+// a heal with no dialog, such as a create, must never send commands or Arc output to a
+// channel that no person picked. The lists of an Arc only cache the channels that its
+// text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2355,6 +2355,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,

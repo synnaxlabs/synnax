@@ -142,9 +142,9 @@ class TestSparseCheckoutRetries:
 
 
 def gate_workflows() -> list[str]:
-    """Finds ci.yaml, codeql.yaml, and each workflow that they call, directly or through
-    another."""
-    found = ["ci.yaml", "codeql.yaml"]
+    """Finds ci.yaml, codeql.yaml, check.classify.yaml, and each workflow that they
+    call, directly or through another."""
+    found = ["ci.yaml", "codeql.yaml", "check.classify.yaml"]
     for name in found:
         workflow = yaml.safe_load((WORKFLOWS / name).read_text())
         for spec in workflow["jobs"].values():
