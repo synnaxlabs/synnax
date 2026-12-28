@@ -800,6 +800,47 @@
       ],
       "additionalProperties": false
     },
+    "cleanup.Protection": {
+      "description": "Protection keeps the data inside ranges longer than the base time of a rule.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the entry keeps the data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "label": {
+          "description": "label is the label of the ranges whose data the entry keeps. Absent for the data inside any range.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cleanup.Rule": {
+      "description": "Rule tells the Core how long to keep the telemetry of its target.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the rule keeps data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "keep_longer": {
+          "description": "keep_longer is the data that the rule keeps longer than its base time. When several entries cover the same data, the longest time applies.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cleanup.Protection"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "color.Band": {
       "description": "Band is a colored range of values starting at a threshold.",
       "type": "object",

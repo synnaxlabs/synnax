@@ -44,7 +44,7 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeCleanupRule,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Absent:     []string{"target", "keep", "keep_longer"},
+		Absent:     []string{"keep", "keep_longer"},
 		Added: map[string]*jsonschema.Schema{
 			"keep": keep("keep is how long the rule keeps data"),
 			"keep_longer": {
