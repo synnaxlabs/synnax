@@ -114,6 +114,11 @@ func (c *Client) Download[RQ any](
 	if err != nil {
 		return nil, err
 	}
+	return c.open(answer)
+}
+
+// open returns the bytes of answer, or closes it and returns the error that it holds.
+func (c *Client) open(answer *nethttp.Response) (io.ReadCloser, error) {
 	if answer.StatusCode == nethttp.StatusOK {
 		return answer.Body, nil
 	}
