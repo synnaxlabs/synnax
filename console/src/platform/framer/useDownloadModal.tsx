@@ -129,7 +129,6 @@ const Download = ({
   icon,
   close,
 }: Modals.ContentProps<DownloadModalParams, void>) => {
-  const choices = Channel.useChoices(CHANNEL_QUERY);
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
@@ -163,14 +162,8 @@ const Download = ({
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
-        <Modal.Body gap="huge" className={CSS.BE("download", "body")}>
-          <div className={CSS.BE("download", "channels")}>
-            <Form.Field path={path.channels} showLabel={false} padHelpText={false}>
-              {({ value, onChange }) => (
-                <Channel.Chooser value={value} onChange={onChange} choices={choices} />
-              )}
-            </Form.Field>
-          </div>
+        <Modals.Cards>
+          <Channel.ChooserField path={path.channels} query={CHANNEL_QUERY} />
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>
               Download data for {name}
@@ -206,7 +199,7 @@ const Download = ({
               </Text.Text>
             )}
           </Flex.Box>
-        </Modal.Body>
+        </Modals.Cards>
         <Modal.Footer>{footer}</Modal.Footer>
       </Modal.Frame>
     </Form.Form>

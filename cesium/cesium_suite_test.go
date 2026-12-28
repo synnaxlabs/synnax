@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -329,6 +330,16 @@ func failNext(disk *fstestutil.Interceptor, match fstestutil.Match, err error) {
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+
+// listDir returns the files in dir of fs. A missing dir has none: a DB removes the
+// directory of a key in the background.
+func listDir(fs fs.FS, dir string) ([]fs.FileInfo, error) {
+	infos, err := fs.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return infos, err
+}
 
 // beMarked matches an error that ref marks.
 func beMarked(ref error) types.GomegaMatcher {

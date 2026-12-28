@@ -21,8 +21,8 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { control as aetherControl } from "@/telem/control/aether";
-import { Input as InputTelem } from "@/vis/input";
+import { control } from "@/telem/control/aether";
+import { Input } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
 interface UseReadbackProps {
@@ -79,9 +79,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
+  const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
-  const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
+  const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

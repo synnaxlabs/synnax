@@ -12,6 +12,7 @@
 package v0
 
 import (
+	"strconv"
 	"uuid"
 
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
@@ -57,5 +58,45 @@ func (s Scale) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.Exec(func() error { return validate.PathedError(s.Curve.Validate(), "curve") })
+	return v.Error()
+}
+
+// Inline is the scale of a channel from before scales were records.
+type Inline struct {
+	// Channel is the key, within the config, of the channel that has the scale.
+	Channel string `json:"channel" msgpack:"channel"`
+	// Curve is the curve of the scale. Absent when the scale was not finished.
+	Curve *curve.Curve `json:"curve,omitzero" msgpack:"curve,omitempty"`
+	// InputUnit is the unit of the readings that the scale takes, in the words of the
+	// config. Empty when the scale did not name one.
+	InputUnit string `json:"input_unit" msgpack:"input_unit"`
+	// OutputUnit is the unit of the values that the scale gives, in the words of the
+	// config. Empty when the scale did not name one.
+	OutputUnit string `json:"output_unit" msgpack:"output_unit"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i Inline) Validate() error {
+	v := validate.New()
+	if i.Curve != nil {
+		v.Exec(func() error { return validate.PathedError(i.Curve.Validate(), "curve") })
+	}
+	return v.Error()
+}
+
+// InlineList holds the scales of a task config from before scales were records.
+type InlineList struct {
+	// Scales are the scales, at most one for each channel.
+	Scales []Inline `json:"scales" msgpack:"scales"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (in InlineList) Validate() error {
+	v := validate.New()
+	for i := range in.Scales {
+		v.Exec(func() error { return validate.PathedError(in.Scales[i].Validate(), "scales", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }

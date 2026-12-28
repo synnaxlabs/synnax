@@ -217,7 +217,7 @@ describe("Series", () => {
     test("from buffer without data type provided", () => {
       expect(() => {
         new Series({ data: new ArrayBuffer(4) });
-      }).toThrow();
+      }).toThrow("cannot infer data type from an ArrayBuffer");
     });
 
     test("valid from js array", () => {
@@ -344,7 +344,9 @@ describe("Series", () => {
     });
 
     it("should throw when a UUID series gets a string that is not a UUID", () => {
-      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
+      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow(
+        "Invalid UUID",
+      );
     });
 
     it("should convert timestamps to numbers when the data type is not a bigint type", () => {
@@ -482,7 +484,7 @@ describe("Series", () => {
       it("should throw an error when attempting to allocate an array of length 0", () => {
         expect(() => {
           Series.alloc({ capacity: 0, dataType: DataType.FLOAT32 });
-        }).toThrow();
+        }).toThrow("cannot allocate an array of length 0");
       });
     });
   });
@@ -522,7 +524,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(3, true);
-      }).toThrow();
+      }).toThrow("no value at index 3");
     });
 
     it("should return the correct value for a string series", () => {
@@ -554,7 +556,7 @@ describe("Series", () => {
       const series = new Series({ data: SAMPLE_UUID_BYTES, dataType: DataType.UUID });
       expect(series.at(2)).toBeUndefined();
       expect(series.at(5)).toBeUndefined();
-      expect(() => series.at(2, true)).toThrow();
+      expect(() => series.at(2, true)).toThrow("no value at index 2");
     });
 
     it("should return the correct value for a JSON series", () => {
@@ -576,7 +578,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(3, true);
-      }).toThrow();
+      }).toThrow("no value at index 3");
     });
 
     it("should throw an error if the index is out of bounds for a JSON series", () => {
@@ -589,7 +591,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(2, true);
-      }).toThrow();
+      }).toThrow("no value at index 2");
     });
   });
 
@@ -757,7 +759,7 @@ describe("Series", () => {
         data: ["apple"],
         dataType: DataType.STRING,
       });
-      expect(() => series.asString(5, true)).toThrow();
+      expect(() => series.asString(5, true)).toThrow("no value at index 5");
     });
 
     it("should return the UUID string for a UUID series", () => {
@@ -1311,7 +1313,7 @@ describe("Series", () => {
       expect(s.at(2)).toEqual("carrot");
       expect(s.at(-3)).toEqual("apple");
       expect(s.at(-4)).toBeUndefined();
-      expect(() => s.at(3, true)).toThrow();
+      expect(() => s.at(3, true)).toThrow("no value at index 3");
     });
 
     it("should read every sample of a large series in order", () => {
@@ -1658,7 +1660,7 @@ describe("Series", () => {
         const s = new Series(["a", "b", "c"]);
         expect(() => {
           s.as("number");
-        }).toThrow();
+        }).toThrow("cannot convert series of type string to number");
       });
     });
 
@@ -1686,7 +1688,7 @@ describe("Series", () => {
         const s = new Series([1, 2, 3]);
         expect(() => {
           s.as("bigint");
-        }).toThrow();
+        }).toThrow("cannot convert series of type float64 to bigint");
       });
     });
 
@@ -1703,13 +1705,13 @@ describe("Series", () => {
         const s = new Series([1, 2, 3]);
         expect(() => {
           s.as("boolean");
-        }).toThrow();
+        }).toThrow("cannot convert series of type float64 to boolean");
       });
       it("should throw an error if the series is a string", () => {
         const s = new Series(["a", "b", "c"]);
         expect(() => {
           s.as("boolean");
-        }).toThrow();
+        }).toThrow("cannot convert series of type string to boolean");
       });
     });
 
@@ -2144,8 +2146,8 @@ describe("Series", () => {
         alignmentMultiple: 10n,
       });
 
-      expect(() => series.atAlignment(150n, true)).toThrow();
-      expect(() => series.atAlignment(90n, true)).toThrow();
+      expect(() => series.atAlignment(150n, true)).toThrow("no value at index 5");
+      expect(() => series.atAlignment(90n, true)).toThrow("no value at index -1");
     });
 
     it("should work with very large alignmentMultiple values", () => {
@@ -2819,14 +2821,14 @@ describe("MultiSeries", () => {
       const multi = new MultiSeries([a, b]);
       expect(multi.at(-7)).toBeUndefined();
       expect(multi.at(-12)).toBeUndefined();
-      expect(() => multi.at(-7, true)).toThrow();
+      expect(() => multi.at(-7, true)).toThrow("no value at index -1");
     });
 
     it("should throw an error if the index is not found and required is true", () => {
       const a = new Series(new Float32Array([1, 2, 3]));
       const b = new Series(new Float32Array([4, 5, 6]));
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.at(10, true)).toThrow();
+      expect(() => multi.at(10, true)).toThrow("no value at index 4");
     });
   });
 
@@ -2864,7 +2866,7 @@ describe("MultiSeries", () => {
         alignment: 1n,
       });
       const multi = new MultiSeries([a]);
-      expect(() => multi.atAlignment(45n, true)).toThrow();
+      expect(() => multi.atAlignment(45n, true)).toThrow("no value at alignment 45");
     });
   });
 
@@ -3012,14 +3014,18 @@ describe("MultiSeries", () => {
       const a = new Series(["cat", "dog"]);
       const b = new Series(["impala", "zebra"]);
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.as("bigint")).toThrow();
+      expect(() => multi.as("bigint")).toThrow(
+        "cannot convert series of type string to bigint",
+      );
     });
 
     it("should throw when casting a non-boolean series to boolean", () => {
       const a = new Series(new Float32Array([1, 2]));
       const b = new Series(new Float32Array([3, 4]));
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.as("boolean")).toThrow();
+      expect(() => multi.as("boolean")).toThrow(
+        "cannot convert series of type float32 to boolean",
+      );
     });
   });
 
