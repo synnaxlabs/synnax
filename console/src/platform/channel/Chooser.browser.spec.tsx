@@ -67,8 +67,10 @@ const keysOf = (channels: channel.Channel[]): channel.Key[] =>
 
 /** Shows the chooser with the keys of its choice, in order, below it. */
 const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElement => {
-  const [query] = useState<PChannel.ListQuery>({ where: { key: { in: keysOf(of) } } });
-  const [value, setValue] = useState(keysOf(initial));
+  const [query] = useState<PChannel.ListQuery>(() => ({
+    where: { key: { in: keysOf(of) } },
+  }));
+  const [value, setValue] = useState(() => keysOf(initial));
   const choices = Channel.useChoices(query);
   const sizes = Channel.useSizes();
   return (

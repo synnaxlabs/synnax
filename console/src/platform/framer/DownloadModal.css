@@ -41,6 +41,11 @@
         min-height: 0;
         gap: 2rem;
         padding: 0.5rem var(--pluto-modal-inset) 2.5rem;
+
+        @media (width < 900px) {
+            grid-template: 45rem auto / minmax(0, 1fr);
+            overflow-y: auto;
+        }
     }
 
     .console-download__fields {

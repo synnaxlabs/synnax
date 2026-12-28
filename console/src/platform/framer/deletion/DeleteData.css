@@ -20,11 +20,12 @@
 
 .console-delete-data__body {
     display: grid;
-    grid-template: minmax(0, 1fr) 27rem / minmax(56rem, 28%) minmax(0, 1fr);
+    grid-template: minmax(50rem, 1fr) 27rem / minmax(56rem, 28%) minmax(0, 1fr);
     flex: 1 1 0;
     min-height: 0;
     gap: 2rem;
     padding: 0.5rem var(--pluto-modal-inset) 2.5rem;
+    overflow-y: auto;
 
     & > * {
         overflow: hidden;
@@ -32,17 +33,26 @@
         border-radius: var(--pluto-border-radius-large);
         background: var(--pluto-gray-l1);
     }
+
+    @media (width < 900px) {
+        grid-template: 45rem 60rem 27rem / minmax(0, 1fr);
+    }
 }
 
 .console-delete-data__channels {
-    grid-row: 1 / -1;
+    grid-row: 1 / 3;
+
+    @media (width < 900px) {
+        grid-row: 1;
+    }
 }
 
 .console-delete-data__bar {
     flex-shrink: 0;
-    gap: 2rem;
-    height: 8rem;
-    padding: 0 1.5rem 0 2.5rem;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+    min-height: 8rem;
+    padding: 1rem 1.5rem 1rem 2.5rem;
 }
 
 .console-delete-data__time > .console-delete-data__bar {
