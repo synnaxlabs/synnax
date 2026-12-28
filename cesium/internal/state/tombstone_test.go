@@ -767,9 +767,10 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(segment, key, 10)))
 			ch := s.Channel(key)
 			Expect(ch).ToNot(BeNil())
-			ids := []uint64{}
-			for _, seg := range segments(ch) {
-				ids = append(ids, seg.ID)
+			kept := segments(ch)
+			ids := make([]uint64, len(kept))
+			for i, seg := range kept {
+				ids[i] = seg.ID
 			}
 			Expect(ids).To(Equal(left))
 		},
