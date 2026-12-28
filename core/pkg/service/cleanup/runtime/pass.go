@@ -68,7 +68,9 @@ type plan struct {
 	deletes []telem.TimeRange
 	// size is the disk space of the samples in deletes.
 	size telem.Size
-	// lost is the disk space of the samples that only lost time still keeps.
+	// lost is the disk space of the samples that the rule deletes within
+	// cleanup.Grace: those that only lost time still keeps, and those of the channels
+	// that are new to a rule that has started.
 	lost telem.Size
 	// heldUntil is when a delete that is too large may start, or zero when it may now.
 	heldUntil telem.TimeStamp
@@ -76,6 +78,14 @@ type plan struct {
 
 // started reports whether the rule deletes at now.
 func (p plan) started(now telem.TimeStamp) bool { return p.coverage.Starts <= now }
+
+// byAge returns the channels that have been under the rule for cleanup.Grace at now,
+// and those that are new to it.
+func (p plan) byAge(now telem.TimeStamp) (settled, added channel.Keys) {
+	return lo.FilterReject(p.channels, func(k channel.Key, _ int) bool {
+		return p.coverage.Channels[k].Add(cleanup.Grace) <= now
+	})
+}
 
 // pass applies each stored rule once.
 func (s *Service) pass(ctx context.Context) error {
@@ -89,11 +99,12 @@ func (s *Service) pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var needs []Need
+	var (
+		needs    []Need
+		needsErr error
+	)
 	if !s.cfg.DiskFull() {
-		if needs, err = s.cfg.Needs(ctx); err != nil {
-			return err
-		}
+		needs, needsErr = s.cfg.Needs(ctx)
 	}
 	for _, p := range plans {
 		if err = s.hold(ctx, &p, tooLarge, now); err != nil {
@@ -101,7 +112,10 @@ func (s *Service) pass(ctx context.Context) error {
 		}
 		res := result{plan: p}
 		if p.started(now) && p.heldUntil == 0 && len(p.deletes) > 0 {
-			s.delete(ctx, &res, needs, now)
+			// A pass that cannot tell what still needs data deletes none.
+			if res.err = needsErr; res.err == nil {
+				s.delete(ctx, &res, needs, now)
+			}
 		}
 		if err = ctx.Err(); err != nil {
 			return err
@@ -151,7 +165,7 @@ func (s *Service) plan(ctx context.Context, now telem.TimeStamp) ([]plan, error)
 	}); err != nil {
 		return nil, err
 	}
-	kept := plans[:0]
+	stored := plans[:0]
 	for _, p := range plans {
 		exists, err := s.save(ctx, &p)
 		if err != nil {
@@ -160,12 +174,12 @@ func (s *Service) plan(ctx context.Context, now telem.TimeStamp) ([]plan, error)
 		if !exists {
 			continue
 		}
-		if err = s.measure(ctx, &p); err != nil {
+		if err = s.measure(ctx, &p, now); err != nil {
 			return nil, err
 		}
-		kept = append(kept, p)
+		stored = append(stored, p)
 	}
-	return kept, nil
+	return stored, nil
 }
 
 // save stores the coverage of p, and reports whether the rule still exists.
@@ -182,8 +196,8 @@ func (s *Service) save(ctx context.Context, p *plan) (exists bool, err error) {
 	return exists, err
 }
 
-// measure sets what p deletes and its size.
-func (s *Service) measure(ctx context.Context, p *plan) error {
+// measure sets what p deletes and its size, and the size of what p has lost at now.
+func (s *Service) measure(ctx context.Context, p *plan, now telem.TimeStamp) error {
 	if p.due == telem.TimeStampMin || len(p.channels) == 0 {
 		return nil
 	}
@@ -205,9 +219,18 @@ func (s *Service) measure(ctx context.Context, p *plan) error {
 		}
 	}
 	p.lost = lo.Sum(preview.Inside[len(stretches):])
-	if m := s.memory[p.rule.Key]; slices.Equal(m.deletes, p.deletes) {
+	_, added := p.byAge(now)
+	if p.started(now) && len(p.deletes) > 0 && len(added) > 0 {
+		if preview, err = s.cfg.Framer.PreviewDelete(
+			ctx, added, whole, kept, nil,
+		); err != nil {
+			return err
+		}
+		p.lost += preview.Size
+	}
+	if r := s.recent[p.rule.Key]; slices.Equal(r.deletes, p.deletes) {
 		p.channels = lo.Reject(p.channels, func(k channel.Key, _ int) bool {
-			return m.done.Contains(k)
+			return r.done.Contains(k)
 		})
 		if len(p.channels) == 0 {
 			p.deletes, p.size = nil, 0
@@ -272,8 +295,8 @@ func (s *Service) hold(
 	return nil
 }
 
-// memory is what the service remembers of a rule between passes. A restart loses it.
-type memory struct {
+// recent is what the last passes did for a rule. A restart loses it.
+type recent struct {
 	// deletes is the time that the channels in done lost in full. What such a delete
 	// leaves, such as the newest sample of a recording, would else be deleted again in
 	// each pass.
@@ -313,16 +336,14 @@ func (s *Service) delete(
 	needs []Need,
 	now telem.TimeStamp,
 ) {
-	m := s.memory[res.rule.Key]
-	if !slices.Equal(m.deletes, res.deletes) {
-		m.deletes, m.done = res.deletes, set.New[channel.Key]()
+	r := s.recent[res.rule.Key]
+	if !slices.Equal(r.deletes, res.deletes) {
+		r.deletes, r.done = res.deletes, set.New[channel.Key]()
 	}
-	keys := lo.Filter(res.channels, func(k channel.Key, _ int) bool {
-		return res.coverage.Channels[k].Add(cleanup.Grace) <= now
-	})
-	res.err = s.deleteAll(ctx, res, keys, needs, m.done, now)
+	keys, _ := res.byAge(now)
+	res.err = s.deleteAll(ctx, res, keys, needs, r.done, now)
 	if res.deleted > 0 {
-		m.last = deletion{size: res.deleted, before: res.due, at: now}
+		r.last = deletion{size: res.deleted, before: res.due, at: now}
 		s.cfg.L.Info(
 			"deleted telemetry by a cleanup rule",
 			zap.Stringer("rule", res.rule.Key),
@@ -332,7 +353,7 @@ func (s *Service) delete(
 			zap.Stringer("size", res.deleted),
 		)
 	}
-	s.memory[res.rule.Key] = m
+	s.recent[res.rule.Key] = r
 }
 
 // deleteAll deletes from keys, and adds each channel that lost all that the rule
@@ -346,14 +367,18 @@ func (s *Service) deleteAll(
 	now telem.TimeStamp,
 ) error {
 	for _, b := range split(keys, res.deletes, needs) {
-		res.waitsFor = lo.Uniq(append(res.waitsFor, b.waitsFor...))
+		waitsFor, err := s.waitsFor(ctx, b, res.deletes)
+		if err != nil {
+			return err
+		}
+		res.waitsFor = lo.Uniq(append(res.waitsFor, waitsFor...))
 		for _, chunk := range lo.Chunk(b.channels, deleteSize) {
-			deletes, err := s.left(ctx, res.plan, b.deletes, now)
+			chunk, deletes, err := s.left(ctx, res.plan, chunk, b.deletes, now)
 			if err != nil {
 				return err
 			}
 			if len(deletes) == 0 {
-				break
+				continue
 			}
 			deleted, err := s.deleteChunk(ctx, res, chunk, deletes)
 			if err != nil {
@@ -365,6 +390,25 @@ func (s *Service) deleteAll(
 		}
 	}
 	return nil
+}
+
+// waitsFor names what holds back samples of b in deletes. A need for time with no
+// samples, such as that after the last sample of an idle channel, holds back none.
+func (s *Service) waitsFor(
+	ctx context.Context,
+	b batch,
+	deletes []telem.TimeRange,
+) ([]string, error) {
+	held := telem.SubtractTimeRanges(deletes, b.deletes)
+	if len(held) == 0 {
+		return nil, nil
+	}
+	whole := deletes[0].Start.Range(deletes[len(deletes)-1].End)
+	preview, err := s.cfg.Framer.PreviewDelete(ctx, b.channels, whole, nil, held)
+	if err != nil || lo.Sum(preview.Inside) == 0 {
+		return nil, err
+	}
+	return b.waitsFor, nil
 }
 
 // deleteChunk deletes the times deletes of keys and returns the channels that lost
@@ -399,40 +443,51 @@ func (s *Service) deleteChunk(
 	return nil, nil
 }
 
-// left returns the part of deletes that the rule of p still deletes. A person can
-// change
-// the rule, a range, or a label while a long pass works.
+// left returns the channels of keys that the rule of p still applies to, and the part
+// of deletes that it still deletes. A person can change the rule, a nearer rule, a
+// range, or the folder of a channel while a long pass works.
 func (s *Service) left(
 	ctx context.Context,
 	p plan,
+	keys channel.Keys,
 	deletes []telem.TimeRange,
 	now telem.TimeStamp,
-) (left []telem.TimeRange, err error) {
+) (channels channel.Keys, left []telem.TimeRange, err error) {
 	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var rules []cleanup.Rule
-		if err := s.cfg.Cleanup.NewRetrieve().
-			Where(cleanup.MatchKeys(p.rule.Key)).
-			Entries(&rules).
+		var found []channel.Channel
+		if err := s.cfg.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entries(&found).
 			SkipMissingKeys().
-			Exec(ctx, snap); err != nil || len(rules) == 0 ||
-			!reflect.DeepEqual(rules[0], p.rule) {
+			Exec(ctx, snap); err != nil {
 			return err
+		}
+		applied, err := s.appliedTo(ctx, snap, found)
+		if err != nil {
+			return err
+		}
+		a, ok := lo.Find(applied, func(a Applied) bool {
+			return a.Rule.Key == p.rule.Key
+		})
+		if !ok || !reflect.DeepEqual(a.Rule, p.rule) {
+			return nil
 		}
 		c, err := s.cfg.Cleanup.Coverage(ctx, snap, p.rule.Key)
 		if err != nil || c.Starts > now {
 			return err
 		}
 		ranges, err := s.rangesBefore(ctx, snap, p.due)
+		channels = a.Channels
 		left = telem.SubtractTimeRanges(deletes, keptAt(p.rule, now, p.due, ranges))
 		return err
 	})
-	return left, err
+	return channels, left, err
 }
 
 // forget drops what the service remembers of the rules that are not in plans.
 func (s *Service) forget(plans []plan) {
 	keys := lo.Map(plans, func(p plan, _ int) cleanup.Key { return p.rule.Key })
-	maps.DeleteFunc(s.memory, func(k cleanup.Key, _ memory) bool {
+	maps.DeleteFunc(s.recent, func(k cleanup.Key, _ recent) bool {
 		return !slices.Contains(keys, k)
 	})
 }

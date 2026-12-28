@@ -28,8 +28,8 @@ import (
 func (s *Service) report(ctx context.Context, res result, now telem.TimeStamp) error {
 	var (
 		id   = cleanup.ResourceID(res.rule.Key)
-		m    = s.memory[res.rule.Key]
-		next = s.newStatus(ctx, res, m.last, now)
+		r    = s.recent[res.rule.Key]
+		next = s.newStatus(ctx, res, r.last, now)
 	)
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		found, err := s.cfg.Cleanup.Resources().Retrieve(ctx, tx, []resource.ID{id})
@@ -37,17 +37,17 @@ func (s *Service) report(ctx context.Context, res result, now telem.TimeStamp) e
 			return err
 		}
 		next.Name = found[0].Name
-		if next.Variant == m.status.Variant && next.Name == m.status.Name &&
-			next.Message == m.status.Message &&
-			next.Description == m.status.Description {
+		if next.Variant == r.status.Variant && next.Name == r.status.Name &&
+			next.Message == r.status.Message &&
+			next.Description == r.status.Description {
 			return nil
 		}
 		return s.cfg.Status.NewWriter(tx).Set(ctx, &next)
 	}); err != nil {
 		return err
 	}
-	m.status = next
-	s.memory[res.rule.Key] = m
+	r.status = next
+	s.recent[res.rule.Key] = r
 	return nil
 }
 
@@ -101,8 +101,8 @@ func (s *Service) newStatus(
 	case res.lost > 0:
 		st.Message = "Data is no longer kept"
 		st.Description = fmt.Sprintf(
-			"%s lost its range or its label. This rule deletes it within 24 hours. To "+
-				"keep it, add the range or the label again.",
+			"%s lost its range or its label, or its channel is new to this rule. The "+
+				"rule deletes it within 24 hours. To keep it, undo that change.",
 			res.lost,
 		)
 	default:

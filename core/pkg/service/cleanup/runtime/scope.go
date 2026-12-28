@@ -32,8 +32,7 @@ type Applied struct {
 
 // channelsOf returns the channels that store data and that each of rules applies to, by
 // the key of the rule. The nearest rule applies to a channel: its own, then that of its
-// folder, of each folder above, of its project, and of the whole Core. Of two rules
-// with one target, the last applies.
+// folder, of each folder above, of its project, and of the whole Core.
 func (s *Service) channelsOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -58,16 +57,22 @@ func (s *Service) Applied(
 	snap gorp.Snapshot,
 	keys ...channel.Key,
 ) ([]Applied, error) {
-	var (
-		channels []channel.Channel
-		rules    []cleanup.Rule
-	)
+	var channels []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
+	return s.appliedTo(ctx, snap, channels)
+}
+
+func (s *Service) appliedTo(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []channel.Channel,
+) ([]Applied, error) {
+	var rules []cleanup.Rule
 	if err := s.cfg.Cleanup.NewRetrieve().
 		Entries(&rules).
 		Exec(ctx, snap); err != nil {
@@ -91,7 +96,7 @@ func (s *Service) Applied(
 }
 
 // groupByRule returns the channels that each of rules applies to, by the key of the
-// rule. Of two rules with one target, the last applies.
+// rule.
 func groupByRule(
 	ctx context.Context,
 	snap gorp.Snapshot,

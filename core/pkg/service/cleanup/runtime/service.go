@@ -108,8 +108,8 @@ func (c ServiceConfig) Validate() error {
 // Service works out what cleanup rules delete, and deletes it while Run runs.
 type Service struct {
 	cfg ServiceConfig
-	// memory holds what the last passes did, by rule. Only Run uses it.
-	memory map[cleanup.Key]memory
+	// recent holds what the last passes did, by rule. Only Run uses it.
+	recent map[cleanup.Key]recent
 }
 
 // NewService returns a Service with the given configuration.
@@ -118,5 +118,5 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, memory: make(map[cleanup.Key]memory)}, nil
+	return &Service{cfg: cfg, recent: make(map[cleanup.Key]recent)}, nil
 }

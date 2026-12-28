@@ -133,11 +133,13 @@ one snapshot. Then, for each rule, also one that has not started:
 4. **It asks who still needs the time.** A Sift stream that fell behind reads what it
    has not sent from storage. The pass leaves out that time of the channels that the
    stream sends, and names the task in the status. The hold ends when the stream has
-   sent it, when the task is deleted, or when the disk is full.
+   sent it, when the task is deleted, or when the disk is full. A pass that cannot tell
+   who needs the time deletes nothing, and each status says why.
 5. **It deletes** the due time in one call of `DeleteTimeRange` for each group of 500
-   channels, once the rule has started. Before each group it reads the rule and the
-   ranges again, so an edit stops a long pass. A channel under the rule for less than 24
-   hours is left out.
+   channels, once the rule has started. Before each group it reads the rule, its
+   channels, and the ranges again, so an edit, a nearer rule, or a move stops a long
+   pass. A channel under the rule for less than 24 hours is left out, and the status
+   says so.
 
 The first step finds each way to lose protection with no hook in another service: a
 range that is deleted or shortened, a label taken off a range, a channel that moves, a
