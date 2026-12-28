@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 // core is a server behind a Listener and the Caller that reaches it.
@@ -482,7 +483,7 @@ var _ = Describe("Caller and Listener", func() {
 		srv := httptest.NewTLSServer(http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
-				conns <- MustSucceed(conn.Accept(w, r))
+				conns <- MustSucceed(conn.Accept(w, r, xtime.Uptime))
 			},
 		))
 		DeferCleanup(srv.Close)
