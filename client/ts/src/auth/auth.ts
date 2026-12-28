@@ -685,9 +685,10 @@ export class Client {
     } catch (err) {
       // The token works on the Core that passes the calls on. That Core opens a new
       // session on the linked Core after the linked Core refused the last one.
-      if (this.loadToken != null && RETRY_ON.some((e) => e.matches(err)))
+      const parsed = errors.fromUnknown(err);
+      if (this.loadToken != null && RETRY_ON.some((e) => e.matches(parsed)))
         return await renew();
-      throw err;
+      throw parsed;
     }
   }
 

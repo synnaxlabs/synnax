@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { runtime, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -238,24 +238,53 @@ describe("Link", () => {
     });
 
     /**
-     * Sends headers with each WebSocket that opens until the test ends. A browser sends
-     * the cookie and the origin of a page on its own, and Node sends neither.
+     * Starts a server that passes each request on to the Core with what a browser adds
+     * on its own: the session cookie, and the origin of the page. It closes when the
+     * test ends.
+     * @returns the port of the server.
      */
-    const sendOnHandshake = (headers: Record<string, string>): void => {
-      type Args = [url: string, options?: { headers?: Record<string, string> }];
-      const construct = (Base: typeof WebSocket, [url, options]: Args): WebSocket =>
-        Reflect.construct(Base, [
-          url,
-          { ...options, headers: { ...options?.headers, ...headers } },
-        ]);
-      vi.stubGlobal("WebSocket", new Proxy(WebSocket, { construct }));
-      onTestFinished(() => {
-        vi.unstubAllGlobals();
+    const startBrowser = async (token: string): Promise<number> => {
+      // Imported here so that the spec loads in a browser.
+      const { connect, createServer } = await import("node:net");
+      let port = 0;
+      const addHeaders = (chunk: Buffer): Buffer =>
+        Buffer.from(
+          chunk
+            .toString("latin1")
+            .replace(
+              /^[A-Z]+ \S+ HTTP\/1\.1\r\n/,
+              `$&Cookie: synnax-session-${port}=${token}\r\n` +
+                `Origin: http://localhost:${port}\r\n`,
+            ),
+          "latin1",
+        );
+      const server = createServer((page) => {
+        const core = connect(target.port, target.host);
+        page.on("data", (chunk) => core.write(addHeaders(chunk)));
+        core.pipe(page);
+        const destroy = () => {
+          page.destroy();
+          core.destroy();
+        };
+        for (const socket of [page, core]) socket.on("error", destroy);
+        for (const socket of [page, core]) socket.on("close", destroy);
       });
+      await new Promise<void>((resolve) => {
+        server.listen(0, "localhost", resolve);
+      });
+      onTestFinished(() => {
+        server.close();
+      });
+      const address = server.address();
+      if (address == null || typeof address === "string")
+        throw new Error("the server has no port");
+      ({ port } = address);
+      return port;
     };
 
     const persons: {
       login: string;
+      nodeOnly?: boolean;
       resume: () => Promise<Partial<SynnaxParams>>;
     }[] = [
       { login: "a password", resume: async () => ({}) },
@@ -269,36 +298,37 @@ describe("Link", () => {
       },
       {
         login: "a cookie",
-        resume: async () => {
-          const headers = {
-            Cookie: `synnax-session-${target.port}=${await logIn()}`,
-            Origin: `http://${target.host}:${target.port}`,
-          };
-          sendOnHandshake(headers);
-          return {
-            username: undefined,
-            password: undefined,
-            sessionCookie: true,
-            middleware: [
-              async (ctx, next) => {
-                if (ctx.protocol === "http") Object.assign(ctx.params, headers);
-                return await next(ctx);
-              },
-            ],
-          };
-        },
+        nodeOnly: true,
+        resume: async () => ({
+          host: "localhost",
+          port: await startBrowser(await logIn()),
+          username: undefined,
+          password: undefined,
+          sessionCookie: true,
+        }),
       },
     ];
 
-    describe.each(persons)("for a person with $login", ({ resume }) => {
+    const runnable = persons.filter(
+      ({ nodeOnly }) => nodeOnly !== true || runtime.RUNTIME === "node",
+    );
+    describe.each(runnable)("for a person with $login", ({ resume }) => {
       it("should send a call twice when the linked Core ends its session", async () => {
         const { person, linked, calls } = await open(await resume());
         await call(linked);
         const session = person.auth.session?.key;
-        await endSessions();
-        const before = calls("/channel/create");
-        await call(linked);
-        expect(calls("/channel/create") - before).toEqual(2);
+        let most = 0;
+        // The client also makes calls of its own, and one of them can be the first that
+        // the linked Core refuses.
+        await vi.waitFor(async () => {
+          await endSessions();
+          const before = calls("/channel/create");
+          await call(linked);
+          const tries = calls("/channel/create") - before;
+          most = Math.max(most, tries);
+          expect(tries).toBeGreaterThan(1);
+        });
+        expect(most).toEqual(2);
         await person.auth.renew();
         expect(person.auth.session?.key).toEqual(session);
       });
