@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -82,7 +83,12 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
 	Installation *installation.Service
-	insecure     *bool
+	// DriverReleases sets which Driver release the Core serves and where it comes from.
+	// The Core sets its folder.
+	//
+	// [OPTIONAL] - Defaults to the release of version.Driver(), from GitHub.
+	DriverReleases driver.ReleasesConfig
+	insecure       *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -270,7 +276,8 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
 		),
-		noDriver: override.Nil(c.noDriver, other.noDriver),
+		noDriver:       override.Nil(c.noDriver, other.noDriver),
+		DriverReleases: c.DriverReleases.Override(other.DriverReleases),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
@@ -507,6 +514,7 @@ type boot struct {
 	presented    []certificate.Listener
 	branches     []server.Branch
 	cacheDir     string
+	releases     *driver.Releases
 	workDir      string
 	// addresses are the addresses of the listeners, with the ports that they bound.
 	addresses  []net.Address
@@ -900,9 +908,22 @@ func (b *boot) openAPI() (*http.Router, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.releases, err = driver.OpenReleases(b.cfg.DriverReleases, driver.ReleasesConfig{
+		Instrumentation: b.cfg.Child("driver.releases"),
+		Dirname: filepath.Join(
+			lo.Ternary(*b.cfg.memBacked, b.workDir, b.cfg.dataPath),
+			driver.ReleasesDirname,
+		),
+	})
+	if err != nil {
+		return nil, err
+	}
+	files := nethttp.NewServeMux()
+	files.Handle("GET "+driver.ReleasesPath, b.releases)
+	files.Handle("/", embeddedConsole)
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		&server.SecureHTTPBranch{Router: r, Fallback: files},
 		server.NewHTTPRedirectBranch(),
 	}
 	return r, nil
@@ -920,7 +941,8 @@ func (b *boot) listen() error {
 	if err != nil {
 		return err
 	}
-	b.closer = append(b.closer, rootServer)
+	// The releases close before the server, which waits for the requests in progress.
+	b.closer = append(b.closer, rootServer, b.releases)
 	b.addresses = rootServer.Addresses()
 	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil
