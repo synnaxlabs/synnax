@@ -171,10 +171,16 @@ var _ = Describe("Rebuild", func() {
 					To(Succeed())
 			}
 		}),
+		Entry("with a marker that is half written", func() {
+			writeFile(filepath.Join(dir, "RESTORING.tmp"), "")
+		}),
 		Entry("with a backup that is half unpacked", func() {
-			Expect(os.MkdirAll(filepath.Join(dir, "restoring", "kv"), 0o700)).
+			Expect(os.MkdirAll(filepath.Join(dir, "RESTORING.unpacked", "kv"), 0o700)).
 				To(Succeed())
-			writeFile(filepath.Join(dir, "restoring", "kv", "000009.sst"), "half")
+			writeFile(
+				filepath.Join(dir, "RESTORING.unpacked", "kv", "000009.sst"),
+				"half",
+			)
 		}),
 	)
 
@@ -202,7 +208,7 @@ var _ = Describe("Rebuild", func() {
 	It("Should refuse the folder of a running Core", func(ctx SpecContext) {
 		backup := backUpOf(ctx, version)
 		DeferCloseContext(openLayer(ctx, dir, version))
-		Expect(rebuild(ctx, backup)).Error().To(MatchError(storage.ErrLocked))
+		Expect(rebuild(ctx, backup)).Error().To(markedBy(storage.ErrLocked))
 	})
 
 	It("Should change nothing when nobody confirms", func(ctx SpecContext) {
@@ -241,7 +247,7 @@ var _ = Describe("Rebuild", func() {
 			version,
 			version,
 			func(b []byte) []byte { return b[:len(b)/2] },
-			MatchError(storage.ErrInvalidBackup),
+			markedBy(storage.ErrInvalidBackup),
 		),
 		Entry(
 			"of a backup of a newer Core",
@@ -296,7 +302,7 @@ var _ = Describe("Rebuild", func() {
 		}
 		needed := 2 * uint64(len(backup))
 		Expect(rebuildIn(needed - 1)).Error().To(SatisfyAll(
-			MatchError(storage.ErrDiskFull),
+			markedBy(storage.ErrDiskFull),
 			MatchError(ContainSubstring("MB of free space, and the disk of "+dir)),
 		))
 		Expect(entries()).To(BeEmpty())
@@ -403,7 +409,7 @@ var _ = Describe("Rebuild", func() {
 		// backup, the secrets key, and the mark of the Rebuild.
 		expectWhole := func(ctx context.Context, disk xfs.FS) {
 			GinkgoHelper()
-			Expect(diskExists(disk, "restoring")).To(BeFalse())
+			Expect(diskExists(disk, "RESTORING.unpacked")).To(BeFalse())
 			Expect(diskExists(disk, keyFile)).To(BeTrue())
 			l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
 			Expect(l.Update).To(BeNil())
@@ -508,10 +514,7 @@ var _ = Describe("Rebuild", func() {
 						expectWhole(ctx, disk)
 						break
 					}
-					Expect(err).To(Or(
-						MatchError(syscall.ENOSPC),
-						MatchError(storage.ErrDiskFull),
-					))
+					Expect(err).To(MatchError(syscall.ENOSPC))
 					expectWholeOrAgain(ctx, disk, backup)
 				}
 			},

@@ -65,8 +65,10 @@ var _ = Describe("Restore", func() {
 		cmd.SetOut(&out)
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs(append(args, "--data", dir))
-		err := cmd.Execute()
-		return out.String(), err
+		if err := cmd.Execute(); err != nil {
+			return "", err
+		}
+		return out.String(), nil
 	}
 	entries := func() []string {
 		GinkgoHelper()

@@ -30,8 +30,9 @@ import (
 
 const (
 	// rebuildDir is the directory in the data directory that a Rebuild unpacks the
-	// backup into.
-	rebuildDir = "restoring"
+	// backup into. Its name differs from restoreMarkerFile in more than case, because
+	// macOS and Windows take two such names for one.
+	rebuildDir = restoreMarkerFile + ".unpacked"
 	// lostFoundDir is the directory that Linux makes at the top of a disk.
 	lostFoundDir = "lost+found"
 	// rebuiltFile is the file in the data directory that a Rebuild leaves for
@@ -240,7 +241,8 @@ func (b *Backups) checkRebuildRoom(size uint64) error {
 
 // checkEmpty returns an error unless the data directory is empty. The directories of
 // the stores can be there, since each can be a link to another disk, and so can the
-// files that a refused start leaves. A Rebuild that did not finish can leave anything.
+// files that a refused start leaves and the marker that a Rebuild began to write. With
+// a whole marker, the directory can hold anything.
 func (b *Backups) checkEmpty(keyFilename string) error {
 	marker, err := xfs.ReadFile(b.fs, restoreMarkerFile)
 	if err == nil && len(marker) == 0 {
@@ -256,7 +258,11 @@ func (b *Backups) checkEmpty(keyFilename string) error {
 	}
 	for _, name := range entries {
 		switch name {
-		case lockFile, rebuildDir, lostFoundDir, keyFilename:
+		case lockFile,
+			rebuildDir,
+			lostFoundDir,
+			keyFilename,
+			restoreMarkerFile + ".tmp":
 			continue
 		case kvDir, cesiumDir, backupsDir:
 			if name, err = b.firstFile(name); err != nil {
