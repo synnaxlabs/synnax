@@ -323,20 +323,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 
 	cfg.logStart()
 
-	// Open our two file system implementations. We use VFS for acquiring the directory
-	// lock and for the key-value store. We use XFS for the time-series engine, as we
-	// need seekable file handles.
-	kvFS, tsFS := openFileSystems(cfg)
-
-	// Configure our storage directory with the correct permissions.
-	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
-		return nil, err
-	}
-
-	// Try to lock the storage directory. If any other synnax node is using the
-	// same directory, we return an error to the client. We'll also add it to the
-	// list of closers to release the lock when the storage layer shuts down.
-	lock, err := acquireLock(cfg.Dirname, kvFS)
+	kvFS, tsFS, lock, err := lockStorageDir(cfg)
 	if !ok(err, lock) {
 		return nil, err
 	}
@@ -443,6 +430,26 @@ func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 		}
 	}
 	return kvFS, tsFS
+}
+
+// lockStorageDir makes the storage directory of cfg, as configureStorageDir does, and
+// locks it until the caller closes lock. It returns the file system of the key-value
+// store and that of the time-series engine, which needs seekable file handles. It
+// returns ErrLocked while another process holds the directory.
+func lockStorageDir(cfg LayerConfig) (
+	kvFS vfs.FS,
+	tsFS xfs.FS,
+	lock io.Closer,
+	err error,
+) {
+	kvFS, tsFS = openFileSystems(cfg)
+	if err = configureStorageDir(cfg, kvFS, tsFS); err != nil {
+		return nil, nil, nil, err
+	}
+	if lock, err = acquireLock(cfg.Dirname, kvFS); err != nil {
+		return nil, nil, nil, err
+	}
+	return kvFS, tsFS, lock, nil
 }
 
 // configureStorageDir makes the storage directory of cfg and checks its permissions. It

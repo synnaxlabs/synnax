@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -68,22 +69,34 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		return found
 	}
 
-	// create stores a task named after taskType whose config holds only an auto start,
-	// as a Core with older rules could, and returns its key.
-	create := func(ctx context.Context, taskType string) task.Key {
+	// create stores a task named after the type of store, as a Core with older rules
+	// could, and returns its key. The config holds only an auto start.
+	create := func(ctx context.Context, store config.Store) task.Key {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[task.Key, *task.Task](node.DB).Set(ctx, &task.Task{
 			Key:  key,
-			Name: taskType,
-			Type: taskType,
+			Name: store.Type(),
+			Type: store.Type(),
 		})).To(Succeed())
-		raw := MustSucceed(msgpack.Codec.Encode(msgpack.EncodedJSON{
-			"key":        key,
-			"auto_start": true,
-		}))
-		id := append([]byte("gorp."+config.TableName(taskType)), key[:]...)
-		Expect(node.DB.Set(ctx, id, raw)).To(Succeed())
+		// The type of the record is only in the type of the store. No list by hand can
+		// then miss a new kind of task.
+		cfg := MustBeOK(reflect.TypeOf(store).Elem().FieldByName("cfg"))
+		setKey := MustBeOK(cfg.Type.FieldByName("SetEntryKey"))
+		record := reflect.New(setKey.Type.In(0).Elem())
+		record.Elem().FieldByName("Key").Set(reflect.ValueOf(key))
+		if start := record.Elem().FieldByName("AutoStart"); start.IsValid() {
+			start.SetBool(true)
+		}
+		name := record.Type().Elem().Name()
+		if custom, ok := record.Interface().(types.CustomTypeName); ok {
+			name = custom.CustomTypeName()
+		}
+		Expect(node.DB.Set(
+			ctx,
+			append([]byte("gorp."+name), key[:]...),
+			MustSucceed(node.DB.Encode(record.Interface())),
+		)).To(Succeed())
 		return key
 	}
 
@@ -113,7 +126,7 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		var starts []string
 		inLayer(ctx, func(l *service.Layer) {
 			for taskType, store := range stores(l) {
-				key := create(ctx, taskType)
+				key := create(ctx, store)
 				keys[taskType] = key
 				if MustSucceed(store.Read(ctx, node.DB, key))["auto_start"] == true {
 					starts = append(starts, taskType)
@@ -156,6 +169,27 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		Expect(marked()).To(BeFalse())
 	})
 
+	It("Should keep one status when a rebuilt Core is rebuilt again", func(
+		ctx SpecContext,
+	) {
+		inLayer(ctx, func(l *service.Layer) {
+			create(ctx, stores(l)["modbus_read"])
+		})
+		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
+		inLayer(ctx, func(l *service.Layer) {
+			Expect(reports(ctx, l)).To(ConsistOf(
+				HaveField("Description", ContainSubstring("modbus_read")),
+			))
+			create(ctx, stores(l)["ni_analog_read"])
+		})
+		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
+		inLayer(ctx, func(l *service.Layer) {
+			Expect(reports(ctx, l)).To(ConsistOf(
+				HaveField("Description", ContainSubstring("a person: ni_analog_read.")),
+			))
+		})
+	})
+
 	It("Should leave the auto start that a person turns on again", func(
 		ctx SpecContext,
 	) {
@@ -163,7 +197,10 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
 		inLayer(ctx, func(l *service.Layer) { Expect(reports(ctx, l)).To(BeEmpty()) })
 		Expect(marked()).To(BeFalse())
-		key := create(ctx, "modbus_read")
+		var key task.Key
+		inLayer(ctx, func(l *service.Layer) {
+			key = create(ctx, stores(l)["modbus_read"])
+		})
 		inLayer(ctx, func(l *service.Layer) {
 			Expect(stores(l)["modbus_read"].Read(ctx, node.DB, key)).
 				To(HaveKeyWithValue("auto_start", true))
@@ -176,7 +213,7 @@ var _ = Describe("First start of a rebuilt Core", func() {
 	) {
 		stopped := errors.New("stopped")
 		inLayer(ctx, func(l *service.Layer) {
-			key := create(ctx, "modbus_read")
+			key := create(ctx, stores(l)["modbus_read"])
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(l.Task.DisableAutoStarts(ctx, tx)).To(Succeed())
 				Expect(stores(l)["modbus_read"].Read(ctx, tx, key)).

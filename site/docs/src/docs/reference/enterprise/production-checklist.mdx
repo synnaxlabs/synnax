@@ -169,7 +169,8 @@ Keep a copy of that key in another place. To use the backup:
 1. Stop the old Core, and do not start it again. The new Core takes its identity, and
    two Cores with one identity damage each other's data.
 2. Put the backup and the `secrets.key` of the old Core on the new computer. When a Core
-   already started there, stop it and move its data folder away.
+   already started there, stop it and move its data folder away. A Driver that connected
+   to it has stopped its tasks.
 3. Run [`synnax restore`](/reference/enterprise/cli-reference#restore) with a Core of
    the same version or a newer one:
 

@@ -133,11 +133,7 @@ func Rebuild(ctx context.Context, cfg RebuildConfig, layer LayerConfig) (
 			"a Core that keeps its data in memory takes no backup",
 		)
 	}
-	kvFS, fs := openFileSystems(layer)
-	if err = configureStorageDir(layer, kvFS, fs); err != nil {
-		return false, err
-	}
-	lock, err := acquireLock(layer.Dirname, kvFS)
+	kvFS, fs, lock, err := lockStorageDir(layer)
 	if err != nil {
 		return false, err
 	}

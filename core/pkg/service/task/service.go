@@ -340,6 +340,8 @@ func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
 // DisableAutoStarts changed.
 func rebuiltStatus(names []string) status.Status[any] {
 	return status.Status[any]{
+		// The status of a later restore replaces the one that its backup holds.
+		Key:     "core_rebuilt",
 		Variant: status.VariantWarning,
 		Message: "Auto start is off after the restore",
 		Description: "This Core was rebuilt from a backup, so these tasks wait for a " +
