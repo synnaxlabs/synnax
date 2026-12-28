@@ -77,6 +77,7 @@ export {
 } from "@/errors";
 export { ethercat } from "@/ethercat";
 export { framer } from "@/framer";
+export { git } from "@/git";
 export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
