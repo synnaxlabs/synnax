@@ -340,10 +340,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if !*cfg.InMemory {
-		backups, update, err = checkData(cfg, kvFS, tsFS)
-		if update != nil {
-			update.watch(ctx)
-		}
+		backups, update, err = checkData(ctx, cfg, kvFS, tsFS)
 		if !ok(err, nil) {
 			return nil, err
 		}
@@ -543,8 +540,15 @@ Is there another Synnax node using the same directory?
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
 // disk that is not mounted. It undoes an update that did not commit, or finishes that
-// undo, and starts an update of data that an older Core opened.
-func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, error) {
+// undo, and starts an update of data that an older Core opened, which records a stop
+// once ctx ends. It can return that update with an error, and the caller then undoes
+// it.
+func checkData(
+	ctx context.Context,
+	cfg LayerConfig,
+	kvFS vfs.FS,
+	fs xfs.FS,
+) (*Backups, *Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
@@ -584,6 +588,9 @@ func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, erro
 		return nil, nil, err
 	}
 	update, err := backups.checkVersion(cfg)
+	if update != nil {
+		update.watch(ctx)
+	}
 	if err != nil {
 		return nil, update, err
 	}
