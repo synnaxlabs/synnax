@@ -89,6 +89,13 @@ const planAndApply = async (
   return await client.tree.apply(unit, { ...options, token });
 };
 
+/**
+ * Returns the timestamp precision of a log in the Core. It reads with a new client,
+ * since the cache of another one can be behind.
+ */
+const retrievePrecision = async (key: log.Key): Promise<number> =>
+  (await createTestClient().logs.retrieve(key)).timestampPrecision;
+
 describe("Tree", () => {
   describe("export", () => {
     const exportText = async (options?: tree.ExportOptions): Promise<string> =>
@@ -165,7 +172,7 @@ describe("Tree", () => {
       const { unit } = await createRig();
       const project = unit.files[`${unit.path}/project.json`];
       const path = `projects/${name.toLowerCase()}`;
-      const { project: key } = await planAndApply({
+      const plan = await planAndApply({
         path,
         newProject: true,
         commit: createCommit(),
@@ -174,7 +181,8 @@ describe("Tree", () => {
           [`${path}/${EVENTS}`]: unit.files[`${unit.path}/${EVENTS}`],
         },
       });
-      expect((await client.projects.retrieve({ name })).key).toEqual(key);
+      expect(plan.project).toBeUndefined();
+      expect((await client.projects.retrieve({ name })).name).toEqual(name);
     });
 
     it("should refuse the folder of a project with no project", async () => {
@@ -197,8 +205,7 @@ describe("Tree", () => {
         choice: "apply",
       });
       await client.tree.apply(next, { token: plan.token });
-      const { timestampPrecision } = await client.logs.retrieve(log.key);
-      expect(timestampPrecision).toEqual(3);
+      expect(await retrievePrecision(log.key)).toEqual(3);
     });
 
     it("should leave the Core as it is where a pick keeps it", async () => {
@@ -209,8 +216,7 @@ describe("Tree", () => {
         picks: [{ path: EVENTS, choice: "keep" }],
       });
       expect(lines[0].choice).toEqual("keep");
-      const { timestampPrecision } = await client.logs.retrieve(log.key);
-      expect(timestampPrecision).toEqual(0);
+      expect(await retrievePrecision(log.key)).toEqual(0);
     });
 
     it("should refuse a token of a plan that changed", async () => {
