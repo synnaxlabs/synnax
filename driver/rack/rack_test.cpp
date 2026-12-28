@@ -994,7 +994,7 @@ TEST_F(RackTest, SendsItsLogToTheCore) {
             "/rack/log/retrieve",
             x::json::json{{"key", rack.key}}
         );
-        return !err && res.dump().find(line) != std::string::npos;
+        return !err && res.dump().contains(line);
     };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(sent(), TIMEOUT, INTERVAL);
     ASSERT_NIL(r.stop());
