@@ -188,7 +188,7 @@ var _ = Describe("Listener", func() {
 
 	expectSilentRefusal := func(ctx SpecContext, host string, ip net.IP) {
 		GinkgoHelper()
-		port := bindSilently(ip)
+		port := holdSilently(ip)
 		listener := server.Listener{Address: xnet.Address{Host: host, Port: &port}}
 		inUse := MustBeOK(
 			errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
@@ -410,6 +410,29 @@ var _ = Describe("PortInUseError", func() {
 			To(MatchError("port 9090 is in use by another program"))
 	})
 })
+
+// holdSilently binds a port on ip until the spec ends and does not listen on it. For a
+// loopback ip, it binds the port on the other loopback interface too, so that no other
+// spec or program can answer the Core there.
+func holdSilently(ip net.IP) uint16 {
+	GinkgoHelper()
+	if !ip.IsLoopback() {
+		return MustSucceed(bindSilently(ip, 0))
+	}
+	other := net.IPv6loopback
+	if ip.To4() == nil {
+		other = net.IPv4(127, 0, 0, 1)
+	}
+	for range 100 {
+		port := MustSucceed(bindSilently(ip, 0))
+		// A computer with no IPv6 has no other loopback interface to bind.
+		if _, err := bindSilently(other, port); err == nil || !portInUse(err) {
+			return port
+		}
+	}
+	Fail("no port is free on both loopback interfaces")
+	return 0
+}
 
 // freePort returns a port that no program holds.
 func freePort() uint16 {
