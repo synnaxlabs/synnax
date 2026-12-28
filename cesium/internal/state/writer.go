@@ -1909,6 +1909,10 @@ func (w *Writer) ClockHeld(first telem.TimeStamp) (held, err error) {
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
 
+// Forget drops the refusal of key, which MoveTo moved from w and which the caller
+// writes on w no more. Call it only between the calls of w.
+func (w *Writer) Forget(key uint32) { delete(w.unclaimed, key) }
+
 // ClaimsAll reports whether Unclaimed returns nil for every key. Call it only between
 // the calls of w.
 func (w *Writer) ClaimsAll() bool { return len(w.unclaimed) == 0 }

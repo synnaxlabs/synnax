@@ -2375,6 +2375,21 @@ var _ = Describe("Writer", func() {
 				Expect(ok).To(BeFalse())
 			})
 
+		It("Should forget the refusal of a moved key, and of no other", func(
+			ctx SpecContext,
+		) {
+			first := committed(false, 5, 6)
+			w := next(120, 5, 6)
+			Expect(first.MoveTo(ctx, w, []uint32{5, 6})).To(BeTrue())
+			first.Forget(5)
+			Expect(first.Unclaimed(5)).To(Succeed())
+			Expect(first.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+			Expect(first.ClaimsAll()).To(BeFalse())
+			first.Forget(6)
+			Expect(first.ClaimsAll()).To(BeTrue())
+			Expect(w.ClaimsAll()).To(BeTrue())
+		})
+
 		It("Should move the claims of a writer to the next writer, and leave it the "+
 			"open segments", func(ctx SpecContext) {
 			first := committed(false, 5)

@@ -1691,8 +1691,7 @@ func (w *groupWriter) record(r *keyRange, at, shared int) int {
 		return i
 	}
 	// The keys of a write share the records that the first key starts. Room for each
-	// key
-	// in every other record would grow with the square of the batch.
+	// key in every other record would grow with the square of the batch.
 	var slots []log.Slot
 	if shared == 0 {
 		slots = make([]log.Slot, 0, len(w.batch))
@@ -1959,12 +1958,7 @@ func (w *groupWriter) unclaimed(k channel.Key) error {
 	if w.st == nil {
 		return nil
 	}
-	err := w.st.Unclaimed(k)
-	// The state also holds the refusal of a key that a pause moved out of w.
-	if err != nil && w.byKey[k] == nil {
-		return nil
-	}
-	return err
+	return w.st.Unclaimed(k)
 }
 
 // claimWanted claims each key of fr that no writer claims any more, with its open

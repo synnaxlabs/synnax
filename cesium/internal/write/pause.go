@@ -507,6 +507,7 @@ func (w *Writer) openPause(
 func (w *groupWriter) leave(p *groupWriter, keys []*groupKey) error {
 	for _, lk := range keys {
 		k := lk.ch.Key
+		w.st.Forget(k)
 		delete(w.byKey, k)
 		delete(w.adapt.pauses, k)
 		w.keys = slices.DeleteFunc(w.keys, func(o *groupKey) bool { return o == lk })
