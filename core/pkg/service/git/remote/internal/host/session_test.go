@@ -193,7 +193,10 @@ var _ = Describe("Session", func() {
 			if err == nil {
 				_, err = io.ReadAll(r)
 			}
-			Expect(err).To(MatchError(ContainSubstring("not our ref")))
+			Expect(err).To(SatisfyAll(
+				MatchError(host.ErrCommit),
+				MatchError(ContainSubstring("not our ref "+missing)),
+			))
 		})
 	},
 		Entry("over HTTPS", overHTTPS),

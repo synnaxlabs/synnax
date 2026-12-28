@@ -28,9 +28,16 @@ import (
 
 type ServiceConfig struct {
 	// DB is the underlying database that the service will use to store Views.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// Signals publishes a signal when a view is created, updated, or deleted.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
