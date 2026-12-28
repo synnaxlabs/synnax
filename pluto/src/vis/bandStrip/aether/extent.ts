@@ -88,15 +88,13 @@ export const zones = (bands: color.Band[]): Zone[] => {
 };
 
 /**
- * Finds the parts of a strip where a value is as it should be: its normal bands, or
- * with none, the part below its first off-nominal band. A strip with no such part does
- * not tell its good values from the rest: any of its bands can be the good one.
+ * Finds the parts of a strip where a value is as it should be: every part that no
+ * off-nominal band covers.
  * @param bands - The bands, in ascending order of threshold.
  */
 export const nominalZones = (bands: color.Band[]): bounds.Bounds[] => {
-  if (bands.some(({ normal }) => normal))
-    return zones(bands).filter(({ band }) => band.normal);
-  const first = bands.find(isOffNominal);
-  const upper = first == null ? 1 : position(extent(bands), first.threshold);
-  return upper > 0 ? [{ lower: 0, upper }] : [];
+  const all = zones(bands);
+  const nominal = all.filter(({ band }) => !isOffNominal(band));
+  const first = all.at(0)?.lower ?? 1;
+  return first > 0 ? [{ lower: 0, upper: first }, ...nominal] : nominal;
 };

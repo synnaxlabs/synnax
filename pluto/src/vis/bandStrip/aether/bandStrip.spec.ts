@@ -264,33 +264,35 @@ describe("BandStrip", () => {
     );
   });
 
-  describe("with no way to tell its good values", () => {
-    it.each<[number, number, color.Color]>([
-      [0, 6.8, GREEN],
-      [68, 68, GREEN],
-      [136, 136, RED],
-      [500, 170, RED],
-    ])("should fill to %d in the color of its band", (value, width, expected) => {
+  describe("with no normal band", () => {
+    it.each<[number, color.Color]>([
+      [0, GREEN],
+      [68, GREEN],
+      [136, RED],
+    ])("should fill the track in the color of any band at %d", (value, expected) => {
       const { fills, pointer } = setup(value, { scale: UNMARKED }).draw();
-      expect(pointer).toBeUndefined();
       expect(fills).toHaveLength(1);
-      expect(fills[0]).toMatchObject({ color: color.hex(expected), left: 10, top: 20 });
-      expect(fills[0].right).toBeCloseTo(10 + width);
+      expect(fills[0]).toMatchObject({
+        color: color.hex(expected),
+        left: 10,
+        right: 180,
+      });
+      expect(pointer?.color).toBe(color.hex(gray.l11));
     });
 
-    it("should fill in gray in a band with no color", () => {
-      const scale = scaleOf({}, { threshold: 136, color: color.TRANSPARENT });
-      expect(setup(150, { scale }).draw().fills[0].color).toBe(color.hex(gray.l9));
+    it("should keep a band with no color visible as the good values", () => {
+      const clear = { threshold: 34, color: color.TRANSPARENT };
+      const scale = scaleOf(LOW, clear, { threshold: 136 });
+      const { fills } = setup(5, { scale }).draw();
+      expect(fills.map(({ color: c }) => c)).toEqual([color.hex(YELLOW), weak(YELLOW)]);
+      expect(fills[1].left).toBeCloseTo(10 + 34);
+      expect(fills[1].right).toBeCloseTo(10 + 136);
     });
 
-    it("should blend the colors of a smooth scale", () => {
-      const scale = { ...UNMARKED, smooth: true };
-      const { fills } = setup(68, { scale }).draw();
-      expect(fills[0].color).toBe(color.hex([128, 128, 0, 255]));
-    });
-
-    it("should paint nothing below every band", () => {
-      expect(setup(-1, { scale: UNMARKED }).draw().fills).toHaveLength(0);
+    it("should show only the pointer below every band", () => {
+      const { fills, pointer } = setup(-1, { scale: UNMARKED }).draw();
+      expect(fills).toHaveLength(0);
+      expect(pointer?.color).toBe(color.hex(gray.l11));
     });
   });
 

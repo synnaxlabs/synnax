@@ -131,8 +131,20 @@ describe("nominalZones", () => {
       ],
     ],
     ["the part below the first limit with no normal band", HIGH, [[0, 0.64]]],
-    ["a band with no color under a limit", [band(0, "plain"), band(80)], [[0, 0.8]]],
-    ["nothing when an off-nominal band starts the strip", [band(0), band(80)], []],
+    [
+      "a band with no color between limits",
+      [band(0), band(20, "plain"), band(80)],
+      [[0.2, 0.8]],
+    ],
+    [
+      "the part below the first band beside a normal one",
+      [band(20, "normal"), band(80)],
+      [
+        [0, 0.2],
+        [0.2, 0.8],
+      ],
+    ],
+    ["nothing when bands with a color cover the strip", [band(0), band(80)], []],
   ])("should hold %s", (_, bands, expected) => {
     expect(
       bandStrip.nominalZones(bands).map(({ lower, upper }) => [lower, upper]),

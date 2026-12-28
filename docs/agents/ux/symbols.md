@@ -343,14 +343,15 @@
 - The strip covers its limits, not the values from 0: it reaches past the first and last
   limits by 35% of the range between them, or as far as one limit is from 0. A redline
   with no low limit and no threshold under 0 still starts at 0. The lowest band under a
-  normal band is a low limit, so it holds every value under it.
+  normal band is a low limit, so it holds every value under it, in the tint of a cell's
+  sparkline too.
 - On a smooth scale the zones blend, but the strip out of bounds takes the band's own
   color.
-- The good values are the normal bands, or with none, the values below the first band
-  with a color. When no band is normal and that band starts at 0, the strip fills from
-  the low end to the value in the color of its band, and at least 4% of the strip. A
-  green band that is not marked normal and starts anywhere else turns the whole strip
-  green.
+- The good values are those in a normal band or in no color: a band with no color, and
+  with no low limit, the values below the first band. So a green band that is not marked
+  normal turns the whole strip green, as v0.62 filled the whole box. Rejected: a fill up
+  to the value when no band is normal, because a low value in red then shows almost no
+  color.
 - A flashing band dims the strip to 25% over the box for the second half of each second,
   never the pointer or the number, and every flashing readout dims on one shared clock.
   A stale value does not flash: its strip and pointer stay in place, faded to 40% over

@@ -48,8 +48,6 @@ export const stateZ = live.stateZ.extend({
   offNominal: z.boolean().default(false),
 });
 
-// The least part of the track that a fill covers in a band, so its color shows.
-const MIN_FILL = 0.04;
 /** The strength of the color in the second half of a flash. */
 export const FLASH_OPACITY = 0.25;
 // The strength of the good values on a track in the color of a band.
@@ -99,7 +97,7 @@ interface Layout extends render.BoxedLayout {
   radius?: border.CrudeRadius;
   // fills holds the colors on the track, in the order they draw.
   fills: Fill[];
-  pointer?: Pointer;
+  pointer: Pointer;
   // overhang is how far the pointer stands out past the edges of the track, in px.
   overhang: number;
 }
@@ -117,8 +115,7 @@ interface InternalState {
 /**
  * BandStrip draws the latest value on a strip of threshold bands. A pointer shows where
  * the value sits. When its band is off nominal, the whole strip takes the color of the
- * band, and the good values stay visible in a weaker one. A strip that does not tell
- * its good values from the rest fills up to the value instead.
+ * band, and the good values stay visible in a weaker one.
  */
 export class BandStrip
   extends aether.Leaf<typeof stateZ, InternalState>
@@ -189,17 +186,10 @@ export class BandStrip
     return c;
   }
 
-  private fills(match: color.ScaleMatch | null, value: number): Fill[] {
-    const { live, extent, nominal } = this.internal;
-    const { gray } = live.theme.colors;
-    if (nominal.length === 0) {
-      const at = position(extent, value);
-      const upper = match == null ? at : Math.max(at, MIN_FILL);
-      const hasColor = match != null && color.opacity(match.color) > 0;
-      const c = hasColor ? match.color : gray.l9;
-      return [{ lower: 0, upper, color: this.paint(c, match) }];
-    }
+  private fills(match: color.ScaleMatch | null): Fill[] {
     if (match == null || !isOffNominal(match.band)) return [];
+    const { live, nominal } = this.internal;
+    const { gray } = live.theme.colors;
     // A smooth scale blends toward the next band, so the band's own color is clearer.
     const c = this.paint(match.band.color, match);
     const weak = weaken(c, gray.l1, NOMINAL_OPACITY);
@@ -210,7 +200,7 @@ export class BandStrip
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
-    const { live, extent, nominal } = this.internal;
+    const { live, extent } = this.internal;
     live.fade.step();
     const { box: track, borderRadius: radius } = this.state;
     const value = live.source.value().data;
@@ -230,11 +220,8 @@ export class BandStrip
       transform: viewportScale,
       track,
       radius,
-      fills: this.fills(this.match(), value),
-      pointer:
-        nominal.length === 0
-          ? undefined
-          : { position: position(extent, value), pastEnd: pastEnd(extent, value) },
+      fills: this.fills(this.match()),
+      pointer: { position: position(extent, value), pastEnd: pastEnd(extent, value) },
       overhang: isSlim ? OVERHANG : 0,
     };
   }
@@ -265,7 +252,6 @@ export class BandStrip
   }
 
   private drawPointer({ track, pointer, overhang }: Layout): void {
-    if (pointer == null) return;
     const { live } = this.internal;
     const { stale, faded } = this.state;
     const { gray } = live.theme.colors;
