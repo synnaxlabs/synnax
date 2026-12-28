@@ -209,7 +209,8 @@ var _ = Describe("Engine", func() {
 			fr = fr.Append(key, values)
 		}
 		MustSucceed(w.Write(fr))
-		MustSucceed(w.Commit())
+		_, authorized := MustSucceed2(w.Commit())
+		Expect(authorized).To(BeTrue())
 	}
 	// store stores samples in a domain of their own.
 	store := func(ctx context.Context, mode svcframer.WriterMode, seconds ...int64) {
