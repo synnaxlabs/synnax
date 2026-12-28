@@ -128,6 +128,8 @@
 - The list sorts by size. Projects are a level of their own only when there is more than
   one place at the top. A folder opens to its 12 largest channels, and "more" shows the
   rest.
+- The folders add up to "All channels". Channels that are written together share their
+  timestamps, so folders that share some split them.
 - "Deletes after" shows the time that applies, inherited or not, and a click opens the
   retention rule. The menu of a line offers "Retention rule" and "Delete data".
 - Once the Core says that the disk is full or almost full, its words replace the

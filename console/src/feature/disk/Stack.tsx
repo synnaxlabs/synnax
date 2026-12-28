@@ -16,7 +16,8 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { dimensions, type TimeRange } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import { type Disk, loadStack, nameSize } from "@/feature/disk/data";
+import { loadStack, type Top } from "@/feature/disk/data";
+import type { LightProps } from "@/feature/disk/marks";
 import { CSS } from "@/platform/css";
 import { SavedData } from "@/platform/saved-data";
 
@@ -26,21 +27,13 @@ const HEADROOM = 1.08;
 const TOP = 4;
 const NO_BARS: SavedData.Bar[] = [];
 
-export interface StackProps extends Pick<Disk, "tops" | "total"> {
+export interface StackProps extends LightProps {
+  tops: Top[];
   stored: TimeRange;
-  /** The key of the item under the pointer, here or in the rest of the page. */
-  lit?: string;
-  onLight: (key?: string) => void;
 }
 
 /** Shows the saved data over time, split by the items at the top. */
-export const Stack = ({
-  tops,
-  total,
-  stored,
-  lit,
-  onLight,
-}: StackProps): ReactElement => {
+export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement => {
   const client = Synnax.use();
   const now = useNow(Telem.Text.nextMidnight);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
@@ -52,11 +45,12 @@ export const Stack = ({
     SavedData.createLayout(view, TOP, size.width, size.height);
   const view = SavedData.viewFor(stored);
   const { left, right } = layoutOf(view);
-  const keys = tops.map(({ key }) => key).join();
+  // A channel that moves to another folder changes the sizes, but not their total.
+  const sizes = tops.map(({ key, size }) => `${key} ${size}`).join();
   const { value, error, retry } = SavedData.useLoaded(
     client == null || right <= left
       ? null
-      : `${keys} ${total} ${view.start} ${view.end} ${right - left}`,
+      : `${sizes} ${view.start} ${view.end} ${right - left}`,
     async () => await loadStack(client!, tops, view, right - left),
   );
   const bars = value?.bars ?? NO_BARS;
@@ -68,7 +62,7 @@ export const Stack = ({
       const { left, right } = SavedData.extentOf(layout, bar);
       return pointer.x >= left && pointer.x < right;
     });
-  /** The items whose parts are under that of the item, in each bar. */
+  /** @returns where the part of an item starts and ends in the bar. */
   const partOf = (index: number, { parts }: SavedData.Bar): [number, number] => {
     let from = 0;
     for (let i = 0; i < index; i++) from += parts.get(tops[i].key) ?? 0;
@@ -118,7 +112,7 @@ export const Stack = ({
           <SavedData.Card timeline={{ pointer, size }} tall>
             <strong className={CSS.BE(B, "line")}>
               {SavedData.nameBin(over, value.step, now)}
-              {over.size > 0 && <b>{nameSize(over.size)}</b>}
+              {over.size > 0 && <b>{SavedData.nameSize(over.size)}</b>}
             </strong>
             {over.size === 0 && <span>No saved data</span>}
             {tops
@@ -128,7 +122,7 @@ export const Stack = ({
                 <SavedData.Swatch key={key} color={color}>
                   <span className={CSS.BE(B, "line")}>
                     {name}
-                    <b>{nameSize(over.parts.get(key) ?? 0)}</b>
+                    <b>{SavedData.nameSize(over.parts.get(key) ?? 0)}</b>
                   </span>
                 </SavedData.Swatch>
               ))}

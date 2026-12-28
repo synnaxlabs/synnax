@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
+import { math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
   type CSSProperties,
@@ -22,19 +23,13 @@ import {
   useState,
 } from "react";
 
-import {
-  type Disk,
-  type Item,
-  nameSize,
-  OTHER_COLOR,
-  type Top,
-} from "@/feature/disk/data";
-import { colored, indented } from "@/feature/disk/marks";
-import { type LightProps, OTHER } from "@/feature/disk/Overview";
+import { type Disk, type Item, OTHER_COLOR, type Top } from "@/feature/disk/data";
+import { colored, indented, type LightProps, OTHER } from "@/feature/disk/marks";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Retention } from "@/platform/retention";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "disk-list";
 
@@ -98,7 +93,7 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
             {Retention.ALL_CHANNELS.name}
           </Text.Text>
           <Text.Text role="gridcell" weight={500} className={CSS.BE(B, "size")}>
-            {nameSize(total)}
+            {SavedData.nameSize(total)}
           </Text.Text>
           <RuleCell tree={tree} target={Retention.ALL_CHANNELS} />
         </Line>
@@ -222,7 +217,9 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
         </div>
         <Flex.Box x align="center" role="gridcell" className={CSS.BE(B, "measure")}>
           <span className={CSS.BE(B, "share")} />
-          <Text.Text className={CSS.BE(B, "size")}>{nameSize(size)}</Text.Text>
+          <Text.Text className={CSS.BE(B, "size")}>
+            {SavedData.nameSize(size)}
+          </Text.Text>
         </Flex.Box>
         {id == null ? (
           <span role="gridcell" />
@@ -248,7 +245,7 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
             </Button.Button>
           </div>
           <Text.Text role="gridcell" color={9} className={CSS.BE(B, "size")}>
-            {nameSize(hidden.reduce((sum, { size }) => sum + size, 0))}
+            {SavedData.nameSize(math.sum(hidden.map(({ size }) => size)))}
           </Text.Text>
         </Line>
       )}
@@ -279,7 +276,7 @@ const Extra = ({ name, size, onLight }: ExtraProps): ReactElement => (
       </Text.Text>
     </Flex.Box>
     <Text.Text role="gridcell" color={9} className={CSS.BE(B, "size")}>
-      {nameSize(size)}
+      {SavedData.nameSize(size)}
     </Text.Text>
   </Line>
 );

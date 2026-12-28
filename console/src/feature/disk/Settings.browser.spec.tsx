@@ -28,7 +28,7 @@ import {
   failRequests,
   type TestPolicy,
 } from "@synnaxlabs/client/testutil";
-import { Size, TimeSpan } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -40,7 +40,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Disk } from "@/feature/disk";
 import { Modals } from "@/platform/modals";
@@ -162,6 +162,52 @@ const createRule = async (init: retention.CreateInput): Promise<retention.Rule> 
   const rule = await client.retentionRules.create(init);
   onTestFinished(async () => await client.retentionRules.delete(rule.key));
   return rule;
+};
+
+/** Adds a disk to each answer, because a test Core keeps its data in memory. */
+const addDisk = (client: Synnax, disk: framer.DiskSpace): void => {
+  const read = client.diskUsage.bind(client);
+  const spy = vi
+    .spyOn(client, "diskUsage")
+    .mockImplementation(async (...args) => ({ ...(await read(...args)), disk }));
+  onTestFinished(() => spy.mockRestore());
+};
+
+/**
+ * Creates channels in the folders, as many in each as counts says, and writes them
+ * together. Each holds 80 B, and one set of timestamps of 80 B is for all of them.
+ */
+const createWrittenTogether = async (
+  counts: Array<[folder: group.Key, count: number]>,
+): Promise<channel.Channel[]> => {
+  const channels = await client.channels.create(
+    counts.flatMap(([folder, count]) =>
+      Array.from({ length: count }, () => ({
+        name: uniqueName("data"),
+        dataType: "float64",
+        group: folder,
+      })),
+    ),
+  );
+  const start = TimeStamp.seconds(1e8);
+  const seconds = Array.from({ length: 10 }, (_, i) => i);
+  await client.write(start, {
+    time: seconds.map((second) => start.add(TimeSpan.seconds(second))),
+    ...Object.fromEntries(channels.map(({ key }) => [key, seconds])),
+  });
+  return channels;
+};
+
+/** Hovers the middle of the chart, and reads the size of the folder in its card. */
+const readOver = (folder: string): string | null => {
+  const chart = screen.getByRole("group", { name: "Saved data over time" });
+  const { left, top, width, height } = chart.getBoundingClientRect();
+  fireEvent.pointerMove(chart, {
+    clientX: left + width / 2,
+    clientY: top + height / 2,
+  });
+  const name = within(chart).queryByText(folder);
+  return name == null ? null : getBySelector(name, "b").textContent;
 };
 
 const press = async (name: string): Promise<void> => {
@@ -343,6 +389,80 @@ describe("Disk.Settings", () => {
     expect(await screen.findByText(quiet)).toBeTruthy();
   });
 
+  it("should show how full the disk is, and what else is on it", async () => {
+    const folder = await createFolder();
+    const user = await createReader(await createChannels(1, { group: folder.key }));
+    addDisk(user, {
+      size: Size.kilobytes(10),
+      free: Size.kilobytes(6),
+      reserve: Size.kilobytes(1),
+    });
+    await renderDisk(user);
+    expect(await screen.findByText("4 KB of 10 KB used")).toBeTruthy();
+    expect(screen.getByText("6 KB free")).toBeTruthy();
+    expect(await screen.findByText("Not filling up")).toBeTruthy();
+    expect(screen.getByTitle(`${folder.name}: 160 B`)).toBeTruthy();
+    expect(screen.getByTitle("Other files: 3.8 KB")).toBeTruthy();
+    expect(cellsOf(await findLine("Other files on this disk"))).toEqual([
+      "Other files on this disk",
+      "3.8 KB",
+    ]);
+  });
+
+  it("should split the timestamps that folders share between them", async () => {
+    const [a, b] = [await createFolder(), await createFolder()];
+    const channels = await createWrittenTogether([
+      [a.key, 1],
+      [b.key, 1],
+    ]);
+    await renderDisk(await createReader(channels));
+    expect(cellsOf(await findLine("All channels"))[1]).toBe("240 B");
+    expect(cellsOf(await findLine(a.name))[1]).toBe("120 B");
+    expect(cellsOf(await findLine(b.name))[1]).toBe("120 B");
+  });
+
+  it("should move a channel to its new folder in the chart too", async () => {
+    const [from, to] = [await createFolder(), await createFolder()];
+    const channels = await createWrittenTogether([
+      [from.key, 4],
+      [to.key, 1],
+    ]);
+    await renderDisk(await createReader(channels));
+    await waitFor(() => expect(readOver(from.name)).toBe("36 B"));
+    expect(readOver(to.name)).toBe("12 B");
+    await client.channels.setGroup([channels[0].key], to.key);
+    await waitFor(() => expect(readOver(to.name)).toBe("20 B"));
+    expect(readOver(from.name)).toBe("28 B");
+  });
+
+  it("should dim the other folders while the pointer is on one", async () => {
+    const [a, b] = [await createFolder(), await createFolder()];
+    const channels = await createWrittenTogether([
+      [a.key, 1],
+      [b.key, 1],
+    ]);
+    await renderDisk(await createReader(channels));
+    const line = await findLine(a.name);
+    const opacities = (): string[] =>
+      [a, b].map(
+        ({ name }) => getComputedStyle(screen.getByTitle(`${name}: 120 B`)).opacity,
+      );
+    expect(opacities()).toEqual(["1", "1"]);
+    fireEvent.pointerEnter(line);
+    await waitFor(() => expect(opacities()).toEqual(["1", "0.35"]));
+    fireEvent.pointerLeave(line);
+    await waitFor(() => expect(opacities()).toEqual(["1", "1"]));
+  });
+
+  it("should show only the total to a user who cannot read the channels", async () => {
+    const channels = await createChannels(1, {});
+    const reads = READS.filter((id) => id !== channel.TYPE_RESOURCE_ID);
+    await renderDisk(await createReader(channels, { reads }));
+    expect(await screen.findByText("160 B of saved data")).toBeTruthy();
+    expect(namesOf()).toEqual([]);
+    expect(screen.queryByRole("group", { name: "Saved data over time" })).toBeNull();
+  });
+
   it("should give each folder one color, in the bar and in the list", async () => {
     const folders = [await createFolder(), await createFolder()];
     const channels = await Promise.all(
@@ -394,5 +514,14 @@ describe("Disk.Settings", () => {
     broken = false;
     await press("Try again");
     expect(await findLine(folder.name)).toBeTruthy();
+  });
+
+  it("should say that the folders and their rules did not load", async () => {
+    const user = await createReader([]);
+    failRequests(user, "/retention/rule/retrieve", new Error("The rules are gone."));
+    await renderDisk(user);
+    const message = "Failed to read the folders and their retention rules";
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByText(/The rules are gone\./)).toBeTruthy();
   });
 });

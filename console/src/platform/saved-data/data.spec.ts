@@ -9,7 +9,7 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { SavedData } from "@/platform/saved-data";
 
@@ -22,6 +22,21 @@ describe("useLoaded", () => {
     const { result } = renderHook(() => SavedData.useLoaded("a", load, REFRESH));
     await waitFor(() => expect(result.current.value).toBeGreaterThan(3));
     expect(result.current.current).toBe(true);
+  });
+
+  it("should load an old answer again at once when the refresh comes back", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ refresh }: { refresh?: TimeSpan }) => SavedData.useLoaded("a", load, refresh),
+      { initialProps: {} },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    const now = performance.now.bind(performance);
+    const later = TimeSpan.minutes(2).milliseconds;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+    onTestFinished(() => spy.mockRestore());
+    rerender({ refresh: TimeSpan.minutes(1) });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   });
 
   it("should load once per key when it does not refresh", async () => {

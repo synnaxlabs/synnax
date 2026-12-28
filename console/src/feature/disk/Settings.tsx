@@ -22,14 +22,19 @@ export const Settings = (): ReactElement => {
   const { disk, usage, error: diskError, retry } = useDisk(tree);
   const forecast = Retention.useTrend(tree, usage);
   const [lit, setLit] = useState<string>();
-  const error = treeError ?? diskError;
-  if (error != null)
+  if (treeError != null)
     return (
       <Page.Card>
         <SavedData.Failure
-          error={error}
-          retry={treeError == null ? retry : undefined}
+          message="Failed to read the folders and their retention rules"
+          error={treeError}
         />
+      </Page.Card>
+    );
+  if (diskError != null)
+    return (
+      <Page.Card>
+        <SavedData.Failure error={diskError} retry={retry} />
       </Page.Card>
     );
   if (tree == null || disk == null) return <Page.Card />;

@@ -10,7 +10,7 @@
 import type { channel, framer, retention, Synnax as Client } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { math, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 import { useRangesIn } from "@/platform/retention/data";
@@ -96,8 +96,6 @@ interface FlowTrend {
   gone: number[];
 }
 
-const sum = (sizes: number[]): number => sizes.reduce((total, size) => total + size, 0);
-
 const loadFlow = async (
   client: Client,
   { rule, channels, stored }: Flow,
@@ -149,7 +147,7 @@ const loadFlow = async (
   const sizes = views.map(({ length }) => {
     const from = next;
     next += length;
-    return sum(timeRanges.slice(from, next).map((size) => size.valueOf()));
+    return math.sum(timeRanges.slice(from, next).map((size) => size.valueOf()));
   });
   let gone = 0;
   return {
@@ -171,10 +169,11 @@ const loadTrend = async (
     flows.map(async (flow) => await loadFlow(client, flow, ranges, at)),
   );
   const rates = loaded.flatMap(({ rates }) => rates);
-  const growth = sum(rates.map(({ size }) => size));
+  const growth = math.sum(rates.map(({ size }) => size));
   const limited = rates.filter(({ keep }) => Number.isFinite(keep));
-  const removed = sum(limited.map(({ size }) => size));
-  const goneBy = (step: number): number => sum(loaded.map(({ gone }) => gone[step]));
+  const removed = math.sum(limited.map(({ size }) => size));
+  const goneBy = (step: number): number =>
+    math.sum(loaded.map(({ gone }) => gone[step]));
   return {
     days: (at - Math.min(at, ...flows.map(({ stored }) => stored.start))) / DAY,
     growth,
@@ -182,12 +181,13 @@ const loadTrend = async (
     removing: goneBy(0) > 0,
     net: DAYS.map(
       (days, i) =>
-        sum(rates.map(({ size, keep }) => size * Math.min(days, keep))) - goneBy(i),
+        math.sum(rates.map(({ size, keep }) => size * Math.min(days, keep))) -
+        goneBy(i),
     ),
     final:
       growth - removed > growth * NEGLIGIBLE
         ? Infinity
-        : sum(limited.map(({ size, keep }) => size * keep)) - goneBy(DAYS.length),
+        : math.sum(limited.map(({ size, keep }) => size * keep)) - goneBy(DAYS.length),
   };
 };
 
@@ -255,15 +255,12 @@ export const nameFill = (trend: Trend, room: Size): string => {
   return trend.final < room.valueOf() ? "Not filling up" : "Full in more than a year";
 };
 
-const nameSize = (size: number): string =>
-  new Size(Math.round(size)).toString("semantic");
-
 /** Says how much new data comes in a day, and how much of it rules delete. */
 export const nameGrowth = ({ growth, removed, removing }: Trend): string => {
   if (Math.round(growth) === 0)
     return `No new data in the last ${pluralize("day", RECENT_DAYS, true)}.`;
-  const grows = `About ${nameSize(growth)} of new data a day.`;
+  const grows = `About ${SavedData.nameSize(growth)} of new data a day.`;
   if (Math.round(removed) === 0) return grows;
   const verb = removing ? "delete" : "will delete";
-  return `${grows} Retention rules ${verb} ${nameSize(removed)} a day.`;
+  return `${grows} Retention rules ${verb} ${SavedData.nameSize(removed)} a day.`;
 };

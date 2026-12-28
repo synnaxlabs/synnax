@@ -12,6 +12,7 @@ export {
   type Bar,
   loadBars,
   type Loaded,
+  nameSize,
   type Piece,
   storedIn,
   useLoaded,

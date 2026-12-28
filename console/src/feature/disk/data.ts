@@ -9,7 +9,7 @@
 
 import type { channel, framer, resource, Synnax as Client } from "@synnaxlabs/client";
 import { Color, Synnax } from "@synnaxlabs/pluto";
-import { color, compare, Size, type TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { color, compare, math, type TimeRange, TimeSpan } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 import type { Retention } from "@/platform/retention";
@@ -33,6 +33,11 @@ export interface Item {
 /** An item at the top of the list, with its color on the whole page. */
 export interface Top extends Item {
   color: string;
+  /**
+   * What to multiply the sizes that the Core gives for its channels by. Less than 1
+   * when it shares timestamps with other items, which count in full for each.
+   */
+  scale: number;
 }
 
 /** What fills the disk. The sizes are in bytes. */
@@ -64,16 +69,11 @@ const SMALLER_COLOR = "var(--pluto-gray-l9)";
 /** Each item at the top is one color, and one more question to the Core. */
 const MOST_TOPS = 16;
 
-export const nameSize = (size: number): string =>
-  new Size(Math.round(size)).toString("semantic");
-
 // Sizes that look the same on the page go by name, so that they do not trade places
 // with each sample.
 const LARGEST_FIRST = (a: Item, b: Item): number =>
   Number(b.size.toPrecision(2)) - Number(a.size.toPrecision(2)) ||
   compare.natural(a.name, b.name);
-
-const sum = (sizes: number[]): number => sizes.reduce((total, size) => total + size, 0);
 
 const createItems = (
   { nodes }: Retention.Tree,
@@ -105,7 +105,7 @@ const createItems = (
       key,
       id,
       name,
-      size: sum(children.map(({ size }) => size)),
+      size: math.sum(children.map(({ size }) => size)),
       channels: children.flatMap(({ channels }) => channels),
       children,
     };
@@ -137,7 +137,7 @@ const topsOf = (tree: Retention.Tree, usage: framer.DiskUsage): Item[] => {
     {
       key: "smaller",
       name: nameSmaller(smaller),
-      size: sum(smaller.map(({ size }) => size)),
+      size: math.sum(smaller.map(({ size }) => size)),
       channels: smaller.flatMap(({ channels }) => channels),
       children: smaller,
     },
@@ -161,7 +161,10 @@ const addTimestamps = (item: Item, size: number): Item => {
 
 interface Sizes {
   usage: framer.DiskUsage;
-  /** The size of the timestamps of each item at the top, by its key. */
+  /**
+   * The size of the timestamps of each item at the top, by its key. Timestamps that
+   * items share count in full for each.
+   */
   timestamps: ReadonlyMap<string, number>;
 }
 
@@ -181,9 +184,17 @@ const createDisk = (
   { usage, timestamps }: Sizes,
   colors: color.Color[],
 ): Disk => {
+  const counted = math.sum(timestamps.values());
+  const clocks = usage.clocks.size.valueOf();
+  // The items split what they share, so that they add up to the total.
+  const split = counted > clocks ? clocks / counted : 1;
   // The smaller items go last, also when they are large together.
   const items = topsOf(tree, usage)
-    .map((item) => addTimestamps(item, timestamps.get(item.key) ?? 0))
+    .map((item) => {
+      const inside = timestamps.get(item.key) ?? 0;
+      const sized = addTimestamps(item, inside * split);
+      return { ...sized, scale: sized.size / (item.size + inside) };
+    })
     .sort((a, b) => Number(a.id == null) - Number(b.id == null) || LARGEST_FIRST(a, b));
   // An item keeps its color when it outgrows another one.
   const keys = items.flatMap(({ key, id }) => (id == null ? [] : [key])).sort();
@@ -192,8 +203,8 @@ const createDisk = (
       ? SMALLER_COLOR
       : color.hex(colors[keys.indexOf(key) % colors.length]);
   const all = [...usage.channels, usage.clocks];
-  const total = sum(all.map(({ size }) => size.valueOf()));
-  const deleted = sum(all.map(({ deleted }) => deleted.valueOf()));
+  const total = math.sum(all.map(({ size }) => size.valueOf()));
+  const deleted = math.sum(all.map(({ deleted }) => deleted.valueOf()));
   const disk: Disk = {
     tops: items.map((item) => ({ ...item, color: colorOf(item) })),
     total,
@@ -265,10 +276,10 @@ export const loadStack = async (
     view,
     step,
     bars: bars.map((bar, i) => {
-      const sizes = loaded.map(({ bars }) => bars[i].size);
+      const sizes = loaded.map(({ bars }, j) => bars[i].size * tops[j].scale);
       return {
         ...bar,
-        size: sum(sizes),
+        size: math.sum(sizes),
         parts: new Map(tops.map(({ key }, j) => [key, sizes[j]])),
       };
     }),

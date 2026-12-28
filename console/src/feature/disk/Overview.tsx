@@ -15,22 +15,14 @@ import { Status } from "@synnaxlabs/pluto";
 import { Size } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { type Disk, nameSize, OTHER_COLOR } from "@/feature/disk/data";
-import { colored } from "@/feature/disk/marks";
+import { type Disk, OTHER_COLOR } from "@/feature/disk/data";
+import { colored, type LightProps, OTHER } from "@/feature/disk/marks";
 import { Stack } from "@/feature/disk/Stack";
 import { CSS } from "@/platform/css";
 import { Retention } from "@/platform/retention";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "disk-overview";
-
-/** The key of what is not saved data, for the light. */
-export const OTHER = "other";
-
-export interface LightProps {
-  /** The key of the item under the pointer, anywhere on the page. */
-  lit?: string;
-  onLight: (key?: string) => void;
-}
 
 export interface OverviewProps extends LightProps {
   disk: Disk;
@@ -62,8 +54,8 @@ export const Overview = ({
       <Flex.Box x align="end" justify="between" wrap>
         <Text.Text level="h3" weight={500}>
           {space == null
-            ? `${nameSize(total)} of saved data`
-            : `${nameSize(space.size - space.free)} of ${nameSize(space.size)} used`}
+            ? `${SavedData.nameSize(total)} of saved data`
+            : `${SavedData.nameSize(space.size - space.free)} of ${SavedData.nameSize(space.size)} used`}
         </Text.Text>
         <Forecast {...forecast} room={space?.room} />
       </Flex.Box>
@@ -71,7 +63,7 @@ export const Overview = ({
         {segments.map(({ key, name, size, color }) => (
           <div
             key={key}
-            title={`${name}: ${nameSize(size)}`}
+            title={`${name}: ${SavedData.nameSize(size)}`}
             className={CSS.cls(
               CSS.BE(B, "segment"),
               lit != null && lit !== key && CSS.BEM(B, "segment", "dimmed"),
@@ -83,12 +75,12 @@ export const Overview = ({
         ))}
         {space != null && (
           <Text.Text level="small" color={9} className={CSS.BE(B, "free")}>
-            {nameSize(space.free)} free
+            {SavedData.nameSize(space.free)} free
           </Text.Text>
         )}
       </div>
-      {stored != null && (
-        <Stack tops={tops} total={total} stored={stored} lit={lit} onLight={onLight} />
+      {stored != null && tops.length > 0 && (
+        <Stack tops={tops} stored={stored} lit={lit} onLight={onLight} />
       )}
     </Flex.Box>
   );
