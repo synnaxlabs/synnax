@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -77,11 +78,10 @@ var _ = Describe("Pass", func() {
 			ctx, http.MethodPost, address+path, http.NoBody,
 		))
 		req.Header.Set("Authorization", "Bearer "+token)
-		res := MustSucceed(http.DefaultTransport.RoundTrip(req))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
+		res := MustSucceed(httptestutil.Send(http.DefaultTransport.RoundTrip, req))
 		Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 		var payload errors.Payload
-		Expect(json.Codec.DecodeStream(res.Body, &payload)).To(Succeed())
+		Expect(json.Codec.Decode(res.Body, &payload)).To(Succeed())
 		return errs.Decode(payload)
 	}
 	createLink := func(ctx SpecContext) link.Key {
