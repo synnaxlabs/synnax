@@ -55,8 +55,8 @@ func (g *AppendGate) close() {
 	g.active.Wait()
 }
 
-// Bind returns ctx, which also ends when close starts, and the function that releases
-// it.
+// Bind returns ctx, which also ends a moment after close starts, and the function that
+// releases it. Use it only to end a wait, and read ClosingStarted for the cause.
 func (g *AppendGate) Bind(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(g.closing, cancel)
