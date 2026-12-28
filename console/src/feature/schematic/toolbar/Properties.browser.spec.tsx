@@ -15,7 +15,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { Schematic } from "@synnaxlabs/pluto";
 import { box, color, DataType, location, sleep, TimeSpan, xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -103,10 +103,10 @@ const renderProperties = async ({
 };
 
 const createBoxConfig = (): Record<string, unknown> =>
-  PSchematic.Node.createConfig({ variant: "box" });
+  Schematic.Node.createConfig({ variant: "box" });
 
 const createLineNodeConfig = (): Record<string, unknown> =>
-  PSchematic.Node.createConfig({ variant: "line" });
+  Schematic.Node.createConfig({ variant: "line" });
 
 const RED = "#ff0000";
 const GREEN = "#00ff00";
@@ -140,7 +140,7 @@ const fixed = (hex: string): clientColor.Ref => ({
 });
 
 const createTankConfig = (): Record<string, unknown> => ({
-  ...PSchematic.Node.createConfig({ variant: "tank" }),
+  ...Schematic.Node.createConfig({ variant: "tank" }),
   strokeColor: fixed(RED),
 });
 
@@ -267,7 +267,7 @@ describe("Schematic toolbar Properties", () => {
       async (variant) => {
         const { key, result } = await renderProperties({
           nodeKeys: ["n1"],
-          createConfig: () => PSchematic.Node.createConfig({ variant }),
+          createConfig: () => Schematic.Node.createConfig({ variant }),
         });
         await waitFor(() => getInputByItemLabel(result.container, "Name"));
         fireEvent.change(getInputByItemLabel(result.container, "Name"), {
@@ -400,7 +400,7 @@ describe("Schematic toolbar Properties", () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1"],
         createConfig: () =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec: { type: "custom", key: symbol.key },
           }),
@@ -734,7 +734,7 @@ describe("Schematic toolbar Properties", () => {
     const parents = { n1: "g1", n2: "g1" };
     const createGroupedConfig = (key: string): Record<string, unknown> =>
       key === "g1"
-        ? PSchematic.Node.createConfig({
+        ? Schematic.Node.createConfig({
             variant: "group_box",
           })
         : createValveConfig();
@@ -931,7 +931,7 @@ describe("Schematic toolbar Properties", () => {
     it("shows the fill that auto-filled buttons paint as their color", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
@@ -951,7 +951,7 @@ describe("Schematic toolbar Properties", () => {
       ).sort(clientColor.compare);
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "gauge" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "gauge" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
@@ -968,7 +968,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
           key === "n1"
-            ? PSchematic.Node.createConfig({ variant: "button" })
+            ? Schematic.Node.createConfig({ variant: "button" })
             : createBoxConfig(),
       });
       await openTab("Style");
@@ -981,7 +981,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
           key === "n1"
-            ? PSchematic.Node.createConfig({ variant: "button" })
+            ? Schematic.Node.createConfig({ variant: "button" })
             : createBoxConfig(),
       });
       await openTab("Style");
@@ -1194,7 +1194,7 @@ describe("Schematic toolbar Properties", () => {
         createConfig: (key) =>
           key === "n3"
             ? createBoxConfig()
-            : PSchematic.Node.createConfig({ variant: "button" }),
+            : Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Control");
       await screen.findByText("2 of 3");
@@ -1212,7 +1212,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("hides the readout of every selected symbol that can show one", async () => {
       const createConfig = (key: string): Record<string, unknown> =>
-        PSchematic.Node.createConfig({
+        Schematic.Node.createConfig({
           variant: "symbol",
           spec: { type: "builtin", name: key === "n3" ? "regulator" : "valve" },
         });
@@ -1237,7 +1237,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: key === "n1" ? "valve" : "switch" },
           }),
@@ -1263,7 +1263,7 @@ describe("Schematic toolbar Properties", () => {
           data: { ...payload.data, states },
         });
       };
-      const valve = PSchematic.Node.BUILTINS.get("valve");
+      const valve = Schematic.Node.BUILTINS.get("valve");
       assertDefined(valve);
       const symbols: Record<string, schematic.symbol.Symbol> = {
         n1: await create(valve.states),
@@ -1272,7 +1272,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2", "n3"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec:
               key in symbols
@@ -1655,7 +1655,7 @@ describe("Schematic toolbar Properties", () => {
     };
     const createContainerConfig = (key: string): Record<string, unknown> =>
       key === "c"
-        ? PSchematic.Node.createConfig({ variant: "group_box", wall: WALL })
+        ? Schematic.Node.createConfig({ variant: "group_box", wall: WALL })
         : createValveConfig();
     const wallOf = async (key: string): Promise<schematic.Wall | undefined> =>
       schematic.groupBoxNodeConfigZ.parse(await retrieveConfig(key, "c")).wall;
@@ -1663,7 +1663,7 @@ describe("Schematic toolbar Properties", () => {
     it("edits only the name of a group with no wall", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["g"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "group_box" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "group_box" }),
       });
       expect(await screen.findByText("Group")).toBeDefined();
       expect(screen.queryByText("Sealed")).toBeNull();
@@ -1763,7 +1763,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["c", "i", "v"],
         createConfig: (k) =>
           k === "i"
-            ? PSchematic.Node.createConfig({ variant: "group_box", wall: INNER })
+            ? Schematic.Node.createConfig({ variant: "group_box", wall: INNER })
             : createContainerConfig(k),
         parents: { i: "c", v: "i" },
       });
@@ -2025,7 +2025,7 @@ describe("Schematic toolbar Properties", () => {
 
     const namesOf = async (key: string, nodeKeys: string[]): Promise<string[]> =>
       (await Promise.all(nodeKeys.map(async (k) => await retrieveConfig(key, k)))).map(
-        (config) => PSchematic.Node.symbolKey(schematic.nodeConfigZ.parse(config)),
+        (config) => Schematic.Node.symbolKey(schematic.nodeConfigZ.parse(config)),
       );
 
     it("disables Body when the valves put their ports in different places", async () => {
@@ -2052,7 +2052,7 @@ describe("Schematic toolbar Properties", () => {
     it("keeps a line on an actuator handle that a pick of None removes", async () => {
       // Change symbol keeps a line whose handle the new symbol lacks, as a pick does.
       const handleOf = (name: string): boolean =>
-        PSchematic.Node.BUILTINS.get(name)?.handles.some((h) => h.key === "4") === true;
+        Schematic.Node.BUILTINS.get(name)?.handles.some((h) => h.key === "4") === true;
       expect([handleOf("solenoid_valve"), handleOf("gate_valve")]).toEqual([
         true,
         false,
@@ -2544,7 +2544,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { hidden: key === "n2" },
           }),
@@ -2565,7 +2565,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
+          Schematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
       });
       await openTab("Label");
       fireEvent.click(getSwitch("Show"));
@@ -2578,7 +2578,7 @@ describe("Schematic toolbar Properties", () => {
     it("has no Show for buttons alone", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Label");
       await screen.findByText("Wrap width");
@@ -2599,7 +2599,7 @@ describe("Schematic toolbar Properties", () => {
     it("shows the default wrap width until a symbol has one", async () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Label");
       expect(getInputByItemLabel(result.container, "Wrap width").value).toBe("150");
@@ -2609,7 +2609,7 @@ describe("Schematic toolbar Properties", () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { maxInlineSize: key === "n1" ? 80 : 120 },
           }),
@@ -2623,7 +2623,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: () =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { maxInlineSize: 80 },
           }),

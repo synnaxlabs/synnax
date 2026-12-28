@@ -20,7 +20,7 @@ import {
   ranger,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   task,
   user,
 } from "@synnaxlabs/client";
@@ -153,7 +153,7 @@ const isTaskType = ({ type, key }: resource.ID): boolean =>
 // The toolbar lists every task its user can read, and other spec files leave tasks on
 // the Core. The policies of a built-in role, with the reading of tasks narrowed to the
 // tasks of the test, show the same rows on any Core.
-const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => {
+const createTestTasksClient = async (roleName: BuiltinRole): Promise<Synnax> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   assertDefined(role, `no built-in role named ${roleName}`);
@@ -184,7 +184,7 @@ const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => 
 };
 
 interface RenderToolbarOptions {
-  as?: Client | BuiltinRole;
+  as?: Synnax | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
 }
@@ -259,7 +259,7 @@ const selectRows = async (first: string, ...others: string[]): Promise<void> => 
 
 // A client that can delete the tasks of the test, but not Arcs or channels. The Core
 // updates the rack and deletes the status of each task that it deletes.
-const createTaskDeleter = async (): Promise<Client> =>
+const createTaskDeleter = async (): Promise<Synnax> =>
   await createTestClientWithPolicy(client, [
     {
       name: uniqueName("retrieve"),

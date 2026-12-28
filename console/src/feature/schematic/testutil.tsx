@@ -13,12 +13,12 @@ import {
   type group,
   project,
   schematic,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { Panel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -124,7 +124,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
  * session wiring, so a render count sees only what the children read.
  */
 export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <PSchematic.Suspended schematicKey={key}>
       <PSchematic.Schematic
@@ -193,7 +193,7 @@ export interface RenderSchematicOptions {
   /** Extra Aether components merged over the default Console test registry. */
   additionalRegistry?: aether.ComponentRegistry;
   /** The client the component renders against; defaults to the root client. */
-  as?: Client;
+  as?: Synnax;
   /**
    * Selects the panel and its tab in the pointer scope of a canvas, so the diagram
    * renders its contents.
@@ -255,12 +255,12 @@ export const renderSchematic = async (
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Content />
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

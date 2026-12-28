@@ -14,7 +14,7 @@ import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { readsOf } from "@/feature/table/channels";
-import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
+import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Table />;
@@ -59,7 +59,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Table",
   useRename: Table.useRename,
   Fields,
-  ContextMenu: TableContextMenu,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { table: ListItem };

@@ -11,7 +11,7 @@ import { arc, type task } from "@synnaxlabs/client";
 import { Task } from "@synnaxlabs/pluto";
 
 import { Analytics } from "@/platform/analytics";
-import { Arc as PlatformArc } from "@/platform/arc";
+import { Arc } from "@/platform/arc";
 import type { Task as PlatformTask } from "@/platform/task";
 
 /**
@@ -24,7 +24,7 @@ export const useCommand = (): ((
 ) => void) => {
   const { capture } = Analytics.use();
   const { updateAsync: runCommand } = Task.useCommand();
-  const captureDeploy = PlatformArc.useCaptureDeploy();
+  const captureDeploy = Arc.useCaptureDeploy();
   const { update: runArcCommand } = Task.useCommand({ afterSuccess: captureDeploy });
   return (tasks, command) => {
     const commandsOf = (targets: task.Task[]) =>

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { User as PUser } from "@synnaxlabs/pluto";
+import { User } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
 import { User as PlatformUser } from "@/platform/user";
@@ -15,7 +15,7 @@ import { User as PlatformUser } from "@/platform/user";
 const RegisterCommand = Command.create({
   key: "user_register",
   name: "Register user",
-  icon: <PUser.CreateIcon />,
+  icon: <User.CreateIcon />,
   useOnSelect: PlatformUser.useRegisterModal,
   useVisible: PlatformUser.useRegisterGranted,
 });

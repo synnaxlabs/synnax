@@ -18,7 +18,7 @@ import type { ReactElement, ReactNode } from "react";
 import { DataSaving } from "@/feature/task/dataSaving";
 import { useCommand } from "@/feature/task/useCommand";
 import { useDelete } from "@/feature/task/useDelete";
-import { Arc as PlatformArc } from "@/platform/arc";
+import { Arc } from "@/platform/arc";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -51,7 +51,7 @@ const hasDataSaving = (
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
-const isArcItem = (key: MenuItemKey): key is PlatformArc.MenuItemKey => key === "edit";
+const isArcItem = (key: MenuItemKey): key is Arc.MenuItemKey => key === "edit";
 
 /**
  * The menu for tasks, wherever a task shows. When every task runs an Arc, it is the
@@ -72,7 +72,7 @@ export const ContextMenu = (props: ContextMenuProps): ReactElement => {
             if (tsk != null) onRename(tsk);
           };
     return (
-      <PlatformArc.ContextMenu
+      <Arc.ContextMenu
         {...props}
         keys={arcKeys}
         onRename={renameArc}

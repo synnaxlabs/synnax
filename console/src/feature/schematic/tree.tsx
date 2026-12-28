@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Schematic as Base } from "@synnaxlabs/pluto";
+import { Schematic } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Group } from "@/platform/group";
@@ -20,7 +20,7 @@ const tree = Group.createPanelTree({
   typeName: "Schematic",
   icon: <Icon.Schematic />,
   resourceID: schematic.resourceID,
-  useUpdate: Base.useRename,
+  useUpdate: Schematic.useRename,
   ContextMenu,
   retriever: (client) => client.schematics,
 });

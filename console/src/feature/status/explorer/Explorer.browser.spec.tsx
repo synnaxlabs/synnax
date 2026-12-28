@@ -13,7 +13,7 @@ import {
   panel,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -121,7 +121,7 @@ describe("status explorer permissions", () => {
       create: [view.TYPE_RESOURCE_ID, ...creatable],
     });
 
-  const renderExplorer = async (as: Client) => {
+  const renderExplorer = async (as: Synnax) => {
     const { wrapper } = await createTabWrapper({ client, as, tab: TAB });
     await renderLazy(
       <>
