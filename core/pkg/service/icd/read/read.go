@@ -512,8 +512,7 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 
 // BindTag returns the channels of t and the converter of its scale. It returns a
 // validation error when one of them does not exist, or when t saves its raw readings
-// but
-// has no channel for them.
+// but has no channel for them.
 func (c Checker) BindTag(t Tag) (BoundTag, error) {
 	at := func(err error, segments ...string) (BoundTag, error) {
 		return BoundTag{}, validate.PathedError(

@@ -67,7 +67,8 @@ Scale struct {
 
 // each numeric channel, field, and tag that a task reads, and each output of §3.7
 scale scale.Key?                  // @ref kind use, on_delete restrict
-raw   channel.Key?                // inputs only, §3.5
+raw   scale.RawReadings?          // inputs only, §3.5
+RawReadings struct { channel channel.Key = 0 }
 
 // schemas/synnax/task.oracle
 Task struct { ..., tares Tare[] = [] }                    // §3.6
@@ -152,8 +153,10 @@ channel would cut 2.5 V to 2 before the curve sees it. The cost is one more pass
 the samples of a scaled input. An input with no scale costs nothing new.
 
 In the Core, MQTT uses the Go `ReadTask` (`core/pkg/service/driver/read_task.go`), but
-Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both call one
-function for the raw copy and the curve. They have no tare today and gain none here.
+Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both read each field
+through one ICD reader (`core/pkg/service/icd/read`), which applies the curve. For an
+input that saves its reading, it reads the field a second time with no curve, so the
+Core needs no copy step. They have no tare today and gain none here.
 
 The Driver reads the records when it configures the task, as it reads ICDs
 (`driver/icd/retrieve.cpp`). A deleted or unreadable scale fails the deploy.
@@ -228,6 +231,10 @@ converter. The raw channel shares the time of the input's channel. It has the sa
 type, or `float64` when that type is an integer, because volts need the fraction. To
 repair data after a bad calibration, a user makes a calculation from the raw channel.
 The recorded value stays as it was.
+
+`raw` is a struct and not a bare key, because a link of zero cannot say "on, with no
+channel yet". An absent `raw` is off, and a zero in it is a channel that the next deploy
+from the Console makes. A start with a zero fails.
 
 Open: SY-8070 decides the name and the folder of the channels that a deploy creates. The
 default is the name of the input's channel with `_raw`, in the same folder.

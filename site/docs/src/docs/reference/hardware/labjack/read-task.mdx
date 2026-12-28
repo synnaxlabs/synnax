@@ -178,6 +178,7 @@ Reads a voltage.
 | `range`    | `10`     | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
 | `neg_chan` |          | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
 | `scale`    |          | The key of a [scale](/reference/hardware/scales). Absent writes the voltage as it is.                                    |
+| `raw`      |          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                              |
 
 </Channel.Type>
 
@@ -215,6 +216,7 @@ temperature.
 | `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                        |
 | `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                                |
 | `scale`             |                          | The key of a [scale](/reference/hardware/scales) for the temperature. Absent writes it as it is. |
+| `raw`               |                          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.      |
 
 </Channel.Type>
 
