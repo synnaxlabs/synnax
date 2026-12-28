@@ -29,7 +29,6 @@ import { NextIcon, useStart, useStop } from "@/platform/range/stage";
 import { useAddToNewPlot } from "@/platform/range/useAddToNewPlot";
 import { useCreateModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
-import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
 /** An item of the range menu that a surface can replace with its own. */
@@ -55,11 +54,6 @@ export interface ContextMenuProps {
 }
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
-
-const toResource = Tree.toResource("range");
-
-const retrieve: Tree.Retrieve = async (client, key) =>
-  (await client.ranges.retrieve(key)).payload;
 
 /** The menu for ranges, wherever a range shows: lists, the overview, and plots. */
 export const ContextMenu = ({
@@ -206,12 +200,6 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       <Copy ranges={ranges} />
-      {single != null && (
-        <Tree.CopyJSONContextMenuItem
-          resource={toResource(single)}
-          retrieve={retrieve}
-        />
-      )}
       <Menu.Item itemKey="download" onClick={handleDownload}>
         <Icon.DownloadData />
         Download data

@@ -10,7 +10,8 @@
 import { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
+import { binary, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Core } from "@/platform/core";
@@ -27,8 +28,9 @@ export interface CopyProps {
   ranges: ranger.Range[];
 }
 
-/** Copies the link, names, times, or code of the ranges. */
+/** Copies the link, names, times, code, or JSON of the ranges. */
 export const Copy = ({ ranges }: CopyProps): ReactElement => {
+  const client = Synnax.use();
   const copyLink = Core.useCopyLinkToClipboard();
   const single = ranges.length === 1 ? ranges[0] : null;
   const names = ranges.map((r) => r.name).join("\n");
@@ -101,6 +103,20 @@ export const Copy = ({ ranges }: CopyProps): ReactElement => {
                 TypeScript code
               </Menu.CopyItem>
             </>
+          )}
+          {single != null && client != null && (
+            <Menu.CopyItem
+              itemKey="json"
+              text={async () =>
+                binary.JSON_CODEC.encodeString(
+                  (await client.ranges.retrieve(single.key)).payload,
+                )
+              }
+              successMessage={{ message: "Copied JSON to clipboard", name }}
+            >
+              <Icon.JSON />
+              JSON
+            </Menu.CopyItem>
           )}
         </Menu.Menu>
       </Menu.Dialog>
