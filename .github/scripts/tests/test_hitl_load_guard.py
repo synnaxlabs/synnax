@@ -137,6 +137,14 @@ class Harness:
             assert time.monotonic() < deadline, f"stopped is not {stopped}"
             time.sleep(0.05)
 
+    def wait_continued(self, pid: int) -> None:
+        """Waits until the process was stopped and then continued. The kernel keeps the
+        news, so a short stop counts too."""
+        deadline = time.monotonic() + 10
+        while os.waitpid(pid, os.WCONTINUED | os.WNOHANG)[0] != pid:
+            assert time.monotonic() < deadline, "the process did not continue"
+            time.sleep(0.05)
+
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [str(SCRIPT), *args],
@@ -270,8 +278,8 @@ class TestFreeze:
         harness.run("pause", "42-1")
         harness.env["HITL_GUARD_EXPIRY"] = "1"
         harness.run("freeze", "42-1")
-        harness.wait_for(build, stopped=True)
-        harness.wait_for(build, stopped=False)
+        harness.wait_continued(build)
+        assert not is_stopped(build)
 
     def test_continues_no_later_process_with_the_same_id(
         self, harness: Harness
