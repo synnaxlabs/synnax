@@ -138,8 +138,8 @@ func newConn(carrier net.Conn, r *bufio.Reader, uptime func() time.Duration) *Co
 // NetConn returns the connection that carries c.
 func (c *Conn) NetConn() net.Conn { return c.Conn }
 
-// Wait waits until c ends and returns why.
-func (c *Conn) Wait() error {
+// wait waits until c ends and returns why.
+func (c *Conn) wait() error {
 	<-c.done
 	return c.cause
 }
