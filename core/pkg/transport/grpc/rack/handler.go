@@ -21,6 +21,8 @@ import (
 	installationpb "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
+	updatepb "github.com/synnaxlabs/synnax/pkg/service/rack/update/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
@@ -58,6 +60,12 @@ type (
 		*WriteLogRequest,
 		struct{},
 		*emptypb.Empty,
+	]
+	checkUpdateServer = grpc.UnaryServer[
+		update.Check,
+		*updatepb.Check,
+		update.Answer,
+		*updatepb.Answer,
 	]
 )
 
@@ -202,8 +210,28 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.RackWriteLog = writeLog
+	// It ignores the fields that it does not know, because a newer Driver can send
+	// them.
+	checkUpdate := &checkUpdateServer{
+		RequestTranslator: grpc.BackwardFunc[update.Check, *updatepb.Check](
+			updatepb.CheckFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[update.Answer, *updatepb.Answer](
+			updatepb.AnswerToPB,
+		),
+		ServiceDesc: &RackCheckUpdateService_ServiceDesc,
+		Errors:      errs,
+	}
+	t.RackCheckUpdate = checkUpdate
 
-	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch, writeLog}
+	return grpc.CompoundBindableTransport{
+		create,
+		retrieve,
+		del,
+		dispatch,
+		writeLog,
+		checkUpdate,
+	}
 }
 
 func (dispatchRequestTranslator) Forward(

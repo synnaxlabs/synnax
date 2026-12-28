@@ -449,6 +449,7 @@ public:
             std::move(this->t.rack_delete),
             std::move(this->t.rack_dispatch),
             std::move(this->t.rack_write_log),
+            std::move(this->t.rack_check_update),
             this->tasks
         ),
         labjack{

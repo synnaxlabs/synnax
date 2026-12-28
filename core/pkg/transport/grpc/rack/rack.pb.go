@@ -19,6 +19,7 @@ import (
 	pb1 "github.com/synnaxlabs/synnax/pkg/api/rack/pb"
 	pb2 "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	pb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
+	pb3 "github.com/synnaxlabs/synnax/pkg/service/rack/update/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
@@ -322,7 +323,7 @@ var File_core_pkg_transport_grpc_rack_rack_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_rack_rack_proto_rawDesc = "" +
 	"\n" +
-	"'core/pkg/transport/grpc/rack/rack.proto\x12\tgrpc.rack\x1a\x1fcore/pkg/api/rack/pb/rack.proto\x1a+core/pkg/installation/pb/installation.proto\x1a#core/pkg/service/rack/pb/rack.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n" +
+	"'core/pkg/transport/grpc/rack/rack.proto\x12\tgrpc.rack\x1a\x1fcore/pkg/api/rack/pb/rack.proto\x1a+core/pkg/installation/pb/installation.proto\x1a#core/pkg/service/rack/pb/rack.proto\x1a1core/pkg/service/rack/update/pb/rack_update.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n" +
 	"\rCreateRequest\x12+\n" +
 	"\x05racks\x18\x01 \x03(\v2\x15.service.rack.pb.RackR\x05racks\"=\n" +
 	"\x0eCreateResponse\x12+\n" +
@@ -346,7 +347,9 @@ const file_core_pkg_transport_grpc_rack_rack_proto_rawDesc = "" +
 	"\x13RackDispatchService\x12:\n" +
 	"\x04Exec\x12\x1a.grpc.rack.DispatchRequest\x1a\x16.google.protobuf.Empty2Q\n" +
 	"\x13RackWriteLogService\x12:\n" +
-	"\x04Exec\x12\x1a.grpc.rack.WriteLogRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
+	"\x04Exec\x12\x1a.grpc.rack.WriteLogRequest\x1a\x16.google.protobuf.Empty2_\n" +
+	"\x16RackCheckUpdateService\x12E\n" +
+	"\x04Exec\x12\x1d.service.rack_update.pb.Check\x1a\x1e.service.rack_update.pb.AnswerB\x95\x01\n" +
 	"\rcom.grpc.rackB\tRackProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/rack\xa2\x02\x03GRX\xaa\x02\tGrpc.Rack\xca\x02\tGrpc\\Rack\xe2\x02\x15Grpc\\Rack\\GPBMetadata\xea\x02\n" +
 	"Grpc::Rackb\x06proto3"
 
@@ -373,8 +376,10 @@ var file_core_pkg_transport_grpc_rack_rack_proto_goTypes = []any{
 	(*pb.Rack)(nil),              // 6: service.rack.pb.Rack
 	(*pb1.RetrieveRequest)(nil),  // 7: api.rack.pb.RetrieveRequest
 	(*pb2.LogEntry)(nil),         // 8: installation.installation.pb.LogEntry
-	(*pb1.RetrieveResponse)(nil), // 9: api.rack.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 10: google.protobuf.Empty
+	(*pb3.Check)(nil),            // 9: service.rack_update.pb.Check
+	(*pb1.RetrieveResponse)(nil), // 10: api.rack.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 11: google.protobuf.Empty
+	(*pb3.Answer)(nil),           // 12: service.rack_update.pb.Answer
 }
 var file_core_pkg_transport_grpc_rack_rack_proto_depIdxs = []int32{
 	6,  // 0: grpc.rack.CreateRequest.racks:type_name -> service.rack.pb.Rack
@@ -386,13 +391,15 @@ var file_core_pkg_transport_grpc_rack_rack_proto_depIdxs = []int32{
 	3,  // 6: grpc.rack.RackDeleteService.Exec:input_type -> grpc.rack.DeleteRequest
 	4,  // 7: grpc.rack.RackDispatchService.Exec:input_type -> grpc.rack.DispatchRequest
 	5,  // 8: grpc.rack.RackWriteLogService.Exec:input_type -> grpc.rack.WriteLogRequest
-	1,  // 9: grpc.rack.RackCreateService.Exec:output_type -> grpc.rack.CreateResponse
-	9,  // 10: grpc.rack.RackRetrieveService.Exec:output_type -> api.rack.pb.RetrieveResponse
-	10, // 11: grpc.rack.RackDeleteService.Exec:output_type -> google.protobuf.Empty
-	10, // 12: grpc.rack.RackDispatchService.Exec:output_type -> google.protobuf.Empty
-	10, // 13: grpc.rack.RackWriteLogService.Exec:output_type -> google.protobuf.Empty
-	9,  // [9:14] is the sub-list for method output_type
-	4,  // [4:9] is the sub-list for method input_type
+	9,  // 9: grpc.rack.RackCheckUpdateService.Exec:input_type -> service.rack_update.pb.Check
+	1,  // 10: grpc.rack.RackCreateService.Exec:output_type -> grpc.rack.CreateResponse
+	10, // 11: grpc.rack.RackRetrieveService.Exec:output_type -> api.rack.pb.RetrieveResponse
+	11, // 12: grpc.rack.RackDeleteService.Exec:output_type -> google.protobuf.Empty
+	11, // 13: grpc.rack.RackDispatchService.Exec:output_type -> google.protobuf.Empty
+	11, // 14: grpc.rack.RackWriteLogService.Exec:output_type -> google.protobuf.Empty
+	12, // 15: grpc.rack.RackCheckUpdateService.Exec:output_type -> service.rack_update.pb.Answer
+	10, // [10:16] is the sub-list for method output_type
+	4,  // [4:10] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -411,7 +418,7 @@ func file_core_pkg_transport_grpc_rack_rack_proto_init() {
 			NumEnums:      0,
 			NumMessages:   6,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   6,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_rack_rack_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_rack_rack_proto_depIdxs,

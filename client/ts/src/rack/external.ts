@@ -10,3 +10,4 @@
 export * from "@/rack/actions.gen";
 export * from "@/rack/client";
 export * from "@/rack/types.gen";
+export { rackUpdate as update } from "@/rack/update";

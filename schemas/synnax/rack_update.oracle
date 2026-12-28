@@ -1,0 +1,148 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/telem"
+
+@go output "core/pkg/service/rack/update"
+@ts output "client/ts/src/rack/update"
+
+Failure struct {
+    message     string {
+        @doc value "is what failed, in one short line."
+    }
+    description string {
+        @doc value "is the cause, and what to do now."
+    }
+
+    @cpp output "client/cpp/rack/update"
+    @doc value  "is why an update of a Driver failed."
+    @pb
+}
+
+Request struct {
+    key     uuid   {
+        @doc value "identifies the request."
+    }
+    version string {
+        @doc value """
+            is the release to start, without a v prefix. The release that the Driver has
+            restarts it.
+        """
+    }
+    tasks   uuid[] {
+        @doc value "are the keys of the tasks that the person agreed to stop."
+    }
+
+    @cpp output "client/cpp/rack/update"
+    @doc value  """
+        is an update or a restart of a Driver that a person confirmed. A Core sends it
+        to Drivers of the last and the next minor too, so its shape must stay readable
+        across minors.
+    """
+    @pb
+}
+
+Check struct {
+    version   string   {
+        @doc value "is the release of the Driver, without a v prefix."
+    }
+    platform  string   {
+        @doc value """
+            is the platform in the name of the Driver's release file, such as linux.
+        """
+    }
+    instance  uuid     {
+        @doc value "is a new key for each start of the Driver."
+    }
+    updatable bool = false {
+        @doc value """
+            is whether the Driver can replace itself, and a service starts it again.
+        """
+    }
+    request   uuid?    {
+        @doc value "is the key of the request that the Driver works on, if any."
+    }
+    stopping  bool = false {
+        @doc value """
+            is whether the Driver stops its tasks for the request as soon as the Core
+            confirms it.
+        """
+    }
+    failure   Failure? {
+        @doc value "ends the request, because it failed."
+    }
+
+    @cpp output "client/cpp/rack/update"
+    @doc value  """
+        is what a Driver tells its Core every few seconds. Drivers of the last and the
+        next minor send it too, so its shape must stay readable across minors.
+    """
+    @pb
+}
+
+Answer struct {
+    version string?  {
+        @doc value """
+            is the Driver release that the Core serves. Absent for a Core that was built
+            from source, which has none.
+        """
+    }
+    request Request? {
+        @doc value "is what the Driver must do. Absent for nothing."
+    }
+
+    @cpp output "client/cpp/rack/update"
+    @doc value  """
+        is the answer of a Core to a check. Drivers of the last and the next minor read
+        it too, so its shape must stay readable across minors.
+    """
+    @pb
+}
+
+Ended struct {
+    request Request  {
+        @doc value "is the request."
+    }
+    failure Failure? {
+        @doc value "is why it failed. Absent when it succeeded."
+    }
+
+    @doc value "is the last request that ended."
+}
+
+State struct {
+    version   string?          {
+        @doc value """
+            is the Driver release that the Core serves. Absent for a Core that was built
+            from source, which has none.
+        """
+    }
+    waiting   bool             {
+        @doc value """
+            is true just after the Core started, while the Driver may still connect.
+        """
+    }
+    check     Check?           {
+        @doc value "is the last check of the Driver. Absent when it sent none."
+    }
+    checked   telem.TimeStamp? {
+        @doc value "is when the Core got that check."
+    }
+    requested Request?         {
+        @doc value "is the request that the Driver must do, if any."
+    }
+    ended     Ended?           {
+        @doc value "is the last request that ended, if any."
+    }
+
+    @doc value """
+        is what a Core knows about the update of a Driver. It is in memory only, so a
+        restart of the Core drops it.
+    """
+}

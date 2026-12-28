@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,42 +35,44 @@ var _ = Describe("Service", func() {
 			Version:   "0.63.0",
 			Platform:  "linux",
 			Instance:  uuid.New(),
-			CanUpdate: true,
+			Updatable: true,
 		}
 		req = update.Request{
 			Key:     uuid.New(),
 			Version: "0.63.1",
-			Tasks:   []task.Key{uuid.New()},
+			Tasks:   []uuid.UUID{uuid.New()},
 		}
 	})
 
 	Describe("Check", func() {
-		It("Should return no request before a person makes one", func() {
-			Expect(svc.Check(key, check)).To(BeNil())
+		It("Should return only the Driver release before a person asks", func() {
+			Expect(svc.Check(key, check)).To(
+				Equal(update.Answer{Version: new("0.63.1")}),
+			)
 		})
 
 		It("Should return the request with its tasks until it ends", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			Expect(svc.Check(key, check)).To(HaveValue(Equal(req)))
-			check.Request, check.Stage = req.Key, update.StageDownloading
-			Expect(svc.Check(key, check)).To(HaveValue(Equal(req)))
-			check.Stage = update.StageStopping
-			Expect(svc.Check(key, check)).To(HaveValue(Equal(req)))
+			Expect(svc.Check(key, check).Request).To(HaveValue(Equal(req)))
+			check.Request = &req.Key
+			Expect(svc.Check(key, check).Request).To(HaveValue(Equal(req)))
+			check.Stopping = true
+			Expect(svc.Check(key, check).Request).To(HaveValue(Equal(req)))
 		})
 
 		It("Should keep the requests of two racks apart", func() {
 			svc.Check(key, check)
 			svc.Check(key+1, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			Expect(svc.Check(key+1, check)).To(BeNil())
+			Expect(svc.Check(key+1, check).Request).To(BeNil())
 		})
 
 		It("Should end the request when the new version starts", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
 			check.Instance, check.Version = uuid.New(), "0.63.1"
-			Expect(svc.Check(key, check)).To(BeNil())
+			Expect(svc.Check(key, check).Request).To(BeNil())
 			state := svc.Retrieve(key)
 			Expect(state.Requested).To(BeNil())
 			Expect(state.Ended).To(HaveValue(Equal(update.Ended{Request: req})))
@@ -81,63 +82,63 @@ var _ = Describe("Service", func() {
 			svc.Check(key, check)
 			req.Version = check.Version
 			Expect(svc.Request(key, req)).To(Succeed())
-			Expect(svc.Check(key, check)).To(HaveValue(Equal(req)))
+			Expect(svc.Check(key, check).Request).To(HaveValue(Equal(req)))
 			check.Instance = uuid.New()
-			Expect(svc.Check(key, check)).To(BeNil())
-			Expect(svc.Retrieve(key).Ended.Error).To(BeNil())
+			Expect(svc.Check(key, check).Request).To(BeNil())
+			Expect(svc.Retrieve(key).Ended.Failure).To(BeNil())
 		})
 
 		// If the request stayed, the Driver would stop its tasks again and again.
 		It("Should end the request when the old version starts again", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			check.Request, check.Stage = req.Key, update.StageStopping
+			check.Request, check.Stopping = &req.Key, true
 			svc.Check(key, check)
 			check.Instance = uuid.New()
-			check.Request, check.Stage = uuid.Nil(), ""
-			Expect(svc.Check(key, check)).To(BeNil())
-			err := svc.Retrieve(key).Ended.Error
-			Expect(err.Message).To(ContainSubstring("0.63.0"))
-			Expect(err.Description).To(ContainSubstring("0.63.1"))
+			check.Request, check.Stopping = nil, false
+			Expect(svc.Check(key, check).Request).To(BeNil())
+			failure := svc.Retrieve(key).Ended.Failure
+			Expect(failure.Message).To(ContainSubstring("0.63.0"))
+			Expect(failure.Description).To(ContainSubstring("0.63.1"))
 		})
 
-		It("Should end the request with the error of the Driver", func() {
+		It("Should end the request with the failure of the Driver", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			check.Request = req.Key
-			check.Error = &update.Error{Message: "Failed to download the Driver"}
-			Expect(svc.Check(key, check)).To(BeNil())
+			check.Request = &req.Key
+			check.Failure = &update.Failure{Message: "Failed to download the Driver"}
+			Expect(svc.Check(key, check).Request).To(BeNil())
 			Expect(svc.Retrieve(key).Ended).To(
-				HaveValue(Equal(update.Ended{Request: req, Error: check.Error})),
+				HaveValue(Equal(update.Ended{Request: req, Failure: check.Failure})),
 			)
 		})
 
-		It("Should keep the request when the error is about an earlier one", func() {
+		It("Should keep the request when the failure is about an earlier one", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			check.Request = uuid.New()
-			check.Error = &update.Error{Message: "Failed to download the Driver"}
-			Expect(svc.Check(key, check)).To(HaveValue(Equal(req)))
+			check.Request = new(uuid.New())
+			check.Failure = &update.Failure{Message: "Failed to download the Driver"}
+			Expect(svc.Check(key, check).Request).To(HaveValue(Equal(req)))
 		})
 
 		It("Should drop a request that the Driver could act on only late", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
 			now = now.Add(31 * telem.Second)
-			Expect(svc.Check(key, check)).To(BeNil())
-			Expect(svc.Retrieve(key).Ended.Error.Message).To(ContainSubstring("Lost"))
+			Expect(svc.Check(key, check).Request).To(BeNil())
+			Expect(svc.Retrieve(key).Ended.Failure.Message).To(ContainSubstring("Lost"))
 		})
 
 		It("Should keep a request while the Driver stops its tasks", func() {
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(Succeed())
-			check.Request, check.Stage = req.Key, update.StageStopping
+			check.Request, check.Stopping = &req.Key, true
 			svc.Check(key, check)
 			now = now.Add(10 * telem.Minute)
 			Expect(svc.Retrieve(key).Requested).To(HaveValue(Equal(req)))
 			check.Instance, check.Version = uuid.New(), "0.63.1"
 			svc.Check(key, check)
-			Expect(svc.Retrieve(key).Ended.Error).To(BeNil())
+			Expect(svc.Retrieve(key).Ended.Failure).To(BeNil())
 		})
 	})
 
@@ -153,7 +154,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should refuse a Driver that no service can restart", func() {
-			check.CanUpdate = false
+			check.Updatable = false
 			svc.Check(key, check)
 			Expect(svc.Request(key, req)).To(MatchError(validate.ErrValidation))
 		})
@@ -162,6 +163,16 @@ var _ = Describe("Service", func() {
 			svc.Check(key, check)
 			req.Version = "0.64.0"
 			Expect(svc.Request(key, req)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should allow only a restart on a Core with no Driver release", func() {
+			svc = update.New("0.0.0", func() telem.TimeStamp { return now })
+			svc.Check(key, check)
+			Expect(svc.Retrieve(key).Version).To(BeNil())
+			req.Version = "0.0.0"
+			Expect(svc.Request(key, req)).To(MatchError(validate.ErrValidation))
+			req.Version = check.Version
+			Expect(svc.Request(key, req)).To(Succeed())
 		})
 
 		It("Should refuse a second request", func() {
@@ -184,7 +195,7 @@ var _ = Describe("Service", func() {
 	Describe("Retrieve", func() {
 		It("Should wait for the Driver just after the Core started", func() {
 			Expect(svc.Retrieve(key)).To(
-				Equal(update.State{Version: "0.63.1", Waiting: true}),
+				Equal(update.State{Version: new("0.63.1"), Waiting: true}),
 			)
 			now = now.Add(31 * telem.Second)
 			Expect(svc.Retrieve(key).Waiting).To(BeFalse())
@@ -196,7 +207,7 @@ var _ = Describe("Service", func() {
 			now = now.Add(telem.Minute)
 			state := svc.Retrieve(key)
 			Expect(state.Check).To(HaveValue(Equal(check)))
-			Expect(state.Checked).To(Equal(checked))
+			Expect(state.Checked).To(HaveValue(Equal(checked)))
 		})
 	})
 })

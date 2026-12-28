@@ -12,12 +12,14 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/installation/types.gen.h"
 #include "client/cpp/rack/actions.gen.h"
 #include "client/cpp/rack/json.gen.h"
 #include "client/cpp/rack/types.gen.h"
+#include "client/cpp/rack/update/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/task.h"
@@ -28,6 +30,11 @@
 
 namespace api::rack::pb {
 class RetrieveResponse;
+}
+
+namespace service::rack_update::pb {
+class Answer;
+class Check;
 }
 
 namespace google::protobuf {
@@ -66,6 +73,10 @@ using DispatchClient = freighter::
 using WriteLogClient = freighter::
     UnaryClient<grpc::rack::WriteLogRequest, google::protobuf::Empty>;
 
+/// @brief the transport used to check for an update of the Driver of a rack.
+using CheckUpdateClient = freighter::
+    UnaryClient<::service::rack_update::pb::Check, ::service::rack_update::pb::Answer>;
+
 using Key = std::uint32_t;
 
 /// @brief Extracts the node ID from a rack key.
@@ -84,12 +95,14 @@ public:
     /// @param rack_delete_client Client for deleting racks.
     /// @param rack_dispatch_client Client for dispatching actions to racks.
     /// @param rack_write_log_client Client for sending the log of a rack.
+    /// @param rack_check_update_client Client for checking for an update of a Driver.
     Client(
         std::unique_ptr<CreateClient> rack_create_client,
         std::unique_ptr<RetrieveClient> rack_retrieve_client,
         std::unique_ptr<DeleteClient> rack_delete_client,
         std::unique_ptr<DispatchClient> rack_dispatch_client,
         std::unique_ptr<WriteLogClient> rack_write_log_client,
+        std::unique_ptr<CheckUpdateClient> rack_check_update_client,
         task::Client tasks
     );
 
@@ -167,12 +180,21 @@ public:
     x::errors::Error
     write_log(const std::vector<installation::LogEntry> &entries) const;
 
+    /// @brief tells the Core what the Driver of the rack that this client is logged in
+    /// as runs and does.
+    /// @returns the answer of the Core, or an error that matches ACCESS_DENIED when the
+    /// client is not logged in as a rack, or VALIDATION when the rack is embedded.
+    [[nodiscard]]
+    std::pair<update::Answer, x::errors::Error>
+    check_update(const update::Check &check) const;
+
 private:
     std::unique_ptr<CreateClient> rack_create_client;
     std::unique_ptr<RetrieveClient> rack_retrieve_client;
     std::unique_ptr<DeleteClient> rack_delete_client;
     std::unique_ptr<DispatchClient> rack_dispatch_client;
     std::unique_ptr<WriteLogClient> rack_write_log_client;
+    std::unique_ptr<CheckUpdateClient> rack_check_update_client;
     task::Client tasks;
 };
 

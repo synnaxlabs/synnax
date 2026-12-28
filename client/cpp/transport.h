@@ -75,6 +75,7 @@ struct Transport {
     std::unique_ptr<rack::DeleteClient> rack_delete;
     std::unique_ptr<rack::DispatchClient> rack_dispatch;
     std::unique_ptr<rack::WriteLogClient> rack_write_log;
+    std::unique_ptr<rack::CheckUpdateClient> rack_check_update;
     std::shared_ptr<task::CreateClient> task_create;
     std::shared_ptr<task::RetrieveClient> task_retrieve;
     std::shared_ptr<task::DeleteClient> task_delete;

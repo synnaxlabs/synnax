@@ -88,6 +88,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -345,6 +346,15 @@ type Transport struct {
 	RackRetrieveLog freighter.UnaryServer[
 		rack.RetrieveLogRequest,
 		rack.RetrieveLogResponse,
+	]
+	// RackCheckUpdate records the update check of the rack that calls it.
+	RackCheckUpdate freighter.UnaryServer[update.Check, update.Answer]
+	// RackRequestUpdate asks the Driver of a rack to update or to restart.
+	RackRequestUpdate freighter.UnaryServer[rack.RequestUpdateRequest, struct{}]
+	// RackRetrieveUpdate returns the state of the update of a Driver.
+	RackRetrieveUpdate freighter.UnaryServer[
+		rack.RetrieveUpdateRequest,
+		rack.RetrieveUpdateResponse,
 	]
 	// TASK
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
@@ -914,6 +924,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.RackDispatch,
 		t.RackWriteLog,
 		t.RackRetrieveLog,
+		t.RackCheckUpdate,
+		t.RackRequestUpdate,
+		t.RackRetrieveUpdate,
 
 		// TASK
 		t.TaskCreate,
@@ -1379,6 +1392,10 @@ func (l *Layer) BindTo(t Transport) {
 	// WriteLog changes only memory, so it needs no transaction.
 	t.RackWriteLog.BindHandler(bind.Read(l.binder, l.Rack.WriteLog))
 	bind.Retrieve(l.binder, t.RackRetrieveLog, l.Rack.RetrieveLog)
+	// The updates of the Drivers are in memory only, so they need no transaction.
+	t.RackCheckUpdate.BindHandler(bind.Read(l.binder, l.Rack.CheckUpdate))
+	t.RackRequestUpdate.BindHandler(bind.Read(l.binder, l.Rack.RequestUpdate))
+	bind.Retrieve(l.binder, t.RackRetrieveUpdate, l.Rack.RetrieveUpdate)
 
 	// TASK
 	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())
@@ -1908,6 +1925,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Rack, err = rack.NewService(rack.ServiceConfig{
 		Rack:   cfg.Service.Rack,
+		Update: cfg.Service.RackUpdate,
 		Task:   cfg.Service.Task,
 		Status: cfg.Service.Status,
 		RBAC:   cfg.Service.RBAC,
