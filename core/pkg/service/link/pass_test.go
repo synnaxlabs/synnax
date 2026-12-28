@@ -549,9 +549,10 @@ var _ = Describe("Pass", func() {
 				defer cancel()
 				canceled := make(chan error, 1)
 				go func() {
+					// Core B sees that a caller is gone only after it read the body.
 					_, err := httptestutil.Send(
 						http.DefaultTransport.RoundTrip,
-						newRequest(first, http.MethodPost, "channel/retrieve", "{}"),
+						newRequest(first, http.MethodPost, "channel/retrieve", ""),
 					)
 					canceled <- err
 				}()
