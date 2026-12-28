@@ -506,11 +506,11 @@ var _ = Describe("Pass", func() {
 		It("Should cut a name that is too long for the other Core", func(
 			ctx SpecContext,
 		) {
-			person := strings.Repeat("é", 250)
+			person := strings.Repeat("é", 245)
 			session.Scope = &auth.Scope{Name: person}
 			call(ctx)
 			Expect(a.guests.scopes()).To(ConsistOf(SatisfyAll(
-				HaveField("Name", person+", thro"),
+				HaveField("Name", person+", through C"),
 				HaveField("Validate()", Succeed()),
 			)))
 		})
