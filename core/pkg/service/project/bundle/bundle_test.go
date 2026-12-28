@@ -128,22 +128,6 @@ func createArc(ctx SpecContext, name, source string) arc.Arc {
 	return a
 }
 
-func createPanel(
-	ctx SpecContext, name string, proj project.Key, root panel.Node,
-) panel.Panel {
-	GinkgoHelper()
-	p := panel.Panel{Name: name, Root: root, Project: &proj}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return panelSvc.NewWriter(tx).Create(ctx, &p)
-	})).To(Succeed())
-	DeferCleanup(func(ctx SpecContext) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return panelSvc.NewWriter(tx).Delete(ctx, p.Key)
-		})).To(Succeed())
-	})
-	return p
-}
-
 func moveToGroup(ctx SpecContext, l log.Log, g group.Group) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -152,16 +136,6 @@ func moveToGroup(ctx SpecContext, l log.Log, g group.Group) {
 		))
 		return err
 	})).To(Succeed())
-}
-
-func resourceTab(id resource.ID) panel.Tab {
-	return panel.Tab{Variant: panel.ResourceTab{Key: uuid.New(), Resource: id}}
-}
-
-func leaf(tabs ...panel.Tab) panel.Node {
-	return panel.Node{Variant: panel.LeafNode{
-		Tabs: append([]panel.Tab{}, tabs...),
-	}}
 }
 
 // childrenOf returns what the project tree shows under id: the groups and ungrouped
