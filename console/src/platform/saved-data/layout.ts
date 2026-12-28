@@ -10,9 +10,9 @@
 import type { ranger } from "@synnaxlabs/client";
 import type { TimeRange } from "@synnaxlabs/x";
 
-import { type View, viewOf } from "@/platform/framer/deletion/time";
+import { type View, viewOf } from "@/platform/saved-data/time";
 
-/** A range as the dialog draws it. */
+/** A range to draw over the saved data. */
 export interface DrawnRange {
   key: ranger.Key;
   name: string;
@@ -194,44 +194,29 @@ export const rangeAt = (bars: DrawnBar[], { x, y }: Point): PlacedRange | undefi
   return hit;
 };
 
-export type Edge = "start" | "end";
-
-export const EDGES: Edge[] = ["start", "end"];
-
-/** The label of a handle, under the axis. */
+/** A label under the axis, such as the time of a handle. */
 export interface Chip {
-  edge: Edge;
+  key: string;
   left: number;
+  text: string;
+  /** Whether the chip lies over the others. */
+  raised?: boolean;
 }
 
 export const CHIP_WIDTH = 126;
-const CHIP_GAP = 4;
 const CHIP_CLEAR = 24;
 
-/** Centers each chip on its handle, and moves two apart that would overlap. */
-export const placeChips = (
-  { left, width }: Layout,
-  handles: Partial<Record<Edge, number>>,
-): Chip[] => {
-  const { start: a, end: b } = handles;
-  const [first, last] = [left - 8, width - CHIP_WIDTH];
-  const within = (at: number): number => Math.min(Math.max(at, first), last);
-  const chips: Chip[] = [];
-  if (a != null) chips.push({ edge: "start", left: within(a - CHIP_WIDTH / 2) });
-  if (b != null) chips.push({ edge: "end", left: within(b - CHIP_WIDTH / 2) });
-  if (a == null || b == null) return chips;
-  const apart = CHIP_WIDTH + CHIP_GAP;
-  const [start, stop] = chips;
-  if (stop.left >= start.left + apart) return chips;
-  const middle = (a + b) / 2;
-  start.left = Math.max(first, Math.min(middle + CHIP_GAP / 2, last) - apart);
-  stop.left = start.left + apart;
-  return chips;
-};
+/** @returns the left of a chip at x, inside of the timeline. */
+export const chipLeft = ({ left, width }: Layout, x: number): number =>
+  Math.min(Math.max(x - CHIP_WIDTH / 2, left - 8), width - CHIP_WIDTH);
 
 /** Whether a chip covers the label of the axis at x. */
 export const isCovered = (chips: Chip[], x: number): boolean =>
   chips.some(({ left }) => x > left - CHIP_CLEAR && x < left + CHIP_WIDTH + CHIP_CLEAR);
+
+/** Where a size is on screen, when the axis goes up to the most. */
+export const yOf = ({ top, bottom }: Layout, most: number, size: number): number =>
+  bottom - (most === 0 ? 0 : (size / most) * (bottom - top));
 
 /** The sizes to label on the axis: about five round numbers. */
 export const sizeTicks = (most: number): number[] => {

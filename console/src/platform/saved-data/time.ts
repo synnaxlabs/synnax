@@ -60,20 +60,6 @@ export const viewFor = (stored: TimeRange, focus?: TimeRange): View => {
   return pad(near, 1, 5 * SECOND);
 };
 
-/** @returns the parts of the view outside of the holes. */
-export const without = (view: View, holes: View[]): View[] => {
-  const parts: View[] = [];
-  let at = view.start;
-  for (const hole of holes.toSorted(BY_START)) {
-    if (hole.end <= at) continue;
-    if (hole.start >= view.end) break;
-    if (hole.start > at) parts.push({ start: at, end: hole.start });
-    at = Math.max(at, hole.end);
-  }
-  if (at < view.end) parts.push({ start: at, end: view.end });
-  return parts;
-};
-
 /** Joins views that touch or overlap. */
 export const union = (views: View[]): View[] => {
   const joined: View[] = [];
@@ -83,6 +69,24 @@ export const union = (views: View[]): View[] => {
     else joined.push({ start, end });
   }
   return joined;
+};
+
+/** @returns the parts of the views outside of the holes, in order of time. */
+export const without = (views: View[], holes: View[]): View[] => {
+  const gaps = union(holes);
+  const parts: View[] = [];
+  let next = 0;
+  for (const { start, end } of union(views)) {
+    let at = start;
+    while (next < gaps.length && gaps[next].end <= start) next++;
+    // A gap can go on into the next view, so next stays at it.
+    for (let i = next; i < gaps.length && gaps[i].start < end; i++) {
+      if (gaps[i].start > at) parts.push({ start: at, end: gaps[i].start });
+      at = Math.max(at, gaps[i].end);
+    }
+    if (at < end) parts.push({ start: at, end });
+  }
+  return parts;
 };
 
 /** Goes from one view to another around the time that both share, for a smooth zoom. */
@@ -105,19 +109,6 @@ export const zoom = (view: View, all: View, factor: number, at: number): View =>
 export const pan = ({ start, end }: View, all: View, by: number): View => {
   const moved = Math.max(all.start - start, Math.min(all.end - end, by));
   return { start: start + moved, end: end + moved };
-};
-
-/** The time of the edge that is closest within reach, or else a whole millisecond. */
-export const snap = (time: number, edges: TimeStamp[], reach: number): TimeStamp => {
-  let closest = reach;
-  let snapped: TimeStamp | undefined;
-  for (const edge of edges) {
-    const distance = Math.abs(Number(edge.valueOf()) - time);
-    if (distance >= closest) continue;
-    closest = distance;
-    snapped = edge;
-  }
-  return snapped ?? toTimeStamp(Math.round(time / MILLISECOND) * MILLISECOND);
 };
 
 /** The time that one bar stands for: a whole second, hour, day, and so on. */

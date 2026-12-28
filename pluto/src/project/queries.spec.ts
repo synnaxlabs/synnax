@@ -113,6 +113,24 @@ describe("queries", () => {
     });
   });
 
+  describe("useResultList", () => {
+    it("should list the projects and follow each change to them", async () => {
+      const first = await client.projects.create({ name: `first ${id.create()}` });
+      const { result } = renderHook(() => Project.useResultList({}), { wrapper });
+      const nameOf = (key: project.Key): string | undefined =>
+        result.current.data?.find((p) => p.key === key)?.name;
+      await waitFor(() => expect(nameOf(first.key)).toEqual(first.name));
+
+      const name = `added ${id.create()}`;
+      const added = await act(async () => await client.projects.create({ name }));
+      await waitFor(() => expect(nameOf(added.key)).toEqual(name));
+
+      await act(async () => await client.projects.delete(first.key));
+      await waitFor(() => expect(nameOf(first.key)).toBeUndefined());
+      expect(nameOf(added.key)).toEqual(name);
+    });
+  });
+
   describe("useRename", () => {
     it("should correctly rename a project", async () => {
       const proj = await client.projects.create({
