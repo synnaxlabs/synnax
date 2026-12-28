@@ -28,6 +28,7 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 	s.listeners = append(s.listeners, given)
 	lis := &drainedListener{
 		Listener: given,
+		ins:      s.Instrumentation,
 		conns:    make(chan net.Conn),
 		done:     make(chan struct{}),
 	}
@@ -50,6 +51,7 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 // Branch can finish its calls.
 type drainedListener struct {
 	net.Listener
+	ins   alamos.Instrumentation
 	conns chan net.Conn
 	done  chan struct{}
 	once  sync.Once
@@ -66,7 +68,7 @@ func (l *drainedListener) serve() error {
 		case l.conns <- conn:
 		case <-l.done:
 			if err := conn.Close(); err != nil {
-				return err
+				l.ins.L.Warn("failed to close a late connection", zap.Error(err))
 			}
 		}
 	}

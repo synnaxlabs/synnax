@@ -10,13 +10,13 @@
 package conn_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -83,9 +83,7 @@ var _ = Describe("Listener of a Server", func() {
 			},
 		))
 		DeferCleanup(carrier.Close)
-		cfg := dialConfig(carrier.Listener.Addr().String())
-		cfg.TLS = carrier.Client().Transport.(*http.Transport).TLSClientConfig
-		serving := DeferClose(MustSucceed(conn.Dial(ctx, cfg)))
+		serving := DeferClose(MustSucceed(conn.Dial(ctx, dialTLSConfig(carrier))))
 		var calling *conn.Conn
 		Eventually(conns).Should(Receive(&calling))
 		DeferClose(calling)
@@ -133,11 +131,23 @@ var _ = Describe("Listener of a Server", func() {
 			if err != nil {
 				return nil, err
 			}
-			res, err := streams.RoundTrip(req)
-			if err != nil {
+			in, answer := io.Pipe()
+			opened := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				res, err := streams.RoundTrip(req)
+				opened <- err
+				if err != nil {
+					return
+				}
+				_, err = io.Copy(answer, res.Body)
+				err = errors.Combine(err, res.Body.Close())
+				Expect(answer.CloseWithError(err)).To(Succeed())
+			}()
+			if err := <-opened; err != nil {
 				return nil, err
 			}
-			return peerStream{Conn: calling, in: res.Body, out: out}, nil
+			return peerStream{Conn: calling, in: in, out: out}, nil
 		}
 	})
 
@@ -149,13 +159,22 @@ var _ = Describe("Listener of a Server", func() {
 			},
 		}
 		DeferCleanup(client.CloseIdleConnections)
-		req := MustSucceed(http.NewRequestWithContext(
-			ctx, http.MethodPost, "http://core/api/next", bytes.NewReader([]byte("1")),
-		))
-		req.Header.Set("Content-Type", "application/json")
-		res := MustSucceed(client.RoundTrip(req))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
-		Expect(io.ReadAll(res.Body)).To(MatchJSON("2"))
+		next := func() (string, error) {
+			req, err := http.NewRequestWithContext(
+				ctx, http.MethodPost, "http://core/api/next", strings.NewReader("1"),
+			)
+			if err != nil {
+				return "", err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			res, err := client.RoundTrip(req)
+			if err != nil {
+				return "", err
+			}
+			answer, err := io.ReadAll(res.Body)
+			return string(answer), errors.Combine(err, res.Body.Close())
+		}
+		Expect(next()).To(MatchJSON("2"))
 	}, NodeTimeout(20*time.Second))
 
 	It("Should serve a gRPC client", func(ctx SpecContext) {

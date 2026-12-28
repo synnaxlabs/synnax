@@ -34,13 +34,7 @@ import (
 
 var (
 	linkType   = resource.ID{Type: resource.TypeCoreLink}
-	statusType = resource.ID{Type: resource.TypeStatus}
 	secretType = resource.ID{Type: resource.TypeSecret}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {

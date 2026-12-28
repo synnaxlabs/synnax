@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -105,7 +106,7 @@ type Config struct {
 	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
 	//
 	// [OPTIONAL] - Defaults to none.
-	Fills *Fills
+	Fills *late.Fills
 	// CheckpointInterval is how long the engine sends before it waits for Sift to
 	// confirm what it sent.
 	//
@@ -257,7 +258,7 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	if cfg.Fills == nil {
-		cfg.Fills = NewFills()
+		cfg.Fills = late.NewFills()
 	}
 	flows, err := loadFlows(ctx, cfg)
 	if err != nil {

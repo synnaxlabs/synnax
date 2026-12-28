@@ -716,8 +716,8 @@ var _ = Describe("Unread parts", func() {
 		Eventually(changes).Should(Receive(&second))
 		start := 5 * telem.SecondTS
 		Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-			historyChange(1, start, start+1),
-			historyChange(2, start, start+1),
+			historyChange(cesium.HistoryAdded, 1, start, start+1),
+			historyChange(cesium.HistoryAdded, 2, start, start+1),
 		))
 		r.fail("")
 		Expect(r.read(ctx)).To(Equal([]int64{5, 10, 11, 12}))

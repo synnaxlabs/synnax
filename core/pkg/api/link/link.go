@@ -154,7 +154,7 @@ func (s *Service) Create(
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse{Links: req.Links}, nil
+	return CreateResponse(req), nil
 }
 
 // DispatchRequest carries an action sequence to apply to one link.

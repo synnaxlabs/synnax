@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json/v2"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -116,11 +117,17 @@ func requestUpgrade(
 	if err != nil {
 		return nil, err
 	}
-	if res.StatusCode == http.StatusSwitchingProtocols {
+	// An answer that switches protocols has no body.
+	body, err := io.ReadAll(res.Body)
+	err = errors.Combine(err, res.Body.Close())
+	if err == nil && res.StatusCode == http.StatusSwitchingProtocols {
 		return r, nil
 	}
 	var refusal errors.Payload
-	if err := json.UnmarshalRead(res.Body, &refusal); err != nil {
+	if err == nil {
+		err = json.Unmarshal(body, &refusal)
+	}
+	if err != nil {
 		return nil, errors.Wrapf(err, "the other Core answered %s", res.Status)
 	}
 	return nil, codec.Decode(refusal)

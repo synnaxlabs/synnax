@@ -64,6 +64,8 @@ func (l *Listener) Serve(conn *Conn) error {
 		}),
 		Protocols: onlyHTTP2(),
 		HTTP2:     http2Config(),
+		// A Conn takes no deadline. It ends on its own when the other Core is silent.
+		ReadHeaderTimeout: maxAge,
 	}
 	accepted := make(chan struct{})
 	go func() {

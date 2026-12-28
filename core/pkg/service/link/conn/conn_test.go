@@ -91,14 +91,15 @@ func (l *line) pump(dst, src net.Conn) {
 	}
 	waiting := make(chan part, 4<<20/4096)
 	l.pumps.Go(func() {
-		defer func() { _ = dst.Close() }()
+		defer GinkgoRecover()
+		defer hangUp(dst)
 		for p := range waiting {
 			time.Sleep(time.Until(p.due))
 			for l.isHeld.Load() {
 				time.Sleep(time.Millisecond)
 			}
 			if _, err := dst.Write(p.data); err != nil {
-				_ = src.Close()
+				hangUp(src)
 			}
 			l.waiting.Add(-int64(len(p.data)))
 		}
@@ -139,8 +140,14 @@ func (l *line) cut() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, c := range l.opened {
-		_ = c.Close()
+		hangUp(c)
 	}
+}
+
+// hangUp closes c, which can be closed already.
+func hangUp(c net.Conn) {
+	GinkgoHelper()
+	Expect(errors.Skip(c.Close(), net.ErrClosed)).To(Succeed())
 }
 
 // open returns both ends of a Conn over a line.
@@ -245,7 +252,7 @@ var _ = Describe("Conn", func() {
 			))
 		},
 		func() []TableEntry {
-			var entries []TableEntry
+			entries := make([]TableEntry, 0, 4)
 			for _, side := range []struct {
 				name     string
 				isDialer bool
@@ -299,8 +306,9 @@ var _ = Describe("Conn", func() {
 			carry := func(from, to *conn.Conn) {
 				senders.Go(func() { sendTimes(from, size, 0) })
 				senders.Go(func() {
-					// The error is the end of the Conn, which the spec asserts.
-					ages, _ := receiveAges(to, size)
+					defer GinkgoRecover()
+					ages, err := receiveAges(to, size)
+					Expect(err).ToNot(MatchError(conn.ErrStale))
 					oldest <- slices.Max(append(ages, 0))
 				})
 			}
@@ -329,7 +337,7 @@ var _ = Describe("Conn", func() {
 	It("Should keep little data on a slow line", func(ctx SpecContext) {
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
 		l.rate.Store(2 << 20)
-		go func() { _, _ = io.Copy(io.Discard, accepted) }()
+		go drain(accepted)
 		var writers sync.WaitGroup
 		for range 8 {
 			writers.Go(func() {

@@ -117,8 +117,8 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			telem.TimeStamp(first+1)*telem.SecondTS + 1,
 		)
 		Expect(changes).To(ConsistOf(
-			cesium.HistoryChange{Key: index, TimeRange: tr},
-			cesium.HistoryChange{Key: data, TimeRange: tr},
+			cesium.HistoryChange{Key: index, TimeRange: tr, Kind: cesium.HistoryAdded},
+			cesium.HistoryChange{Key: data, TimeRange: tr, Kind: cesium.HistoryAdded},
 		))
 	},
 		Entry("one step after", 130),
