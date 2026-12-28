@@ -410,6 +410,24 @@ var _ = Describe("Links", Ordered, func() {
 				Expect(r.Err()).To(MatchError(ContainSubstring(`"a.b", "c.d"`)))
 			})
 
+		It("Should list the paths of one file alone after TakeErr", func(
+			ctx SpecContext,
+		) {
+			r := reader(ctx)
+			read(r, `{"channel": "a.b"}`)
+			Expect(r.TakeErr()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`no channel is at "a.b"`)),
+			))
+			Expect(r.TakeErr()).To(Succeed())
+			read(r, `{"channel": "a.b", "list": ["c.d"]}`)
+			Expect(r.TakeErr()).To(MatchError(ContainSubstring(
+				`no channel is at "a.b", "c.d"`,
+			)))
+			read(r, `{"channel": "`+root.Name+`"}`)
+			Expect(r.TakeErr()).To(Succeed())
+		})
+
 		DescribeTable("Should read a path that the importer cannot retrieve as "+
 			"missing", func(ctx SpecContext, path func() string) {
 			r := reader(ctx)
