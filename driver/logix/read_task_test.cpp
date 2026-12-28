@@ -20,6 +20,7 @@
 
 #include "client/cpp/logix/controller/controller.h"
 #include "client/cpp/logix/controller/proto.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
@@ -282,6 +283,39 @@ TEST_F(LogixReadTest, FillsNaN) {
     EXPECT_EQ(fr.at<float>(stored.key, 0), 2.5F);
     EXPECT_TRUE(std::isnan(fr.at<float>(missing.key, 0)));
     EXPECT_FALSE(res.warning.empty());
+}
+
+/// @brief it should read a scaled tag as float64 and give its curve to the task, and
+/// write NaN for a bad value only when the channel itself holds floats.
+TEST_F(LogixReadTest, ReadsScaledTags) {
+    this->controller.set<std::int32_t>("Count", 300);
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    this->config["nan_fill_enabled"] = true;
+    const auto narrow = create_virtual_channel(*this->client, x::telem::UINT8_T);
+    const auto real = create_virtual_channel(*this->client);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT16_T);
+    this->bind("Count", narrow);
+    this->bind("Missing", real);
+    this->bind("Missing", whole);
+    for (auto &ch: this->config["channels"])
+        ch["scale"] = scale.key.to_string();
+    const auto source = this->start_source();
+    for (const auto &input: source->inputs())
+        EXPECT_TRUE(input.curve.has_value());
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(this->breaker, fr).error);
+    EXPECT_EQ(fr.at<double>(narrow.key, 0), 300);
+    EXPECT_TRUE(std::isnan(fr.at<double>(real.key, 0)));
+    EXPECT_FALSE(fr.contains(whole.key));
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(LogixReadTest, RefusesMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    this->bind("Rate", create_virtual_channel(*this->client));
+    this->config["channels"][0]["scale"] = x::uuid::create().to_string();
+    EXPECT_FALSE(this->config_error("channels").empty());
 }
 
 /// @brief it should warn while the controller answers slower than the sample rate, but

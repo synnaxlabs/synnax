@@ -120,9 +120,17 @@ const STILL_RUNS = "The task still runs its last deployed config.";
 
 const useDefaultRedeployTooltip = (): undefined => undefined;
 
+const PARTS_FORMAT = new Intl.ListFormat("en", { type: "disjunction" });
+
+/**
+ * Returns the tooltip of Redeploy for a task that an edit to one of parts also changes,
+ * such as "its device".
+ */
+export const redeployTooltip = (parts: string[]): string =>
+  `${PARTS_FORMAT.format(["This task", ...parts])} changed since deploy. Redeploy to apply.`;
+
 /** Returns the tooltip of Redeploy for a task that an edit to its device changes. */
-export const useDeviceRedeployTooltip = (): string =>
-  "This task or its device changed since deploy. Redeploy to apply.";
+export const useDeviceRedeployTooltip = (): string => redeployTooltip(["its device"]);
 
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;

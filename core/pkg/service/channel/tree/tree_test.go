@@ -24,11 +24,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -104,6 +106,23 @@ var _ = Describe("Service", Ordered, func() {
 			Path:   new(path),
 		}
 	}
+	createRule := func(ctx SpecContext, g group.Group) impact.Entry {
+		GinkgoHelper()
+		r := cleanup.Rule{Target: new(g.ResourceID()), Keep: new(telem.Hour)}
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.rules.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		return impact.Entry{
+			Record: cleanup.ResourceID(r.Key),
+			Effect: impact.EffectDelete,
+		}
+	}
+	ruleExists := func(ctx SpecContext, g group.Group) bool {
+		GinkgoHelper()
+		return MustSucceed(e.rules.NewRetrieve().
+			Where(cleanup.MatchTargets(g.ResourceID())).
+			Exists(ctx, e.db))
+	}
 	folderExists := func(ctx SpecContext, g group.Group) bool {
 		GinkgoHelper()
 		return MustSucceed(e.groups.NewRetrieve().
@@ -119,6 +138,7 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
+				MatchError(ContainSubstring("cleanup")),
 				MatchError(ContainSubstring("record_of")),
 			))
 		})
@@ -171,6 +191,7 @@ var _ = Describe("Service", Ordered, func() {
 			svc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 				Channel:     e.channels,
 				Group:       e.groups,
+				Cleanup:     e.rules,
 				RecordOf:    recordOf,
 				DB:          e.db,
 				TextHolders: holders,
@@ -215,6 +236,18 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(p.Token).ToNot(BeEmpty())
 		})
 
+		It("Should list the cleanup rule of each folder", func(ctx SpecContext) {
+			g, other := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
+			dead := deleteShown(ctx, g)
+			rule := createRule(ctx, g)
+			createRule(ctx, other)
+			p := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
+			Expect(p.Entries).To(Equal([]impact.Entry{
+				entryOf(dead, g.Name+"."+dead.Name),
+				rule,
+			}))
+		})
+
 		It("Should end the path of a tombstone in a stored folder cycle", func(
 			ctx SpecContext,
 		) {
@@ -240,9 +273,12 @@ var _ = Describe("Service", Ordered, func() {
 	})
 
 	Describe("ApplyDelete", func() {
-		It("Should delete the folders and their tombstones", func(ctx SpecContext) {
+		It("Should delete the folders, their tombstones, and their rules", func(
+			ctx SpecContext,
+		) {
 			g := e.createFolder(ctx, nil)
 			deleteShown(ctx, g)
+			createRule(ctx, g)
 			planned := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
 			var applied impact.Plan
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -257,6 +293,7 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(applied).To(Equal(planned))
 			Expect(folderExists(ctx, g)).To(BeFalse())
 			Expect(MustSucceed(e.channels.Tombstones(ctx, e.db, g.Key))).To(BeEmpty())
+			Expect(ruleExists(ctx, g)).To(BeFalse())
 		})
 
 		It("Should fail with the new plan when the token names another one", func(
@@ -435,6 +472,22 @@ var _ = Describe("Service", Ordered, func() {
 			}
 			return keys
 		}
+
+		Describe("The cleanup rule of a folder", func() {
+			It("Should be in the plan and go with the folder", func(ctx SpecContext) {
+				p := e.createFolder(ctx, nil)
+				g := e.createFolder(ctx, &p)
+				createRule(ctx, p)
+				rule := createRule(ctx, g)
+				planned := MustSucceed(
+					e.svc.PlanUngroup(ctx, e.db, []group.Key{g.Key}, nil, nil),
+				)
+				Expect(planned.Entries).To(Equal([]impact.Entry{rule}))
+				Expect(ungroup(ctx, planned.Token, g.Key)).To(Equal(planned))
+				Expect(ruleExists(ctx, g)).To(BeFalse())
+				Expect(ruleExists(ctx, p)).To(BeTrue())
+			})
+		})
 
 		Describe("The plan of a taken name", func() {
 			planUngroup := func(

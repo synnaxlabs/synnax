@@ -21,14 +21,14 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, type dimensions, record, TimeSpan, xy } from "@synnaxlabs/x";
 import {
-  type Connection as RFConnection,
+  type Connection,
   ConnectionMode,
-  type Edge as RFEdge,
-  type EdgeChange as RFEdgeChange,
+  type Edge,
+  type EdgeChange,
   type EdgeTypes,
   type IsValidConnection,
   type Node as RFNode,
-  type NodeChange as RFNodeChange,
+  type NodeChange,
   type NodeChangeset,
   type NodeTypes,
   type ProOptions,
@@ -427,7 +427,7 @@ export const Diagram = ({
     itself,
   );
 
-  const changeSelection = (changes: Iterable<RFNodeChange | RFEdgeChange>): void => {
+  const changeSelection = (changes: Iterable<NodeChange | EdgeChange>): void => {
     const next = new Set(selectedRef.current);
     let changed = false;
     for (const change of changes) {
@@ -489,7 +489,7 @@ export const Diagram = ({
 
   const handleBeforeDelete = async (removed: {
     nodes: RFNode[];
-    edges: RFEdge[];
+    edges: Edge[];
   }): Promise<boolean> => {
     const edges = removed.edges.filter((e) => e.selected === true);
     onDelete([...removed.nodes, ...edges].map((el) => el.id));
@@ -500,7 +500,7 @@ export const Diagram = ({
     return false;
   };
 
-  const handleConnect = (conn: RFConnection) =>
+  const handleConnect = (conn: Connection) =>
     onConnect(diagram.createEdgeFromConnection(conn));
 
   const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;

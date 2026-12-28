@@ -9,7 +9,6 @@
 
 import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -21,16 +20,19 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findChannelListItem,
   preloadForms,
+  reportTaskRunning,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, isSelectButtonSelected } from "@/testutil";
+import { isSelectButtonSelected } from "@/testutil";
 
 const client = createTestClient();
 
@@ -90,7 +92,7 @@ describe("AnalogWrite", () => {
     const cases: [NI.Task.AOChannelType, string][] = [
       ["ao_current", "Range"],
       ["ao_func_gen", "Frequency"],
-      ["ao_voltage", "Custom scaling"],
+      ["ao_voltage", "Scaling"],
     ];
     await renderAnalogWrite(
       createConfig(cases.map(([type], i) => createChannel(type, i))),
@@ -165,12 +167,12 @@ describe("AnalogWrite", () => {
   it("should swap the channel to the newly selected type", async () => {
     await renderAnalogWrite(createConfig([createChannel("ao_voltage", 2)]));
     fireEvent.click(await findChannelListItem("cmd_ao_voltage_2"));
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     await selectFromDropdown("Voltage", "Function generator");
     await waitFor(() => expect(screen.getByText("Frequency")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
+    expect(screen.queryByText("Scaling")).toBeNull();
     await selectFromDropdown("Function generator", "Voltage");
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
   });
 
   it("should create command and state channels and update the device", async () => {
@@ -587,11 +589,11 @@ describe("AnalogWrite function generators", () => {
       createConfig([createChannel("ao_voltage", 2, { cmdChannelName: "named_cmd" })]),
     );
     fireEvent.click(await findChannelListItem("named_cmd"));
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     await selectFromDropdown("Voltage", "Function generator");
     await waitFor(() => expect(screen.queryByText("named_cmd")).toBeNull());
     await selectFromDropdown("Function generator", "Voltage");
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     expect(screen.queryByText("named_cmd")).toBeNull();
   });
 });
@@ -617,33 +619,26 @@ describe("AnalogWrite ports", () => {
     );
   });
 
-  it("should mark a scaled voltage channel that maps past every range", async () => {
-    const dev = await createNIDevice(client, {
-      hardware: createHardware(),
-    });
-    const customScale: NI.Task.Scale = {
-      type: "linear",
-      slope: 2,
-      yIntercept: 0,
-      preScaledUnits: "Volts",
-      scaledUnits: "psi",
-    };
+  it("should check the range of a scaled channel in the units of the port", async () => {
+    const s = await createScale(client);
+    const dev = await createNIDevice(client, { hardware: createHardware() });
     await renderAnalogWrite(
       createConfig(
         [
           createChannel("ao_voltage", 0, {
-            range: { lower: 0, upper: 30 },
-            customScale,
+            range: { lower: 0, upper: 100 },
+            scale: s.key,
           }),
         ],
         dev.key,
       ),
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("Maximum value").getAttribute("aria-invalid")).toBe(
-        "true",
-      ),
-    );
+    const max = await screen.findByLabelText("Maximum value");
+    await waitFor(() => expect(max.getAttribute("aria-invalid")).toBe("true"));
+    fireEvent.pointerEnter(max);
+    expect(
+      await screen.findByText("The device has no range from 0 to 100 V"),
+    ).toBeTruthy();
   });
 
   it("should give a channel switched to current the device's current range", async () => {
@@ -659,26 +654,21 @@ describe("AnalogWrite ports", () => {
     expect(max.getAttribute("aria-invalid")).not.toBe("true");
   });
 
-  it("should keep the range of a scaled channel switched to current", async () => {
+  it("should keep the scale of a channel switched to current and warn about its unit", async () => {
     const hardware = createHardware();
     hardware.analogOutputs[0].types.push("ao_current");
     const dev = await createNIDevice(client, { hardware });
-    const scaled = createChannel("ao_voltage", 0, {
-      range: { lower: 0, upper: 100 },
-      customScale: {
-        type: "linear",
-        slope: 10,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-    });
-    await renderAnalogWrite(createConfig([scaled], dev.key));
+    const s = await createScale(client);
+    await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { scale: s.key })], dev.key),
+    );
     fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
     await selectFromDropdown("Voltage", "Current");
-    await findDialogTriggerByText("Current");
-    expect(screen.getByLabelText<HTMLInputElement>("Minimum value").value).toBe("0");
-    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("100");
+    expect(
+      await screen.findByText(`${s.name} takes V, but this signal is in A`),
+    ).toBeTruthy();
+    const max = screen.getByLabelText<HTMLInputElement>("Maximum value");
+    await waitFor(() => expect(max.value).toBe("0.02"));
   });
 
   it("should deploy a channel on a port that does not report its types", async () => {
@@ -723,14 +713,6 @@ describe("AnalogWrite disabled channels", () => {
 });
 
 describe("AnalogWrite range units", () => {
-  const PSI_SCALE: NI.Task.Scale = {
-    type: "linear",
-    slope: 10,
-    yIntercept: 0,
-    preScaledUnits: "Volts",
-    scaledUnits: "psi",
-  };
-
   it.each([
     ["ao_voltage", "V"],
     ["ao_current", "A"],
@@ -747,17 +729,43 @@ describe("AnalogWrite range units", () => {
     commitFieldInput(min, "500 mV");
     await waitFor(() => expect(min.value).toBe("0.5"));
   });
+});
 
-  it("should show a scaled range in the scaled units and revert a typed unit", async () => {
-    await renderAnalogWrite(
-      createConfig([createChannel("ao_voltage", 0, { customScale: PSI_SCALE })]),
+describe("AnalogWrite scales", () => {
+  it.each([
+    ["ao_voltage", { lower: 0, upper: 5 }, "V"],
+    ["ao_current", { lower: 0, upper: 0.02 }, "A"],
+  ] as const)(
+    "should start a new scale of an %s channel at its range",
+    async (type, range, unit) => {
+      const { draft } = await renderAnalogWrite(
+        createConfig([createChannel(type, 0, { range })]),
+      );
+      fireEvent.click(await findChannelListItem(`cmd_${type}_0`));
+      await clickNewScale();
+      const s = await awaitScaleOf(client, draft.key);
+      expect(s.name).toMatch(new RegExp(`^cmd_${type}_0`));
+      expect(s.inputUnit).toBe(unit);
+      expect(s.curve).toMatchObject({ type: "map", preScaled: range });
+    },
+  );
+
+  it("should offer no scale for a function generator", async () => {
+    await renderAnalogWrite(createConfig([createChannel("ao_func_gen", 0)]));
+    fireEvent.click(await findChannelListItem("0"));
+    expect(await screen.findByText("Frequency")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Library scale/ })).toBeNull();
+  });
+
+  it("should name the scale in the redeploy tooltip", async () => {
+    const s = await createScale(client);
+    const { draft } = await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { scale: s.key })]),
     );
-    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
-    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
-    await waitFor(() => expect(screen.getAllByText("psi")).toHaveLength(2));
-    commitFieldInput(min, "500 mV");
-    await settleMath();
-    expect(min.value).toBe("0");
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task, its device, or the scale ${s.name} changed since deploy. Redeploy to apply.`,
+    );
   });
 });
 

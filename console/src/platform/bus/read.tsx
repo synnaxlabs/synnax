@@ -40,7 +40,7 @@ const useRedeployTooltip = () => {
   const entries = Form.useFieldValue(ENTRIES);
   return ICD.useRedeployTooltip(
     entries.map(({ icd }) => icd),
-    { deploysDevice: true },
+    { deploysDevice: true, scales: ICD.scalesOf(entries) },
   );
 };
 

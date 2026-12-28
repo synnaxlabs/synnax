@@ -49,8 +49,9 @@ var _ = Describe("Create", func() {
 		var decoded grpcchannel.CreateRequest
 		Expect(proto.Unmarshal(b, &decoded)).To(Succeed())
 		client := grpcchannel.NewChannelCreateServiceClient(conn)
-		Expect(client.Exec(ctx, &decoded)).Error().To(MatchError(ContainSubstring(
-			"unrecognized Concurrency value: CONCURRENCY_UNSPECIFIED",
+		Expect(client.Exec(ctx, &decoded)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("unrecognized Concurrency value: CONCURRENCY_UNSPECIFIED"),
+			ContainSubstring(`"path":["channels"`),
 		)))
 		Expect(received).To(BeEmpty())
 	})
