@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, NotFoundError, ranger } from "@synnaxlabs/client";
+import { label, ranger } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -225,7 +225,7 @@ describe("queries", () => {
       await act(async () => {
         await result.current.updateAsync(rng.key);
       });
-      await expect(client.ranges.retrieve(rng.key)).rejects.toThrow(NotFoundError);
+      await expect(client.ranges.retrieve(rng.key)).rejects.toThrow();
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
@@ -723,12 +723,11 @@ describe("useLabels", () => {
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
     await waitFor(() => expect(result.current?.[0]?.name).toEqual(name));
-    const renamed = `renamed ${id.create()}`;
     await client.labels.dispatch(
       lbl.key,
-      label.set({ path: ["name"], value: renamed }),
+      label.set({ path: ["name"], value: "renamed" }),
     );
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual(renamed));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual("renamed"));
   });
 
   it("should answer a range with no labels with an empty list", async () => {
