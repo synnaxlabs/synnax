@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
@@ -110,6 +111,30 @@ var _ = Describe("Applier.Export", func() {
 			ContainElement("colors/alarms/colors.json"),
 			Not(ContainElement(HavePrefix("projects/"))),
 		))
+	})
+
+	It("Should write the calculations of each unit", func(ctx SpecContext) {
+		calculate := func(owner *project.Key, folder string, in *resource.ID) {
+			GinkgoHelper()
+			g := c.createGroup(ctx, group.Group{
+				Name: folder, Scope: resource.TypeChannel, Parent: in,
+			})
+			c.createChannel(ctx, "pt_1", telem.Float32T, g, owner, nil)
+			c.createChannel(ctx, "pt_1_double", telem.Float32T, g, owner,
+				&calculation.Calculation{Expression: "return " + folder + ".pt_1 * 2"})
+		}
+		calculate(nil, "site", nil)
+		calculate(&first.Key, "sensors", new(first.ResourceID()))
+		calculate(&second.Key, "sensors", new(second.ResourceID()))
+		files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{}, nil))
+		written := contents(files)
+		for _, file := range []string{
+			"channels/site/channels.json",
+			"projects/stand 3/channels/sensors/channels.json",
+			"projects/stand 4/channels/sensors/channels.json",
+		} {
+			Expect(written).To(HaveKeyWithValue(file, ContainSubstring("pt_1 * 2")))
+		}
 	})
 
 	It("Should write what an apply of the unit takes with no change", func(

@@ -113,14 +113,16 @@ class Client:
             write. The record of such a file is one that a person deleted in the Core,
             one that an apply left out, or one that the export wrote to another file. It
             does not delete the files of a tree in a folder of root.
-        :returns: The paths of the files of the tree that the export did not write.
+        :returns: The paths of the files of the tree that the export did not write. With
+            projects, they include those in the old folder of a project with a new name,
+            when the project was applied from that folder.
         :raises NotFoundError: If a project does not exist.
         :raises AccessDenied: If the caller cannot retrieve one of the records.
         :raises ValidationError: If prune would delete the files of a folder that is not
             the root of a tree. Then it writes nothing.
         """
         if prune and not (Path(root) / git.FORMAT_FILE).is_file():
-            others = _not_written(Path(root), set(), every=True)
+            others = _not_written(Path(root), set(), set(), every=True)
             if len(others) > 0:
                 raise ValidationError(
                     f"{root} is not the root of a tree, which holds {git.FORMAT_FILE}, "
@@ -142,7 +144,9 @@ class Client:
             with zipfile.ZipFile(dest) as archive:
                 names = archive.namelist()
                 archive.extractall(root)
-        gone = _not_written(root, set(names), every=not keys and not global_)
+        written = set(names)
+        old = self._old_folders(root, written, keys)
+        gone = _not_written(root, written, old, every=not keys and not global_)
         if prune:
             for path in gone:
                 _delete(root, path)
@@ -263,6 +267,26 @@ class Client:
         upload = replace(plan._upload, params=params)
         return self._send("/impact/unit/apply", upload, plan.warnings)
 
+    def _old_folders(
+        self, root: Path, written: set[str], keys: list[project.Key]
+    ) -> set[str]:
+        """Returns the folders of the tree at root that hold a project of keys and that
+        the export did not write, such as the one with the old name of the project.
+        """
+        if len(keys) == 0:
+            return set()
+        files = dict[str, bytes]()
+        for file in root.glob(f"*/*/{git.PROJECT_FILE}"):
+            path = file.relative_to(root).as_posix()
+            if path not in written and file.is_file():
+                files[path] = file.read_bytes()
+        # The Core refuses two folders with one name, so each goes in its own request.
+        return {
+            folder
+            for folder, name in git.project_names(files).items()
+            if self._find(folder, {folder: name}, None, True).project in keys
+        }
+
     def _project_key(self, of: project.Key | str) -> project.Key:
         if isinstance(of, project.Key):
             return of
@@ -374,14 +398,18 @@ def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
     return base
 
 
-def _not_written(root: Path, written: set[str], *, every: bool) -> list[str]:
+def _not_written(
+    root: Path, written: set[str], old: set[str], *, every: bool
+) -> list[str]:
     """Returns the paths of the files with a record in the tree at root that an export
-    did not write, sorted. It looks only in the units of written, unless the export
-    wrote every one, and in no tree in a folder of root.
+    did not write, sorted. It looks only in the units of written and in the folders old,
+    unless the export wrote every unit, and in no tree in a folder of root.
     """
     # A disk that ignores case can hold a written file by another case of its name.
     same = {_identity(root / p) for p in written}
-    projects = {str(PurePosixPath(p).parent) for p in written if git.is_project_file(p)}
+    projects = old | {
+        str(PurePosixPath(p).parent) for p in written if git.is_project_file(p)
+    }
     # A tree always holds its format file, so that file alone is not the unit.
     rest = any(git.in_unit(p, "") for p in written - {git.FORMAT_FILE})
 
