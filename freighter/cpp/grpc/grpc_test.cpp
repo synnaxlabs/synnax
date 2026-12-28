@@ -58,6 +58,19 @@ TEST(testGRPC, testBasicUnary) {
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
 }
 
+/// @brief it should receive a response that is longer than the default limit of gRPC.
+TEST(testGRPC, testLongResponse) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
+    constexpr std::size_t limit = 4 * 1024 * 1024;
+    auto mes = test::Message();
+    // The server takes this request, and its prefix puts the response over the limit.
+    mes.set_payload(std::string(limit - 10, 'a'));
+    const auto res = ASSERT_NIL_P(client.send("", mes));
+    ASSERT_GT(res.payload().size(), limit);
+}
+
 class myMiddleware : public PassthroughMiddleware {
 public:
     bool ack = false;
