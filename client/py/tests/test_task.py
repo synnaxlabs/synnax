@@ -515,7 +515,7 @@ class TestTaskClient:
 
         assert_eventually(check)
 
-    def test_execute_command_sync(self, client: sy.Synnax) -> None:
+    def test_execute_command_sync(self, client: sy.Synnax, rack: sy.Rack) -> None:
         t = Driver(
             _reply_to_next_command,
             client,
@@ -523,8 +523,12 @@ class TestTaskClient:
             "Command executed.",
             "",
         )
-        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
-        tsk.execute_command_sync("test", args={"key": "value"})
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        status = tsk.execute_command_sync("test", args={"key": "value"})
+        assert status.variant == sy.status.VARIANT_SUCCESS
+        assert status.message == "Command executed."
         t.join()
 
     def test_execute_command_sync_timeout_is_a_deadline(
@@ -664,12 +668,14 @@ class TestTaskClient:
         t.join()
 
     def test_stop_returns_when_the_stop_status_carries_an_error(
-        self, client: sy.Synnax
+        self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         """stop() returns on an error status, which carries an earlier error of the
         task."""
         tsk = sy.pagerduty.AlertTask(
-            client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+            client.tasks.create(
+                name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
         )
         t = Driver(
             _reply_to_next_command,
