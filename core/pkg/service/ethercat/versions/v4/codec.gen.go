@@ -14,6 +14,7 @@ package v4
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -152,8 +153,11 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 			w.Bool(false)
 		}
 		w.Bool(v.Calibrated)
-		if err := v.Scale.EncodeOrc(w); err != nil {
-			return err
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
 		}
 	case UnresolvedReadChannel:
 		w.String("unresolved")
@@ -205,8 +209,18 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		if v.Calibrated, err = r.Bool(); err != nil {
 			return err
 		}
-		if err = v.Scale.DecodeOrc(r); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
 		}
 		rc.Variant = v
 	case "unresolved":

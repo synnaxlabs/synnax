@@ -115,6 +115,8 @@ TYPE_COMMIT: Literal["commit"] = "commit"
 
 TYPE_SCALE: Literal["scale"] = "scale"
 
+TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
+
 
 Type = Literal[
     "arc",
@@ -168,4 +170,5 @@ Type = Literal[
     "logix_controller",
     "commit",
     "scale",
+    "git_remote",
 ]

@@ -1121,8 +1121,8 @@ TEST(ForwarderTest, GivesEachSeriesAnEventTime) {
     EXPECT_EQ(fr.series->at(0).event_time, x::telem::TimeSpan(0));
 }
 
-/// @brief it should give a frame that it takes the cleared vectors of a frame that
-/// went to the Core, and send each frame with only its own channels and data.
+/// @brief it should swap a frame that it takes for one that went to the Core, with the
+/// old series of that one, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
     // A commit after each frame confirms that the Core took it.
@@ -1139,9 +1139,11 @@ TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
         fr.emplace(2, x::telem::Series(static_cast<float>(10 * written)));
         written++;
         EXPECT_NIL(forwarder.write(fr));
-        EXPECT_EQ(fr.size(), 0);
-        return fr.channels != nullptr;
+        const auto held = fr.size();
+        fr.clear();
+        return held > 0;
     };
+    ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->size(), static_cast<size_t>(written));
@@ -11870,6 +11872,7 @@ TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
         }
         written++;
         EXPECT_NIL(forwarder.write(fr));
+        fr.clear();
         return fr.channels != nullptr;
     };
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));

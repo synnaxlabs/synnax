@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/icd/v1"
 import "schemas/synnax/versions/mqtt_broker/v0"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/control/v0"
 import "schemas/x/versions/telem/v0"
@@ -26,7 +27,16 @@ InlineEntry = v2.InlineEntry
 
 InlineRead = v2.InlineRead
 
-ReadEntry union on type extends v2.ReadEntry {}
+ReadEntry union on type extends v2.ReadEntry {
+    sparkplug {
+        scale scale.Key? {
+            @doc value """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+        }
+    }
+}
 
 ReadConfig struct extends v2.ReadConfig {
     device mqtt_broker.Key? {

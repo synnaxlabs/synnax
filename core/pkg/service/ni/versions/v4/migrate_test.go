@@ -645,4 +645,31 @@ var _ = Describe("Range logs", func() {
 		Entry("an equal range", 10.0, 10.0, true),
 		Entry("a range in order", -10.0, 10.0, false),
 	)
+
+	DescribeTable("Should log the range of a scaled input that has no match",
+		func(ctx SpecContext, slope float64, logged bool) {
+			_, fields := runStored[*v3.AnalogReadConfig, *v4.AnalogReadConfig](
+				ctx,
+				"ni_analog_read_config",
+				v4.AnalogReadMigration,
+				&v3.AnalogReadConfig{
+					Key: uuid.New(),
+					Channels: []v3.AIChannel{{Variant: v3.AIVoltageChannel{
+						BaseAIChannel: v3.BaseAIChannel{Key: "ai"},
+						MinMaxVal:     v3.MinMaxVal{MinVal: 0, MaxVal: 500},
+						CustomScale: v3.CustomScale{CustomScale: v3.Scale{
+							Variant: v3.LinearScale{Slope: slope},
+						}},
+					}}},
+				},
+			)
+			if logged {
+				Expect(fields).To(ContainElement("Range"))
+			} else {
+				Expect(fields).ToNot(ContainElement("Range"))
+			}
+		},
+		Entry("a line", 50.0, false),
+		Entry("a flat line", 0.0, true),
+	)
 })

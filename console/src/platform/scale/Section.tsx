@@ -1,0 +1,220 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/platform/scale/Section.css";
+
+import { type channel, resource, type scale, task } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
+import { type closedBounds, deep, strings } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useState } from "react";
+
+import { CSS } from "@/platform/css";
+import { Editor } from "@/platform/scale/Editor";
+import { LiveValue } from "@/platform/scale/LiveValue";
+import { OpenInLibrary } from "@/platform/scale/OpenInLibrary";
+import { Task } from "@/platform/task";
+
+const CLASS = "scale-section";
+
+const DEFAULT_RANGE: closedBounds.ClosedBounds = { lower: 0, upper: 10 };
+
+interface FactsProps {
+  scale: scale.Scale;
+  /** How many other inputs of the task use the scale. */
+  otherInputs: number;
+}
+
+/** Which sensor the scale is for, when its calibration is due, and what shares it. */
+const Facts = ({ scale: s, otherInputs }: FactsProps): ReactElement | null => {
+  const key = Task.useKey();
+  const due = Scale.useDue(s);
+  const self = key == null ? null : resource.idToString(task.resourceID(key));
+  const otherTasks = (s.uses ?? []).filter(
+    (use) => resource.idToString(use) !== self,
+  ).length;
+  const sharing = [
+    ...(otherInputs > 0 ? [strings.count(otherInputs, "other input")] : []),
+    ...(otherTasks > 0 ? [strings.count(otherTasks, "other task")] : []),
+  ];
+  if (s.serialNumber === "" && due == null && sharing.length === 0) return null;
+  return (
+    <Flex.Box x wrap empty className={CSS.BE(CLASS, "facts")}>
+      {s.serialNumber !== "" && (
+        <Text.Text level="small" color={9}>
+          Serial number {s.serialNumber}
+        </Text.Text>
+      )}
+      {due != null && (
+        <Text.Text level="small" color={9} status={due.overdue ? "warning" : undefined}>
+          {due.overdue ? `Calibration was due ${due.date}` : `Due ${due.date}`}
+        </Text.Text>
+      )}
+      {sharing.length > 0 && (
+        <Text.Text level="small" color={9}>
+          Shared with {strings.naturalLanguageJoin(sharing)}
+        </Text.Text>
+      )}
+    </Flex.Box>
+  );
+};
+
+/** @returns whether nothing uses a scale and nobody edited it since its create. */
+const isStray = ({ uses, ...now }: scale.Scale, created: scale.Scale): boolean =>
+  uses?.length === 0 && deep.equal(now, created);
+
+interface DiscardProps {
+  /** The scale, as it was created. */
+  created: scale.Scale;
+  onDone: () => void;
+}
+
+/**
+ * Deletes a scale that the user created here and left, once no task uses it. An edit
+ * from anywhere keeps the scale.
+ */
+const Discard = ({ created, onDone }: DiscardProps): null => {
+  const { key } = created;
+  const { data } = Scale.useResult({ key, includeUses: true });
+  const { update: remove } = Scale.useDelete();
+  const stray = data != null && isStray(data, created);
+  useEffect(() => {
+    if (!stray) return;
+    remove(key);
+    onDone();
+  }, [stray, key]);
+  return null;
+};
+
+export interface SectionProps {
+  /** The scale of the input. */
+  path: deep.Target<scale.Key | undefined>;
+  /** The channel that the input writes, or 0 while it has none. */
+  channel: channel.Key;
+  /** The name of the channel until it exists. A new scale takes the channel's name. */
+  defaultName: string;
+  /** The unit that the input reads in, or empty when nobody knows it. */
+  unit?: string;
+  /** The readings that the input can give, for the two points of a new scale. */
+  range?: closedBounds.ClosedBounds;
+  /** The scale of each input of the task that has one. */
+  scales: scale.Key[];
+  /** Called when the user gives a scale to an input that had none. */
+  onScaled?: () => void;
+}
+
+/**
+ * How the reading of an input becomes the value of its channel. The fields of the scale
+ * save to the scale itself. The header shows the newest value while the task runs.
+ */
+export const Section = ({
+  path,
+  channel,
+  defaultName,
+  unit = "",
+  range = DEFAULT_RANGE,
+  scales,
+  onScaled,
+}: SectionProps): ReactElement => {
+  const client = Synnax.use();
+  const taskKey = Task.useKey();
+  const { set, remove } = Form.useContext();
+  const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
+  const isRunning = Task.useIsRunning();
+  const isPreview = Task.useIsPreview();
+  const isDrifted = Task.useDrifted();
+  const { data: main } = Channel.useResult(channel === 0 ? null : { key: channel });
+  const result = Scale.useResult(
+    picked == null ? null : { key: picked, includeUses: true },
+  );
+  // The scale that the user created here, as it was created.
+  const [created, setCreated] = useState<scale.Scale>();
+  const [discarded, setDiscarded] = useState<scale.Scale>();
+  const current = picked == null ? undefined : result.data;
+  // The Core refuses to delete a scale until it holds the edit that drops it.
+  const discard = async (s: scale.Scale): Promise<void> => {
+    if (client == null || taskKey == null) return;
+    await client.tasks.settled(taskKey);
+    setDiscarded(s);
+  };
+  const handleChange = (next?: scale.Key): void => {
+    if (next == null) remove(path);
+    else {
+      set(path, next);
+      if (picked == null) onScaled?.();
+    }
+    if (created != null && created.key === picked) void discard(created);
+  };
+  const { update: create } = Scale.useCreate({
+    afterSuccess: ({ data }) => {
+      handleChange(data.key);
+      setCreated(data);
+    },
+  });
+  const handleCreate = (term: string): void => {
+    const names = [term, main?.name ?? "", defaultName].map((name) => name.trim());
+    const name = names.find((name) => name !== "") ?? "Untitled";
+    create(Scale.createDraft(name, unit, range));
+  };
+  let problem: Pick<Input.ItemProps, "helpText" | "status"> = {};
+  if (picked != null && result.variant === "error")
+    problem = { status: "error", helpText: result.status.message };
+  else if (current != null && !Scale.fits(current, unit))
+    problem = {
+      status: "warning",
+      helpText: `${current.name} takes ${current.inputUnit}, but this input reads ${unit}`,
+    };
+  // Until a redeploy, the value can come from another scale, in another unit.
+  const valueUnit = isDrifted ? "" : (current?.outputUnit ?? unit);
+  return (
+    <Form.Section
+      title="Scaling"
+      actions={
+        isRunning &&
+        channel !== 0 && <LiveValue key={channel} channel={channel} unit={valueUnit} />
+      }
+    >
+      <Input.Item label="Library scale" padHelpText={false} {...problem}>
+        <Flex.Box x align="center" gap="small" className={CSS.BE(CLASS, "picker")}>
+          <Scale.Picker
+            value={picked}
+            onChange={handleChange}
+            onCreate={handleCreate}
+            inputUnit={unit}
+            preview={isPreview}
+          />
+          {picked != null && <OpenInLibrary scale={picked} />}
+        </Flex.Box>
+        {current != null && (
+          <Facts
+            scale={current}
+            otherInputs={scales.filter((key) => key === picked).length - 1}
+          />
+        )}
+      </Input.Item>
+      {current != null && (
+        <Editor
+          key={current.key}
+          scale={current.key}
+          autoFocus={current.key === created?.key}
+        />
+      )}
+      {discarded != null && (
+        <Discard
+          key={discarded.key}
+          created={discarded}
+          onDone={() => setDiscarded(undefined)}
+        />
+      )}
+    </Form.Section>
+  );
+};

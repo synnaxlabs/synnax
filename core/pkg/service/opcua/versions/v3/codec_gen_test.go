@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -47,6 +48,7 @@ var _ = Describe("Codec", func() {
 				DataType: telem.DataType("test_6"),
 				Channel:  channel.Key(8),
 				Field:    "test_8",
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 			Entry("zero values", v3.ReadChannel{
 				Key:      "",
@@ -57,6 +59,7 @@ var _ = Describe("Codec", func() {
 				DataType: telem.DataType(""),
 				Channel:  channel.Key(0),
 				Field:    "",
+				Scale:    nil,
 			}),
 		)
 	})
@@ -89,14 +92,15 @@ var _ = Describe("Codec", func() {
 						DataType: telem.DataType("test_14"),
 						Channel:  channel.Key(16),
 						Field:    "test_16",
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 					},
 				},
 				Time: new(v3.TimeNode{
-					NodeID:   "test_18",
-					NodeName: "test_19",
-					Field:    "test_20",
+					NodeID:   "test_19",
+					NodeName: "test_20",
+					Field:    "test_21",
 				}),
-				NaNFillEnabled: true,
+				NaNFillEnabled: false,
 			}),
 			Entry("zero values", v3.ReadConfig{
 				Key:                uuid.Nil(),
@@ -212,6 +216,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		DataType: telem.DataType("test_6"),
 		Channel:  channel.Key(8),
 		Field:    "test_8",
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -247,14 +252,15 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				DataType: telem.DataType("test_14"),
 				Channel:  channel.Key(16),
 				Field:    "test_16",
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 			},
 		},
 		Time: new(v3.TimeNode{
-			NodeID:   "test_18",
-			NodeName: "test_19",
-			Field:    "test_20",
+			NodeID:   "test_19",
+			NodeName: "test_20",
+			Field:    "test_21",
 		}),
-		NaNFillEnabled: true,
+		NaNFillEnabled: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -335,6 +341,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			DataType: telem.DataType("test_6"),
 			Channel:  channel.Key(8),
 			Field:    "test_8",
+			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -352,6 +359,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			DataType: telem.DataType(""),
 			Channel:  channel.Key(0),
 			Field:    "",
+			Scale:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -401,14 +409,15 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					DataType: telem.DataType("test_14"),
 					Channel:  channel.Key(16),
 					Field:    "test_16",
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 				},
 			},
 			Time: new(v3.TimeNode{
-				NodeID:   "test_18",
-				NodeName: "test_19",
-				Field:    "test_20",
+				NodeID:   "test_19",
+				NodeName: "test_20",
+				Field:    "test_21",
 			}),
-			NaNFillEnabled: true,
+			NaNFillEnabled: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

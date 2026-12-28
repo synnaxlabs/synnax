@@ -21,6 +21,7 @@ import (
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -71,13 +72,14 @@ var _ = Describe("Codec", func() {
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 										Channel:  channel.Key(22),
 										DataType: new(telem.DataType("test_22")),
+										Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 									},
 								},
 							},
 						},
 					},
 				},
-				NaNFillEnabled: true,
+				NaNFillEnabled: false,
 			}),
 			Entry("zero values", v5.ReadConfig{
 				Key:                uuid.Nil(),
@@ -139,6 +141,7 @@ var _ = Describe("Codec", func() {
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 								Channel:  channel.Key(16),
 								DataType: new(telem.DataType("test_16")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 							},
 						},
 					},
@@ -287,13 +290,14 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 								Channel:  channel.Key(22),
 								DataType: new(telem.DataType("test_22")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 							},
 						},
 					},
 				},
 			},
 		},
-		NaNFillEnabled: true,
+		NaNFillEnabled: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -336,6 +340,7 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 						Channel:  channel.Key(16),
 						DataType: new(telem.DataType("test_16")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 					},
 				},
 			},
@@ -463,13 +468,14 @@ func FuzzDecodeReadConfig(f *testing.F) {
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 									Channel:  channel.Key(22),
 									DataType: new(telem.DataType("test_22")),
+									Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 								},
 							},
 						},
 					},
 				},
 			},
-			NaNFillEnabled: true,
+			NaNFillEnabled: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -558,6 +564,7 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 							Channel:  channel.Key(16),
 							DataType: new(telem.DataType("test_16")),
+							Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
 						},
 					},
 				},
