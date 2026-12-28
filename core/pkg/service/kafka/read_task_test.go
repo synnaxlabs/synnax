@@ -600,7 +600,7 @@ var _ = Describe("Read task", func() {
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
 			})
-			r.streamed, _ = openStreamer(ctx, r.data.Key())
+			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
 		open := func(ctx context.Context, partitions int32) reading {
@@ -884,8 +884,8 @@ var _ = Describe("Read task", func() {
 				Device: new(dev.Key), Topics: oneTopic(topic, recs),
 			})
 			start(ctx, dt, t)
-			streamA, _ := openStreamer(ctx, a.Key())
-			streamB, _ := openStreamer(ctx, b.Key())
+			streamA := openStreamer(ctx, a.Key())
+			streamB := openStreamer(ctx, b.Key())
 			produce(ctx, record(topic, 0, "a", 10), record(topic, 0, "b", 10))
 			expectStored(ctx, a.Key(), 1)
 			expectStored(ctx, b.Key(), 1)
@@ -1217,7 +1217,7 @@ var _ = Describe("Read task", func() {
 				DataSavingDisabled: true,
 			})
 			start(ctx, dt, t)
-			streamed, _ := openStreamer(ctx, data.Key())
+			streamed := openStreamer(ctx, data.Key())
 			setFull(true)
 			produce(ctx, record(topic, 0, "", 10))
 			expectStreamed(streamed, data.Key(), 10)

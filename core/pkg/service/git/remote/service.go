@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -196,6 +197,11 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Observe returns an observable that notifies callers of changes to the remote.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Remote]] {
+	return s.table.Observe()
 }
 
 // Idempotency returns the idempotency index of Git remotes.

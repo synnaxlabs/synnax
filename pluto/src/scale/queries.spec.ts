@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scale } from "@synnaxlabs/client";
+import { NotFoundError, scale } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -187,7 +187,9 @@ describe("queries", () => {
         await result.current.updateAsync(created.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(createTestClient().scales.retrieve(created.key)).rejects.toThrow();
+      await expect(createTestClient().scales.retrieve(created.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
   });
 

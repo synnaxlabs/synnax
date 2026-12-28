@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -1557,27 +1558,18 @@ public:
     }
 
     /// @brief Series-Series division operator. Returns a new Series.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator/(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>)
-                return wrapping_div(a, b);
-            else
-                return a / b;
-        });
+        return apply_binary_op(other, Divide());
     }
 
     /// @brief Series-Series modulo operator. Returns a new Series.
     /// Uses % for integer types, std::fmod for floating-point types.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator%(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>) {
-                return wrapping_mod(a, b);
-            } else {
-                return std::fmod(a, b);
-            }
-        });
+        return apply_binary_op(other, Modulo());
     }
 
     /// @brief Series + scalar operator. Returns a new Series.
@@ -1793,7 +1785,9 @@ public:
             );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
+            this->alignment.sample_index() +
+                static_cast<std::uint32_t>(offset) *
+                    std::max<std::uint32_t>(this->alignment_multiple, 1)
         );
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;

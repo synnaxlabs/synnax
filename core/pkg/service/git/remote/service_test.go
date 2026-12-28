@@ -10,6 +10,7 @@
 package remote_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -81,6 +82,32 @@ var _ = Describe("Service", func() {
 			tx := DeferClose(e.db.OpenTx())
 			Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
 			Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
+	Describe("Observe", func() {
+		It("Should tell of a create, a change, and a delete", func(ctx SpecContext) {
+			var changed []gorp.ChangeKind
+			DeferCleanup(e.svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[remote.Key, *remote.Remote],
+			) {
+				for c := range r {
+					changed = append(changed, c.Kind)
+				}
+			}))
+			r := e.create(ctx, newRemote(address, remote.TokenAuth{
+				TLS:      systemRoots,
+				Username: "rig",
+				Token:    e.secret(ctx, "token"),
+			}))
+			Expect(e.apply(ctx, r.Key, set("branch", "stand-3"))).To(Succeed())
+			Expect(e.write(ctx, func(w remote.Writer) error {
+				return w.Delete(ctx, r.Key)
+			})).To(Succeed())
+			Expect(changed).To(Equal([]gorp.ChangeKind{
+				gorp.ChangeCreate, gorp.ChangeUpdate, gorp.ChangeDelete,
+			}))
 		})
 	})
 
