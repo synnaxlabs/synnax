@@ -59,6 +59,7 @@ import (
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -109,8 +110,8 @@ func asFloat(v any) (float64, bool) {
 // value.
 var legacyDiscarded = map[string]set.Set[string]{
 	// Only thermocouples ever read pos_chan, and the rewrite folds its value into the
-	// port they now read from.
-	"labjack_read": set.New("pos_chan"),
+	// port they now read from. A channel with no scaling has no scale.
+	"labjack_read": set.New("pos_chan", "scale"),
 	// Digital channels carried a type tag with one possible value.
 	"ni_digital_read":  set.New("type"),
 	"ni_digital_write": set.New("type"),
@@ -173,24 +174,20 @@ type legacyICD struct {
 	rebuilt func(config map[string]any)
 }
 
-// rebuiltEndpoints removes the staged fields and the reads of each endpoint. The import
-// moves the fields into an ICD, adds the reads of a read endpoint, and disables an
-// endpoint whose fields are all disabled.
+// rebuiltEndpoints removes the reads of each endpoint. The import moves the fields into
+// an ICD, adds the reads of a read endpoint, and disables an endpoint whose fields are
+// all disabled.
 func rebuiltEndpoints(config map[string]any) {
-	delete(config, "inline")
 	for _, ep := range as[[]any](config["endpoints"]) {
 		delete(as[map[string]any](ep), "messages")
 		delete(as[map[string]any](ep), "disabled")
 	}
 }
 
-// rebuiltKafka returns a rebuilt function that removes the staged fields and the list
-// to which the import adds an entry for each record or channel.
+// rebuiltKafka returns a rebuilt function that removes the list to which the import
+// adds an entry for each record or channel.
 func rebuiltKafka(list string) func(config map[string]any) {
-	return func(config map[string]any) {
-		delete(config, "inline")
-		delete(config, list)
-	}
+	return func(config map[string]any) { delete(config, list) }
 }
 
 // legacyICDs holds the legacyICD of each task type whose import makes an ICD.
@@ -609,6 +606,7 @@ type shared struct {
 	icds         []icd.Key
 	enumerations []enumeration.Key
 	secrets      []secret.Key
+	scales       []scale.Key
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -623,6 +621,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		secretSvc            *secret.Service
 		icdSvc               *icd.Service
 		enumerationSvc       *enumeration.Service
+		scaleSvc             *scale.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -694,10 +693,12 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			ctx,
 			enumeration.ServiceConfig{DB: db},
 		))
+		scaleSvc = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
+			Scale:       scaleSvc,
 		}))
 		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     db,
@@ -724,6 +725,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		ethercatSvc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scaleSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			m := master.Master{
@@ -754,6 +756,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Secret:      secretSvc,
 			Certificate: certSvc,
 			Channel:     channelSvc,
+			Scale:       scaleSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := opcuaSvc.Servers.NewWriter(tx)
@@ -776,6 +779,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scaleSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := modbusSvc.Servers.NewWriter(tx)
@@ -802,6 +806,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scaleSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := ljSvc.Devices.NewWriter(tx)
@@ -950,18 +955,21 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		}
 	})
 
-	// sharedKeys returns the keys of the stored ICDs, enumerations, and secrets.
+	// sharedKeys returns the keys of the stored ICDs, enumerations, secrets, and
+	// scales.
 	sharedKeys := func(ctx context.Context) shared {
 		GinkgoHelper()
 		var (
 			icds         []icd.ICD
 			enumerations []enumeration.Enumeration
 			secrets      []secret.Secret
+			scales       []scale.Scale
 		)
 		Expect(icdSvc.NewRetrieve().Entries(&icds).Exec(ctx, db)).To(Succeed())
 		Expect(enumerationSvc.NewRetrieve().Entries(&enumerations).Exec(ctx, db)).
 			To(Succeed())
 		Expect(secretSvc.NewRetrieve().Entries(&secrets).Exec(ctx, db)).To(Succeed())
+		Expect(scaleSvc.NewRetrieve().Entries(&scales).Exec(ctx, db)).To(Succeed())
 		return shared{
 			icds: lo.Map(icds, func(i icd.ICD, _ int) icd.Key { return i.Key }),
 			enumerations: lo.Map(
@@ -971,6 +979,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			secrets: lo.Map(
 				secrets,
 				func(s secret.Secret, _ int) secret.Key { return s.Base().Key },
+			),
+			scales: lo.Map(
+				scales,
+				func(s scale.Scale, _ int) scale.Key { return s.Key },
 			),
 		}
 	}
@@ -1016,6 +1028,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				if err := enumerationSvc.NewWriter(tx).Delete(
 					ctx, lo.Without(made.enumerations, had.enumerations...)...,
 				); err != nil {
+					return err
+				}
+				if err := scaleSvc.NewWriter(tx).
+					Delete(ctx, lo.Without(made.scales, had.scales...)...); err != nil {
 					return err
 				}
 				return secretSvc.NewWriter(tx).
@@ -1165,13 +1181,44 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		return v
 	}
 
+	// revealScales returns config with the key of the scale of each channel swapped for
+	// the curve of the scale that the import made.
+	revealScales := func(ctx context.Context, config map[string]any) map[string]any {
+		GinkgoHelper()
+		channels, ok := config["channels"].([]any)
+		if !ok {
+			return config
+		}
+		revealed := make([]any, len(channels))
+		for i, c := range channels {
+			ch := maps.Clone(as[map[string]any](c))
+			if key, ok := ch["scale"].(string); ok {
+				var (
+					s scale.Scale
+					c map[string]any
+				)
+				Expect(scaleSvc.NewRetrieve().
+					Where(scale.MatchKeys(uuid.MustParse(key))).
+					Entry(&s).
+					Exec(ctx, db)).To(Succeed())
+				Expect(json.Unmarshal(MustSucceed(json.Marshal(s.Curve)), &c)).
+					To(Succeed())
+				ch["scale"] = c
+			}
+			revealed[i] = ch
+		}
+		config = maps.Clone(config)
+		config["channels"] = revealed
+		return config
+	}
+
 	// reveal returns the config of imported with the key of each secret it holds
 	// swapped for the value the import read, and each key of an ICD that the import
-	// made swapped for its name. The import keys the topic of a Kafka read at random,
-	// so that key becomes the topic name.
+	// made swapped for its name, and that of each scale for its curve. The import keys
+	// the topic of a Kafka read at random, so that key becomes the topic name.
 	reveal := func(ctx context.Context, imported task.Task) map[string]any {
 		GinkgoHelper()
-		config := maps.Clone(map[string]any(imported.Config))
+		config := maps.Clone(revealScales(ctx, imported.Config))
 		if l, ok := legacyICDs[imported.Type]; ok {
 			config = revealICDs(ctx, config, l.holders)
 		}
@@ -1216,7 +1263,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expectNoDroppedKeys(
 				"config",
 				fixtureBody,
-				map[string]any(imported.Config),
+				revealScales(ctx, imported.Config),
 				legacyDiscarded[env.Type],
 			)
 
@@ -1227,8 +1274,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expected := MustSucceed(
 				MustSucceed(store.Decode(ctx, 0, legacy)).Normalize(ctx, db),
 			)
-			// The store assigns the key on write.
+			// The store assigns the key on write, and the import moves what a config
+			// staged into shared items.
 			delete(expected, "key")
+			delete(expected, "inline")
 			l, icds := legacyICDs[env.Type]
 			if icds {
 				l.rebuilt(expected)

@@ -1215,6 +1215,24 @@ TEST(TestSeriesInplace, testMapInplaceSharedBuffer) {
     ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
 }
 
+/// @brief it should give the samples to change in place, and leave a shallow copy of
+/// the series unchanged.
+TEST(TestSeriesInplace, testSamplesInplace) {
+    const Series series(std::vector{1.0, 2.0});
+    const auto copy = series.shallow_copy();
+    const auto samples = series.samples_inplace<double>();
+    ASSERT_EQ(samples.size(), 2);
+    samples[1] = 5;
+    ASSERT_EQ(series.values<double>(), (std::vector{1.0, 5.0}));
+    ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
+}
+
+/// @brief it should throw when the samples of the series are of another type.
+TEST(TestSeriesInplace, testSamplesInplaceOfAnotherType) {
+    const Series series(std::vector<float>{1, 2});
+    ASSERT_THROW((void) series.samples_inplace<double>(), std::runtime_error);
+}
+
 /// @brief it should throw when the series is not numeric.
 TEST(TestSeriesInplace, testMapInplaceNonNumeric) {
     const Series series(std::vector<std::string>{"a", "b"});

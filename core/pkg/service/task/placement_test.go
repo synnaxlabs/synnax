@@ -24,6 +24,7 @@ import (
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -56,6 +57,7 @@ var _ = Describe("Placement", func() {
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{

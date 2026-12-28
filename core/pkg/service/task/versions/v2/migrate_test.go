@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusv2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -367,6 +368,7 @@ var _ = Describe("Migrations", func() {
 			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: stat,
+				Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 			}))
 			ljDev := ljdevice.Device{
 				Key:        device.TypedKey("dev-lj"),

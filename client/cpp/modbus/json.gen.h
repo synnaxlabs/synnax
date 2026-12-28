@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/modbus/server/json.gen.h"
 #include "client/cpp/modbus/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -256,6 +257,7 @@ HoldingRegisterReadChannel::parse(x::json::Parser parser) {
     HoldingRegisterReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -266,6 +268,7 @@ inline x::json::json HoldingRegisterReadChannel::to_json() const {
         j.update(parent);
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["type"] = this->type;
     return j;
 }
@@ -275,6 +278,7 @@ InputRegisterReadChannel::parse(x::json::Parser parser) {
     InputRegisterReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -285,6 +289,7 @@ inline x::json::json InputRegisterReadChannel::to_json() const {
         j.update(parent);
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["type"] = this->type;
     return j;
 }

@@ -1,0 +1,323 @@
+---
+title: "Scales"
+description: "Turn a raw reading, such as volts, into a value in the unit that you use."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@/components/note";
+import { Problem } from "@/components/problem";
+export const components = mdxOverrides;
+
+A scale turns a raw reading into a value in the unit that you use. For example, it turns
+the 0.5 V to 4.5 V of a pressure transducer into 0 psi to 500 psi. A read task applies
+the scale to each sample, then writes the value to the channel.
+
+Each scale is an item in the Library, so more than one input can use it. It can also
+hold the facts from the calibration sheet of a sensor: its serial number, the date of
+its calibration, and the date when the next one is due.
+
+Each number that a read task reads can have a scale, such as an analog input of a
+LabJack, a Modbus register, or a field of an MQTT message. The NI tasks do not use
+scales from the Library. They have their own
+[custom scaling](/reference/hardware/ni/analog-read-task#custom-scaling).
+
+<Divider.Divider x />
+
+## When to use a scale
+
+| Use                                                              | For                                                                                      |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A scale                                                          | The curve of a sensor, which can be different for each sensor and change at calibration. |
+| The scale and offset of an [ICD](/reference/hardware/icds) field | How a protocol packs a number, which is the same for each device.                        |
+| A [calculated channel](/reference/channels/calculated)           | A value from more than one channel, such as a difference of two pressures.               |
+
+An input can use an ICD field and a scale together. The task applies the scale and
+offset of the field first.
+
+<Divider.Divider x />
+
+## Curves
+
+The curve of a scale is one of four kinds:
+
+| Scale by   | Enter                                      | Past the last point                        |
+| ---------- | ------------------------------------------ | ------------------------------------------ |
+| Two points | Two readings and the value of each         | The line continues.                        |
+| Linear     | A slope and an offset                      | The line continues.                        |
+| Table      | Two or more readings and the value of each | The value stays at that of the last point. |
+| Polynomial | The coefficients, from c0 up               | The polynomial continues.                  |
+
+A table draws a straight line between each pair of points, and each reading must be
+higher than the one before it. A polynomial gives
+`c0 + c1 × reading + c2 × reading² + ...`.
+
+<Divider.Divider x />
+
+## Scale an input
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the read task and select the input. In a Modbus, OPC UA, or Allen-Bradley task,
+   click **No scale** next to the input.
+2. In **Scaling**, open **Library scale**. Select a scale, or select **New scale**.
+3. For a new scale, select the kind of curve in **Scale by** and enter the unit of the
+   value, such as `psi`.
+4. Enter the numbers of the curve.
+5. Click <Icon.Play /> (**Deploy and start**).
+
+The Console saves the scale in the Library as you type. While the task runs, **Scaling**
+shows the newest value of the channel.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Create the scale, then give its key to the input:
+
+```python
+import synnax as sy
+
+scale = client.scales.create(
+    name="PT-104",
+    # 0.5 V is 0 psi, and 4.5 V is 500 psi
+    curve=sy.curve.map((0.5, 4.5), (0, 500)),
+    input_unit="V",
+    output_unit="psi",
+)
+
+channel = sy.labjack.AnalogReadChannel(
+    port="AIN0",
+    channel=pressure.key,
+    scale=scale.key,
+)
+```
+
+`sy.curve` also has `linear(slope, offset)`, `table(points)`, and `polynomial(coeffs)`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Create the scale, then give its key to the input:
+
+```typescript
+const scale = await client.scales.create({
+  name: "PT-104",
+  // 0.5 V is 0 psi, and 4.5 V is 500 psi
+  curve: {
+    type: "map",
+    preScaled: { lower: 0.5, upper: 4.5 },
+    scaled: { lower: 0, upper: 500 },
+  },
+  inputUnit: "V",
+  outputUnit: "psi",
+});
+
+const channel = {
+  type: "analog",
+  port: "AIN0",
+  channel: pressure.key,
+  scale: scale.key,
+};
+```
+
+  </Fragment>
+</Client.Tabs>
+
+### Units
+
+When Synnax knows the unit of an input and the unit that its scale takes, and the two
+are different, the task does not start. A unit that Synnax does not know, or no unit,
+passes the check.
+
+### Data types
+
+The task calculates each value as a `float64`, then converts it to the data type of the
+channel. By default, the forms make a `float64` or `float32` channel for a new scaled
+input. An integer channel drops the fraction of each value.
+
+<Divider.Divider x />
+
+## Record a calibration
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the **Scales** page of the Library.
+2. Click the scale to open its fields.
+3. Enter the **Serial number** of the sensor, the day it was **Calibrated**, and the day
+   the next calibration is **Due**.
+
+When the due date passes, the Library and each input that uses the scale show a warning.
+The task continues to run. To find a scale, search for its name or its serial number.
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from datetime import date
+
+scale = client.scales.create(
+    name="PT-104",
+    curve=sy.curve.map((0.5, 4.5), (0, 500)),
+    input_unit="V",
+    output_unit="psi",
+    serial_number="4471823",
+    calibrated=date(2026, 9, 22),
+    due=date(2027, 9, 22),
+)
+
+found = client.scales.retrieve(search_term="4471823")
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { TimeStamp } from "@synnaxlabs/client";
+
+const scale = await client.scales.create({
+  name: "PT-104",
+  curve: {
+    type: "map",
+    preScaled: { lower: 0.5, upper: 4.5 },
+    scaled: { lower: 0, upper: 500 },
+  },
+  inputUnit: "V",
+  outputUnit: "psi",
+  serialNumber: "4471823",
+  // A date is midnight UTC of its day
+  calibrated: new TimeStamp("2026-09-22"),
+  due: new TimeStamp("2027-09-22"),
+});
+
+const found = await client.scales.retrieve({ searchTerm: "4471823" });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Change a scale
+
+You can edit a scale on the **Scales** page of the Library or in **Scaling** of an input
+that uses it. An edit applies to each input that uses the scale. When other inputs or
+tasks use it, **Scaling** says so.
+
+A task that runs keeps the old curve until you
+[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task),
+and it shows **Redeploy**. A restart of the Driver also applies the new curve. A new
+name, serial number, or date does not need a redeploy.
+
+<Divider.Divider x />
+
+## Delete scales
+
+<Note.Note variant="warning">You cannot undo a delete.</Note.Note>
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+Select one or more scales on the **Scales** page of the Library. Right-click the
+selection, select **Delete**, and confirm.
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+client.scales.delete(scale.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+await client.scales.delete(scale.key);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+You cannot delete a scale that a task uses. The Console lists the tasks, and the error
+of a client names one. Pick another scale in each task, then delete the scale.
+
+<Divider.Divider x />
+
+## Scale reference
+
+| Field           | Default | Notes                                                                           |
+| --------------- | ------- | ------------------------------------------------------------------------------- |
+| `name`          |         | Two scales of a project cannot have the same name.                              |
+| `curve`         |         | See [curves](#curves). Its `type` is `linear`, `map`, `table`, or `polynomial`. |
+| `input_unit`    | `""`    | The unit of the reading, such as `V`.                                           |
+| `output_unit`   | `""`    | The unit of the value, such as `psi`.                                           |
+| `serial_number` | `""`    | The serial number of the sensor.                                                |
+| `calibrated`    |         | The day of the calibration. Unset, the scale has no date.                       |
+| `due`           |         | The day the next calibration is due. Unset, no warning shows.                   |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"... reads in ..., but its scale ... takes ..."}>
+<Problem.Cause>
+
+The input reads in one unit, and its scale takes a different one. For example, the input
+reads volts, but the scale takes `mA`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a scale for the unit of the input, or correct the unit of the reading on the
+**Scales** page of the Library.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Scaled values do not fit"}>
+<Problem.Cause>
+
+Some values are out of the range of the data type of the channel, so the task writes the
+closest value that fits. The warning shows until the task stops.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the numbers of the scale. If they are correct, use a `float64` channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Scaled values lose their fraction"}>
+<Problem.Cause>
+
+The channel holds integers, so the task drops the fraction of each value.
+
+</Problem.Cause>
+<Problem.Fix>
+
+To keep the fraction, use a `float64` or `float32` channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... has a scale, but its data type is ...", "channel ... of data type ... cannot take scaled values"]}>
+<Problem.Cause>
+
+The input has a scale, but its channel does not hold numbers.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use a channel with a number type, or select **No scale** for the input.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
