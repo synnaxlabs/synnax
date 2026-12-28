@@ -183,6 +183,7 @@ func MigrateAnalogReadConfig(
 	for i := range cfg.Channels {
 		cfg.Channels[i].Variant = defaultRange(cfg.Channels[i].Variant)
 	}
+	cfg.Inline = analogScales(old)
 	return cfg, nil
 }
 
@@ -229,12 +230,30 @@ func MigrateCounterReadConfig(
 	for i := range cfg.Channels {
 		cfg.Channels[i].Variant = defaultRange(cfg.Channels[i].Variant)
 	}
+	cfg.Inline = counterScales(old)
 	return cfg, nil
+}
+
+// MigrateAIChannel lifts a v3 analog input channel to v4. A channel that had a custom
+// scale takes the units and the range of its reading, and its scale goes to the inline
+// scales of the config. So does the calibration of a force, pressure, or torque bridge,
+// which becomes a plain bridge.
+func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) {
+	reading := old
+	if cal, ok := calibrationOf(old.Variant); ok {
+		reading.Variant = cal.bridge
+	}
+	ch, err := autoMigrateAIChannel(ctx, reading)
+	if err != nil {
+		return AIChannel{}, err
+	}
+	ch.Variant = unscale(old.Variant, ch.Variant)
+	return ch, nil
 }
 
 // MigrateCIChannel lifts a v3 counter input channel to v4. A frequency or period
 // measurement time in seconds becomes a span of at least 1 ns, and one that is not a
-// positive number takes the default.
+// positive number takes the default. A custom scale moves as in MigrateAIChannel.
 func MigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, error) {
 	ch, err := autoMigrateCIChannel(ctx, old)
 	if err != nil {
@@ -250,6 +269,7 @@ func MigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, error) 
 		n.MeasTime = migrateMeasTime(o.MeasTime, telem.Millisecond)
 		ch.Variant = n
 	}
+	ch.Variant = unscale(old.Variant, ch.Variant)
 	return ch, nil
 }
 
@@ -368,11 +388,15 @@ func embedded[B any](variant any, name string) (B, bool) {
 	return reflect.TypeAssert[B](field)
 }
 
-// logRange logs the range of a channel when the migration swaps it or gives it the
-// default of its type. An all-zero pair is unset, so its default is no change.
+// logRange logs the range of a channel when the migration swaps it or gives it one that
+// does not come from the old one. An all-zero pair is unset, so its default is no
+// change. The range of a scaled input that its scale turns into readings is no change.
 func logRange(l changeLog, old, migrated any) {
 	o, ok := embedded[v3.MinMaxVal](old, "MinMaxVal")
 	if !ok || (o.MinVal == 0 && o.MaxVal == 0) {
+		return
+	}
+	if s, scaled := inputScaleOf(old); scaled && s.readings.Validate() == nil {
 		return
 	}
 	n, ok := embedded[MinMaxVal](migrated, "MinMaxVal")

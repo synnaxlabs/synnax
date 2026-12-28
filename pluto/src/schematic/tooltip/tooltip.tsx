@@ -139,7 +139,7 @@ interface SampleAgeProps {
 
 // Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
 const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
-  const time = LatestSample.use({ channel });
+  const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(

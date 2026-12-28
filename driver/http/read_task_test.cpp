@@ -26,6 +26,7 @@
 
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -967,8 +968,8 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
         })
     );
     std::vector<synnax::channel::Key> tared;
-    for (const auto &ch: source->channels())
-        tared.push_back(ch.key);
+    for (const auto &input: source->inputs())
+        tared.push_back(input.ch.key);
     std::ranges::sort(tared);
     EXPECT_EQ(
         tared,
@@ -2100,7 +2101,7 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     const auto b = create_float_endpoint(client, "/b", "/v");
     auto endpoints = ASSERT_NIL_P(build_endpoints(client, {a.endpoint, b.endpoint}));
     ASSERT_EQ(endpoints.readers.size(), 2);
-    EXPECT_EQ(endpoints.channels.at(b.channels[0].key).name, b.channels[0].name);
+    EXPECT_EQ(endpoints.inputs.at(b.channels[0].key).ch.name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
@@ -2112,6 +2113,33 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     EXPECT_FALSE(fr.contains(a.channels[0].key));
     ASSERT_EQ(endpoints.requests.size(), 2);
     EXPECT_EQ(endpoints.requests[1].config.path, "/b");
+}
+
+/// @brief it should read a field with a scale as float64 and bind the curve of the
+/// scale to its channel, and refuse a scale that the Core does not hold.
+TEST(HTTPReadTask, BuildEndpointsBindsScales) {
+    auto client = new_test_client();
+    const auto scale = synnax::scale::testutil::line(2);
+    auto ep = create_endpoint(
+        client,
+        "/a",
+        {{field<synnax::icd::FloatJSONField>("/v"), x::telem::INT16_T}}
+    );
+    ep.endpoint.messages[0].bindings[0].scale = scale.key;
+    client.scales = synnax::scale::testutil::client({});
+    ASSERT_OCCURRED_AS_P(
+        build_endpoints(client, {ep.endpoint}),
+        driver::errors::CONFIGURATION_ERROR
+    );
+    client.scales = synnax::scale::testutil::client({scale});
+    auto endpoints = ASSERT_NIL_P(build_endpoints(client, {ep.endpoint}));
+    const auto key = ep.channels[0].key;
+    EXPECT_TRUE(endpoints.inputs.at(key).curve.has_value());
+    x::telem::Frame fr;
+    ASSERT_NIL_P(
+        endpoints.readers[0].read(bytes(R"({"v": 2.5})"), x::telem::Timestamp(1000), fr)
+    );
+    EXPECT_EQ(fr.at<double>(key, 0), 2.5);
 }
 
 /// @brief it should build the request of an endpoint from its request message, with

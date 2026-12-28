@@ -574,10 +574,7 @@ func checkWriterKeys(e *store.Engine, cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if err := e.Usable(key); err != nil {
-			return err
-		}
-		return nil
+		return e.Usable(key)
 	}
 	if !noClock {
 		if err := check(cfg.Clock); err != nil {

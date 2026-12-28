@@ -74,6 +74,7 @@ arcdirectory
 arcjoin
 arclang
 arcparser
+arcpb
 arcstatus
 arctask
 arctext
@@ -215,6 +216,7 @@ daqmx
 dasio
 dataless
 dbirth
+dcontrol
 ddeath
 deadcode
 dealias
@@ -495,6 +497,7 @@ labelversions
 labjack
 labjackdevice
 labjackdeviceversions
+labjackv
 lastexitcode
 launchpadcontent
 legacydevice
@@ -726,10 +729,12 @@ qstr
 qualifiedname
 quser
 rackless
+rackpb
 racktask
 racktestutil
 rackversions
 randn
+rangerpb
 rangerv
 rangerversions
 rawfile
@@ -744,6 +749,8 @@ recenters
 recompiles
 reconfig
 reconnectable
+redecode
+redecoded
 redoable
 redpanda
 refdomain
@@ -801,6 +808,7 @@ sarif
 satteri
 sayf
 scalepb
+scaletestutil
 schem
 schemadiff
 schematicv
@@ -855,12 +863,15 @@ starassign
 statedeclare
 statefuls
 statused
+statuspb
 statusv
 statusversions
 stderrors
+stdstrings
 steinhart
 stepless
 stlchannels
+stlcontrol
 stlerrors
 stljoin
 stlmath
@@ -922,6 +933,7 @@ tareable
 taskconfig
 taskkill
 tasklegacy
+taskpb
 taskreporter
 taskset
 tasktestutil

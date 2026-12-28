@@ -91,11 +91,4 @@ inline std::pair<int32_t, x::errors::Error> parse_units(const std::string &s) {
         };
     return {units->second, x::errors::NIL};
 }
-
-/// @brief maps an engineering-unit string to its NI-DAQmx constant, falling back
-/// to volts when the string is unknown.
-inline int32_t units_or_volts(const std::string &s) {
-    const auto it = UNITS_MAP.find(s);
-    return it == UNITS_MAP.end() ? DAQmx_Val_Volts : it->second;
-}
 }
