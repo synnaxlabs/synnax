@@ -102,7 +102,7 @@ something directly in it, or can change `config.yaml`.
 | `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                        |
 | `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                             |
 | `move.json`   | `synnax service` | The new folder, the process, and the progress of a move of the data (§5.7)                                                |
-| `synnax.log`  | The Core         | The last 10 MB of the log, with each secret of the config file removed                                                    |
+| `synnax.log`  | The Core         | The last 10 to 20 MB of the log, with each secret of the config file removed                                              |
 | `crash.log`   | The Core         | The text of the last Go panic, with the same secrets removed                                                              |
 | `config.yaml` | The Core         | The config file that the Core started with, with each secret removed                                                      |
 
@@ -148,8 +148,9 @@ stops the Core. Nothing on the frame path touches it.
   secrets before it writes a line, with the list that the support file already uses,
   which shows a value only when its key is known to hold no secret. It opens the copies
   only after it sets the rights of the state folder, and makes them readable, because
-  the log library makes a file for its owner only. `synnax service status`, `log`, and
-  `support-file` read the copies for every caller. Access to the original log was
+  the log library makes a file for its owner only. `synnax service log` and
+  `support-file` read the copies for every caller, and `status` reads the copy of the
+  config file for a caller who cannot open the original. Access to the original log was
   rejected for the same reason, and a verb of the control job because Windows has no
   such job.
 - **Full disk**: Whether the Core saves nothing because its disk is full. The storage
@@ -215,13 +216,14 @@ The window shows no lock: the system asks for the password when it needs one. On
 Windows, the button that opens the UAC question has the shield, as Windows asks.
 
 - **Windows**: The service gives interactive users the start right (`RP`), and no other
-  new right. For a restart, the tool sends the service a control code of its own, which
-  Windows lets each local user do (`CR`). The Core then starts `synnax service restart`
-  as a process of its own, as it does for the Console (§6). The stop right was rejected,
-  because Windows cannot tie it to a start.
+  new right. For a restart, the tool starts `synnax service restart` with the rights of
+  the user, and that command sends the service a control code of its own, which Windows
+  lets each local user do (`CR`). The Core then starts the restart as a process of its
+  own, as it does for the Console (§6). The stop right was rejected, because Windows
+  cannot tie it to a start.
 - **What the code cannot do**: Windows delivers it only while the service runs, not
   while it starts or stops. So no user can end an update of the data, and a start that
-  hangs needs an administrator. The tool learns only that the code arrived. It then
+  hangs needs an administrator. The command learns only that the code arrived. It then
   watches `core.json`, and says so when no stop follows in 15 s. When the Core refuses,
   it logs why.
 - **UAC**: For every other action, the tool opens the program of the service through
@@ -745,7 +747,7 @@ PR description names.
 | 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
 | 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
 | 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
-| 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/instrumentation`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                  | 7          |
+| 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
 | 10    | Move the data of the Core from the tool             | `core/cmd/service`, `core/cmd/start`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `site`                                                                               | 9          |
 

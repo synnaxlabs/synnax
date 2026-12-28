@@ -137,16 +137,20 @@ describe("Window", () => {
     },
   );
 
-  it("should show the shield beside a switch in the text color of the theme", async () => {
+  it("should show the shield beside a switch in the size and color of the text", async () => {
     const { getByRole } = await renderWindow(pretendSnapshot("running"), {
       platform: "windows",
     });
-    const shield = getByRole("checkbox", { name: "Allow updates from the Console" })
+    const line = getByRole("checkbox", { name: "Allow updates from the Console" })
       .element()
-      .closest(".manager-window__line")
-      ?.querySelector("[aria-label='Needs an administrator']");
-    if (shield == null) throw new Error("the line has no shield");
+      .closest(".manager-window__line");
+    const shield = line?.querySelector("[aria-label='Needs an administrator']");
+    const label = line?.querySelector(".manager-window__label");
+    if (shield == null || label == null) throw new Error("the line has no shield");
     expect(getComputedStyle(shield).color).toBe(resolve("var(--pluto-gray-l10)"));
+    const { width, height } = shield.getBoundingClientRect();
+    expect(width).toBeCloseTo(height, 0);
+    expect(height).toBeGreaterThanOrEqual(parseFloat(getComputedStyle(label).fontSize));
   });
 
   it("should take the room for a failed update from the space around the mark", async () => {
