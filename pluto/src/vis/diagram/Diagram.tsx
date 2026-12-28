@@ -21,14 +21,14 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, type dimensions, record, TimeSpan, xy } from "@synnaxlabs/x";
 import {
-  type Connection as RFConnection,
+  type Connection,
   ConnectionMode,
-  type Edge as RFEdge,
-  type EdgeChange as RFEdgeChange,
+  type Edge,
+  type EdgeChange,
   type EdgeTypes,
   type IsValidConnection,
   type Node as RFNode,
-  type NodeChange as RFNodeChange,
+  type NodeChange,
   type NodeChangeset,
   type NodeTypes,
   type ProOptions,
@@ -37,14 +37,14 @@ import {
   ReactFlowProvider,
   SelectionMode,
   useReactFlow,
-  type Viewport as RFViewport,
+  type Viewport,
 } from "@xyflow/react";
 import {
-  type ClipboardEvent as ReactClipboardEvent,
+  type ClipboardEvent,
   type ComponentPropsWithRef,
   type KeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
+  type MouseEvent,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   useEffect,
@@ -219,7 +219,7 @@ export const describeGestures = ({
 
 export type ClipboardHandler = (
   this: void,
-  e: ReactClipboardEvent<HTMLDivElement>,
+  e: ClipboardEvent<HTMLDivElement>,
   cursor: xy.XY,
 ) => void;
 
@@ -398,7 +398,7 @@ export const Diagram = ({
 
   const flowRef = useRef<HTMLDivElement>(null);
   const writeZoom = useWriteZoom(flowRef);
-  const handleViewportChange = (viewport: RFViewport): void => {
+  const handleViewportChange = (viewport: Viewport): void => {
     const { x, y, zoom } = viewport;
     if (isNaN(x) || isNaN(y) || isNaN(zoom)) return;
     writeZoom(zoom, isFitted(viewport));
@@ -427,7 +427,7 @@ export const Diagram = ({
     itself,
   );
 
-  const changeSelection = (changes: Iterable<RFNodeChange | RFEdgeChange>): void => {
+  const changeSelection = (changes: Iterable<NodeChange | EdgeChange>): void => {
     const next = new Set(selectedRef.current);
     let changed = false;
     for (const change of changes) {
@@ -489,7 +489,7 @@ export const Diagram = ({
 
   const handleBeforeDelete = async (removed: {
     nodes: RFNode[];
-    edges: RFEdge[];
+    edges: Edge[];
   }): Promise<boolean> => {
     const edges = removed.edges.filter((e) => e.selected === true);
     onDelete([...removed.nodes, ...edges].map((el) => el.id));
@@ -500,13 +500,13 @@ export const Diagram = ({
     return false;
   };
 
-  const handleConnect = (conn: RFConnection) =>
+  const handleConnect = (conn: Connection) =>
     onConnect(diagram.createEdgeFromConnection(conn));
 
   const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;
   const { dark } = Theming.use();
 
-  const handlePointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>): void => {
+  const handlePointerDownCapture = (e: PointerEvent<HTMLDivElement>): void => {
     if (BaseViewport.modeOf(gestures, e.button, e) !== "zoomReset") return;
     // A modified click on a node or edge belongs to the selection, so only a click on
     // the empty canvas resets the zoom. In the box around a selection, the click acts
@@ -569,7 +569,7 @@ export const Diagram = ({
     setResizePosition,
   };
 
-  const handleMouseMove = (e: ReactMouseEvent<HTMLDivElement>): void => {
+  const handleMouseMove = (e: MouseEvent<HTMLDivElement>): void => {
     cursorRef.current = xy.construct(e.nativeEvent);
     onMouseMove?.(e);
   };
@@ -578,17 +578,17 @@ export const Diagram = ({
 
   // A text field in the diagram, such as a search field in a child panel, keeps its
   // own clipboard.
-  const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+  const handleCopy = (e: ClipboardEvent<HTMLDivElement>): void => {
     if (isInputOrContentEditable(e)) return;
     onCopy?.(e, cursorInDiagramSpace());
   };
 
-  const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+  const handleCut = (e: ClipboardEvent<HTMLDivElement>): void => {
     if (!editable || isInputOrContentEditable(e)) return;
     onCut?.(e, cursorInDiagramSpace());
   };
 
-  const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+  const handlePaste = (e: ClipboardEvent<HTMLDivElement>): void => {
     if (!editable || isInputOrContentEditable(e)) return;
     onPaste?.(e, cursorInDiagramSpace());
   };
