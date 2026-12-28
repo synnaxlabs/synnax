@@ -20,6 +20,8 @@ func (t *Task) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&t.Rack, c.Next())
 	case "name":
 		return patch.Value(&t.Name, c.Next())
+	case "project":
+		return patch.OptionalValue(&t.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

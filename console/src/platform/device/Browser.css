@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-device-browser {
+    height: 100%;
+    border-right: var(--pluto-border);
+    width: 0;
+    flex-basis: 150px;
+    flex-grow: 3;
+}
+
+.console-device-browser__loading-icon {
+    font-size: 5rem;
+}
+
+.console-device-browser__failure {
+    padding: 2rem;
+}
+
+.console-device-browser__empty {
+    padding: 2rem;
+    text-align: center;
+}
+
+/* The input insets its icon by 1rem, so the icon lines up with the header title. */
+.console-device-browser__search {
+    flex-shrink: 0;
+    align-self: stretch;
+    width: auto;
+    padding: 0 0.5rem;
+    border-bottom: var(--pluto-border);
+}

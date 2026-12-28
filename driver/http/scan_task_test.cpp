@@ -314,6 +314,29 @@ TEST(HTTPScanTask, CheckResponseArrayIndexOverflow) {
     );
 }
 
+/// @brief it should fail the health check when the response pointer is malformed.
+TEST(HTTPScanTask, CheckResponseMalformedPointer) {
+    srv::StringResponse expected;
+    expected.expected_value = "ok";
+    const auto description = [&expected](const std::string &pointer) {
+        expected.pointer = pointer;
+        const auto status = check_response(R"({"status": "ok"})", expected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(status.message, "Health check failed");
+        return status.description;
+    };
+    EXPECT_EQ(
+        description("status"),
+        "The health check cannot read the response: json pointer \"status\" must be "
+        "empty or start with \"/\"."
+    );
+    EXPECT_EQ(
+        description("/~3"),
+        "The health check cannot read the response: json pointer \"/~3\" is "
+        "malformed: \"~\" must be followed by \"0\" or \"1\"."
+    );
+}
+
 /// @brief it should send the method, body, headers, and query parameters of the
 /// health check.
 TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
@@ -1054,6 +1077,25 @@ TEST(HTTPScanTask, TestConnectionRejected) {
     EXPECT_EQ(status.description, "The server responded with HTTP 401: unauthorized");
 }
 
+/// @brief it should answer with an error when the response pointer is malformed.
+TEST(HTTPScanTask, TestConnectionMalformedPointer) {
+    const auto mock = start_server(R"({"status": "ok"})");
+    auto server = make_server(mock->base_url());
+    srv::StringResponse expected;
+    expected.pointer = "status";
+    expected.expected_value = "ok";
+    server.health_check.response = expected;
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    mock->stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(
+        status.description,
+        "The health check cannot read the response: json pointer \"status\" must be "
+        "empty or start with \"/\"."
+    );
+}
+
 /// @brief it should answer with an error for a server that it cannot reach.
 TEST(HTTPScanTask, TestConnectionUnreachable) {
     const auto status = test_connection_once(
@@ -1135,7 +1177,10 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_scan_test_rack"))
     );
-    synnax::task::Task task{.name = "HTTP Scanner", .type = SCAN_TASK_TYPE};
+    synnax::task::Task task{
+        .name = make_unique_channel_name("HTTP Scanner"),
+        .type = SCAN_TASK_TYPE,
+    };
     ASSERT_NIL(rack.tasks.create(task));
     testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
     ASSERT_NIL(mock.start());

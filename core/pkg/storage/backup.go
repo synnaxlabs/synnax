@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -73,11 +74,19 @@ type BackupsConfig struct {
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
 	KVFS vfs.FS
+	// Clock times the messages of a restore.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 }
 
 var _ config.Config[BackupsConfig] = BackupsConfig{}
 
-var defaultBackupsConfig = BackupsConfig{FS: xfs.Default, KVFS: vfs.Default}
+var defaultBackupsConfig = BackupsConfig{
+	FS:    xfs.Default,
+	KVFS:  vfs.Default,
+	Clock: xtime.Real,
+}
 
 // Override implements config.Config.
 func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
@@ -85,6 +94,7 @@ func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
 	cfg.FS = override.Nil(cfg.FS, other.FS)
 	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	return cfg
 }
 
@@ -94,6 +104,7 @@ func (cfg BackupsConfig) Validate() error {
 	v.NotEmptyString("dirname", cfg.Dirname)
 	v.NotNil("fs", cfg.FS)
 	v.NotNil("kv_fs", cfg.KVFS)
+	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
 
@@ -212,29 +223,35 @@ func (b *Backups) create(v string) (Backup, error) {
 			files = append(files, path.Join(cesiumDir, file))
 		}
 	}
-	if _, err = b.fs.Sub(backupsDir); err != nil {
-		return Backup{}, err
-	}
-	// A power loss can keep the update marker, which names the backup, and drop a
-	// directory whose entry is not durable.
-	if err = b.fs.SyncDir(""); err != nil {
-		return Backup{}, err
-	}
-	archive := path.Join(backupsDir, backup.Name+archiveExt)
-	partial := archive + partialSuffix
-	if err = writeArchive(b.fs, partial, dirs, files); err != nil {
-		return Backup{}, err
-	}
-	if err = b.fs.Rename(partial, archive); err != nil {
-		return Backup{}, err
-	}
-	if err = b.fs.SyncDir(backupsDir); err != nil {
+	if err = b.writeBackup(backup.Name, dirs, files); err != nil {
 		return Backup{}, err
 	}
 	if err = b.prune(); err != nil {
 		return Backup{}, err
 	}
 	return backup, nil
+}
+
+// writeBackup writes the archive of the backup named name, with dirs and files, and
+// makes it durable.
+func (b *Backups) writeBackup(name string, dirs, files []string) error {
+	if _, err := b.fs.Sub(backupsDir); err != nil {
+		return err
+	}
+	// A power loss can keep the update marker, which names the backup, and drop a
+	// directory whose entry is not durable.
+	if err := b.fs.SyncDir(""); err != nil {
+		return err
+	}
+	archive := path.Join(backupsDir, name+archiveExt)
+	partial := archive + partialSuffix
+	if err := writeArchive(b.fs, partial, dirs, files); err != nil {
+		return err
+	}
+	if err := b.fs.Rename(partial, archive); err != nil {
+		return err
+	}
+	return b.fs.SyncDir(backupsDir)
 }
 
 // removePartial removes the backups that a failed or interrupted create left.

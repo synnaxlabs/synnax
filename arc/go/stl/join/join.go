@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	xtypes "github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/zyn"
 )
@@ -60,14 +61,10 @@ func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 		Value: int64(primary),
 	})
 	for i, a := range arrival {
-		var flag uint8
-		if a {
-			flag = 1
-		}
 		props.Inputs = append(props.Inputs, types.Param{
 			Name:  arrivalParam(i),
 			Type:  types.U8(),
-			Value: flag,
+			Value: xtypes.BoolToUint8(a),
 		})
 	}
 	return &symbol.Symbol{
@@ -236,29 +233,38 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 			n.loads = append(n.loads, i)
 		}
 	}
-	if primary == join.Automatic {
-		if h.cfg.Clock == 0 {
-			return nil, errors.Wrap(
+	if err := n.openJoin(inputs); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// openJoin opens the join of inputs. It returns a validation error when the outputs
+// have no clock or the join refuses inputs.
+func (n *joinNode) openJoin(inputs []join.Input) error {
+	if n.primary == join.Automatic {
+		if n.cfg.Clock == 0 {
+			return errors.Wrap(
 				validate.ErrValidation,
 				"a join with no primary needs a clock for its outputs",
 			)
 		}
-		n.clock = h.cfg.Clock
+		n.clock = n.cfg.Clock
 	}
 	j, err := join.New(join.Config{
 		Inputs:  inputs,
-		Primary: primary,
-		From:    h.cfg.From,
-		To:      h.cfg.To,
+		Primary: n.primary,
+		From:    n.cfg.From,
+		To:      n.cfg.To,
 		Now:     func() telem.TimeStamp { return n.now },
-		Live:    h.cfg.Live,
-		Whole:   h.cfg.Give != nil && primary == join.Automatic,
+		Live:    n.cfg.Live,
+		Whole:   n.cfg.Give != nil && n.primary == join.Automatic,
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	n.join = j
-	return n, nil
+	return nil
 }
 
 type joinNode struct {

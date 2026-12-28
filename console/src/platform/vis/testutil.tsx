@@ -29,6 +29,54 @@ class PointerStub extends aether.Leaf<typeof pointerStateZ> {
   override schema = pointerStateZ;
 }
 
+const controllerStateZ = z.looseObject({
+  status: z.enum(["acquired", "released"]).optional(),
+  needsControlOf: z.number().array().default([]),
+  disabled: z.boolean().default(false),
+});
+
+const controllerMethodsZ = {
+  acquire: z.function({ input: z.tuple([]), output: z.void() }),
+  release: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+/**
+ * Stubs the control workers of a view that sends commands to the channels. It takes and
+ * returns control at once, returns it when the view disables control, and opens no
+ * writer.
+ */
+export const createControlRegistry = (
+  ...needsControlOf: number[]
+): aether.ComponentRegistry => {
+  class ControllerStub
+    extends aether.Composite<
+      typeof controllerStateZ,
+      object,
+      aether.Component,
+      typeof controllerMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof controllerMethodsZ>
+  {
+    override schema = controllerStateZ;
+    override methods = controllerMethodsZ;
+
+    override afterUpdate(): void {
+      if (this.state.needsControlOf.length !== needsControlOf.length)
+        this.setState((prev) => ({ ...prev, needsControlOf }));
+      if (this.state.disabled && this.state.status === "acquired") this.release();
+    }
+
+    acquire(): void {
+      this.setState((prev) => ({ ...prev, status: "acquired" }));
+    }
+
+    release(): void {
+      this.setState((prev) => ({ ...prev, status: "released" }));
+    }
+  }
+  return { Controller: ControllerStub, ControlStates: PointerStub };
+};
+
 /** The Aether component that {@link inPointer} mounts. */
 export const POINTER_REGISTRY: aether.ComponentRegistry = {
   [PointerStub.TYPE]: PointerStub,

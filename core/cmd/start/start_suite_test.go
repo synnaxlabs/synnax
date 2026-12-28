@@ -30,11 +30,13 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 )
@@ -42,11 +44,37 @@ import (
 // coreEnv makes the test binary run as the Core instead of running the specs.
 const coreEnv = "SYNNAX_START_TEST_CORE"
 
+// serviceEnv makes the Core that coreEnv starts a service. Its value is the error of
+// the check before a restart, or "ok" for none, or "lost" when the system does not say
+// whether the Core is a service.
+const serviceEnv = "SYNNAX_START_TEST_SERVICE"
+
+func fakeService(value string) (*start.Service, error) {
+	if value == "lost" {
+		return nil, errors.New("the system does not answer")
+	}
+	return &start.Service{
+		Describe: func() (string, error) { return "a service of the specs", nil },
+		CheckRestart: func() error {
+			if value == "ok" {
+				return nil
+			}
+			return errors.New(value)
+		},
+	}, nil
+}
+
 // TestMain runs the Core when coreEnv is set, so specs can start a real Core process
 // from this binary without building one.
 func TestMain(m *testing.M) {
+	opts := start.Options{WeakPasswordHashes: true}
+	if value := os.Getenv(serviceEnv); value != "" {
+		opts.Service = func() (*start.Service, error) { return fakeService(value) }
+		msgpack.RegisterUUID()
+		os.Exit(exit.Code(cmd.NewCmd(opts).Execute()))
+	}
 	if os.Getenv(coreEnv) != "" {
-		cmd.RunMain(start.Options{WeakPasswordHashes: true})
+		cmd.RunMain(opts)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -55,16 +83,19 @@ func TestMain(m *testing.M) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // launchCore launches a Core with in-memory storage and the given extra flags. It
-// returns the Core's session and the writing end of its stdin.
+// returns the Core's session and the writing end of its stdin. The Core reads an empty
+// config file, so the config of a Core installed on the computer changes no spec.
 func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 	GinkgoHelper()
 	dir := GinkgoT().TempDir()
+	config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+	Expect(os.WriteFile(config, nil, 0o600)).To(Succeed())
 	cmd := exec.Command(
 		MustSucceed(os.Executable()),
 		append([]string{
 			"start", "--mem", "--insecure", "--no-driver",
 			"--password", "test-password",
-			"--listen", "127.0.0.1:0", "--data", dir,
+			"--listen", "127.0.0.1:0", "--data", dir, "--config", config,
 		}, flags...)...,
 	)
 	cmd.Dir = dir

@@ -73,15 +73,6 @@ var _ = Describe("Resource", func() {
 			Expect(id.Key).To(Equal(key.String()))
 		})
 
-		It("Should map panels to resource IDs", func() {
-			a, b := uuid.New(), uuid.New()
-			Expect(
-				panel.ResourceIDsFromPanels([]panel.Panel{{Key: a}, {Key: b}}),
-			).To(Equal(
-				[]resource.ID{panel.ResourceID(a), panel.ResourceID(b)},
-			))
-		})
-
 		It("Should round-trip resource IDs back to keys", func() {
 			a, b := uuid.New(), uuid.New()
 			Expect(panel.KeysFromResourceIDs([]resource.ID{

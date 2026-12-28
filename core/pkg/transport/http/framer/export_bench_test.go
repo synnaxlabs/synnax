@@ -60,6 +60,12 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 				Contiguous: contiguous,
 			})
 		},
+		StoredTypes: func(
+			ctx context.Context,
+			key svcchannel.Key,
+		) ([]telem.DataType, error) {
+			return layer.Channel.DataTypes(ctx, key, telem.TimeRangeMax)
+		},
 		Name: func(_ context.Context, err error) error { return err },
 	}
 	return res, func() {

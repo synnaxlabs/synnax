@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { calculation } from "@/calculation";
@@ -85,10 +86,13 @@ describe("Channel", () => {
       expect(ch.payload.calculation).toBeDefined();
     });
 
-    test("create a stored channel with no index channel", async () => {
+    test("create a stored channel", async () => {
       const ch = await newStoredChannel(client, DataType.FLOAT32);
       expect(ch.key).not.toEqual(0);
-      expect(ch).toMatchObject({ virtual: false, isIndex: false, index: 0 });
+      expect(ch).toMatchObject({
+        virtual: false,
+        concurrency: control.Concurrency.exclusive,
+      });
     });
 
     test("create bool channel", async () => {
@@ -452,11 +456,11 @@ describe("Channel", () => {
       const rack = await client.racks.create({ name: "test" });
       const device = await client.modbus.servers.create({
         rack: rack.key,
-        name: "plc",
+        name: uniqueName("plc"),
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "modbus_read",
         config: {
           device: device.key,

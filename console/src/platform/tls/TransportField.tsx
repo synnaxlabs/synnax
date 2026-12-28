@@ -65,3 +65,43 @@ export const TransportField = ({
     </>
   );
 };
+
+const BUTTONS = (
+  <>
+    <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
+    <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
+  </>
+);
+
+export type TransportButtonsFieldProps = Omit<TransportFieldProps, "items">;
+
+/** Selects TLS or plain text with buttons, and shows the fields of a TLS connection. */
+export const TransportButtonsField = ({
+  path,
+  rack,
+  name,
+}: TransportButtonsFieldProps): ReactElement => {
+  const { set } = Form.useContext();
+  const type = Form.useFieldValue(path.type);
+  const handleType = (next: tls.TransportType) =>
+    set(
+      path,
+      next === "tls"
+        ? { type: next, serverTrust: { type: "system_roots" } }
+        : { type: next },
+    );
+  return (
+    <>
+      <Form.Field path={path.type} label="Transport" padHelpText={false}>
+        {({ value }) => (
+          <Select.Buttons<tls.TransportType> value={value} onChange={handleType}>
+            {BUTTONS}
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      {type === "tls" && (
+        <Field path={deep.variant(path, "type", "tls")} rack={rack} name={name} />
+      )}
+    </>
+  );
+};

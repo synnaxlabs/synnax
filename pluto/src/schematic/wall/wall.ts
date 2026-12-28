@@ -26,7 +26,7 @@ const REACH = 20;
 
 /** halfOf returns half the width that a pipe draws at. */
 export const halfOf = (e: schematic.Edge): number =>
-  Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
+  Edge.Lines.widthOf(Edge.resolveSpec(e.config.variant).draw, e.config.strokeWidth) / 2;
 
 /** Pulled is the end of a pipe that a person drags onto a wall. */
 export interface Pulled {
@@ -47,7 +47,7 @@ export interface NearestParams {
   /** zoom turns screen pixels into diagram units. */
   zoom: number;
   /** snap snaps a new nozzle to the grid along its wall while it is on. */
-  snap?: Base.snap.State;
+  snap: Base.snap.State;
   /** half is half the width of the pipe that joins. */
   half: number;
   /** side keeps only the wall on that side of each tank. */
@@ -92,7 +92,7 @@ export const nearest = ({
   pulled,
 }: NearestParams): Wall | null => {
   const pull = PULL / zoom;
-  const grid = snap?.disabled === false ? Base.snap.GRID : undefined;
+  const grid = snap.disabled ? undefined : Base.snap.GRID;
   let closest = Infinity;
   let found: (Omit<Wall, "handle"> & { node: InternalNode }) | null = null;
   for (const node of nodes) {

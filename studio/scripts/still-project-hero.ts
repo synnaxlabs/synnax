@@ -78,7 +78,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // Released, the schematic's controls fade out instead of staying pinned.
     await capture.control(diagram, "circle").click();
 
-    await capture.openToolbar(session, "visualize");
+    await capture.openToolbar(session, "visualization");
     const toolbar = page.locator(".console-nav__drawer.lyra--location-left").first();
     const handle = toolbar.locator(".lyra-resize__handle").first();
     const from = await handle.boundingBox();

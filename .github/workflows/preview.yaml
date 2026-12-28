@@ -428,16 +428,16 @@ jobs:
             Core and Console: ${{ env.URL }}
 
             Open it in a browser and sign in with a GitHub account in the
-            `synnaxlabs` organization. Then log in with username `synnax` and password
-            `synnax-test-password`. Synnax Desktop cannot connect, because it cannot pass the GitHub
-            login. The preview is a throwaway Core with in-memory storage, and a push
-            rebuilds it from empty. ${{ steps.hardware.outputs.text }}
+            `synnaxlabs` organization. Then log in with username `synnax` and the password
+            on ${{ env.URL }}/preview-login, which each deploy changes. Synnax Desktop
+            cannot connect, because it cannot pass the GitHub login. The preview is a
+            throwaway Core with in-memory storage, and a push rebuilds it from empty.
+            ${{ steps.hardware.outputs.text }}
 
             Open the sample project for a simulated tank pressurization. The other
             projects show the same live data in more visualizations.
 
-            To test permissions, log in as one of these users. Each password is
-            `seldon`.
+            To test permissions, log in as one of these users with the same password.
 
             | Username   | Role     |
             | ---------- | -------- |

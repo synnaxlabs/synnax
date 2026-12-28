@@ -211,12 +211,6 @@ export const Table = ({
       const v = holds.get(e.key);
       return v == null ? e : { ...e, value: v };
     });
-  const holderIn = (
-    entries: enumeration.Entry[],
-    key: string,
-    v: number,
-  ): enumeration.Entry | undefined =>
-    entries.find((e) => e.key !== key && e.value === v);
   const stored = value.map((e) => e.value);
   // A hold lasts only while it clashes. Another user can free it.
   const asHeld = withHeld(held);
@@ -292,7 +286,8 @@ export const Table = ({
     if (x !== VALUE || entry == null) return undefined;
     const v = entry.value;
     // Node options from before enumerations can store a value twice.
-    const repeated = holds.has(entry.key) || holderIn(value, entry.key, v) != null;
+    const repeated =
+      holds.has(entry.key) || value.some((e) => e.key !== entry.key && e.value === v);
     const other = shown.find(
       (e, j) => j !== y && (e.value === v || (holds.has(e.key) && stored[j] === v)),
     );

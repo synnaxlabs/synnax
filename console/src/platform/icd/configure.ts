@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type icd, type Synnax, ValidationError } from "@synnaxlabs/client";
-import { DataType, primitive } from "@synnaxlabs/x";
+import { DataType } from "@synnaxlabs/x";
 
 import { bindingDataType, converts, defaultDataType } from "@/platform/icd/dataType";
 import { kindOf } from "@/platform/icd/inferred";
@@ -112,41 +112,16 @@ const boundChannels = ({ source, read }: BoundMessage<ReadSource>): Set<channel.
   new Set(source.messages[read].bindings.map(({ channel }) => channel));
 
 /**
- * @returns the message that keeps each index channel of an older release, by the key of
- * the index, as the Core refuses an index that two messages write. A message that binds
- * the index comes first, then the first message with a channel on it.
- */
-const indexOwners = <B extends BoundMessage<ReadSource>>(
-  planner: Task.Planner,
-  bound: B[],
-): Map<channel.Key, B> => {
-  const owners = new Map<channel.Key, B>();
-  const held = bound.map((b) => ({
-    b,
-    channels: [...boundChannels(b)].map((key) => planner.retrieve(key)),
-  }));
-  const own = (index: channel.Key, b: B) => {
-    if (index !== 0 && !owners.has(index)) owners.set(index, b);
-  };
-  held.forEach(({ b, channels }) =>
-    channels.forEach((ch) => ch?.isIndex && own(ch.key, b)),
-  );
-  held.forEach(({ b, channels }) => channels.forEach((ch) => own(ch?.index ?? 0, b)));
-  return owners;
-};
-
-/**
  * Plans the channel of each field of a message: the one it has, the one stored for the
  * field, or a new one of the binding's data type. A channel that is gone or no longer
- * suits its field is replaced, and leaves the stored channels. A channel on an index
- * that another message keeps stays with that message. Changes neither bound nor props.
+ * suits its field is replaced, and leaves the stored channels. Changes neither bound
+ * nor props.
  *
  * @param planner - Reads for every source that the task plans, and names their new
  * channels.
  * @param prefix - The prefix of the names of the channels it creates.
  * @param props - What the device stores for the message.
  * @param written - The channels that bindings write.
- * @param owners - The message that keeps each index channel.
  * @param reads - The messages that the task reads. When another message of the source
  * names a channel the same, a new channel takes the kind of its message, such as
  * `plant_pump_code_ts`, or the name of a text or binary message.
@@ -157,7 +132,6 @@ const planMessage = (
   prefix: string,
   props: Task.ReadChannelProps | undefined,
   written: ReadonlySet<channel.Key>,
-  owners: ReadonlyMap<channel.Key, BoundMessage<ReadSource>>,
   reads: readonly BoundMessage<ReadSource>[],
 ): MessagePlan => {
   const { source, read: r, message, fields } = bound;
@@ -169,14 +143,6 @@ const planMessage = (
   const kindPrefix =
     kind == null ? prefix : `${prefix}_${channel.escapeInvalidName(kind)}`;
   const own = boundChannels(bound);
-  const elsewhere = new Set(
-    [...written]
-      .map((key) => planner.retrieve(key)?.index ?? 0)
-      .filter(primitive.isNonZero),
-  );
-  /** Whether another writer keeps the index that ch sits on. */
-  const isLost = ({ index }: channel.Channel): boolean =>
-    index !== 0 && (owners.get(index) ?? bound) !== bound;
   const held = { ...props?.channels };
   const current = fields.map((f) => {
     const binding = read.bindings.find(({ field }) => field === f.key) ?? {
@@ -184,15 +150,7 @@ const planMessage = (
       channel: 0,
     };
     const stored = planner.retrieve(held[storedKey(f)] ?? 0);
-    // A field that takes back an index channel would time the channels on it. The
-    // message that keeps an index takes back a channel on it from any other message.
-    const free =
-      stored != null &&
-      !stored.isIndex &&
-      !own.has(stored.key) &&
-      (stored.index !== 0 && owners.has(stored.index)
-        ? !isLost(stored)
-        : !written.has(stored.key) && !elsewhere.has(stored.index));
+    const free = stored != null && !own.has(stored.key) && !written.has(stored.key);
     return {
       f,
       binding,
@@ -216,12 +174,7 @@ const planMessage = (
   // An edit of the field's kind since the last deploy, or a streamed field that the
   // message now stores, needs a new channel.
   const suits = (f: Field, ch: channel.Channel | null): boolean =>
-    ch != null &&
-    converts(f, ch.dataType.toString()) &&
-    !(stores && ch.virtual) &&
-    !isLost(ch) &&
-    // A default would give the channels on the index one time for each sample.
-    !(ch.isIndex && !givesTime(f));
+    ch != null && converts(f, ch.dataType.toString()) && !(stores && ch.virtual);
   const planned = current.map(({ f, binding, ch, stored }): MessageField => {
     const { dataType: named, ...unTyped } = binding;
     const dataType =
@@ -236,7 +189,7 @@ const planMessage = (
       name: `${clashes.has(name) ? kindPrefix : prefix}_${name}`,
       dataType: bindingDataType({ dataType }, f),
       channel: keeps ? binding.channel : 0,
-      replaces: keeps || ch == null || isLost(ch) ? 0 : ch.key,
+      replaces: keeps || ch == null ? 0 : ch.key,
       binding: dataType == null ? unTyped : { ...unTyped, dataType },
     };
   });
@@ -283,22 +236,12 @@ export const planMessages = <B extends BoundMessage<ReadSource>>(
   written: Set<channel.Key>,
   prefixOf: (b: B) => string,
   propsOf: (b: B) => Task.ReadChannelProps | undefined,
-): MessagePlan[] => {
-  const owners = indexOwners(planner, bound);
-  return bound.map((b) => {
-    const plan = planMessage(
-      planner,
-      b,
-      prefixOf(b),
-      propsOf(b),
-      written,
-      owners,
-      bound,
-    );
+): MessagePlan[] =>
+  bound.map((b) => {
+    const plan = planMessage(planner, b, prefixOf(b), propsOf(b), written, bound);
     Object.values(keptChannels(plan)).forEach((ch) => written.add(ch));
     return plan;
   });
-};
 
 /**
  * Gives each field that a message reads its channel, as plan plans it. Rewrites the

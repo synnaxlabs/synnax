@@ -111,22 +111,14 @@ class SchematicLifecycle(ConsoleCase):
         """Test that the control legend shows active writers."""
         self.log("Testing view writers in control")
 
+        schematic.set_properties(show_control_legend=True)
         schematic.acquire_control()
         assert schematic.get_control_status() is True, (
             "Control status mismatch! Expected: True"
         )
 
-        schematic.set_properties(show_control_legend=True)
-        assert schematic.control_legend_visible() is True, (
-            "Control legend should be visible"
-        )
-
         entries = schematic.get_control_legend_entries()
-        assert len(entries) > 0, "Control legend should have at least one entry"
-        assert any(schematic.page_name in e for e in entries), (
-            f"Expected writer '{schematic.page_name}' in control legend!\n"
-            f"Actual entries: {entries}"
-        )
+        assert entries == ["You"], f"Expected only You, got {entries}"
 
         schematic.release_control()
         assert schematic.get_control_status() is False, (

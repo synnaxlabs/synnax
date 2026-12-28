@@ -29,8 +29,8 @@ class Overview(Surface):
     ranges."""
 
     SECTION_SELECTOR = ".console-section"
-    FIELD_SELECTOR = ".console-range-overview__field"
-    ADD_LINE_SELECTOR = ".console-range-overview__add"
+    FIELD_SELECTOR = ".console-record-page__field"
+    ADD_LINE_SELECTOR = ".console-record-page__add"
 
     def __init__(self, *, layout: LayoutClient, toolbar: Toolbar, explorer: Explorer):
         super().__init__(layout)
@@ -251,11 +251,10 @@ class Overview(Surface):
         """
         self.open_csv_download_modal()
 
-        click_past(self.layout.page.get_by_text("Select channels to download"))
-        search_input = self.layout.page.locator("input[placeholder*='Search']")
-        search_input.fill(channel)
-        self.layout.select_from_dropdown(channel)
-        self.layout.press_escape()
+        self.layout.page.get_by_placeholder("Search channels...").fill(channel)
+        # A search draws a folder with one match in one line, as "folder.channel".
+        name = re.compile(rf"(^Select |\.){re.escape(channel)}$")
+        click_past(self.layout.page.get_by_role("checkbox", name=name))
 
         download_button = self.layout.page.get_by_role("button", name="Download").last
 

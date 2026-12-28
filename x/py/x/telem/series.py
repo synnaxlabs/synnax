@@ -17,7 +17,7 @@ import json
 import operator
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 from itertools import islice, repeat
 from types import UnionType
@@ -323,7 +323,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     @deprecate_positional("data_type", "time_range", "alignment", "alignment_multiple")
     def __init__(
         self: Series[SampleValue],
-        data: CrudeSeries | MultiSeries,
+        data: CrudeSeries,
         *,
         data_type: CrudeDataType | None = None,
         time_range: CrudeTimeRange | None = None,
@@ -618,7 +618,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         return converted
 
     def to_datetime(self) -> list[datetime]:
-        return [pd.Timestamp(t).to_pydatetime() for t in self.__array__()]
+        samples: Iterable[np.int64] = self.__array__()
+        return [pd.Timestamp(t).to_pydatetime() for t in samples]
 
 
 def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
@@ -731,7 +732,13 @@ _CrudeSampleList: TypeAlias = (
 )
 
 type CrudeSeries = (
-    Series | bytes | pd.Series | np.ndarray | _CrudeSampleList | CrudeSample
+    Series
+    | MultiSeries
+    | bytes
+    | pd.Series
+    | np.ndarray
+    | _CrudeSampleList
+    | CrudeSample
 )
 
 # Built from the aliases above, so it cannot drift from them. It does not read

@@ -428,7 +428,7 @@ func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error)
 	}
 	r.halt(a)
 	<-a.done
-	if err = a.err; err != nil {
+	if err := a.err; err != nil {
 		return err, r.status.Send(
 			ctx,
 			cmdKey,
@@ -464,6 +464,14 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	}
 	if sErr != nil {
 		r.cfg.L.Error("failed to write task health status", zap.Error(sErr))
+	}
+}
+
+// SetBackground shows w while the task runs with no warning or error of its own. An
+// empty w stops showing it, and so does a stop. Any goroutine of a run can call it.
+func (r *Runner) SetBackground(ctx context.Context, w Warning) {
+	if err := r.status.SetBackground(ctx, w); err != nil {
+		r.cfg.L.Error("failed to write task background warning", zap.Error(err))
 	}
 }
 

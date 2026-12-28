@@ -339,6 +339,13 @@ var _ = Describe("CodeAction", func() {
 			Entry("a zero integer if", ifStmt, "0", "false"),
 			Entry("a variable if", ifStmt, "x", "x != 0"),
 			Entry("a calculation if", ifStmt, "x + 1", "x + 1 != 0"),
+			Entry(
+				"an if after non-BMP characters",
+				"func f(x i64) i64 {\n    /* 😀😀 */ if %s { return 1 }\n"+
+					"    return 0\n}\n",
+				"x",
+				"x != 0",
+			),
 			Entry("a nonzero integer else if", elseIfStmt, "4", "true"),
 			Entry("a variable else if", elseIfStmt, "x", "x != 0"),
 		)

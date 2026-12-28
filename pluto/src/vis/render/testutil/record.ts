@@ -113,3 +113,7 @@ export const labeledValues = (recorder: Recorder): LabeledValue[] => {
 /** @returns the font that drew text on the upper canvas, or undefined if none did. */
 export const fontOf = (recorder: Recorder, text: string): string | undefined =>
   drawnTexts(recorder).find((d) => d.text === text)?.font;
+
+/** @returns the number of glyphs that the text atlas copies onto a canvas. */
+export const countGlyphs = (calls: Call[]): number =>
+  calls.filter((c) => c.op === "drawImage").length;

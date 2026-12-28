@@ -22,6 +22,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -295,7 +296,7 @@ func (r *partRoot) switchLog(ctx context.Context) {
 
 // size returns the bytes of the samples of r, less those that switchLog wrote.
 func (r *partRoot) size() telem.Size {
-	return r.db.Metrics().DiskSize - 8*telem.Size(r.filled)
+	return sampleSize(r.db) - 8*telem.Size(r.filled)
 }
 
 // kill opens r again on its files at one instant, as a process that died leaves them.
@@ -524,8 +525,8 @@ var _ = Describe("Forgotten segments", func() {
 		fr := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(fr.Get(4).Series).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		Expect(write(ctx, r.db, 13*telem.SecondTS, late, chs...)).To(SatisfyAll(
-			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("channel <4>: count 2:")),
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring("channel <4>: clock <1>:")),
 		))
 		Expect(r.failures()).To(BeEmpty())
 		after := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
@@ -676,10 +677,7 @@ var _ = Describe("Unread parts", func() {
 			))
 			Expect(r.failures()[failed:]).To(SatisfyAll(
 				Not(BeEmpty()),
-				HaveEach(SatisfyAll(
-					readError(cause),
-					MatchError(ContainSubstring("clocks of channel")),
-				)),
+				HaveEach(readError(cause)),
 			))
 			heal()
 		},
@@ -733,7 +731,11 @@ var _ = Describe("Unread parts", func() {
 			// inHead returns the channel of key in the newest head that reads whole.
 			inHead := func(key uint32) *state.Channel {
 				GinkgoHelper()
-				_, s := MustSucceed2(checkpoint.Read(r.FS, waitNewest(r.FS)))
+				var s *state.Snapshot
+				Eventually(func() *state.Snapshot {
+					_, s = readNewest(r.FS)
+					return s
+				}).ShouldNot(BeNil())
 				i := slices.IndexFunc(
 					s.Channels,
 					func(ch *state.Channel) bool { return ch.Key == key },

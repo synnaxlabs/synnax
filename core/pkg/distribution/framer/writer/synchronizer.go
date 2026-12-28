@@ -68,6 +68,9 @@ func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, e
 	if !res.Authorized {
 		c.res.Authorized = false
 	}
+	if res.Unsaved {
+		c.res.Unsaved = true
+	}
 	if res.Command == CommandCommit && res.End > c.res.End {
 		c.res.End = res.End
 	}

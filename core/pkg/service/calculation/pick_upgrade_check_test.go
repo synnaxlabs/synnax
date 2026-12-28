@@ -15,12 +15,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -30,10 +33,14 @@ import (
 // pickUpgrade upgrades calculations whose outputs have the index that a v0.62 Core gave
 // them, and tells the clock that a record on such an index moves to.
 type pickUpgrade struct {
+	alamos.Instrumentation
 	db       *gorp.DB
+	framer   *framer.Service
 	channels *channel.Service
 	statuses *status.Service
 	svc      *calculation.Service
+	// errorHandler is the error handler of the upgrade, or nil for its default.
+	errorHandler func(error)
 	// holders is a table of records that each hold a channel. It has the record type of
 	// another table, since the store encodes only types with a generated codec.
 	holders *gorp.Table[drift.Key, *drift.Record]
@@ -44,7 +51,7 @@ var pickHolderReference = gorp.ReferenceID{Table: "pick_holder", Name: "reads"}
 
 func openPickUpgrade(
 	ctx context.Context,
-	db *gorp.DB,
+	node disttestutil.Node,
 	channels *channel.Service,
 	statuses *status.Service,
 	svc *calculation.Service,
@@ -54,7 +61,7 @@ func openPickUpgrade(
 	holders := MustOpen(gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[drift.Key, *drift.Record]{
-			DB:   db,
+			DB:   node.DB,
 			Name: pickHolderReference.Table,
 			References: []gorp.Reference[drift.Key, *drift.Record]{
 				gorp.NewKeyReference(config{
@@ -81,7 +88,12 @@ func openPickUpgrade(
 		},
 	))
 	return pickUpgrade{
-		db: db, channels: channels, statuses: statuses, svc: svc, holders: holders,
+		db:       node.DB,
+		framer:   node.Framer,
+		channels: channels,
+		statuses: statuses,
+		svc:      svc,
+		holders:  holders,
 	}
 }
 
@@ -113,10 +125,10 @@ func (u pickUpgrade) create(
 func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 	GinkgoHelper()
 	idx := channel.Channel{
-		Name:        out.Name + "_time",
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Leaseholder: node.KeyFree,
+		Name:     out.Name + "_time",
+		DataType: telem.Float32T,
+		Virtual:  true,
+		RawKey:   channel.FreeKey,
 	}
 	holder := drift.Record{Task: uuid.New()}
 	Expect(u.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -124,35 +136,43 @@ func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 			return err
 		}
 		idx.DataType = telem.TimestampT
-		idx.IsIndex = true
-		idx.LocalIndex = idx.LocalKey
-		out.LocalIndex = idx.LocalKey
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), out.Key())
 		if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-			Set(ctx, &idx, &out); err != nil {
+			Set(ctx, &idx); err != nil {
 			return err
 		}
 		holder.Reads = []channel.Key{idx.Key()}
 		return u.holders.NewCreate().Entry(&holder).Exec(ctx, tx)
 	})).To(Succeed())
-	Expect(out.Index()).To(Equal(idx.Key()))
 	return holder.Task
 }
 
 // run upgrades the store.
 func (u pickUpgrade) run(ctx context.Context) error {
 	return gorp.Migrate(ctx, gorp.MigrateConfig{
-		DB:         u.db,
-		Namespace:  "pick_check",
-		Migrations: []gorp.Migration{u.migration()},
+		DB:              u.db,
+		Namespace:       "pick_check",
+		Migrations:      []gorp.Migration{u.migration()},
+		Instrumentation: u.Instrumentation,
 	})
 }
 
 // migration returns the upgrade, for which each record of holders is a view.
 func (u pickUpgrade) migration() gorp.Migration {
 	return u.svc.ClockMigration(calculation.ClockMigrationConfig{
-		Status: u.statuses,
-		Views:  set.New(pickHolderReference),
+		Status:       u.statuses,
+		Framer:       u.framer,
+		ErrorHandler: u.errorHandler,
+		Views:        set.New(pickHolderReference),
 	})
+}
+
+// index returns the index that ch had in v0.62.
+func (u pickUpgrade) index(ctx context.Context, ch channel.Channel) channel.Key {
+	GinkgoHelper()
+	return MustSucceed(
+		channel.IndexFactsOf(ctx, u.db, channel.Keys{ch.Key()}),
+	)[ch.Key()].Index
 }
 
 // held returns the channel that the record with key holds.

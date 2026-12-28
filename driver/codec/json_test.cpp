@@ -523,6 +523,21 @@ TEST(JSONEncoder, EncodesSampleWhoseBufferChangedAfterCheck) {
     ASSERT_EQ(encoded(enc, series_of(std::move(s))), nlohmann::json({{"v", 2.5}}));
 }
 
+/// @brief it should encode a sample of another data type whose bytes equal the checked
+/// sample, as after a type change of its channel.
+TEST(JSONEncoder, EncodesSampleOfAnotherTypeWithTheBytesOfTheCheckedSample) {
+    auto enc = ASSERT_NIL_P(
+        JSONEncoder::create(
+            command({field<icd::IntegerJSONField>("v")}, {x::telem::INT32_T})
+        )
+    );
+    ASSERT_NIL(enc.check(0, x::telem::Series(std::int32_t{-1}), 0));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::uint32_t{4294967295}))),
+        nlohmann::json({{"v", 4294967295}})
+    );
+}
+
 /// @brief it should keep the text of the last good sample after a failed check.
 TEST(JSONEncoder, KeepsTextOfLastGoodSampleAfterFailedCheck) {
     auto enc = float_encoder();

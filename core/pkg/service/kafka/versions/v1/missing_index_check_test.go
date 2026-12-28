@@ -144,7 +144,7 @@ var _ = Describe("The index field of a 0.62 read", func() {
 				HaveField("Channels", want),
 				HaveField("Stamped", true),
 			)))
-			samples := MustBeOk(MustSucceed2(source.Decode(document)))
+			samples := MustBeOK(MustSucceed2(source.Decode(document)))
 			Expect(samples).To(HaveExactElements(HaveField("Stamp", stamp)))
 		},
 		Entry("with only the index channel missing",

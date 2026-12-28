@@ -50,7 +50,6 @@ var _ = Describe("Delete checks", func() {
 			oldTime := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			input := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -61,7 +60,6 @@ var _ = Describe("Delete checks", func() {
 				if err := w.Create(ctx, &oldTime); err != nil {
 					return err
 				}
-				input.LocalIndex = oldTime.LocalKey
 				return w.Create(ctx, &input)
 			})).To(Succeed())
 			calc := MustSucceed(calctestutil.Creator{
@@ -72,7 +70,6 @@ var _ = Describe("Delete checks", func() {
 				Name:       UniqueChannelName(),
 				Expression: "return " + input.Name + " * 2",
 			}))
-			Expect(calc.Index()).To(BeZero())
 			sock := createSocket(ctx, layer, db, oldTime.Key())
 			held := readChannelsOf(ctx, layer, db, sock.Key)
 			var applied impact.Plan

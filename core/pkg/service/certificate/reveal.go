@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -127,7 +128,7 @@ func readChainFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxChainFileSize+1))
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err := errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
 	if len(data) > maxChainFileSize {
@@ -144,7 +145,7 @@ func readChainFile(path string) ([]byte, error) {
 	var (
 		chain []byte
 		block *pem.Block
-		rest  = trimBOM(data)
+		rest  = encoding.TrimBOM(data)
 	)
 	for {
 		if block, rest = pem.Decode(rest); block == nil {

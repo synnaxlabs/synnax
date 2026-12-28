@@ -37,9 +37,8 @@ place a new fact, or review such a design. The principles behind it are in
       plain resource types with their own services.
     - A copy of another system's data, such as an OPC UA node index, gets its own table.
   - Channels:
-    - A channel has no sample rate. A data channel can have an index channel, which is
-      its clock. Storage picks the clock of a stored data channel with none, and no
-      record holds that clock.
+    - A channel has no sample rate and no link to a clock. Storage picks the clock of
+      each stored data channel, and no channel record holds it.
     - Any type change is allowed, narrowing included. Reads return each segment in its
       stored type, every reader handles mixed types, and the Core never casts to the
       current type. A whole-array read of mixed types widens by NumPy's rule, text
@@ -49,6 +48,9 @@ place a new fact, or review such a design. The principles behind it are in
       structure, never fields on the channel. A named item binds to a channel or to a
       symbol. Units, limits, and a link from a channel to an enumeration wait for a
       design of their own.
+    - A scale turns one reading into one value with a line, two points, a table, or a
+      polynomial. Math that needs more than one input is a calculated channel. The scale
+      is also the calibration sheet of its sensor: units, serial number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers
@@ -63,6 +65,9 @@ place a new fact, or review such a design. The principles behind it are in
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in
       TypeScript and C++.
+    - A setting that means the same on a schematic symbol and in a table cell, such as
+      the channels and the actuation of a button, is written once, in `vis`. Each view
+      extends it with only its own layout and style.
   - Schematic symbols:
     - Writes to several channels, interlocks, and pulses belong in Arc or the Driver,
       never in a schematic.

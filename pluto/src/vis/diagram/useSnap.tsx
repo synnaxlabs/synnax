@@ -22,6 +22,7 @@ import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 import { CSS } from "@/css";
 import type { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
+import { LIVE_ZOOM_CLASS } from "@/vis/diagram/useWriteZoom";
 import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
 const NO_GUIDES: snap.Guide[] = [];
@@ -45,11 +46,10 @@ interface Grab {
 }
 
 export interface UseSnapProps {
-  /** How drags snap. Undefined leaves every change as it is. */
-  state?: snap.State;
+  state: snap.State;
   nodes: diagram.Node[];
   edges: diagram.Edge[];
-  isJunction?: (key: string) => boolean;
+  isJunction: (key: string) => boolean;
 }
 
 export interface UseSnapReturn {
@@ -121,7 +121,7 @@ export const useSnap = ({
       const first = endpoint(to);
       if (
         first == null ||
-        !isJunction?.(to.node) ||
+        !isJunction(to.node) ||
         first.orientation !== location.swap(side)
       )
         return first;
@@ -235,7 +235,6 @@ export const useSnap = ({
 
   const apply = (changeset: Iterable<RFNodeChange>): RFNodeChange[] => {
     const changes = [...changeset];
-    if (state == null) return changes;
     const moves = changes.filter(isMove);
     if (moves.length === 0) return changes;
     const dragging = moves.some((c) => c.dragging === true);
@@ -265,7 +264,7 @@ export const useSnap = ({
       grabRef.current = null;
       return;
     }
-    const pointer = screenToFlowPosition(xy.construct(client), { snapToGrid: false });
+    const pointer = screenToFlowPosition(xy.construct(client));
     grabRef.current = { node: node.id, point: xy.sub(pointer, node.position) };
   };
 
@@ -286,6 +285,7 @@ export const Guides = ({ guides }: GuidesProps): ReactElement | null => {
           key={direction}
           className={CSS.cls(
             CSS.BE("diagram", "snap-guide"),
+            LIVE_ZOOM_CLASS,
             CSS.BEM("diagram", "snap-guide", direction),
           )}
           style={{

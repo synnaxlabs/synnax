@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
@@ -28,10 +29,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// createImportGroup creates a symbol group in tx and returns its key.
-func createImportGroup(ctx context.Context, tx gorp.Tx) *group.Key {
+// createImportGroup creates a symbol group in tx, in the project p or in Global when p
+// is
+// nil, and returns its key.
+func createImportGroup(ctx context.Context, tx gorp.Tx, p *project.Key) *group.Key {
 	GinkgoHelper()
 	g := group.Group{Name: "Imported", Scope: resource.TypeSchematicSymbol}
+	if p != nil {
+		g.Parent = new(project.ResourceID(*p))
+	}
 	Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 	return &g.Key
 }
@@ -131,7 +137,7 @@ var _ = Describe("ImEx", func() {
 				res := importAndRetrieve(
 					ctx,
 					"versions/testdata/import_v2.json",
-					createImportGroup(ctx, tx),
+					createImportGroup(ctx, tx, nil),
 				)
 				Expect(res.Name).To(Equal("Server Symbol"))
 				Expect(res.Data.Drawing).To(Equal(svg("<svg><rect/></svg>")))
@@ -159,7 +165,7 @@ var _ = Describe("ImEx", func() {
 				res := importAndRetrieve(
 					ctx,
 					"versions/testdata/import_console.json",
-					createImportGroup(ctx, tx),
+					createImportGroup(ctx, tx, nil),
 				)
 				Expect(res.Name).To(Equal("Console Symbol"))
 				Expect(res.Data.Scale).To(Equal(2.0))
@@ -194,7 +200,7 @@ var _ = Describe("ImEx", func() {
 					return len(all)
 				}
 				before := countEnumerations()
-				res := importAndRetrieve(ctx, path, createImportGroup(ctx, tx))
+				res := importAndRetrieve(ctx, path, createImportGroup(ctx, tx, nil))
 				Expect(countEnumerations()).To(Equal(before))
 				state, ok := res.Data.States[0].Variant.(symbol.EnumerationState)
 				Expect(ok).To(BeTrue())
@@ -222,9 +228,23 @@ var _ = Describe("ImEx", func() {
 		)
 
 		It("Should put the imported symbol in the given group", func(ctx SpecContext) {
-			g := createImportGroup(ctx, tx)
+			g := createImportGroup(ctx, tx, nil)
 			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", g)
 			Expect(res.Group).To(Equal(g))
+		})
+
+		It("Should put a symbol in the project of the group it goes into", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{
+				Name:   "Valves",
+				Scope:  resource.TypeSchematicSymbol,
+				Parent: new(project.ResourceID(proj.Key)),
+			}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", &g.Key)
+			Expect(res.Group).To(HaveValue(Equal(g.Key)))
+			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
 		})
 
 		It("Should put the imported symbol in no group", func(ctx SpecContext) {
@@ -245,7 +265,7 @@ var _ = Describe("ImEx", func() {
 			func(ctx SpecContext) {
 				Expect(imexSvc.Import(ctx, tx,
 					LoadEnvelope("versions/testdata/import_bad_version.json"),
-					imex.ImportOptions{Group: createImportGroup(ctx, tx)},
+					imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)},
 				)).Error().To(SatisfyAll(
 					MatchError(ContainSubstring("schematic_symbol version 99")),
 					MatchError(ContainSubstring("newer than this Core supports")),
@@ -262,7 +282,7 @@ var _ = Describe("ImEx", func() {
 					LoadEnvelope(
 						"versions/testdata/import_v2.json",
 					),
-					imex.ImportOptions{Group: createImportGroup(ctx, tx)},
+					imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)},
 				))
 				Expect(id.Key).ToNot(Equal("11111111-2222-3333-4444-555555555555"))
 			},
@@ -273,7 +293,8 @@ var _ = Describe("ImEx", func() {
 		var used enumeration.Enumeration
 		BeforeEach(func(ctx SpecContext) {
 			created := []enumeration.Enumeration{{
-				Name:    "Valve",
+				Name:    "Vent",
+				Project: &proj.Key,
 				Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -285,15 +306,19 @@ var _ = Describe("ImEx", func() {
 		// the symbol so that used can be deleted.
 		export := func(ctx SpecContext) imex.Envelope {
 			GinkgoHelper()
-			sym := defaults.Fill(symbol.Symbol{Name: "valve", Data: symbol.Spec{
-				Drawing: svg("<svg/>"),
-				States: []symbol.State{{Variant: symbol.EnumerationState{
-					Key:         "active",
-					Name:        "Active",
-					Enumeration: &used.Key,
-					Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
-				}}},
-			}})
+			sym := defaults.Fill(symbol.Symbol{
+				Name:    "valve",
+				Project: &proj.Key,
+				Data: symbol.Spec{
+					Drawing: svg("<svg/>"),
+					States: []symbol.State{{Variant: symbol.EnumerationState{
+						Key:         "active",
+						Name:        "Active",
+						Enumeration: &used.Key,
+						Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
+					}}},
+				},
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &sym)
 			})).To(Succeed())
@@ -319,7 +344,7 @@ var _ = Describe("ImEx", func() {
 				ctx,
 				tx,
 				WireRoundTrip(env),
-				imex.ImportOptions{Group: createImportGroup(ctx, tx)},
+				imex.ImportOptions{Group: createImportGroup(ctx, tx, &proj.Key)},
 			))
 			var res symbol.Symbol
 			Expect(svc.NewRetrieve().
@@ -336,6 +361,24 @@ var _ = Describe("ImEx", func() {
 			env := export(ctx)
 			Expect(importState(ctx, env).Enumeration).To(HaveValue(Equal(used.Key)))
 		})
+
+		It(
+			"Should refuse a state enumeration of a project from an import into Global",
+			func(ctx SpecContext) {
+				DeferCleanup(deleteUsed)
+				env := export(ctx)
+				tx := DeferClose(db.OpenTx())
+				Expect(imexSvc.Import(
+					ctx,
+					tx,
+					WireRoundTrip(env),
+					imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)},
+				)).Error().To(MatchError(ContainSubstring(
+					"cannot reference enumeration " + used.Key.String() +
+						" of project " + proj.Key.String(),
+				)))
+			},
+		)
 
 		It(
 			"Should clear a state enumeration that the Core lacks",
@@ -357,6 +400,7 @@ var _ = Describe("ImEx", func() {
 						Drawing:      svg("<svg/>"),
 						StrokeScaled: true,
 					},
+					Project: &proj.Key,
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
@@ -373,7 +417,7 @@ var _ = Describe("ImEx", func() {
 					ctx,
 					tx,
 					WireRoundTrip(env),
-					imex.ImportOptions{Group: createImportGroup(ctx, tx)},
+					imex.ImportOptions{Group: createImportGroup(ctx, tx, nil)},
 				))
 				key := MustSucceed(uuid.Parse(id.Key))
 				Expect(key).ToNot(Equal(original.Key))
@@ -383,6 +427,7 @@ var _ = Describe("ImEx", func() {
 					Entry(&res).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Project).To(BeNil())
 				// A required collection always serializes, so each list comes back
 				// allocated and empty rather than nil.
 				Expect(res.Data).To(Equal(symbol.Spec{

@@ -14,6 +14,7 @@ import { Access, Flux, Group } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
@@ -50,14 +51,16 @@ const useDrop = (): Tree.Drop => {
   const root = Tree.useRoot();
   const move = Impact.useMove();
   return async ({ client, destination, ancestors, items }) => {
+    // A root that is not a group is the top of its scope, outside every group.
+    const top = resource.idsEqual(destination.id, root) && root.type !== "group";
     if (root.type === "channel") {
-      await move({ items, into: [destination, ...ancestors] });
+      await move({ items, into: top ? [] : [destination, ...ancestors] });
       return;
     }
     await client.batch.send(
       client.groups.moveRequests(
         items.map(({ id }) => id),
-        destination.id,
+        top ? undefined : destination.id,
       ),
     );
   };
@@ -203,6 +206,9 @@ export const createTreeItems = (
             />
             <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
           </>
+        )}
+        {rootID.type === "channel" && (
+          <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
         )}
         <Menu.Divider />
         {hasDeletePermission && parentID != null && (

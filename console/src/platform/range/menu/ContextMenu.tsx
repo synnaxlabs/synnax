@@ -206,16 +206,17 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       <Copy ranges={ranges} />
-      <Menu.Item itemKey="download" onClick={handleDownload}>
-        <Icon.DownloadData />
-        Download data
-      </Menu.Item>
       {single != null && (
         <Tree.CopyJSONContextMenuItem
           resource={toResource(single)}
           retrieve={retrieve}
         />
       )}
+      <Menu.Item itemKey="download" onClick={handleDownload}>
+        <Icon.DownloadData />
+        Download data
+      </Menu.Item>
+      {single != null && <Framer.DeleteDataMenuItem range={single.key} />}
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}

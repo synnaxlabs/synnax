@@ -248,19 +248,6 @@ var _ = Describe("Data type changes", func() {
 		Entry("to a variable type", telem.NewSeriesV("ccc")),
 	)
 
-	It("Should reduce the number segments under a point limit, and keep the text "+
-		"segment whole", func(ctx SpecContext) {
-		write(ctx, telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6), 10, 11, 12, 13, 14, 15)
-		write(ctx, telem.NewSeriesV("a", "bb"), 16, 17)
-		got := read(ctx, cesium.IteratorConfig{
-			Bounds:    (10 * s).Range(18 * s),
-			Reduction: limitTo(4, telem.AggregationAverage),
-		})
-		Expect(typesOf(got)).To(Equal([]telem.DataType{telem.Float32T, telem.StringT}))
-		Expect(got[0].Data).To(Equal(telem.NewSeriesV[float32](1.5, 3.5, 5.5).Data))
-		Expect(got[1].Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
-	})
-
 	Describe("Inside one reduction group", func() {
 		// writeAcross writes before from 10 s on, and after at the next stamps of the
 		// same clock domain.

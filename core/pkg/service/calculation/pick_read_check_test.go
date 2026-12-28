@@ -20,7 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -35,7 +35,6 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -102,19 +101,14 @@ var _ = Describe("Pick read failure checks", func() {
 		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		core, observed := observer.New(zapcore.WarnLevel)
+		ins, observed := ObservedInstrumentation(zapcore.WarnLevel)
 		logs = observed
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:              node.DB,
-			Channel:         channels,
-			Framer:          node.Framer,
-			ErrorHandler:    errorHandler,
-			Instrumentation: alamos.New("calculation", alamos.WithLogger(logger)),
+			DB:      node.DB,
+			Channel: channels,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
+		upgrade.Instrumentation, upgrade.errorHandler = ins, errorHandler
 	})
 
 	start := 10 * telem.SecondTS
@@ -131,13 +125,15 @@ var _ = Describe("Pick read failure checks", func() {
 		index := createChannel(ctx, channel.Channel{
 			Name:     name + "_time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		})
 		data := createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			Name:     name,
+			DataType: telem.Float32T,
 		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			return nil
+		})).To(Succeed())
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
 			stamps[i] = start.Add(span * telem.TimeSpan(i))
@@ -221,7 +217,7 @@ var _ = Describe("Pick read failure checks", func() {
 			out, _ := upgrade.create(ctx, "return slow + fast")
 			holder := upgrade.hold(ctx, out)
 			Expect(upgrade.run(ctx)).To(Succeed())
-			Expect(upgrade.held(ctx, holder)).To(Equal(fast.Index()))
+			Expect(upgrade.held(ctx, holder)).To(Equal(upgrade.index(ctx, fast)))
 			Expect(handledErrors()).To(BeEmpty())
 		})
 
@@ -233,7 +229,7 @@ var _ = Describe("Pick read failure checks", func() {
 			holder := upgrade.hold(ctx, out)
 			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
 				To(Succeed())
-			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
+			Expect(upgrade.held(ctx, holder)).To(Equal(upgrade.index(ctx, slow)))
 			Expect(handledErrors()).
 				To(ConsistOf(failedRead("slow"), failedRead("fast")))
 			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
@@ -247,10 +243,10 @@ var _ = Describe("Pick read failure checks", func() {
 			holder := upgrade.hold(ctx, out)
 			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{
 				cesium.ChannelKey(fast.Key()),
-				cesium.ChannelKey(fast.Index()),
+				cesium.ChannelKey(upgrade.index(ctx, fast)),
 			})).To(Succeed())
 			Expect(upgrade.run(ctx)).To(Succeed())
-			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
+			Expect(upgrade.held(ctx, holder)).To(Equal(upgrade.index(ctx, slow)))
 			Expect(handledErrors()).To(BeEmpty())
 		})
 
@@ -264,7 +260,7 @@ var _ = Describe("Pick read failure checks", func() {
 			Expect(withReadError(inner, func() error { return upgrade.run(ctx) })).
 				To(Succeed())
 			Expect(ctx.Err()).To(Succeed())
-			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
+			Expect(upgrade.held(ctx, holder)).To(Equal(upgrade.index(ctx, slow)))
 			readOf := func(name string) types.GomegaMatcher {
 				return SatisfyAll(
 					MatchError(cause),
@@ -289,7 +285,7 @@ var _ = Describe("Pick read failure checks", func() {
 			holder := upgrade.hold(ctx, out)
 			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
 				To(Succeed())
-			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
+			Expect(upgrade.held(ctx, holder)).To(Equal(upgrade.index(ctx, slow)))
 			Expect(logs.All()).To(ContainElements(
 				failedReadWarning("slow"),
 				failedReadWarning("fast"),

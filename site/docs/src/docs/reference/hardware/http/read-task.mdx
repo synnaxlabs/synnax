@@ -40,10 +40,9 @@ field with no channel.
   string field.
 - **Several messages** -> an endpoint can read more than one reply. Each reply has a
   match rule under **Responses** that selects the responses it reads.
-- **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+- **Multiplexed fields** -> a message can hold binary fields that different multiplexor
+  values select. For a payload whose multiplexor does not select a field, the task
+  writes the default of the field, or nothing when it has none.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
 - **New endpoints** -> the request and the reply of a new endpoint go into the ICD that
@@ -290,8 +289,8 @@ The options of a field read values that its type alone cannot:
 - **Default** -> the task writes the default when the response has no value for the
   field. No value means that the pointer finds nothing. Except on a JSON channel, `null`
   is also no value, and so is `""` on a channel that is not a string or bytes channel.
-  With no default, or a now or random default, the task skips the fields of the response
-  on the field's index channel. See [task options](#task-options) for **NaN fill**.
+  With no default, or a now or random default, the task skips the other fields of the
+  message. See [task options](#task-options) for **NaN fill**.
 - **Enumeration** -> links a number or boolean field to an enumeration. The task reads
   each [word](/reference/hardware/icds/reference#words) of the field, such as `ON`, as
   the value of its entry.
@@ -332,10 +331,11 @@ be running.
 | `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).        |
 | `auto_start`           | `false` | Starts the task each time the Driver starts.                     |
 
-A missing or invalid field skips every field that shares its endpoint and index channel.
-Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or invalid float
-field instead. It still sends a warning. A missing or invalid non-float field always
-skips the group.
+A missing or invalid field skips every stored field of its message. A field on a virtual
+channel skips alone, and fields that different multiplexor values select skip
+separately. Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or
+invalid float field instead. It still sends a warning. NaN fill does not change what a
+missing or invalid non-float field skips.
 
 The task has no [stream rate](/reference/hardware/tasks#read-tasks). Each response goes
 to the Core at once.
@@ -367,12 +367,12 @@ message and a field.
 <Problem.Item message={"endpoint ... and endpoint ... write to the same channel ..."}>
 <Problem.Cause>
 
-Two endpoints record into one channel, or into channels that share one index channel.
+Two endpoints record into one channel.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give each endpoint its own channels and its own index channel.
+Give each endpoint its own channels.
 
 </Problem.Fix>
 </Problem.Item>
@@ -476,8 +476,8 @@ server.
 <Problem.Cause>
 
 The response has no value at the pointer, and the field has no default, or a now or
-random default. The task skips the fields that share its index channel, or records `NaN`
-for a float field when **NaN fill** is on.
+random default. The task skips the fields of the message, or records `NaN` for a float
+field when **NaN fill** is on.
 
 </Problem.Cause>
 <Problem.Fix>

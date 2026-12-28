@@ -1997,18 +1997,7 @@ func (p *Plugin) generateMapLoops(
 
 	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
-		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
-        auto [pb_v, err] = %s_to_proto(v);
-        if (err) return {{}, err};
-        (*pb.mutable_%s())[k] = pb_v;
-    }`, src, name, accessorName)
-		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
-        auto [cpp_v, err] = %s_from_proto(v);
-        if (err) return {{}, err};
-        %s[k] = cpp_v;
-    }`, accessorName, name, dst)
-		return forward, backward
+		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
 	}
 	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
 		return uuidMapLoops(src, dst, accessorName)
@@ -2030,12 +2019,38 @@ func (p *Plugin) generateMapLoops(
 		}
 	}
 
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	return primitiveMapLoops(src, dst, accessorName, primitive)
+}
+
+// instanceMapLoops translates a map whose values are the generic instance name.
+func instanceMapLoops(
+	src, dst, accessorName, name string,
+) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_proto(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, name, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_proto(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
+	return forward, backward
+}
+
+// primitiveMapLoops translates a map whose values are primitive. A value that proto
+// holds in a wider type is narrowed.
+func primitiveMapLoops(
+	src, dst, accessorName, primitive string,
+) (forward, backward string) {
 	forward = fmt.Sprintf(
 		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
 		src,
 		accessorName,
 	)
-	if narrow := narrowType(key.ResolvePrimitive(valueType, data.table)); narrow != "" {
+	if narrow := narrowType(primitive); narrow != "" {
 		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = x::pb::narrow<%s>(v);
         if (err) return {{}, err};

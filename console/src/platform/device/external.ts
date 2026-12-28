@@ -9,6 +9,8 @@
 
 export * from "@/platform/device/adapter";
 export * from "@/platform/device/address";
+export * from "@/platform/device/ArrayVariableIcon";
+export * from "@/platform/device/Browser";
 export * from "@/platform/device/ChangeIdentifierMenuItem";
 export * from "@/platform/device/checkConfigured";
 export * from "@/platform/device/checkFound";
@@ -22,6 +24,7 @@ export * from "@/platform/device/createConnectModal";
 export * from "@/platform/device/createSelect";
 export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";
+export * from "@/platform/device/createUseConnectForm";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
 export * from "@/platform/device/integration";
@@ -33,5 +36,6 @@ export * from "@/platform/device/Select";
 export * from "@/platform/device/TaskContextMenuItems";
 export * from "@/platform/device/TreeItemContent";
 export * from "@/platform/device/types";
+export * from "@/platform/device/useAddFound";
 export * from "@/platform/device/useFromConfig";
 export * from "@/platform/device/wrapTaskForm";

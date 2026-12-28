@@ -67,7 +67,7 @@ export const ContextMenu = ({
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
   const { update: handleDelete } = Arc.useDelete({
@@ -120,9 +120,7 @@ export const ContextMenu = ({
       {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
-          onClick={() =>
-            openTab({ variant: "resource", resource: arc.resourceID(single.key) })
-          }
+          onClick={() => openResource({ id: arc.resourceID(single.key) })}
         >
           <Icon.Edit />
           Edit

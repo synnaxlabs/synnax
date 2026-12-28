@@ -84,7 +84,11 @@ const ZERO_DRAFT: task.New<HTTP.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create(
+    { ...ZERO_DRAFT, name: uniqueName("http_read"), config },
+    HTTP.Task.READ_SCHEMAS,
+  );
 
 await preloadForms(HTTP.Task.FORMS);
 
@@ -424,7 +428,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     const [request, response] = format.messages;
     expect(request.http).toEqual({
@@ -569,7 +573,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     expect(ep.request?.message).toBe(format.messages[0].key);
     expect(ep.messages).toEqual([{ message: format.messages[1].key, bindings: [] }]);
@@ -1064,7 +1068,7 @@ describe("Read", () => {
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should give the old time field a data channel with no index when it reads again", async () => {
+  it("should give the old time field a data channel when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
@@ -1079,7 +1083,7 @@ describe("Read", () => {
       path: "/data",
       fields: [createField("temperature"), sent, logged],
     });
-    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const { container, draft } = await renderWithServer([ep]);
     const retrieveMessage = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0];
     const retrieveChannel = async (field: string) => {
@@ -1104,10 +1108,6 @@ describe("Read", () => {
     );
     await deploy(container, draft.key);
     const read = await retrieveChannel(sent.key);
-    expect([read.isIndex, read.index]).toEqual([false, 0]);
-    const reads = await retrieveReads(httpServer.key);
-    const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);

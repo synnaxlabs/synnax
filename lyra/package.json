@@ -299,6 +299,10 @@
       "types": "./dist/video/index.d.ts",
       "default": "./dist/video/index.js"
     },
+    "./window": {
+      "types": "./dist/window/index.d.ts",
+      "default": "./dist/window/index.js"
+    },
     "./dist/*": "./dist/*",
     "./static/*": "./static/*"
   }
