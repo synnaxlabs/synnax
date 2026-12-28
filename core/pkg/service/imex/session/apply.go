@@ -211,40 +211,7 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 	w.recs.gone = set.New(deletes...)
 	byType := lo.GroupBy(w.lines, func(l *unitLine) resource.Type { return l.Type })
 	for _, t := range append([]resource.Type{resource.TypeProject}, w.types...) {
-		if t == resource.TypeChannel {
-			if err := w.placeChannels(); err != nil {
-				return err
-			}
-		}
-		var wrong []error
-		for _, l := range byType[t] {
-			if l.target == nil || !l.applies() {
-				continue
-			}
-			err := w.writeLine(l)
-			if err != nil && !errors.Is(err, validate.ErrValidation) {
-				return l.target.at(err)
-			}
-			if err != nil {
-				wrong = append(wrong, l.target.at(err))
-			}
-		}
-		if err := errors.Join(wrong...); err != nil {
-			return err
-		}
-		if err := w.complete(t); err != nil {
-			return err
-		}
-		if t != resource.TypeChannel {
-			continue
-		}
-		if err := w.checkWrites(); err != nil {
-			return err
-		}
-		if err := w.writeCalculations(m); err != nil {
-			return err
-		}
-		if err := w.checkReads(m); err != nil {
+		if err := w.writeType(m, t, byType[t]); err != nil {
 			return err
 		}
 	}
@@ -265,6 +232,42 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		return w.checkHolderPicks()
 	}
 	return w.delete(deletes)
+}
+
+// writeType writes each of lines, the lines of type t, that applies. The error names
+// each record that it cannot write.
+func (w *unitApply) writeType(m *matcher, t resource.Type, lines []*unitLine) error {
+	if t == resource.TypeChannel {
+		if err := w.placeChannels(); err != nil {
+			return err
+		}
+	}
+	var wrong []error
+	for _, l := range lines {
+		if l.target == nil || !l.applies() {
+			continue
+		}
+		err := w.writeLine(l)
+		if err != nil && !errors.Is(err, validate.ErrValidation) {
+			return l.target.at(err)
+		}
+		if err != nil {
+			wrong = append(wrong, l.target.at(err))
+		}
+	}
+	if err := errors.Join(wrong...); err != nil {
+		return err
+	}
+	if err := w.complete(t); err != nil || t != resource.TypeChannel {
+		return err
+	}
+	if err := w.checkWrites(); err != nil {
+		return err
+	}
+	if err := w.writeCalculations(m); err != nil {
+		return err
+	}
+	return w.checkReads(m)
 }
 
 // writeLine writes the record of l.

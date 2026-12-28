@@ -144,10 +144,10 @@ func (r *unitRecord) filePath() string {
 // the zero type when no folder holds one. All views share their folders, and a
 // calculation is in the folder of its channel.
 func folderScope(t resource.Type) resource.Type {
-	switch t {
-	case resource.TypeArc:
+	if t == resource.TypeArc {
 		return t
-	case resource.TypeCalculation:
+	}
+	if t == resource.TypeCalculation {
 		t = resource.TypeChannel
 	}
 	return group.ScopeOf(t)

@@ -321,6 +321,17 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	setIDs(recs, holding)
+	if w.unit.Path != "" && w.unit.Project == nil {
+		// The apply made the project, so the plan shows it as a new one.
+		return nil, nil
+	}
+	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), resource.ID.Compare))
+}
+
+// setIDs gives each of recs the ID of its record. holding maps the path of a file to
+// the records that it holds, in their order in the file.
+func setIDs(recs []*unitRecord, holding map[string][]resource.ID) {
 	next := make(map[string]int, len(holding))
 	take := func(file string) resource.ID {
 		next[file]++
@@ -332,11 +343,6 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 			r.partID = take(r.file)
 		}
 	}
-	if w.unit.Path != "" && w.unit.Project == nil {
-		// The apply made the project, so the plan shows it as a new one.
-		return nil, nil
-	}
-	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), resource.ID.Compare))
 }
 
 // refuse returns a resource.DeniedError when the subject cannot read each of ids.
