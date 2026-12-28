@@ -44,6 +44,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack rack.Key
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

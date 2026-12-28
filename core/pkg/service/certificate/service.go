@@ -84,6 +84,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// ExpiryCheckInterval is how often the Service updates the expiry status of every
 	// certificate.
