@@ -17,7 +17,7 @@ import {
   opcua,
   rack,
   type resource,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -47,7 +47,7 @@ interface MixedSelection {
   ch: channel.Channel;
 }
 
-const setupMixedSelection = async (as: Client = client): Promise<MixedSelection> => {
+const setupMixedSelection = async (as: Synnax = client): Promise<MixedSelection> => {
   const container = await client.groups.create({
     scope: "channel",
     name: uniqueName("container"),

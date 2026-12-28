@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax as Client } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
 const isVariable = (dataType: string): boolean => new DataType(dataType).isVariable;
@@ -187,7 +187,7 @@ const escapeRegex = (text: string): string =>
  * holds, or whose channel the caller cannot retrieve, returns no channel.
  */
 const retrieveVisible = async (
-  client: Client,
+  client: Synnax,
   keys: channel.Key[],
 ): Promise<channel.Channel[]> =>
   keys.length === 0
@@ -200,7 +200,7 @@ const retrieveVisible = async (
  * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
  * one of names.
  */
-const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
+const load = async (client: Synnax, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
   const visible = [...misses.visible].filter((key) => !misses.keys.has(key));
   const names = [...misses.names];
@@ -229,7 +229,7 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
  * a defect of plan.
  */
 export const planChannels = async <P>(
-  client: Client,
+  client: Synnax,
   plan: (planner: Planner) => P,
   signal?: AbortSignal,
 ): Promise<P> => {
@@ -308,7 +308,7 @@ export const planReadChannels = <F extends ReadChannelField>({
  * in place.
  */
 export const applyReadChannels = async (
-  client: Client,
+  client: Synnax,
   plan: ReadChannelPlan,
   fields: ReadChannelField[],
   stored?: StoredChannels,
@@ -355,7 +355,7 @@ export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channe
  * @throws the error of deploy.
  */
 export const withNewChannels = async <T>(
-  client: Client,
+  client: Synnax,
   deploy: (create: CreateChannels) => Promise<T>,
 ): Promise<T> => {
   const created: channel.Key[] = [];
@@ -478,7 +478,7 @@ export const planCommandChannels = (
 };
 
 const configure = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
@@ -515,7 +515,7 @@ const configure = async (
  * @returns the command channel.
  */
 export const configureCommandChannel = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
 ): Promise<channel.Key> => await configure(client, write, spec, new Set());
@@ -530,7 +530,7 @@ export const configureCommandChannel = async (
  * @returns the command channel of each target.
  */
 export const configureCommandChannels = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   specs: CommandChannelSpec[],
   onConfigured?: (i: number, key: channel.Key) => void,
