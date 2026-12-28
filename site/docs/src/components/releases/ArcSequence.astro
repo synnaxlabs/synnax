@@ -9,7 +9,7 @@
 // included in the file licenses/APL.txt.
 
 import Code from "astro/components/Code.astro";
-import { grammar as arcGrammar } from "@synnaxlabs/arc";
+import { grammar } from "@synnaxlabs/arc";
 
 import { theme } from "@synnaxlabs/site-common/shiki";
 
@@ -25,5 +25,5 @@ const code = `sequence startup {
 ---
 
 <div class="arc-sequence-thumbnail">
-    <Code code={code} lang={arcGrammar} theme={theme} />
+    <Code code={code} lang={grammar} theme={theme} />
 </div>
