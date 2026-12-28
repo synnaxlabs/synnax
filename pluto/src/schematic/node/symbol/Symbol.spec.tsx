@@ -31,6 +31,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { click, createControl } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { Mode } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
@@ -83,16 +84,21 @@ const renderNode = (
     <Wrapper>
       <ReactFlowProvider>
         {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
-        <div className="react-flow__node">
-          <Node.REGISTRY.symbol.Node
-            nodeKey="s1"
-            selected={false}
-            name=""
-            onNameChange={() => {}}
-            onConfigChange={onConfigChange}
-            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-          />
-        </div>
+        <Mode>
+          <div className="react-flow__node">
+            <Node.REGISTRY.symbol.Node
+              nodeKey="s1"
+              selected={false}
+              name=""
+              onNameChange={() => {}}
+              onConfigChange={onConfigChange}
+              config={schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                ...config,
+              })}
+            />
+          </div>
+        </Mode>
       </ReactFlowProvider>
     </Wrapper>,
   );

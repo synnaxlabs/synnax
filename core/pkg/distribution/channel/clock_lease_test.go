@@ -193,12 +193,17 @@ var _ = Describe("ClockLease", func() {
 		})
 
 		It("Should share its counter with the channels of Allocate, so no channel has "+
-			"the key of a clock", func(ctx SpecContext) {
+			"the key of a clock, and free channels take none of its keys", func(
+			ctx SpecContext,
+		) {
 			svc := open(ctx, 1)
 			l := openLease(svc)
 			first := channel.NewKey(2, 0)
 			Expect(allocate(ctx, svc, stored)).To(Equal(first))
+			firstFree := allocate(ctx, svc, free)
+			Expect(firstFree.Free()).To(BeTrue())
 			Expect(l.Take(ctx, 256)).To(Equal(span(first+1, 256)))
+			Expect(allocate(ctx, svc, free)).To(Equal(firstFree + 1))
 			Expect(allocate(ctx, svc, stored)).To(Equal(first + 257))
 			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{first + 258}))
 		})

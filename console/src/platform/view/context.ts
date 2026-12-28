@@ -9,9 +9,11 @@
 
 import type { view } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
+import type { record } from "@synnaxlabs/x";
 
 export interface FormContextValue {
   answered: boolean;
+  deselect: (key: record.Key) => void;
 }
 
 export const [FormContext, useFormContext] = context.create<FormContextValue>({
