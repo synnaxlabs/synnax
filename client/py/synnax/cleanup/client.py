@@ -37,6 +37,8 @@ from x.telem import CrudeTimeSpan, TimeSpan
 Target: TypeAlias = project.Project | group.Group | channel.Channel | CrudeID
 """A project, a channel folder, or a channel whose data a rule cleans up."""
 
+_NO_TARGET = "A cleanup rule needs a target. None is the whole Core."
+
 
 class _CreateRequest(BaseModel):
     rules: list[Rule]
@@ -79,7 +81,7 @@ def _create_rule(
     keep_longer: list[Protection] | None,
 ) -> Rule:
     if isinstance(target, EllipsisType):
-        raise ValidationError("A cleanup rule needs a target. None is the whole Core.")
+        raise ValidationError(_NO_TARGET)
     return Rule(
         target=None if target is None else _target_id(target),
         keep=None if keep is None else TimeSpan(keep),
@@ -144,15 +146,18 @@ class Client:
         :param keep_longer: The data inside ranges that the rule keeps longer when
             ``rules`` is omitted. An empty list keeps no range longer.
         :returns: The created rule, or a list of rules when ``rules`` is a list.
-        :raises ValidationError: If ``rules`` and ``target`` are both omitted, if a time
-            is under one hour, or if a target already has a rule.
+        :raises ValidationError: If a rule does not set its target, if a time is under
+            one hour, or if a target already has a rule.
         :raises AccessDeniedError: If the caller may not create rules, or may not delete
             the samples that a rule deletes.
         """
         is_single = not isinstance(rules, list)
         if rules is None:
             rules = _create_rule(target, keep, keep_longer)
-        req = _CreateRequest(rules=[_with_ranges_kept(r) for r in normalize(rules)])
+        records = normalize(rules)
+        if any("target" not in r.model_fields_set for r in records):
+            raise ValidationError(_NO_TARGET)
+        req = _CreateRequest(rules=[_with_ranges_kept(r) for r in records])
         res = self._client.send("/cleanup/rule/create", req, _CreateResponse)
         return res.rules[0] if is_single else res.rules
 

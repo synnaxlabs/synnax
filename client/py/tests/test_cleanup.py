@@ -104,6 +104,8 @@ class TestCleanupRules:
         """Should refuse a create that forgets its target."""
         with pytest.raises(sy.ValidationError, match="needs a target"):
             untyped(client.cleanup_rules.create)(keep=DAY)
+        with pytest.raises(sy.ValidationError, match="needs a target"):
+            client.cleanup_rules.create(cleanup.Rule(keep=DAY))
 
     def test_create_second_rule(self, client: sy.Synnax, rule: cleanup.Rule) -> None:
         """Should refuse a second rule for one target."""
