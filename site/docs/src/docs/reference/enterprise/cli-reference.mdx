@@ -959,8 +959,9 @@ synnax version
 ## Service
 
 The `service` commands run the Core as a service on Linux, Windows, and macOS. Run them
-as root or as an administrator. On Windows and macOS, every user can run `service start`
-and `service status`. For the steps, see
+as root or as an administrator. On Windows and macOS, every user can run
+`service start`, `service restart`, `service status`, `service log`, and
+`service support-file`. For the steps, see
 [Run the Core as a service](/reference/enterprise/service).
 
 On Linux, the service is the systemd unit `synnax`, and it runs as the `synnax` system
@@ -1084,8 +1085,9 @@ Stops the service and starts it again.
 
 On Windows and macOS, the command waits until the Core is ready, and it changes nothing
 while a stop with `--hold` is on. When the Core does not start again, the command prints
-the cause, and the service stays stopped until the next `synnax service start`. On
-Linux, `synnax service status` shows whether the Core started.
+the cause, and the service stays stopped until the next `synnax service start`. A user
+who is not an administrator asks the Core for the restart, which the Core refuses during
+an update. On Linux, `synnax service status` shows whether the Core started.
 
 ```bash
 synnax service restart
@@ -1127,8 +1129,7 @@ the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
 with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
-and clients that save data now. A user who is not an administrator sees these, but not
-the settings or the last errors.
+and clients that save data now.
 
 ```bash
 synnax service status
@@ -1136,8 +1137,8 @@ synnax service status
 
 ### service log
 
-On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first. On
-Linux, run `journalctl -u synnax` instead.
+On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first,
+without the secrets of the config file. On Linux, run `journalctl -u synnax` instead.
 
 ```bash
 synnax service log
@@ -1147,7 +1148,8 @@ synnax service log
 
 Saves a [support file](/reference/enterprise/service#get-help-with-a-problem), with each
 secret of the config file removed. The file goes to the current folder unless you give a
-path. The command replaces no file, and it sends nothing.
+path. The command replaces no file, and it sends nothing. On Windows and macOS, only an
+administrator gets the list of the backups that updates made.
 
 ```bash
 synnax service support-file support.zip

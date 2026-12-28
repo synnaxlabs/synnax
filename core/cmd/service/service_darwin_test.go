@@ -14,10 +14,12 @@ package service_test
 import (
 	"bufio"
 	"bytes"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -82,6 +84,28 @@ var _ = Describe("macOS service", func() {
 		var files zip.Files
 		Expect(zip.Codec.Decode(MustSucceed(os.ReadFile(path)), &files)).To(Succeed())
 		Expect(files).To(And(HaveKey("summary.json"), HaveKey("service.txt")))
+	})
+
+	It("Should know each command that the management tool can start", func() {
+		var contract struct {
+			MacOS struct {
+				UserCommands []string `json:"user_commands"`
+			} `json:"macos"`
+		}
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+		Expect(contract.MacOS.UserCommands).To(HaveLen(2))
+		for _, line := range contract.MacOS.UserCommands {
+			args := strings.Fields(strings.TrimPrefix(line, "service "))
+			cmd, rest := MustSucceed2(
+				service.NewCmd().Find(append(args, "--answer", "-")),
+			)
+			Expect(cmd.Name()).To(Equal(args[0]))
+			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
+			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
+		}
 	})
 
 	It("Should print the log for each user", func() {

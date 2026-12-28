@@ -131,9 +131,10 @@ settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 Only administrators and SYSTEM can open `C:\ProgramData\Synnax` and the data folder,
 with all files in them, so do not keep files that other accounts need in the data
 folder. The one exception is the `state` folder, which holds the
-[status of the Core](#start-stop-and-check-the-service). The service checks this access
-each time it starts. When another account owns one of the two folders, the service makes
-the Administrators group the owner and removes the access that was given there.
+[status and the log of the Core](#start-stop-and-check-the-service) with no secrets. The
+service checks this access each time it starts. When another account owns one of the two
+folders, the service makes the Administrators group the owner and removes the access
+that was given there.
 
 The service cannot protect a data folder that is on a network share, is the root of a
 drive, such as `D:\`, or is behind a link that another account owns.
@@ -255,7 +256,7 @@ macOS starts it again, except after an error that only you can fix, such as a co
 value that is not valid.
 
 To change the port, run `sudo synnax service set port <port>`. To change another
-setting, edit `config.yaml`, then run `sudo synnax service restart`. Running
+setting, edit `config.yaml`, then run `synnax service restart`. Running
 `synnax service install` again does not change `config.yaml` when it exists. For each
 `service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
@@ -524,19 +525,23 @@ These commands apply to Windows and macOS:
   the Core cannot start, it prints the cause, such as the program that uses the port.
 - **Stop** -> only an administrator can run `synnax service stop`. The Core starts again
   when the computer starts.
-- **Restart** -> only an administrator can run `synnax service restart`. It stops the
-  Core, starts it, and waits until the Core is ready.
+- **Restart** -> every user can run `synnax service restart`. It stops the Core, starts
+  it, and waits until the Core is ready. The Core refuses during an update, and while an
+  administrator keeps it stopped. On Windows, only an administrator can restart a Core
+  that hangs while it starts or stops.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
   runs `synnax service start`. `synnax update` refuses until then.
 - **Status** -> every user can run `synnax service status`. It shows why the Core
-  stopped, its addresses, and the tasks and clients that save data now. An administrator
-  also sees the settings and the last errors.
+  stopped, its last errors, its settings, its addresses, and the tasks and clients that
+  save data now.
+- **Log** -> every user can run `synnax service log`.
 
-The Core keeps this status in a folder that each user of the computer can read:
-`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
-holds the names of tasks and clients, and the username of a first setup that is left,
-but no telemetry and no password.
+The Core keeps its status in a folder that each user of the computer can read:
+`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. The
+folder also holds copies of the log, the crash log, and the config file, without the
+passwords, keys, and other secrets of the config file. The log can name channels, tasks,
+users, and computers. The folder holds no telemetry.
 
 <Divider.Divider x />
 
@@ -579,8 +584,8 @@ ways:
   Core, and is at most 1 MB. After a crash, use the terminal.
 - **Synnax Core Manager** -> click **Save support file**. This also works when the Core
   cannot start.
-- **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`
-  on Linux and macOS.
+- **Terminal** -> run `synnax service support-file`, on Linux with `sudo`. On Windows
+  and macOS, every user can run it, and only an administrator gets the list of backups.
 
 The file holds no password, license key, or other secret from the config file, and not
 the password that a new Core made. It shows only the settings that the Core knows are
