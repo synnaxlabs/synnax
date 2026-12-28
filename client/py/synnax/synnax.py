@@ -32,7 +32,6 @@ from synnax import (
     can as can_,
     certificate,
     channel,
-    cleanup,
     color,
     connection,
     control as control_,
@@ -62,6 +61,7 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
     rtsp as rtsp_,
     scale,
     schematic,
@@ -540,8 +540,8 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
-    def cleanup_rules(self) -> cleanup.Client:
-        return cleanup.Client(self._transport.unary)
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
 
     @_Lazy
     def colors(self) -> color.Client:

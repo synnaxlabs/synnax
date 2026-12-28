@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -88,6 +89,12 @@ public:
     /// its tasks. A task should end a long wait when it stops. Valid only during the
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
+
+    /// @brief called once this instance is in place, before the first command. A build
+    /// that fails never gets here, so a change to the stored task goes here.
+    /// @param replaced whether a live instance was in its place until now. That one can
+    /// have changed the stored task since the build began.
+    virtual void installed(const bool replaced) {}
 
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
@@ -514,6 +521,7 @@ public:
     /// @brief creates the tasks this factory runs on every rack, such as a scanner.
     /// @param cancel stops when the task manager stops its workers. A factory should
     /// end a long wait when it stops.
+    /// @note runs at the same time as the call of each other factory.
     /// @returns each created task with its live instance, or with null when its
     /// configure failed.
     virtual std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
@@ -557,16 +565,24 @@ public:
         const synnax::rack::Rack &rack,
         x::breaker::Breaker &cancel
     ) override {
-        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
-        for (const auto &factory: factories) {
-            const std::string factory_name = factory->name();
-            VLOG(1) << "[" << factory_name << "] configuring initial tasks";
-            auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
-            VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
-                    << " initial tasks";
-            for (auto &task: new_tasks)
+        // Each factory calls the Core several times, so on a slow link the start would
+        // take the sum of them one after another.
+        using Tasks = std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>;
+        std::vector<std::future<Tasks>> pending;
+        pending.reserve(factories.size());
+        for (const auto &factory: factories)
+            pending.push_back(std::async(std::launch::async, [&] {
+                const std::string factory_name = factory->name();
+                VLOG(1) << "[" << factory_name << "] configuring initial tasks";
+                auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
+                VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
+                        << " initial tasks";
+                return new_tasks;
+            }));
+        Tasks tasks;
+        for (auto &factory_tasks: pending)
+            for (auto &task: factory_tasks.get())
                 tasks.emplace_back(std::move(task));
-        }
         return tasks;
     }
 

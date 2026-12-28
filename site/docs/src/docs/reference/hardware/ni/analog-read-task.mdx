@@ -149,6 +149,9 @@ Tare sets the current value of a channel to zero. The task must be running.
    them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -167,7 +170,7 @@ Tare sets the current value of a channel to zero. The task must be running.
 ### Range
 
 NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
-The range is in the unit of the reading, such as volts, also when the channel has a
+The range is in the unit of the raw reading, such as volts, also when the channel has a
 [scale](#scale). The Console checks the range of **Voltage** channels, and of
 **Current** channels whose shunt is not **External**, against the input ranges that the
 device reports.
@@ -677,11 +680,11 @@ Reads sound pressure from a microphone.
 
 ### Scale
 
-A [scale](/reference/hardware/scales) turns the reading of a channel into a value, such
-as volts into psi. In the Console, pick it in the **Scaling** section of the channel. In
-code, set `scale` to its key.
+A [scale](/reference/hardware/scales) turns the raw reading of a channel into a scaled
+value, such as volts into psi. In the Console, pick it in the **Scaling** section of the
+channel. In code, set `scale` to its key.
 
-Every channel type can have a scale. It takes the reading in the unit of the channel
+Every channel type can have a scale. It takes the raw reading in the unit of the channel
 type. For example, the scale of a **Voltage** channel takes volts, and the scale of a
 **Thermocouple** channel takes the temperature in its `units`. A channel can also
 [save its raw readings](/reference/hardware/scales#save-raw-readings).

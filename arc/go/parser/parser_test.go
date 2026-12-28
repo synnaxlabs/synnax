@@ -96,6 +96,38 @@ var _ = Describe("Dashed identifier lexing", func() {
 })
 
 var _ = Describe("Parser", func() {
+	Describe("Trailing input", func() {
+		DescribeTable(
+			"Should report the first token after the parsed construct",
+			func(parse func() *diagnostics.Diagnostics, want string) {
+				Expect(parse()).To(MatchError(Equal(want)))
+			},
+			Entry("an expression", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpression("a b")
+				return diag
+			}, "1:2 error [E1000]: syntax error: extraneous input 'b' expecting <EOF>"),
+			Entry("a statement", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseStatement("x := 1 y := 2")
+				return diag
+			}, "1:7 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBlock("{ x := 1 } y := 2")
+				return diag
+			}, "1:11 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a body that closes its block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBody("x := 1\n}\ny := 2")
+				return diag
+			}, "3:0 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("an expression at a place", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpressionAt(
+					"a, b",
+					func(i int) (int, int) { return 3, 7 + i },
+				)
+				return diag
+			}, "3:8 error [E1000]: syntax error: extraneous input ',' expecting <EOF>"),
+		)
+	})
+
 	Describe("ParseExpressionAt", func() {
 		// at places rune i of a source at line 3, column 7 + 2i.
 		at := func(i int) (int, int) { return 3, 7 + 2*i }
@@ -1361,7 +1393,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 
 			It("Should parse deeply nested expressions", func() {
 				// Create a deeply nested expression
-				expr := mustParseExpression("((((((1)))))))")
+				expr := mustParseExpression("((((((1))))))")
 
 				// Navigate through all the parentheses
 				primary := parser.GetPrimaryExpression(expr)

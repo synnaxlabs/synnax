@@ -49,8 +49,8 @@ type PolicyZSchema = typeof policyZSchema;
 export interface PolicyZ extends PolicyZSchema {}
 /**
  * Policy is an access control policy that defines which actions are permitted on which
- * resources. Each policy belongs to one role, and a subject holds the policies of each
- * role in its roles.
+ * resources. Each policy belongs to one role, and a subject holds the policies of its
+ * role.
  */
 export const policyZ: PolicyZ = policyZSchema;
 export interface Policy extends z.infer<typeof policyZ> {}

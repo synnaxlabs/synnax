@@ -111,16 +111,16 @@ def _ao_voltage_channels(
     volts = spatial.ClosedBounds(lower=-10, upper=10)
     map_scale = client.scales.create(
         name="ni_ao_volt_map",
-        input_unit="V",
-        output_unit="pct",
+        raw_unit="V",
+        scaled_unit="pct",
         curve=sy.curve.map((-10, 10), (0, 100)),
         rename_if_taken=True,
     )
     # each volt = 5%, 0V = 50%
     lin_scale = client.scales.create(
         name="ni_ao_volt_lin",
-        input_unit="V",
-        output_unit="pct",
+        raw_unit="V",
+        scaled_unit="pct",
         curve=sy.curve.linear(5, 50),
         rename_if_taken=True,
     )
@@ -159,16 +159,16 @@ def _ao_current_channels(
     amps = spatial.ClosedBounds(lower=0.004, upper=0.020)
     map_scale = client.scales.create(
         name="ni_ao_curr_map",
-        input_unit="A",
-        output_unit="pct",
+        raw_unit="A",
+        scaled_unit="pct",
         curve=sy.curve.map((0.004, 0.020), (0, 100)),
         rename_if_taken=True,
     )
     # each amp = 6250%, 0.004A = 0%
     lin_scale = client.scales.create(
         name="ni_ao_curr_lin",
-        input_unit="A",
-        output_unit="pct",
+        raw_unit="A",
+        scaled_unit="pct",
         curve=sy.curve.linear(6250, -25),
         rename_if_taken=True,
     )
