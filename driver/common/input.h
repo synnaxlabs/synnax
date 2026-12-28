@@ -13,11 +13,13 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/scale/scale.h"
+#include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/curve.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -32,8 +34,12 @@ struct Input {
     /// @brief the key of the scale that turns a reading into a value of the channel, or
     /// nullopt when the channel holds the readings.
     std::optional<synnax::scale::Key> scale;
+    /// @brief where the task saves the readings, or nullopt when it does not.
+    std::optional<synnax::scale::RawReadings> raw;
     /// @brief the curve of scale, set by bind_curves.
     std::optional<x::curve::Curve> curve;
+    /// @brief the channel of raw, set by bind_raw_channels.
+    std::optional<synnax::channel::Channel> raw_ch;
 
     /// @returns the data type of the series that a source fills for the input: float64
     /// when it has a curve, else the data type of the channel.
@@ -88,5 +94,82 @@ bind_curves(const synnax::scale::Client &scales, Inputs &&inputs) {
         in.curve = s->curve;
     }
     return x::errors::NIL;
+}
+
+/// @brief retrieves the channel of each input that saves its readings and gives it to
+/// the input. Sends no request when no input does.
+/// @param channels the client to retrieve with.
+/// @param inputs all the inputs of the task, each with its channel set.
+/// @returns a CONFIGURATION_ERROR for an input whose channel for readings is not set,
+/// cannot hold the readings, or is one that the task also writes something else to.
+template<std::ranges::forward_range Inputs>
+[[nodiscard]] x::errors::Error
+bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
+    auto all = std::views::all(std::forward<Inputs>(inputs));
+    const auto refuse = [](const std::string &message) {
+        return x::errors::Error(errors::CONFIGURATION_ERROR, message);
+    };
+    std::vector<synnax::channel::Key> keys;
+    std::unordered_set<synnax::channel::Key> written;
+    for (const Input &in: all) {
+        written.insert(in.ch.key);
+        if (!in.raw.has_value()) continue;
+        if (in.raw->channel == 0)
+            return refuse(
+                "Channel " + in.ch.name +
+                " saves its raw readings, but has no channel for them. Set one, or "
+                "turn raw readings off."
+            );
+        if (!in.read_type().is_number())
+            return refuse(
+                "Channel " + in.ch.name +
+                " saves its raw readings, but its data type "
+                "is " +
+                in.ch.data_type.name() +
+                ". Turn raw readings off: only numbers have them."
+            );
+        keys.push_back(in.raw->channel);
+    }
+    if (keys.empty()) return x::errors::NIL;
+    auto [found, err] = channels.retrieve(keys);
+    if (err) return err;
+    auto next = found.begin();
+    for (Input &in: all) {
+        if (!in.raw.has_value()) continue;
+        auto &raw = *next++;
+        const auto prefix = "Channel " + raw.name +
+                            " cannot take the raw readings of " + in.ch.name + ": ";
+        if (!written.insert(raw.key).second)
+            return refuse(
+                prefix + "the task also writes it for another input. Pick another "
+                         "channel."
+            );
+        const auto &dt = raw.data_type;
+        if (dt != in.read_type() && dt != x::telem::FLOAT32_T &&
+            dt != x::telem::FLOAT64_T)
+            return refuse(
+                prefix + "its data type is " + dt.name() + ". Pick a float64 channel."
+            );
+        if (in.ch.is_virtual && !raw.is_virtual)
+            return refuse(
+                prefix + "it stores its samples, but " + in.ch.name +
+                " is virtual, so they have no time. Pick a virtual channel."
+            );
+        in.raw_ch = std::move(raw);
+    }
+    return x::errors::NIL;
+}
+
+/// @brief gives each input the curve of its scale and the channel of its readings.
+/// @returns the errors of bind_curves and bind_raw_channels.
+template<std::ranges::forward_range Inputs>
+[[nodiscard]] x::errors::Error bind_inputs(
+    const synnax::channel::Client &channels,
+    const synnax::scale::Client &scales,
+    Inputs &&inputs
+) {
+    auto all = std::views::all(std::forward<Inputs>(inputs));
+    if (const auto err = bind_curves(scales, all)) return err;
+    return bind_raw_channels(channels, all);
 }
 }
