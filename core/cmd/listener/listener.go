@@ -61,10 +61,9 @@ func isLoopbackHost(host string) bool {
 
 // Validate implements config.Config with the per-listener rules: a host and a port, a
 // loopback host on a loopback listener, no networks on such a listener and no empty
-// list
-// of them, and PEM paths only on the file source.
-// Setting a cert or key path on any other source is a silent misconfiguration;
-// remaining per-source rules are enforced at build time.
+// list of them, and PEM paths only on the file source. Setting a cert or key path on
+// any other source is a silent misconfiguration; remaining per-source rules are
+// enforced at build time.
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("address.host", c.Address.Host)

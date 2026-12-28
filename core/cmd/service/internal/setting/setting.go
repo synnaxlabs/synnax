@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package setting changes the settings of the Core that a user can change without an
-// editor, in the config file of the service.
+// Package setting reads and changes the settings of the Core that a user can change
+// without an editor, in the config file of the service.
 package setting
 
 import (
@@ -16,13 +16,17 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
@@ -35,66 +39,165 @@ const (
 	portName = "port"
 	// encryptionName is the name of the setting that turns on TLS.
 	encryptionName = "encryption"
-	// otherComputersName is the name of the setting that lets other computers connect.
-	otherComputersName = "other-computers"
+	// networksName is the name of the setting that says which computers can connect.
+	networksName = "networks"
+	// reserveName is the name of the setting that holds the free space, in megabytes,
+	// at which the Core stops saving.
+	reserveName = start.FlagDiskReserve
+	// driverName is the name of the setting that starts the built-in Driver.
+	driverName = "driver"
+	// verboseName is the name of the setting that writes more to the log.
+	verboseName = instrumentation.FlagVerbose
 	// consoleUpdatesName is the name of the setting that lets an administrator update
 	// the Core from the Console.
 	consoleUpdatesName = installation.ConsoleUpdatesKey
 
 	on  = "on"
 	off = "off"
+
+	// noNetworks lets only programs on this computer connect.
+	noNetworks = "none"
+	// allNetworks lets each computer connect.
+	allNetworks = "all"
+
+	// defaultReserve lets the Core pick the free space to keep from the size of the
+	// disk.
+	defaultReserve = "default"
 )
 
-// Change is a new value for one setting.
-type Change struct {
+// Changes are new values for one or more settings.
+type Changes []change
+
+type change struct {
 	name, value string
+	// before is the value that the setting had.
+	before string
 	// edit makes the change in f, and returns the value that the setting had.
-	edit func(ctx context.Context, f *file) (string, error)
+	edit func(f *file) (string, error)
 }
 
-// Parse returns the change of the setting name to value. It returns an error that wraps
-// validate.ErrValidation for another name, and for a value that the setting cannot
-// have. The error does not repeat the name or the value.
-func Parse(name, value string) (Change, error) {
+func (c change) isTo(name, value string) bool {
+	return c.name == name && c.value == value
+}
+
+// Parse returns the changes in words, which hold the name of each setting before its
+// new value. It returns an error that wraps validate.ErrValidation for no words, a name
+// with no value, an unknown name, a name that is there twice, and a value that the
+// setting cannot have. The error repeats no word that is not the name of a setting.
+func Parse(words []string) (Changes, error) {
+	if len(words) == 0 {
+		return nil, invalid("no setting is given")
+	}
+	if len(words)%2 != 0 {
+		return nil, invalid("a setting has no value")
+	}
+	changes := make(Changes, 0, len(words)/2)
+	for pair := range slices.Chunk(words, 2) {
+		c, err := parseChange(pair[0], pair[1])
+		if err != nil {
+			return nil, err
+		}
+		if changes.has(c.name) {
+			return nil, invalid("the setting " + c.name + " is there twice")
+		}
+		changes = append(changes, c)
+	}
+	return changes, nil
+}
+
+func (c Changes) has(name string) bool {
+	return slices.ContainsFunc(c, func(c change) bool { return c.name == name })
+}
+
+// String returns the name and the new value of each setting.
+func (c Changes) String() string {
+	return c.describe(func(c change) string { return c.value })
+}
+
+func (c Changes) describe(value func(change) string) string {
+	return strings.Join(lo.Map(c, func(c change, _ int) string {
+		return c.name + " " + value(c)
+	}), ", ")
+}
+
+// Restarts reports whether the Core needs a restart to use the changes. The Core reads
+// the setting console-updates again for each request.
+func (c Changes) Restarts() bool {
+	return slices.ContainsFunc(c, func(c change) bool {
+		return c.name != consoleUpdatesName
+	})
+}
+
+func parseChange(name, value string) (change, error) {
 	switch name {
 	case portName:
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
-			return Change{}, invalid("a port is a number from 1 to 65535")
+			return change{}, invalid("a port is a number from 1 to 65535")
 		}
-		return Change{
+		return change{
 			name:  portName,
 			value: format(uint16(port)),
 			edit:  setPort(uint16(port)),
 		}, nil
 	case encryptionName:
 		return parseSwitch(encryptionName, value, setEncryption)
-	case otherComputersName:
-		return parseSwitch(otherComputersName, value, setOtherComputers)
+	case networksName:
+		return parseNetworks(value)
+	case reserveName:
+		return parseReserve(value)
+	case driverName:
+		return parseSwitch(driverName, value, func(isOn bool) editor {
+			return setInverted(start.FlagNoDriver, isOn)
+		})
+	case verboseName:
+		return parseSwitch(verboseName, value, setVerbose)
 	case consoleUpdatesName:
 		return parseSwitch(consoleUpdatesName, value, setConsoleUpdates)
 	default:
-		return Change{}, invalid(
-			"the setting is not known. The settings are " + portName + ", " +
-				encryptionName + ", " + otherComputersName + ", and " +
-				consoleUpdatesName,
+		return change{}, invalid(
+			"the setting is not known. The settings are " + strings.Join([]string{
+				portName, encryptionName, networksName, reserveName, driverName,
+				verboseName, "and " + consoleUpdatesName,
+			}, ", "),
 		)
 	}
 }
 
-func parseSwitch(
-	name, value string,
-	set func(bool) func(context.Context, *file) (string, error),
-) (Change, error) {
+func parseSwitch(name, value string, set func(isOn bool) editor) (change, error) {
 	if value != on && value != off {
-		return Change{}, invalid(name + " is " + on + " or " + off)
+		return change{}, invalid(name + " is " + on + " or " + off)
 	}
-	return Change{name: name, value: value, edit: set(value == on)}, nil
+	return change{name: name, value: value, edit: set(value == on)}, nil
 }
 
-// Restarts reports whether the Core needs a restart to use the change. The Core reads
-// the setting console-updates again for each request.
-func (c Change) Restarts() bool { return c.name != consoleUpdatesName }
+func parseNetworks(value string) (change, error) {
+	if value != noNetworks && value != allNetworks {
+		network, err := listener.ParseNetwork(value)
+		if err != nil {
+			return change{}, invalid(
+				networksName + " is " + noNetworks + ", " + allNetworks +
+					", or one network such as 192.168.1.0/24",
+			)
+		}
+		value = network.String()
+	}
+	return change{name: networksName, value: value, edit: setNetworks(value)}, nil
+}
+
+func parseReserve(value string) (change, error) {
+	if value != defaultReserve {
+		// 32 bits keep the number of bytes in the range of a telem.Size.
+		size, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return change{}, invalid(
+				reserveName + " is a number of megabytes, or " + defaultReserve,
+			)
+		}
+		value = strconv.FormatUint(size, 10)
+	}
+	return change{name: reserveName, value: value, edit: setReserve(value)}, nil
+}
 
 func switchValue(isOn bool) string {
 	if isOn {
@@ -107,7 +210,7 @@ func invalid(message string) error {
 	return errors.Mark(errors.New(message), validate.ErrValidation)
 }
 
-// Config is how a Change reaches the Core.
+// Config is how Changes reach the Core.
 type Config struct {
 	// Path is the path of the config file.
 	//
@@ -134,14 +237,16 @@ type Config struct {
 	Follow func()
 }
 
-// Apply saves the change and restarts the Core with it, unless Restarts is false. It
-// changes nothing when the Core cannot use the new value. When the Core does not start
-// with the new value, Apply puts the old file back, restarts the Core with that, and
-// returns an error.
+// Apply saves the changes together and restarts the Core with them once, unless
+// Restarts is false. It leaves out each setting that has its new value already, and
+// changes nothing when the Core cannot use one of the others. When the Core does not
+// start with the new values, Apply puts the old file back, restarts the Core with that,
+// and returns an error.
 //
-// When other computers can connect already, Apply still opens the firewall for them,
-// without a restart. A Core from before 0.63 did not do that.
-func (c Change) Apply(ctx context.Context, cfg Config) error {
+// When other computers can connect already, a change of networks to that value still
+// opens the firewall for them, without a restart. A Core from before 0.63 did not do
+// that.
+func (c Changes) Apply(ctx context.Context, cfg Config) error {
 	old, err := os.ReadFile(filepath.Clean(cfg.Path))
 	if err != nil {
 		return err
@@ -150,67 +255,83 @@ func (c Change) Apply(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return errors.Wrapf(err, "failed to read %s", cfg.Path)
 	}
-	before, err := c.edit(ctx, f)
+	news, err := c.edit(f)
 	if err != nil {
-		return errors.Wrapf(
-			err,
-			"failed to change the setting %s in %s",
-			c.name,
-			cfg.Path,
-		)
+		return errors.Wrapf(err, "failed to change %s", cfg.Path)
 	}
-	if before == c.value {
+	if len(news) == 0 {
 		return c.applyAgain(ctx, cfg)
 	}
 	data, err := f.bytes()
 	if err != nil {
-		return errors.Wrapf(
-			err,
-			"failed to change the setting %s in %s",
-			c.name,
-			cfg.Path,
-		)
+		return errors.Wrapf(err, "failed to change %s to %s", cfg.Path, news)
 	}
-	if c.name == encryptionName && c.value == on {
+	if news.has(portName) {
+		if err = f.checkPort(ctx); err != nil {
+			return err
+		}
+	}
+	if slices.ContainsFunc(news, func(c change) bool {
+		return c.isTo(encryptionName, on)
+	}) {
 		if err = certify(data); err != nil {
 			return errors.Wrap(err, "failed to make the certificates")
 		}
 	}
-	closeFirewall, err := c.openFirewall(ctx, cfg)
+	undoFirewall, err := c.fitFirewall(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	if err = cfg.Save(data); err != nil {
 		return errors.Combine(
-			errors.Wrapf(err, "failed to save %s %s", c.name, c.value),
-			closeFirewall(),
+			errors.Wrapf(err, "failed to save %s", news),
+			undoFirewall(),
 		)
 	}
-	if !c.Restarts() {
+	if !news.Restarts() {
 		cfg.Follow()
 		return nil
 	}
 	if err = cfg.Restart(); err == nil {
 		return nil
 	}
-	return errors.Combine(c.goBack(cfg, before, old, err), closeFirewall())
+	return errors.Combine(news.goBack(cfg, old, err), undoFirewall())
 }
 
-// applyAgain handles a change to the value that the setting has.
-func (c Change) applyAgain(ctx context.Context, cfg Config) error {
-	if c.name == otherComputersName && c.value == on && cfg.OpenFirewall != nil {
-		_, err := cfg.OpenFirewall(ctx, true)
-		return errors.Wrap(err, "failed to open the firewall")
+// edit makes the changes in f, and returns the ones that gave a setting a new value.
+func (c Changes) edit(f *file) (Changes, error) {
+	var news Changes
+	for _, change := range c {
+		var err error
+		if change.before, err = change.edit(f); err != nil {
+			return nil, errors.Wrapf(err, "the setting %s", change.name)
+		}
+		if change.before != change.value {
+			news = append(news, change)
+		}
 	}
-	return invalid("the Core has " + c.name + " " + c.value + " already")
+	return news, nil
 }
 
-// openFirewall makes the firewall fit the change, and returns how to put it back.
-func (c Change) openFirewall(ctx context.Context, cfg Config) (func() error, error) {
-	if c.name != otherComputersName || cfg.OpenFirewall == nil {
+// applyAgain handles changes to the values that the settings have.
+func (c Changes) applyAgain(ctx context.Context, cfg Config) error {
+	opens := slices.ContainsFunc(c, func(c change) bool {
+		return c.name == networksName && c.value != noNetworks
+	})
+	if opens && cfg.OpenFirewall != nil {
+		_, err := c.fitFirewall(ctx, cfg)
+		return err
+	}
+	return invalid("the Core has " + c.String() + " already")
+}
+
+// fitFirewall makes the firewall fit the new networks, and returns how to put it back.
+func (c Changes) fitFirewall(ctx context.Context, cfg Config) (func() error, error) {
+	networks, ok := lo.Find(c, func(c change) bool { return c.name == networksName })
+	if !ok || cfg.OpenFirewall == nil {
 		return func() error { return nil }, nil
 	}
-	undo, err := cfg.OpenFirewall(ctx, c.value == on)
+	undo, err := cfg.OpenFirewall(ctx, networks.value != noNetworks)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to change the firewall")
 	}
@@ -219,15 +340,15 @@ func (c Change) openFirewall(ctx context.Context, cfg Config) (func() error, err
 	}, nil
 }
 
-// goBack puts the content old of the config file back after the restart with the change
-// failed with cause, and returns an error that says what the Core has now.
-func (c Change) goBack(cfg Config, before string, old []byte, cause error) error {
-	err := errors.Wrapf(cause, "the restart with %s %s failed", c.name, c.value)
+// goBack puts the content old of the config file back after the restart with the
+// changes failed with cause, and returns an error that says what the Core has now.
+func (c Changes) goBack(cfg Config, old []byte, cause error) error {
+	before := c.describe(func(c change) string { return c.before })
+	err := errors.Wrapf(cause, "the restart with %s failed", c)
 	if saveErr := cfg.Save(old); saveErr != nil {
 		return errors.Wrapf(
 			err,
-			"failed to put %s %s back in %s: %s. Before that",
-			c.name,
+			"failed to put %s back in %s: %s. Before that",
 			before,
 			cfg.Path,
 			saveErr.Error(),
@@ -236,13 +357,13 @@ func (c Change) goBack(cfg Config, before string, old []byte, cause error) error
 	if backErr := cfg.Restart(); backErr != nil {
 		return errors.Wrapf(
 			err,
-			"%s %s is back, but the Core does not start with it: %s. Before that",
-			c.name,
+			"the config file has %s again, but the Core does not start with it: %s. "+
+				"Before that",
 			before,
 			backErr.Error(),
 		)
 	}
-	return errors.Wrapf(err, "the Core has %s %s again", c.name, before)
+	return errors.Wrapf(err, "the Core has %s again", before)
 }
 
 // certify makes the CA and the node certificate of the Core with the config data, where

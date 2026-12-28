@@ -167,6 +167,37 @@ export interface SetupZ extends SetupZSchema {}
 /** Setup is what a person must still do before the first login. */
 export const setupZ: SetupZ = setupZSchema;
 export interface Setup extends z.infer<typeof setupZ> {}
+const listenerSettingsZSchema = z.object({
+  /** port is the port of the Core. */
+  port: zod.uint16,
+  /**
+   * networks is what `synnax service set networks` takes: `none` for programs on this
+   * computer only, `all`, or one network such as `192.168.1.0/24`.
+   */
+  networks: z.string(),
+  /** encrypted is whether clients on other computers must use TLS. */
+  encrypted: z.boolean(),
+});
+type ListenerSettingsZSchema = typeof listenerSettingsZSchema;
+export interface ListenerSettingsZ extends ListenerSettingsZSchema {}
+/** ListenerSettings is how clients reach the Core. */
+export const listenerSettingsZ: ListenerSettingsZ = listenerSettingsZSchema;
+export interface ListenerSettings extends z.infer<typeof listenerSettingsZ> {}
+const diskZSchema = z.object({
+  /** telemetry is the size of the stored telemetry. */
+  telemetry: telem.sizeZ,
+  /** free is the free space. */
+  free: telem.sizeZ,
+  /** total is the size of the disk. */
+  total: telem.sizeZ,
+  /** reserve is the free space at which the Core stops saving. */
+  reserve: telem.sizeZ,
+});
+type DiskZSchema = typeof diskZSchema;
+export interface DiskZ extends DiskZSchema {}
+/** Disk is how the disk that holds the data of a Core is used. */
+export const diskZ: DiskZ = diskZSchema;
+export interface Disk extends z.infer<typeof diskZ> {}
 const holdZSchema = z.object({
   /** user is the name of the administrator that stopped the Core. */
   user: z.string(),
@@ -428,6 +459,31 @@ export const ACTIVITY_SCHEMAS: {
   task: taskActivityZ,
   writer: writerActivityZ,
 };
+const settingsZSchema = z.object({
+  /**
+   * listener is how clients reach the Core. It is absent when the config file has
+   * several listeners, or several networks for one, because a person then has to change
+   * them in the file.
+   */
+  listener: listenerSettingsZ.optional(),
+  /**
+   * diskReserve is the free space at which the Core stops saving. It is absent when the
+   * Core picks it from the size of the disk.
+   */
+  diskReserve: telem.sizeZ.optional(),
+  /** driver is whether the Core starts its built-in Driver. */
+  driver: z.boolean(),
+  /** verbose is whether the log holds the details that help to find a problem. */
+  verbose: z.boolean(),
+});
+type SettingsZSchema = typeof settingsZSchema;
+export interface SettingsZ extends SettingsZSchema {}
+/**
+ * Settings are the settings in the config file of a Core that `synnax service set`
+ * changes, except for the updates from the Console.
+ */
+export const settingsZ: SettingsZ = settingsZSchema;
+export interface Settings extends z.infer<typeof settingsZ> {}
 const stateZSchema = z.object({
   /** version is the version of the Core. */
   version: z.string(),
@@ -478,6 +534,16 @@ const stateZSchema = z.object({
    * Console. The setting in the config file decides, and this only shows it.
    */
   consoleUpdates: z.boolean().default(false),
+  /**
+   * settings are the settings that the Core read from its config file at its start. It
+   * is absent when the Core could not read them.
+   */
+  settings: settingsZ.optional(),
+  /**
+   * disk is the disk that holds the data. It is absent before the first measure, and
+   * for a Core that keeps its data in memory.
+   */
+  disk: diskZ.optional(),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
