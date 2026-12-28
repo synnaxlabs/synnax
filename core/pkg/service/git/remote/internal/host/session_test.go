@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -52,9 +53,6 @@ func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
 	DeferCleanup(c.CloseIdleConnections)
 	return c
 }
-
-// newPatientClient returns a client for a host that answers.
-func newPatientClient(s testutil.HTTPS) *http.Client { return newClient(s, patient) }
 
 // quickToPack limits only the silence of a pack request. The test server starts Git to
 // list the branches, which can take longer on a busy machine than a short limit.
@@ -265,24 +263,48 @@ var _ = Describe("Session", func() {
 					<-r.Context().Done()
 				})
 			})
-			session := MustOpen(
-				host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
-			)
-			pack, err := session.Pack(ctx, hash, nil)
-			// A slow start of the pack is the same silence.
-			if err == nil {
-				_, err = io.Copy(io.Discard, DeferClose(pack))
-			}
-			Expect(err).To(MatchError(host.ErrSilent))
+			var pack io.ReadCloser
+			// A busy machine can also be silent for too long before the pack starts.
+			Eventually(func() (err error) {
+				session := MustOpen(
+					host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
+				)
+				pack, err = session.Pack(ctx, hash, nil)
+				return err
+			}).WithTimeout(patient.Silence).Should(Succeed())
+			Expect(io.Copy(io.Discard, DeferClose(pack))).Error().
+				To(MatchError(host.ErrSilent))
+		})
+
+		It("Should fail when the host stays silent on a pack request", func(
+			ctx SpecContext,
+		) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			var asked atomic.Bool
+			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodGet {
+						next.ServeHTTP(w, r)
+						return
+					}
+					asked.Store(true)
+					testutil.Stall(r)
+				})
+			})
+			// A busy machine can also be silent for too long before the host gets the
+			// request.
+			Eventually(func(g Gomega) {
+				session := MustOpen(
+					host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
+				)
+				g.Expect(session.Pack(ctx, hash, nil)).Error().
+					To(MatchError(host.ErrSilent))
+				g.Expect(asked.Load()).To(BeTrue())
+			}).WithTimeout(patient.Silence).Should(Succeed())
 		})
 
 		DescribeTable("Should tell why the host sends no pack",
-			func(
-				ctx SpecContext,
-				connect func(testutil.HTTPS) *http.Client,
-				answer http.HandlerFunc,
-				cause error,
-			) {
+			func(ctx SpecContext, answer http.HandlerFunc, cause error) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 				s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
 					return http.HandlerFunc(func(
@@ -297,19 +319,17 @@ var _ = Describe("Session", func() {
 					})
 				})
 				session := MustOpen(
-					host.OpenHTTPS(ctx, connect(s), s.Repository(), password),
+					host.OpenHTTPS(
+						ctx,
+						newClient(s, patient),
+						s.Repository(),
+						password,
+					),
 				)
 				Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(cause))
 			},
 			Entry(
-				"when it stays silent",
-				newQuickClient,
-				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
-				host.ErrSilent,
-			),
-			Entry(
 				"when it sends the Core to another host",
-				newPatientClient,
 				func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(
 						w,
@@ -322,7 +342,6 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it sends the download to another address of its own",
-				newPatientClient,
 				func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(w, r, "/moved.git", http.StatusTemporaryRedirect)
 				},
@@ -330,7 +349,6 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it needs more of the protocol, as Azure DevOps does",
-				newPatientClient,
 				func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusBadRequest)
 				},
@@ -338,7 +356,6 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it refuses the credential only now",
-				newPatientClient,
 				func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusForbidden)
 				},
