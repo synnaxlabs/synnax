@@ -44,7 +44,7 @@ type records struct {
 	byPlace map[place][]record
 	// matched holds the records that match gave a path, by the type and that path.
 	matched map[place][]record
-	// siblings holds each record of types in the project of the files.
+	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
@@ -106,12 +106,14 @@ type place struct {
 	path    string
 }
 
-// sibling is the name of a record of one type in a folder. The zero folder is the place
-// outside every folder.
+// sibling is the name of a record of one type in a folder of project. The zero folder
+// is the place outside every folder, and the zero project the one outside every
+// project.
 type sibling struct {
-	typ    resource.Type
-	folder resource.ID
-	name   string
+	typ     resource.Type
+	project resource.ID
+	folder  resource.ID
+	name    string
 }
 
 // folder returns the folder that holds the record, or the zero ID for none.
@@ -140,7 +142,9 @@ func (r *records) at(
 	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	id, ok = r.siblings[sibling{typ: t, folder: folder, name: name}]
+	id, ok = r.siblings[sibling{
+		typ: t, project: r.project, folder: folder, name: name,
+	}]
 	return id, ok, nil
 }
 
@@ -378,9 +382,9 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
-		if rec.project == r.project {
-			r.siblings[sibling{typ: t, folder: rec.folder(), name: rec.Name}] = rec.ID
-		}
+		r.siblings[sibling{
+			typ: t, project: rec.project, folder: rec.folder(), name: rec.Name,
+		}] = rec.ID
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)

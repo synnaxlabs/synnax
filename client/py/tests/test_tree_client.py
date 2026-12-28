@@ -126,6 +126,32 @@ class TestExport:
         assert core.tree.export(tmp_path, prune=True) == []
         assert (tmp_path / UNIT / "logs" / "events.json").read_text("utf-8") == LOG
 
+    def test_prune_old_folder_of_project(self, core: Core, tmp_path: Path) -> None:
+        """Should delete the folder that an exported project was applied from under its
+        old name, and keep the folder of another project.
+        """
+        old = {
+            "projects/stand 2/project.json": FILES[f"{UNIT}/project.json"].replace(
+                "Stand 3", "Stand 2"
+            ),
+            "projects/stand 2/logs/events.json": LOG,
+        }
+        other = {
+            "projects/stand 4/project.json": FILES[f"{UNIT}/project.json"].replace(
+                "Stand 3", "Stand 4"
+            ),
+            "projects/stand 4/logs/events.json": LOG,
+        }
+        write(tmp_path, {"synnax.json": "{}", **old, **other})
+        found = {"Stand 2": PROJECT, "Stand 4": None}
+
+        core.reply_export(FILES)
+        for file in tmp_path.glob("*/*/project.json"):
+            core.reply_find(project=found[json.loads(file.read_bytes())["name"]])
+        assert core.tree.export(tmp_path, projects=PROJECT, prune=True) == sorted(old)
+        assert files_of(tmp_path) == {*FILES, *other}
+        assert [path for path, _ in core.sent[1:]] == ["/impact/unit/find"] * 2
+
 
 @pytest.mark.tree
 class TestPlan:

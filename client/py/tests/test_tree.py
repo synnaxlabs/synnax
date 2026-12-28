@@ -110,6 +110,22 @@ class TestExport:
         assert (rig.root / "logs" / "old.json").is_file()
         assert (rig.root / "projects" / "other" / "logs" / "old.json").is_file()
 
+    def test_renamed_project(self, rig: Rig) -> None:
+        """Should delete the old folder of a project with a new name, and then plan the
+        new one.
+        """
+        rig.apply()
+        key, old = rig.project.key, rig.folder.name
+        rig.project.name = f"Stand {random_name()}"
+        rig.client.projects.rename(key, rig.project.name)
+        assert rig.client.tree.export(rig.root, projects=key, prune=True) == [
+            f"projects/{old}/logs/events.json",
+            f"projects/{old}/project.json",
+        ]
+        commit(rig.root)
+        plan = rig.client.tree.plan(rig.folder)
+        assert (plan.project, plan.lines) == (key, [])
+
 
 @pytest.mark.tree
 class TestPlan:
@@ -140,9 +156,23 @@ class TestPlan:
     def test_rename(self, rig: Rig) -> None:
         """Should rename the record of a file with a new name."""
         rig.apply()
+        rig.edit("events.json", name="Alarms")
+        assert [line.change for line in rig.apply().lines] == ["rename"]
+        assert rig.client.logs.retrieve(key=rig.log.key).name == "Alarms"
+
+    def test_moved_file(self, rig: Rig) -> None:
+        """Should rename the record of a file at a new path only with a pick."""
+        rig.apply()
         git(rig.folder, "mv", "logs/events.json", "logs/alarms.json")
         rig.edit("alarms.json", name="Alarms")
-        plan = rig.apply()
+        plan = rig.client.tree.plan(rig.folder)
+        assert [(line.path, line.change) for line in plan.lines] == [
+            ("logs/alarms.json", "create"),
+            ("logs/events.json", "delete"),
+        ]
+        pair = sy.tree.Pick(path="logs/alarms.json", from_="logs/events.json")
+        plan = rig.client.tree.plan(rig.folder, picks=[pair])
+        rig.client.tree.apply(plan)
         assert [(line.path, line.from_) for line in plan.lines] == [
             ("logs/alarms.json", "logs/events.json")
         ]
@@ -212,8 +242,9 @@ class TestPlan:
             rig.client.tree.plan(folder)
         plan = rig.client.tree.plan(folder, new_project=True)
         assert plan.project is None
-        made = rig.client.tree.apply(plan)
-        assert rig.client.projects.retrieve(name=name).key == made.project
+        rig.client.tree.apply(plan)
+        made = rig.client.projects.retrieve(name=name)
+        assert rig.client.tree.plan(folder).project == made.key
 
     def test_moved_project(self, rig: Rig) -> None:
         """Should offer the project whose folder left the tree, and take a pick."""
@@ -232,10 +263,8 @@ class TestPlan:
         commit(rig.root)
         with pytest.raises(sy.tree.UnknownProjectError) as exc:
             rig.client.tree.plan(folder)
-        assert exc.value.candidates[0].key == rig.project.key
-        rig.client.tree.apply(
-            rig.client.tree.plan(folder, project=exc.value.candidates[0].key)
-        )
+        assert rig.project.key in [p.key for p in exc.value.candidates]
+        rig.client.tree.apply(rig.client.tree.plan(folder, project=rig.project.key))
         assert rig.client.projects.retrieve(key=rig.project.key).name == name
 
     def test_global(self, rig: Rig, tmp_path: Path) -> None:
