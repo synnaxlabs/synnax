@@ -181,11 +181,12 @@ TEST_F(TestBindRawChannels, testRefusesNoChannel) {
     );
 }
 
-/// @brief it should refuse the raw readings of an input that reads no numbers.
+/// @brief it should refuse the raw readings of an input that reads no numbers, before
+/// it asks for a channel that no such input can use.
 TEST_F(TestBindRawChannels, testRefusesReadingsThatAreNoNumbers) {
     this->refuses(
         {{.ch = {.key = 1, .name = "PT-1", .data_type = x::telem::STRING_T},
-          .raw = {{2}}}},
+          .raw = {{0}}}},
         "Channel PT-1 saves its raw readings, but its data type is string. Turn raw "
         "readings off: only numbers have them."
     );
