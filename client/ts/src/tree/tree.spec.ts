@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { defaultConnector, HTTPClient } from "@synnaxlabs/freighter";
+import { binary, id, sleep, TimeSpan, TimeStamp, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { impact } from "@/impact";
@@ -22,7 +23,7 @@ import { panel } from "@/panel";
 import type { project } from "@/project";
 import { ranger } from "@/ranger";
 import { createTestClient } from "@/testutil";
-import type { tree } from "@/tree";
+import { tree } from "@/tree";
 
 const client = createTestClient();
 
@@ -152,6 +153,25 @@ describe("Tree", () => {
           name: "Fill 1",
         },
       ]);
+    });
+
+    it("should wait for a slow export with no time limit", async () => {
+      const answer = { files: { "logs/events.json": "{}\n" }, unnamed: [] };
+      const http = new HTTPClient({
+        endpoint: new url.URL({ host: "localhost", port: 1 }),
+        codec: binary.JSON_CODEC,
+        timeout: TimeSpan.milliseconds(1),
+        connector: {
+          ...defaultConnector(),
+          fetch: async (_, { signal }) => {
+            await sleep.sleep(TimeSpan.milliseconds(50));
+            signal?.throwIfAborted();
+            return new Response(JSON.stringify(answer));
+          },
+        },
+      });
+      const slow = new tree.Client({ unary: http, file: http });
+      expect(await slow.export()).toEqual(answer);
     });
 
     it("should throw for a project that does not exist", async () => {
