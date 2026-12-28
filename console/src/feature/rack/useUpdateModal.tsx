@@ -154,7 +154,7 @@ const Update = ({
     <Modal.Frame className={CSS.B("rack-update")}>
       <Modal.Header icon={<Icon.Rack />}>{["Update or restart", name]}</Modal.Header>
       <Modal.Body gap="medium">
-        <Status.Summary {...view} />
+        <Status.Summary center {...view} />
         {children}
       </Modal.Body>
       <Modal.Footer>
