@@ -4145,8 +4145,11 @@ var _ = Describe("Text", func() {
 						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
 					)
 					Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
-					Expect(diagnostics.String()).
-						To(ContainSubstring("cannot assign integer to series i64"))
+					Expect(diagnostics.String()).To(SatisfyAll(
+						ContainSubstring("type mismatch"),
+						ContainSubstring("integer"),
+						ContainSubstring("series i64"),
+					))
 				},
 				Entry("an argument", `
 				func count(s series i64) i64 { return len(s) }
