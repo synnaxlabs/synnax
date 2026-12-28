@@ -652,6 +652,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -847,6 +848,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
