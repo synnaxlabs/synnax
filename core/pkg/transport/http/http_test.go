@@ -37,6 +37,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -59,9 +60,10 @@ import (
 func openLicensed(
 	ctx SpecContext,
 	creds auth.Credentials,
+	cfgs ...distribution.LayerConfig,
 ) (*api.Layer, *service.Layer) {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	node := testutil.NewNode(ctx, cfgs...)
 	signer := svctestutil.NewSigner()
 	lic := svctestutil.NewLicense()
 	key := append([]byte("license/"), lic.Jti.String()...)
@@ -85,9 +87,11 @@ func openLicensed(
 	})), svc
 }
 
-func bindRouter(layer *api.Layer) *fhttp.Router {
+func bindRouter(layer *api.Layer, cfgs ...fhttp.RouterConfig) *fhttp.Router {
 	GinkgoHelper()
-	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: layer.Errors()}))
+	router := MustSucceed(fhttp.NewRouter(
+		append([]fhttp.RouterConfig{{Errors: layer.Errors()}}, cfgs...)...,
+	))
 	thttp.Bind(layer, router)
 	return router
 }
@@ -206,6 +210,11 @@ var _ = Describe("HTTP", func() {
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
+			Entry(
+				"unary rack log retrieve",
+				http.MethodPost,
+				"/api/v1/rack/log/retrieve",
+			),
 			Entry(
 				"unary NI device create",
 				http.MethodPost,
@@ -638,6 +647,14 @@ var _ = Describe("HTTP", func() {
 			res := httptestutil.Serve(
 				app,
 				httptest.NewRequest(http.MethodPost, "/api/v1/does-not-exist", nil),
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+		})
+
+		It("Should not register the route that writes the log of a rack", func() {
+			res := httptestutil.Serve(
+				app,
+				httptest.NewRequest(http.MethodPost, "/api/v1/rack/log/write", nil),
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 		})

@@ -31,7 +31,7 @@ Route union on type {
                 trusts.
             """
         }
-        two_way   bool = false  {
+        two_way   bool = false {
             @doc value """
                 is true when the other Core may also call this one. Each call logs in
                 here, so it can do what its user can do.
@@ -42,7 +42,7 @@ Route union on type {
     }
     answer {
         user user.Key {
-            @doc value     """
+            @doc value """
                 is the user that the other Core logs in as to open the link. A user
                 opens at most one link.
             """
@@ -56,7 +56,7 @@ Route union on type {
 }
 
 StatusDetails struct {
-    link      Key {
+    link      Key  {
         @doc value "is the key of the link."
     }
     connected bool = false {
@@ -76,13 +76,13 @@ Link struct {
         @key
     }
     name   string     {
-        @doc value         "is a human-readable name for the link."
+        @doc value "is a human-readable name for the link."
     }
     route  Route      {
         @doc value "is which Core opens the connection, and how."
     }
     secret secret.Key {
-        @doc value         """
+        @doc value """
             is the secret that holds the API key with which this Core logs in to the
             other one.
         """

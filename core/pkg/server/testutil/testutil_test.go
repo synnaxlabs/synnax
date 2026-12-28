@@ -23,7 +23,7 @@ import (
 
 var _ = Describe("Branch", func() {
 	It("Should serve each request with its handler", func(ctx SpecContext) {
-		b := MustSucceed(server.Serve(server.Config{
+		b := MustOpenContext(server.Open(ctx, server.Config{
 			Listeners: []server.Listener{{
 				Address: xnet.Address{Host: "localhost", Port: new(uint16(0))},
 			}},
@@ -35,7 +35,7 @@ var _ = Describe("Branch", func() {
 				Policy: server.RoutingPolicyServeAlwaysPreferInsecure,
 			}},
 		}))
-		DeferCleanup(b.Close)
+		StartRun(b.Run)
 		tr := &http.Transport{DisableKeepAlives: true}
 		DeferCleanup(tr.CloseIdleConnections)
 		res := MustSucceed(httptestutil.Send(
@@ -50,7 +50,7 @@ var _ = Describe("Branch", func() {
 		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
 	})
 
-	It("Should stop before it is initialized", func() {
-		Expect((&testutil.Branch{}).Stop).ToNot(Panic())
+	It("Should stop before it serves", func(ctx SpecContext) {
+		Expect(func() { (&testutil.Branch{}).Stop(ctx) }).ToNot(Panic())
 	})
 })

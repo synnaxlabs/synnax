@@ -32,6 +32,7 @@
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
+#include "client/cpp/scale/scale.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/status/status.h"
@@ -74,6 +75,7 @@ struct Transport {
     std::unique_ptr<rack::RetrieveClient> rack_retrieve;
     std::unique_ptr<rack::DeleteClient> rack_delete;
     std::unique_ptr<rack::DispatchClient> rack_dispatch;
+    std::unique_ptr<rack::WriteLogClient> rack_write_log;
     std::shared_ptr<task::CreateClient> task_create;
     std::shared_ptr<task::RetrieveClient> task_retrieve;
     std::shared_ptr<task::DeleteClient> task_delete;
@@ -136,6 +138,7 @@ struct Transport {
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
     std::shared_ptr<icd::ShapesClient> icd_shapes;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
+    std::shared_ptr<scale::RetrieveClient> scale_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;
 };

@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/driver"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/repair"
@@ -69,6 +70,7 @@ func NewCmd(opts start.Options) *cobra.Command {
 		cert.NewCmd(service.CertsDir),
 		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
+		driver.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
 		repair.NewCmd(),
 	)

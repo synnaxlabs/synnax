@@ -226,10 +226,6 @@ describe("Link", () => {
       const token = await logIn();
       const name = uniqueName("once");
       const body = { labels: [{ name, color: { type: "fixed", value: "#000000" } }] };
-      const count = async (): Promise<number> =>
-        (await client.labels.retrieve({ searchTerm: name })).filter(
-          (l) => l.name === name,
-        ).length;
       const send = async (headers?: Record<string, string>) =>
         await post("/label/create", token, body, headers);
       const keyed = { "Idempotency-Key": `"${uuid.create()}"` };
@@ -242,9 +238,10 @@ describe("Link", () => {
         type: InvalidTokenError.TYPE,
       });
       await expect(send(keyed)).resolves.toEqual(first);
-      await expect.poll(count).toEqual(1);
-      await send();
-      await expect.poll(count).toEqual(2);
+      // The name of a label is unique, so a second create fails.
+      await expect(send()).resolves.toMatchObject({
+        type: expect.stringContaining("validation"),
+      });
     });
 
     it("should pass no call with the token of a person who logged out", async () => {
@@ -295,7 +292,7 @@ describe("Link", () => {
         );
       const server = createServer((page) => {
         const core = connect(target.port, target.host);
-        page.on("data", (chunk) => core.write(addHeaders(chunk)));
+        page.on("data", (chunk) => core.write(addHeaders(Buffer.from(chunk))));
         core.pipe(page);
         const destroy = () => {
           page.destroy();
@@ -412,7 +409,10 @@ describe("Link", () => {
       await call(linked);
       const session = person.auth.session?.key;
       await client.auth.apiKeys.delete(apiKey);
-      await expect(call(linked)).rejects.toThrow("the link is down");
+      // A call that is on its way when the link ends fails with another error.
+      await vi.waitFor(async () => {
+        await expect(call(linked)).rejects.toThrow("the link is down");
+      });
       await person.auth.renew();
       expect(person.auth.session?.key).toEqual(session);
     });
@@ -452,7 +452,8 @@ describe("Link", () => {
     const name = uniqueName("Core C");
     await client.links.dispatch(key, link.set({ path: ["name"], value: name }));
     expect(expectLive(client.links.watch(key).getCached()).name).toEqual(name);
-    expect((await other.links.retrieve({ key })).name).toEqual(name);
+    // A new client has nothing in its cache, so it shows what the Core stored.
+    expect((await createTestClient().links.retrieve({ key })).name).toEqual(name);
   });
 
   it("should delete a link", async () => {

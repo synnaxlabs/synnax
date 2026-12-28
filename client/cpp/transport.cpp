@@ -49,6 +49,7 @@
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+#include "core/pkg/transport/grpc/scale/scale.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
 #include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
@@ -158,6 +159,10 @@ Transport::Transport(
         grpc::rack::DispatchRequest,
         google::protobuf::Empty,
         grpc::rack::RackDispatchService>(pool, base_target, versions);
+    this->rack_write_log = unary<
+        grpc::rack::WriteLogRequest,
+        google::protobuf::Empty,
+        grpc::rack::RackWriteLogService>(pool, base_target, versions);
     this->task_create = unary<
         grpc::task::CreateRequest,
         grpc::task::CreateResponse,
@@ -458,6 +463,10 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
+    this->scale_retrieve = unary<
+        ::api::scale::pb::RetrieveRequest,
+        ::api::scale::pb::RetrieveResponse,
+        grpc::scale::ScaleRetrieveService>(pool, base_target, versions);
     this->connectivity_check = unary<
         grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
@@ -481,6 +490,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     rack_retrieve->use(mw);
     rack_delete->use(mw);
     rack_dispatch->use(mw);
+    rack_write_log->use(mw);
     task_create->use(mw);
     task_retrieve->use(mw);
     task_delete->use(mw);
@@ -544,5 +554,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     icd_retrieve->use(mw);
     icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
+    scale_retrieve->use(mw);
 }
 }

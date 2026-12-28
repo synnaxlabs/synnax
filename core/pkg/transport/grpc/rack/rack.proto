@@ -12,6 +12,7 @@ syntax = "proto3";
 package grpc.rack;
 
 import "core/pkg/api/rack/pb/rack.proto";
+import "core/pkg/installation/pb/installation.proto";
 import "core/pkg/service/rack/pb/rack.proto";
 import "google/protobuf/empty.proto";
 
@@ -31,6 +32,10 @@ service RackDeleteService {
 
 service RackDispatchService {
   rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
+}
+
+service RackWriteLogService {
+  rpc Exec(WriteLogRequest) returns (google.protobuf.Empty);
 }
 
 message CreateRequest {
@@ -58,4 +63,9 @@ message DispatchRequest {
   // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
   // route takes, such as {"type": "set", "set": {...}}.
   repeated bytes actions = 3;
+}
+
+// WriteLogRequest holds new log entries of the rack that sends it, oldest first.
+message WriteLogRequest {
+  repeated installation.installation.pb.LogEntry entries = 1;
 }

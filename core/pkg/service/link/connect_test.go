@@ -148,6 +148,8 @@ type runningCore struct {
 	// api answers the calls of a guest. Set it before the first call.
 	api    http.HandlerFunc
 	guests guestSessions
+	// half is the part of an answer that the route /half sends.
+	half atomic.Pointer[string]
 }
 
 // openCore opens a Core with the given name. Its routes run until the spec ends.
@@ -223,7 +225,18 @@ func (c *runningCore) routes(name string) http.Handler {
 		case <-r.Context().Done():
 		}
 	})
+	mux.HandleFunc("GET /half", c.sendHalf)
 	return mux
+}
+
+// sendHalf sends c.half. Only the end of the link ends the answer.
+func (c *runningCore) sendHalf(w http.ResponseWriter, _ *http.Request) {
+	GinkgoHelper()
+	defer GinkgoRecover()
+	conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+	defer func() { Expect(conn.Close()).To(Succeed()) }()
+	MustSucceed(io.WriteString(conn, *c.half.Load()))
+	Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.ErrUnexpectedEOF))
 }
 
 func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
@@ -422,19 +435,42 @@ func (c *runningCore) get(
 	key link.Key,
 	path string,
 ) (string, error) {
+	var body strings.Builder
+	err := c.copyFrom(ctx, key, path, &body)
+	return body.String(), err
+}
+
+// copyFrom copies what the other Core of the link answers at path to dst.
+func (c *runningCore) copyFrom(
+	ctx context.Context,
+	key link.Key,
+	path string,
+	dst io.Writer,
+) error {
 	req, err := http.NewRequestWithContext(
 		ctx, http.MethodGet, "http://core"+path, http.NoBody,
 	)
 	if err != nil {
-		return "", err
+		return err
 	}
-	res, err := c.link.Transport(key).RoundTrip(req)
-	if err != nil {
-		return "", err
-	}
-	body, err := io.ReadAll(res.Body)
-	return string(body), errors.Combine(err, res.Body.Close())
+	return copyAnswer(c.link.Transport(key), req, dst)
 }
+
+// copyAnswer copies the body of the answer to req to dst.
+func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
+	res, err := t.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, res.Body)
+	return errors.Combine(err, res.Body.Close())
+}
+
+// writerFunc is an io.Writer that calls itself.
+type writerFunc func(p []byte) (int, error)
+
+// Write implements io.Writer.
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func beConnected() OmegaMatcher {
 	return SatisfyAll(
@@ -604,6 +640,22 @@ var _ = Describe("Connections", func() {
 			}))
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 			Expect(a.logins.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should log in with a file secret of the Core's own rack", func(
+			ctx SpecContext,
+		) {
+			a.apiKey = "file key"
+			l := link.Link{Name: "Core A", Route: link.Route{Variant: link.DialRoute{
+				Address:   addressOf(a.server),
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			}}}
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				l.Secret = b.createFileSecret(ctx, tx, b.cfg.Rack)
+				return b.link.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, l.Key).Should(beConnected())
 		})
 
 		It("Should connect once it can read the links again", func(ctx SpecContext) {
@@ -794,6 +846,25 @@ var _ = Describe("Connections", func() {
 			))
 		}, SpecTimeout(20*time.Second))
 
+		It("Should keep a new name when a report began before the rename",
+			func(ctx SpecContext) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				gate := make(chan struct{})
+				b.clock.gate.Store(&gate)
+				a.line.cut()
+				Eventually(b.clock.gate.Load).Should(BeNil())
+				b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+					Path: []string{"name"}, Value: "Core C",
+				}))
+				close(gate)
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+					HaveField("Message", "Not connected"),
+					HaveField("Name", "Core C"),
+				))
+			}, SpecTimeout(20*time.Second))
+
 		It("Should connect again with a new secret", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
@@ -922,6 +993,28 @@ var _ = Describe("Connections", func() {
 						"may have acted on it"),
 				)))
 			})
+
+		DescribeTable("Should fail when the end of the link cuts an answer",
+			func(ctx SpecContext, header, half string) {
+				a.half.Store(new(
+					"HTTP/1.1 200 OK\r\n" + header + "\r\n\r\n" + half,
+				))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				var got strings.Builder
+				Expect(b.copyFrom(ctx, key, "/half", writerFunc(
+					func(p []byte) (int, error) {
+						a.line.cut()
+						return got.Write(p)
+					},
+				))).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(got.String()).To(Equal("done"))
+			},
+			Entry("with a length", "Content-Length: 8", "done"),
+			Entry("in chunks", "Transfer-Encoding: chunked", "4\r\ndone\r\n"),
+			Entry("that lasts until the server closes", "Connection: close", "done"),
+		)
 	})
 
 	Describe("Listener", func() {

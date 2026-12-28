@@ -47,11 +47,11 @@ var _ = Describe("Client", func() {
 
 	Describe("NewClient", func() {
 		DescribeTable("Should refuse a configuration without a required field",
-			func(field string, clear func(*fhttp.ClientConfig)) {
+			func(field string, unset func(*fhttp.ClientConfig)) {
 				cfg := fhttp.ClientConfig{
 					Transport: transport, Errors: errorCodec(), URL: "http://core",
 				}
-				clear(&cfg)
+				unset(&cfg)
 				Expect(fhttp.NewClient(cfg)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(field)),

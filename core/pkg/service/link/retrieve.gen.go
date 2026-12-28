@@ -15,10 +15,16 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tableName names the Link table for references. Pass it as
@@ -37,21 +43,234 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name      *gorp.SortedIndex[Key, *Link, string]
-	routeUser *gorp.KeyReference[Key, *Link, user.Key]
-	search    *gorp.SearchIndex[Key, *Link]
-	sibling   *gorp.UniqueIndex[Key, *Link, group.Sibling]
+	name                                 *gorp.SortedIndex[Key, *Link, string]
+	secret                               *gorp.KeyReference[Key, *Link, secret.Key]
+	routeTransportServerTrustCertificate *gorp.KeyReference[Key, *Link, certificate.Key]
+	routeTransportClientCertificate      *gorp.KeyReference[Key, *Link, certificate.Key]
+	routeUser                            *gorp.KeyReference[Key, *Link, user.Key]
+	search                               *gorp.SearchIndex[Key, *Link]
+	sibling                              *gorp.UniqueIndex[Key, *Link, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+//
+// ownRack stands in for the rack field, which Link does not
+// have.
+func newIndexes(ownRack rack.Key) indexes {
 	return indexes{
 		name: gorp.NewSortedIndex[Key, *Link, string](
 			"name",
 			func(e *Link) string { return compare.TextKey(string(e.Name)) },
 		),
+		secret: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Link, secret.Key]{
+			Name:     "secret",
+			Table:    "secret",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Link) []secret.Key {
+				return []secret.Key{e.Secret}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Link,
+				to map[secret.Key]secret.Key,
+			) error {
+				if t, ok := to[e.Secret]; ok {
+					e.Secret = t
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Link,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
+		routeTransportServerTrustCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Link, certificate.Key]{
+			Name:     "route.transport.server_trust.certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Link) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v2 := v1.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						switch v3 := v2.ServerTrust.Variant.(type) {
+						case tls.CertificateAuthorityServerTrust:
+							targets = append(targets, v3.Certificate)
+						}
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Link, t certificate.Key) {
+				switch v4 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v5 := v4.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						switch v6 := v5.ServerTrust.Variant.(type) {
+						case tls.CertificateAuthorityServerTrust:
+							if v6.Certificate == t {
+								v5.ServerTrust.Variant = tls.SystemRootsServerTrust{}
+							}
+						}
+						v4.Transport.Variant = v5
+					}
+					e.Route.Variant = v4
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Link,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v7 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v8 := v7.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						switch v9 := v8.ServerTrust.Variant.(type) {
+						case tls.CertificateAuthorityServerTrust:
+							if t, ok := to[v9.Certificate]; ok {
+								v9.Certificate = t
+							}
+							v8.ServerTrust.Variant = v9
+						}
+						v7.Transport.Variant = v8
+					}
+					e.Route.Variant = v7
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Link,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
+		routeTransportClientCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Link, certificate.Key]{
+			Name:     "route.transport.client_certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Link) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v2 := v1.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						if v2.ClientCertificate != nil {
+							targets = append(targets, *v2.ClientCertificate)
+						}
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Link, t certificate.Key) {
+				switch v3 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v4 := v3.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						if v4.ClientCertificate != nil && *v4.ClientCertificate == t {
+							v4.ClientCertificate = nil
+						}
+						v3.Transport.Variant = v4
+					}
+					e.Route.Variant = v3
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Link,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v5 := e.Route.Variant.(type) {
+				case DialRoute:
+					switch v6 := v5.Transport.Variant.(type) {
+					case tls.TLSTransport:
+						if v6.ClientCertificate != nil {
+							if t, ok := to[*v6.ClientCertificate]; ok {
+								*v6.ClientCertificate = t
+							}
+						}
+						v5.Transport.Variant = v6
+					}
+					e.Route.Variant = v5
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Link,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
 		routeUser: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Link, user.Key]{
 			Name:     "route.user",
 			Table:    "user",
@@ -125,6 +344,9 @@ func (i indexes) all() []gorp.Index[Key, *Link] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Link] {
 	return []gorp.Reference[Key, *Link]{
+		i.secret,
+		i.routeTransportServerTrustCertificate,
+		i.routeTransportClientCertificate,
 		i.routeUser,
 	}
 }
@@ -236,6 +458,15 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchSecrets returns a filter for links
+// whose Secret matches any of the provided
+// values.
+func MatchSecrets(vals ...secret.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Link] {
+		return r.indexes.secret.Filter(vals...)
 	}
 }
 

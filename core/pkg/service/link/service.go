@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -66,6 +67,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
+	// Rack is the Core's own rack, the only rack whose secret and certificate files a
+	// link can use.
+	//
+	// [REQUIRED]
+	Rack rack.Key
 	// Signals publishes the actions on links.
 	//
 	// [OPTIONAL]
@@ -96,6 +102,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Access = override.Nil(c.Access, other.Access)
 	c.User = override.Nil(c.User, other.User)
+	c.Rack = override.Numeric(c.Rack, other.Rack)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.PlaintextServed = override.Nil(c.PlaintextServed, other.PlaintextServed)
 	c.Clock = override.Nil(c.Clock, other.Clock)
@@ -113,6 +120,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("certificate", c.Certificate)
 	v.NotNil("access", c.Access)
 	v.NotNil("user", c.User)
+	v.NonZero("rack", c.Rack)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
@@ -147,7 +155,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s = &Service{
 		cfg:     cfg,
-		indexes: newIndexes(),
+		indexes: newIndexes(cfg.Rack),
 		state:   actions.NewState[Key, Action](cfg.DB),
 		errs:    newErrorCodec(),
 
@@ -158,14 +166,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Link]{
-		DB:      cfg.DB,
-		Name:    tableName,
-		Indexes: s.indexes.all(),
-		References: append(
-			s.indexes.references(),
-			secretReference(cfg.Secret),
-			certificateReference(cfg.Certificate),
-		),
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

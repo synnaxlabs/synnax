@@ -49,10 +49,12 @@ import (
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
+	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -88,6 +90,7 @@ import (
 	opcuaserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
+	grpcscale "github.com/synnaxlabs/synnax/pkg/transport/grpc/scale"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/secret"
 	grpcserialport "github.com/synnaxlabs/synnax/pkg/transport/grpc/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
@@ -137,6 +140,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
 		grpcenumeration.New(&t, errs),
+		grpcscale.New(&t, errs),
 	}
 
 	// AUTH
@@ -197,6 +201,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// CORE
 	t.CoreRename = noop.UnaryServer[core.RenameRequest, struct{}]{}
+	t.CoreBackup = noop.UnaryServer[struct{}, core.BackupResponse]{}
 
 	// LICENSE
 	t.LicenseRetrieve = noop.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]{}
@@ -211,6 +216,9 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.InstallationUpdate = noop.UnaryServer[installation.UpdateRequest, struct{}]{}
 	t.InstallationResumeUpdate = noop.UnaryServer[installation.ResumeUpdateRequest, struct{}]{}
 	t.InstallationCancelUpdate = noop.UnaryServer[installation.CancelUpdateRequest, struct{}]{}
+
+	// RACK
+	t.RackRetrieveLog = noop.UnaryServer[apirack.RetrieveLogRequest, apirack.RetrieveLogResponse]{}
 
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}
@@ -486,6 +494,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		struct{},
 		enumeration.RetrieveBuiltinsResponse,
 	]{}
+
+	// SCALE
+	t.ScaleCreate = noop.UnaryServer[scale.CreateRequest, scale.CreateResponse]{}
+	t.ScaleDelete = noop.UnaryServer[scale.DeleteRequest, struct{}]{}
+	t.ScaleDispatch = noop.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]{}
 
 	// ACCESS
 	t.AccessCreatePolicy = noop.UnaryServer[policy.CreateRequest, policy.CreateResponse]{}

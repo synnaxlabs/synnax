@@ -355,6 +355,7 @@ proto_library(
     srcs = ["rack/rack.proto"],
     deps = [
         "//core/pkg/api/rack:rack_proto",
+        "//core/pkg/installation:installation_proto",
         "//core/pkg/service/rack:rack_proto",
         "@protobuf//:empty_proto",
     ],
@@ -366,6 +367,7 @@ cpp_grpc_library(
     protos = [":rack_proto"],
     deps = [
         "//core/pkg/api/rack:rack_grpc",
+        "//core/pkg/installation:installation_grpc",
         "//core/pkg/service/rack:rack_grpc",
     ],
 )
@@ -388,6 +390,19 @@ cpp_grpc_library(
         "//core/pkg/api/ranger:range_grpc",
         "//core/pkg/service/ranger:range_grpc",
     ],
+)
+
+proto_library(
+    name = "scale_proto",
+    srcs = ["scale/scale.proto"],
+    deps = ["//core/pkg/api/scale:scale_proto"],
+)
+
+cpp_grpc_library(
+    name = "scale_grpc",
+    output_mode = "NO_PREFIX",
+    protos = [":scale_proto"],
+    deps = ["//core/pkg/api/scale:scale_grpc"],
 )
 
 proto_library(
@@ -549,6 +564,7 @@ cc_library(
         ":opcua_server_grpc",
         ":rack_grpc",
         ":ranger_grpc",
+        ":scale_grpc",
         ":secret_grpc",
         ":serial_port_grpc",
         ":status_grpc",

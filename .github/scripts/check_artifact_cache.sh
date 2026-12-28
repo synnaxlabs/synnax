@@ -341,7 +341,7 @@ normalize() {
     tr -s ' \t\n' '\n' | grep -v -e '^\\$' -e '^$' \
         | sed -E 's/^--define=SYNNAX_DRIVER_VERSION=.*/--define=SYNNAX_DRIVER_VERSION=/
             s/^--remote_cache=.*/--remote_cache=/
-            s/(version\.version|gitCommit)=.*/\1=/
+            s/(version\.version|driverVersion|gitCommit)=.*/\1=/
             s/^synnax-v.*/synnax-v/' \
         | sort -u
 }

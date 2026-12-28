@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -363,7 +364,7 @@ func (s *Service) Accept(
 	}
 	defer leave()
 	if !isServed {
-		c, err := conn.Accept(w, r)
+		c, err := conn.Accept(w, r, xtime.Uptime)
 		if err != nil {
 			return err
 		}
@@ -377,7 +378,7 @@ func (s *Service) Accept(
 			validate.ErrValidation, "no link of this Core answers the user",
 		), serveParam)
 	}
-	c, err := conn.Accept(w, r)
+	c, err := conn.Accept(w, r, xtime.Uptime)
 	if err != nil {
 		return err
 	}
@@ -521,6 +522,15 @@ func (s *Service) report(p *peer, cause error) {
 		)
 	}
 	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
+		// A rename can commit before p holds the new name.
+		var stored Link
+		if err := s.NewRetrieve().
+			Where(MatchKeys(st.Details.Link)).
+			Entry(&stored).
+			Exec(p.ctx, tx); err != nil {
+			return err
+		}
+		st.Name = stored.Name
 		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &st)
 	}); err != nil {
 		if p.ctx.Err() == nil {

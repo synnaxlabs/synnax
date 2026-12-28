@@ -766,16 +766,15 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 		did = "fault"
 	case len(origins) > 0:
 		did = "went on"
-		// The checks of a writer open, and IsClock, also go on: they give the fault to
-		// the error handler, and IsClock keeps the files of the key.
+		// The checks of a writer open also go on: they give the fault to the error
+		// handler.
 		Expect(origins).To(
 			HaveEach(SatisfyAny(
 				SatisfyAll(
 					ContainSubstring("(*Engine).PartAfter"),
-					ContainSubstring("(*logWriter).commitRanges"),
+					ContainSubstring("(*groupWriter).commitRanges"),
 				),
-				ContainSubstring("write.readLogChannels"),
-				ContainSubstring("write.IsClock"),
+				ContainSubstring("write.readChannels"),
 			)), "%s goes on", plan.kind,
 		)
 	}

@@ -16,6 +16,7 @@ allclose
 analysistest
 anlg
 anypb
+anys
 apiapikey
 apiarc
 apiarcdirectory
@@ -40,6 +41,7 @@ apiinstallation
 apikey
 apikv
 apilabel
+apilink
 apilicense
 apilineplot
 apilog
@@ -53,6 +55,7 @@ apirack
 apiranger
 apiresource
 apirole
+apiscale
 apischematic
 apisecret
 apiserver
@@ -150,6 +153,7 @@ cesiumtestutil
 cespare
 cfilter
 chainless
+channelsignals
 channeltestutil
 channelv
 channelversions
@@ -195,6 +199,7 @@ crdt
 crio
 cryopump
 cryptenroll
+cryptotls
 cryptsetup
 crypttab
 cschkpt
@@ -364,6 +369,7 @@ gofumpt
 goldens
 golines
 gomega
+gomegatypes
 gomod
 goprimitives
 goproxy
@@ -381,6 +387,7 @@ graphv
 greptile
 gridline
 gridlines
+groupdomain
 groupv
 groupversions
 grpcauth
@@ -392,6 +399,7 @@ grpcframer
 grpcicd
 grpclogixcontroller
 grpcmaster
+grpcscale
 grpcserver
 grpcslave
 grpcstatus
@@ -439,6 +447,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+installationpb
 instdir
 interleavings
 interner
@@ -455,6 +464,7 @@ jsontext
 jsonv
 kadm
 kafkacluster
+kafkav
 kafkaversions
 kbit
 kcluster
@@ -491,6 +501,7 @@ libwebkit
 lifecycles
 lineplot
 lineplots
+lineplotv
 lineplotversions
 linkobj
 linkopt
@@ -507,6 +518,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logv
 lookback
 lreal
 lsan
@@ -555,6 +567,7 @@ mqttbroker
 mqtts
 mqttv
 msgpcode
+mstcpip
 multiedit
 multiplexor
 multiplexors
@@ -605,6 +618,8 @@ nsis
 ntdll
 objcopy
 oici
+oidctestutil
+oidx
 okalias
 okdot
 oldlayout
@@ -625,10 +640,13 @@ oracleparser
 orientable
 overlayable
 owrite
+pagerdutyv
 paho
+panelv
 panelversions
 parsererror
 partitioner
+passwordversions
 pastable
 pathconv
 pathed
@@ -636,6 +654,7 @@ pathops
 pcan
 pcss
 pdos
+pdruntime
 pebblefs
 pebblekv
 pebblev
@@ -673,6 +692,7 @@ protowire
 prrt
 prüfstand
 psapi
+psnet
 pymodbus
 pypa
 pytestmark
@@ -706,6 +726,7 @@ refdomain
 refetched
 refetches
 rehasher
+releasetest
 relinks
 relock
 relocks
@@ -754,8 +775,10 @@ samps
 sarif
 satteri
 sayf
+scalepb
 schem
 schemadiff
+schematicv
 schematicversions
 scpi
 scrollport
@@ -771,6 +794,7 @@ sels
 selsrc
 servercapabilities
 serverpb
+servertestutil
 servicecolor
 setpoints
 shapekind
@@ -818,6 +842,7 @@ stltestutil
 stltime
 storagetest
 storagetestutil
+storer
 straightenable
 stratifier
 streamless
@@ -837,9 +862,12 @@ svccontroller
 svcdevice
 svcframer
 svclayer
+svcnode
 svcs
+svcscale
 svcserver
 svctestutil
+svctls
 swaggo
 swiftshader
 symboltest
@@ -856,6 +884,7 @@ synnaxlabs
 syscfg
 sysfs
 systemroot
+tablev
 tableversions
 tahu
 taiki
@@ -926,6 +955,7 @@ uform
 ulint
 unacked
 unactivated
+unaddressable
 unaries
 unban
 unbitmap
@@ -985,6 +1015,7 @@ unstreamed
 untaken
 unthemed
 untimed
+unuse
 unvalidated
 upserts
 uptrace

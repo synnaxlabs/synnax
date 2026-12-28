@@ -663,6 +663,26 @@ var _ = Describe("Pass", func() {
 					To(MatchError(query.ErrNotFound))
 			})
 
+		DescribeTable("Should fail when the end of the link cuts its answer",
+			func(ctx SpecContext, header, half string) {
+				a.half.Store(new("HTTP/1.1 200 OK\r\n" + header + "\r\n\r\n" + half))
+				a.api = a.sendHalf
+				var got strings.Builder
+				Expect(copyAnswer(
+					http.DefaultTransport,
+					newRequest(ctx, http.MethodGet, "file", ""),
+					writerFunc(func(p []byte) (int, error) {
+						a.line.cut()
+						return got.Write(p)
+					}),
+				)).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(got.String()).To(Equal("done"))
+			},
+			Entry("with a length", "Content-Length: 8", "done"),
+			Entry("in chunks", "Transfer-Encoding: chunked", "4\r\ndone\r\n"),
+			Entry("that lasts until the server closes", "Connection: close", "done"),
+		)
+
 		It("Should fail with ErrInterrupted when the link ends after it left",
 			func(ctx SpecContext) {
 				got := make(chan struct{}, 10)

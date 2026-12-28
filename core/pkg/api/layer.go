@@ -74,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -183,6 +184,8 @@ type Transport struct {
 	// CORE
 	// CoreRename gives the Core a name.
 	CoreRename freighter.UnaryServer[core.RenameRequest, struct{}]
+	// CoreBackup answers with a new backup of the Core.
+	CoreBackup freighter.UnaryServer[struct{}, core.BackupResponse]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
@@ -334,12 +337,25 @@ type Transport struct {
 		struct{},
 		enumeration.RetrieveBuiltinsResponse,
 	]
+	// SCALE
+	ScaleCreate   freighter.UnaryServer[scale.CreateRequest, scale.CreateResponse]
+	ScaleRetrieve freighter.UnaryServer[scale.RetrieveRequest, scale.RetrieveResponse]
+	ScaleDelete   freighter.UnaryServer[scale.DeleteRequest, struct{}]
+	// ScaleDispatch applies path actions to a scale.
+	ScaleDispatch freighter.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]
 	// RACK
 	RackCreate   freighter.UnaryServer[rack.CreateRequest, rack.CreateResponse]
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
 	RackDelete   freighter.UnaryServer[rack.DeleteRequest, struct{}]
 	// RackDispatch applies actions to a rack.
 	RackDispatch freighter.UnaryServer[rack.DispatchRequest, rack.DispatchResponse]
+	// RackWriteLog adds entries to the log of the rack that calls it.
+	RackWriteLog freighter.UnaryServer[rack.WriteLogRequest, struct{}]
+	// RackRetrieveLog returns the end of the log of a rack.
+	RackRetrieveLog freighter.UnaryServer[
+		rack.RetrieveLogRequest,
+		rack.RetrieveLogResponse,
+	]
 	// TASK
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
 	TaskRetrieve freighter.UnaryServer[task.RetrieveRequest, task.RetrieveResponse]
@@ -638,6 +654,7 @@ type Layer struct {
 	Label           *label.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
+	Scale           *scale.Service
 	Calculation     *calculation.Service
 	Rack            *rack.Service
 	Task            *task.Service
@@ -764,6 +781,7 @@ func (l *Layer) BindTo(t Transport) {
 
 		// CORE
 		t.CoreRename,
+		t.CoreBackup,
 
 		// AVATAR
 		t.AvatarSet,
@@ -914,11 +932,19 @@ func (l *Layer) BindTo(t Transport) {
 		t.EnumerationDispatch,
 		t.EnumerationRetrieveBuiltins,
 
+		// SCALE
+		t.ScaleCreate,
+		t.ScaleRetrieve,
+		t.ScaleDelete,
+		t.ScaleDispatch,
+
 		// RACK
 		t.RackCreate,
 		t.RackRetrieve,
 		t.RackDelete,
 		t.RackDispatch,
+		t.RackWriteLog,
+		t.RackRetrieveLog,
 
 		// TASK
 		t.TaskCreate,
@@ -1175,6 +1201,7 @@ func (l *Layer) BindTo(t Transport) {
 
 	// CORE
 	t.CoreRename.BindHandler(bind.WriteUnchecked(db, l.Core.Rename))
+	t.CoreBackup.BindHandler(l.Core.Backup)
 
 	// LICENSE
 	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
@@ -1384,11 +1411,20 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationDispatch.BindHandler(bind.Write(l.binder, l.Enumeration.Dispatch))
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
+	// SCALE
+	bind.Create(l.binder, t.ScaleCreate, l.Scale.Create, l.Scale.Replay())
+	bind.Retrieve(l.binder, t.ScaleRetrieve, l.Scale.Retrieve)
+	t.ScaleDelete.BindHandler(bind.Write(l.binder, l.Scale.Delete))
+	t.ScaleDispatch.BindHandler(bind.Write(l.binder, l.Scale.Dispatch))
+
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
+	// WriteLog changes only memory, so it needs no transaction.
+	t.RackWriteLog.BindHandler(bind.Read(l.binder, l.Rack.WriteLog))
+	bind.Retrieve(l.binder, t.RackRetrieveLog, l.Rack.RetrieveLog)
 
 	// TASK
 	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())
@@ -1653,7 +1689,11 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
-	l.binder.RejectKeys(t.all()...)
+	// Only the Core that owns a route knows whether it takes a key, so a call that a
+	// link passes on keeps its key.
+	keyless := t
+	keyless.LinkPass = nil
+	l.binder.RejectKeys(keyless.all()...)
 }
 
 // all returns every server of t.
@@ -1823,8 +1863,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Core, err = core.NewService(core.ServiceConfig{
-		Core: cfg.Service.Core,
-		RBAC: cfg.Service.RBAC,
+		Instrumentation: cfg.Child("core"),
+		DB:              cfg.Distribution.DB,
+		Core:            cfg.Service.Core,
+		RBAC:            cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1912,6 +1954,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Enumeration, err = enumeration.NewService(enumeration.ServiceConfig{
 		Enumeration: cfg.Service.Enumeration,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Scale, err = scale.NewService(scale.ServiceConfig{
+		Scale: cfg.Service.Scale,
 	}); err != nil {
 		return nil, err
 	}

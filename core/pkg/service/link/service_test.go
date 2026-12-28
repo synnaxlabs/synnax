@@ -11,6 +11,7 @@ package link_test
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,9 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -102,12 +103,12 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)
 		return s, err
 	}
-	createFileCertificate := func(ctx context.Context) certificate.Key {
+	createFileCertificate := func(ctx context.Context, r rack.Key) certificate.Key {
 		GinkgoHelper()
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base: certificate.Base{Name: uuid.New().String()},
+			Base: certificate.Base{Name: "CA of Core A"},
 			Path: "/certs/ca.pem",
-			Rack: rackSvc.EmbeddedKey,
+			Rack: r,
 		}}
 		Expect(services.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
@@ -151,6 +152,15 @@ var _ = Describe("Service", func() {
 			}),
 		)
 
+		It("Should reject a config without the rack of the Core", func(
+			ctx SpecContext,
+		) {
+			cfg := services.cfg
+			cfg.Rack = 0
+			Expect(link.OpenService(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring("rack: must be non-zero")))
+		})
+
 		It("Should let a later config override an earlier one", func() {
 			cfg := link.ServiceConfig{DB: db, Clock: xtime.Real}.Override(services.cfg)
 			Expect(cfg.Core).To(BeIdenticalTo(services.core))
@@ -184,7 +194,9 @@ var _ = Describe("Service", func() {
 			nameless := services.cfg
 			nameless.DB = racktestutil.OpenServices(ctx).DB
 			nameless.Core = MustOpen(core.OpenService(ctx, core.ServiceConfig{
-				DB: nameless.DB, Key: uuid.New(),
+				DB:      nameless.DB,
+				Storage: DeferClose(storagetestutil.OpenLayer(ctx)).Layer,
+				Key:     uuid.New(),
 			}))
 			nameless.Secret, nameless.Certificate = services.secrets, services.certs
 			other := MustOpen(link.OpenService(ctx, nameless))
@@ -208,30 +220,15 @@ var _ = Describe("Service", func() {
 				func(_ context.Context, l *link.Link) { l.Name = "" }),
 			Entry("a missing secret", "secret", "does not exist",
 				func(_ context.Context, l *link.Link) { l.Secret = uuid.New() }),
-			Entry("a secret in a file of a rack", "secret", "not in a file of a rack",
-				func(ctx context.Context, l *link.Link) {
-					file := secret.Secret{Variant: secret.FileSecret{
-						Base:     secret.Base{Name: uuid.New().String()},
-						Filename: "core_a",
-						Rack:     rackSvc.EmbeddedKey,
-					}}
-					Expect(services.secrets.NewWriter(tx).Create(ctx, &file, nil)).
-						To(Succeed())
-					l.Secret = file.Base().Key
-				}),
 			Entry("to serve this API over plain TCP", "route.two_way",
 				"this Core serves only TLS",
 				func(_ context.Context, l *link.Link) {
 					l.Route = dial(plaintext, true)
 				}),
-			Entry("a missing certificate", "route.transport", "does not exist",
+			Entry("a missing certificate", "route.transport.server_trust.certificate",
+				"does not exist",
 				func(_ context.Context, l *link.Link) {
 					l.Route = dial(overTLS(new(uuid.New()), nil), false)
-				}),
-			Entry("a certificate in a file of a rack", "route.transport",
-				"not files of a rack",
-				func(ctx context.Context, l *link.Link) {
-					l.Route = dial(overTLS(new(createFileCertificate(ctx)), nil), false)
 				}),
 			Entry("a client certificate with no private key",
 				"route.transport.client_certificate", "has no private key",
@@ -240,6 +237,60 @@ var _ = Describe("Service", func() {
 					l.Route = dial(overTLS(nil, &client), false)
 				}),
 		)
+
+		DescribeTable("Should refuse a file of another rack",
+			func(
+				ctx SpecContext,
+				path, name string,
+				use func(context.Context, *link.Link, rack.Key),
+			) {
+				other := rack.Rack{Name: "Other"}
+				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				l := newLink(ctx)
+				use(ctx, &l, other.Key)
+				Expect(
+					svc.NewWriter(tx).Create(ctx, &l),
+				).To(beInvalid(path, fmt.Sprintf(
+					"%s is a file of rack %d, not of rack %d",
+					name,
+					other.Key,
+					rackSvc.EmbeddedKey,
+				)))
+			},
+			Entry("as the secret", "secret", `secret "Key of Core A"`,
+				func(ctx context.Context, l *link.Link, r rack.Key) {
+					l.Secret = services.createFileSecret(ctx, tx, r)
+				}),
+			Entry(
+				"as the certificate authority",
+				"route.transport.server_trust.certificate",
+				`certificate "CA of Core A"`,
+				func(ctx context.Context, l *link.Link, r rack.Key) {
+					l.Route = dial(
+						overTLS(new(createFileCertificate(ctx, r)), nil),
+						false,
+					)
+				},
+			),
+		)
+
+		It("Should store a link with files of the Core's own rack", func(
+			ctx SpecContext,
+		) {
+			l := newLink(ctx)
+			l.Secret = services.createFileSecret(ctx, tx, rackSvc.EmbeddedKey)
+			l.Route = dial(
+				overTLS(
+					new(createFileCertificate(ctx, rackSvc.EmbeddedKey)),
+					nil,
+				),
+				false,
+			)
+			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+			stored := retrieve(ctx, l.Key)
+			Expect(stored.Secret).To(Equal(l.Secret))
+			Expect(stored.Route).To(Equal(l.Route))
+		})
 
 		It("Should store the certificates of a link", func(ctx SpecContext) {
 			ca, client := createCertificate(ctx, false), createCertificate(ctx, true)

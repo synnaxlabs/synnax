@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
-	"github.com/synnaxlabs/cesium/internal/recovery"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
@@ -87,11 +86,14 @@ type rewrite struct {
 }
 
 // NewCompactor returns the compactor of e. reads limits the bytes that it reads, and
-// files the files that it makes.
+// files the files that it makes. room returns the free space that a copy of an old data
+// file may use, or is nil to copy none. threshold is the share of dead bytes from which
+// an old data file goes first.
 func NewCompactor(
 	e *store.Engine,
 	reads, files *Limiter,
-	cfg *recovery.RootConfig,
+	room func() telem.Size,
+	threshold float32,
 ) *Compactor {
 	c := &Compactor{
 		e:        e,
@@ -103,7 +105,7 @@ func NewCompactor(
 		buf:      make([]byte, rewriteChunk),
 		stepped:  make(chan error, 1),
 	}
-	c.olds.room, c.olds.threshold = cfg.Version0Room, cfg.Threshold
+	c.olds.room, c.olds.threshold = room, threshold
 	c.step = func() { c.stepped <- c.copyChunk() }
 	return c
 }

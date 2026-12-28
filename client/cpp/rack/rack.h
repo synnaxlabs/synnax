@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/installation/types.gen.h"
 #include "client/cpp/rack/actions.gen.h"
 #include "client/cpp/rack/json.gen.h"
 #include "client/cpp/rack/types.gen.h"
@@ -39,6 +40,7 @@ class CreateResponse;
 class DeleteRequest;
 class DispatchRequest;
 class RetrieveRequest;
+class WriteLogRequest;
 }
 
 namespace synnax::rack {
@@ -60,6 +62,10 @@ using DeleteClient = freighter::
 using DispatchClient = freighter::
     UnaryClient<grpc::rack::DispatchRequest, google::protobuf::Empty>;
 
+/// @brief the transport used to send the log of a rack.
+using WriteLogClient = freighter::
+    UnaryClient<grpc::rack::WriteLogRequest, google::protobuf::Empty>;
+
 using Key = std::uint32_t;
 
 /// @brief Extracts the node ID from a rack key.
@@ -77,11 +83,13 @@ public:
     /// @param rack_retrieve_client Client for retrieving racks.
     /// @param rack_delete_client Client for deleting racks.
     /// @param rack_dispatch_client Client for dispatching actions to racks.
+    /// @param rack_write_log_client Client for sending the log of a rack.
     Client(
         std::unique_ptr<CreateClient> rack_create_client,
         std::unique_ptr<RetrieveClient> rack_retrieve_client,
         std::unique_ptr<DeleteClient> rack_delete_client,
         std::unique_ptr<DispatchClient> rack_dispatch_client,
+        std::unique_ptr<WriteLogClient> rack_write_log_client,
         task::Client tasks
     );
 
@@ -150,11 +158,21 @@ public:
     [[nodiscard]]
     x::errors::Error del(std::uint32_t key) const;
 
+    /// @brief adds entries to the log that the Core keeps in memory for the rack that
+    /// this client is logged in as.
+    /// @param entries the new entries, oldest first.
+    /// @returns an error that matches ACCESS_DENIED when the client is not logged in as
+    /// a rack, or VALIDATION when the rack is embedded.
+    [[nodiscard]]
+    x::errors::Error
+    write_log(const std::vector<installation::LogEntry> &entries) const;
+
 private:
     std::unique_ptr<CreateClient> rack_create_client;
     std::unique_ptr<RetrieveClient> rack_retrieve_client;
     std::unique_ptr<DeleteClient> rack_delete_client;
     std::unique_ptr<DispatchClient> rack_dispatch_client;
+    std::unique_ptr<WriteLogClient> rack_write_log_client;
     task::Client tasks;
 };
 

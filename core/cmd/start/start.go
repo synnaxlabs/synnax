@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -82,7 +83,12 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
 	Installation *installation.Service
-	insecure     *bool
+	// DriverReleases sets which Driver release the Core serves and where it comes from.
+	// The Core sets its folder.
+	//
+	// [OPTIONAL] - Defaults to the release of version.Driver(), from GitHub.
+	DriverReleases driver.ReleasesConfig
+	insecure       *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -270,7 +276,8 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
 		),
-		noDriver: override.Nil(c.noDriver, other.noDriver),
+		noDriver:       override.Nil(c.noDriver, other.noDriver),
+		DriverReleases: c.DriverReleases.Override(other.DriverReleases),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
@@ -482,9 +489,15 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	// The server opens after the router runs, and the closer drains it before the
-	// lifetimes stop, so the streams end after the server drains.
-	b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !b.service.AwaitReady(runCtx, b.lifetimes) {
+		return nil
+	}
+	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
+		return err
+	}
 	return b.serve(runCtx, c.ready)
 }
 
@@ -732,17 +745,9 @@ func (b *boot) reportRootPassword(password string) error {
 	return err
 }
 
-// serve serves clients until ctx ends or a component fails. It closes ready once
-// clients can connect.
+// serve opens the Driver and closes ready, as clients can then connect. It returns
+// once ctx ends or a component fails.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
-	// The framer drops a command sent before the Driver takes commands, and a change
-	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
-		return nil
-	}
-	if err := b.listen(); err != nil || ctx.Err() != nil {
-		return err
-	}
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -900,28 +905,46 @@ func (b *boot) openAPI() (*http.Router, error) {
 	if err != nil {
 		return nil, err
 	}
+	releases, err := driver.OpenReleases(b.cfg.DriverReleases, driver.ReleasesConfig{
+		Instrumentation: b.cfg.Child("driver.releases"),
+		Dirname: filepath.Join(
+			lo.Ternary(*b.cfg.memBacked, b.workDir, b.cfg.dataPath),
+			driver.ReleasesDirname,
+		),
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The releases close before the server, which waits for the requests in progress.
+	b.closer = append(b.closer, releases)
+	files := nethttp.NewServeMux()
+	files.Handle("GET "+driver.ReleasesPath, releases)
+	files.Handle("/", embeddedConsole)
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		&server.SecureHTTPBranch{Router: r, Fallback: files},
 		server.NewHTTPRedirectBranch(),
 	}
 	return r, nil
 }
 
-func (b *boot) listen() error {
+// listen opens the server and runs it on a child of ctx. The server is newer than the
+// router, so it stops and drains before the streams of the router end.
+func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
-	rootServer, err := server.Serve(server.Config{
+	connections := b.service.Link.Listener()
+	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
-		Connections:     b.service.Link.Listener(),
+		Connections:     connections,
 		Instrumentation: b.cfg.Child("server"),
 		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},
 	})
 	if err != nil {
-		return err
+		return errors.Combine(err, connections.Close())
 	}
-	b.closer = append(b.closer, rootServer)
+	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
 	b.addresses = rootServer.Addresses()
 	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil

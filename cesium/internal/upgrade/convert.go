@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package upgrade converts a database of the old layout to the pointer log layout,
-// undoes that, and counts and copies the stamps that no key uses.
+// Package upgrade converts a database of the old layout to the pointer log layout, and
+// undoes that.
 package upgrade
 
 import (
@@ -73,7 +73,7 @@ func ConvertRoot(
 		}
 	}
 	for name := range olds {
-		g.Go(func() error { return syncFile(convert.OldFS{FS: cfg.FS}, name) })
+		g.Go(func() error { return syncFile(names.OldFS{FS: cfg.FS}, name) })
 	}
 	unread, err := unreadOf(cfg.FS, plan)
 	if err = errors.Join(err, g.Wait()); err != nil {

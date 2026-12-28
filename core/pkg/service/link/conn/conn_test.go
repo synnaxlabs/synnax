@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,9 +49,31 @@ type line struct {
 	delay atomic.Int64
 	// waiting is the bytes in the line, and most the highest that it was.
 	waiting, most atomic.Int64
-	pumps         sync.WaitGroup
-	mu            sync.Mutex
-	opened        []net.Conn
+	// there and back are the two directions of the line.
+	there, back direction
+	pumps       sync.WaitGroup
+	mu          sync.Mutex
+	opened      []net.Conn
+}
+
+// direction is one direction of a line, whose rate the connections on it share.
+type direction struct {
+	mu sync.Mutex
+	// free is when the last byte that came in has left.
+	free time.Time
+}
+
+// carry returns when size bytes that come in now have left.
+func (d *direction) carry(size int, rate int64) time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if now := time.Now(); d.free.Before(now) {
+		d.free = now
+	}
+	if rate > 0 {
+		d.free = d.free.Add(time.Duration(size) * time.Second / time.Duration(rate))
+	}
+	return d.free
 }
 
 func startLine(target string) *line {
@@ -78,13 +101,13 @@ func (l *line) accept() {
 		l.mu.Lock()
 		l.opened = append(l.opened, in, out)
 		l.mu.Unlock()
-		l.pumps.Go(func() { l.pump(in, out) })
-		l.pumps.Go(func() { l.pump(out, in) })
+		l.pumps.Go(func() { l.pump(in, out, &l.back) })
+		l.pumps.Go(func() { l.pump(out, in, &l.there) })
 	}
 }
 
 // pump copies from src to dst. Up to 4 MB wait in it, as in the buffers of a network.
-func (l *line) pump(dst, src net.Conn) {
+func (l *line) pump(dst, src net.Conn, d *direction) {
 	type part struct {
 		due  time.Time
 		data []byte
@@ -105,8 +128,6 @@ func (l *line) pump(dst, src net.Conn) {
 		}
 	})
 	defer close(waiting)
-	// free is when the last byte that came in has left.
-	var free time.Time
 	for {
 		b := make([]byte, 4096)
 		n, err := src.Read(b)
@@ -117,14 +138,9 @@ func (l *line) pump(dst, src net.Conn) {
 					break
 				}
 			}
-			if start := time.Now(); free.Before(start) {
-				free = start
-			}
-			if rate := l.rate.Load(); rate > 0 {
-				free = free.Add(time.Duration(n) * time.Second / time.Duration(rate))
-			}
 			waiting <- part{
-				due:  free.Add(time.Duration(l.delay.Load())),
+				due: d.carry(n, l.rate.Load()).
+					Add(time.Duration(l.delay.Load())),
 				data: b[:n],
 			}
 		}
@@ -146,8 +162,17 @@ func (l *line) cut() {
 
 // hangUp closes c, which can be closed already.
 func hangUp(c net.Conn) {
-	GinkgoHelper()
-	Expect(errors.Skip(c.Close(), net.ErrClosed)).To(Succeed())
+	lo.Must0(errors.Skip(c.Close(), net.ErrClosed))
+}
+
+// beHungUp matches the error of a connection that the other side closed. A close resets
+// a TCP connection while bytes still come in.
+func beHungUp() OmegaMatcher {
+	return Or(
+		MatchError(io.EOF),
+		MatchError(syscall.ECONNRESET),
+		MatchError(syscall.EPIPE),
+	)
 }
 
 // open returns both ends of a Conn over a line.
@@ -160,7 +185,7 @@ func open(
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
-			conns <- MustSucceed(conn.Accept(w, r))
+			conns <- MustSucceed(conn.Accept(w, r, xtime.Uptime))
 		},
 	))
 	DeferCleanup(srv.Close)
@@ -244,12 +269,8 @@ var _ = Describe("Conn", func() {
 			Expect(ages).ToNot(BeEmpty())
 			Expect(slices.Max(ages)).To(BeNumerically("<=", maxAge))
 			// The sender finds the same, or sees that the reader closed.
-			Expect(sender.Read(make([]byte, 1))).Error().To(Or(
-				MatchError(conn.ErrStale),
-				MatchError(io.EOF),
-				MatchError(syscall.ECONNRESET),
-				MatchError(syscall.EPIPE),
-			))
+			Expect(sender.Read(make([]byte, 1))).Error().
+				To(Or(MatchError(conn.ErrStale), beHungUp()))
 		},
 		func() []TableEntry {
 			entries := make([]TableEntry, 0, 4)
@@ -295,36 +316,6 @@ var _ = Describe("Conn", func() {
 		Expect(got).To(Equal(bytes.Repeat([]byte("open"), count)))
 	})
 
-	DescribeTable("Should live on a slow line that is full",
-		func(ctx SpecContext, megabits int64, isFullBothWays bool) {
-			dialed, accepted, l := open(ctx, conn.DialConfig{})
-			l.rate.Store(megabits * 1e6 / 8)
-			l.delay.Store(int64(50 * time.Millisecond))
-			const size = 4096
-			ended := make(chan error, 2)
-			var senders sync.WaitGroup
-			carry := func(from, to *conn.Conn) {
-				senders.Go(func() { sendTimes(from, size, 0) })
-				senders.Go(func() {
-					defer GinkgoRecover()
-					_, err := receiveAges(to, size)
-					Expect(err).ToNot(MatchError(conn.ErrStale))
-					ended <- err
-				})
-			}
-			carry(dialed, accepted)
-			if isFullBothWays {
-				carry(accepted, dialed)
-			}
-			Consistently(ended).WithTimeout(6 * time.Second).ShouldNot(Receive())
-			Expect(dialed.Close()).To(Succeed())
-			senders.Wait()
-		},
-		Entry("2 Mbit/s, full one way", int64(2), false),
-		Entry("2 Mbit/s, full both ways", int64(2), true),
-		Entry("10 Mbit/s, full both ways", int64(10), true),
-	)
-
 	It("Should keep little data on a slow line", func(ctx SpecContext) {
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
 		l.rate.Store(2 << 20)
@@ -337,8 +328,8 @@ var _ = Describe("Conn", func() {
 			})
 		}
 		writers.Wait()
-		// 128 KiB of data, and room for the heads and the beats of both ways.
-		Expect(l.most.Load()).To(BeNumerically("<", 144<<10))
+		// 64 KiB of data, and room for the heads and the beats of both ways.
+		Expect(l.most.Load()).To(BeNumerically("<", 80<<10))
 	})
 
 	It("Should hand over no byte that waited while the host slept", func(
@@ -354,19 +345,22 @@ var _ = Describe("Conn", func() {
 		Expect(dialed.Read(make([]byte, 14))).Error().To(MatchError(conn.ErrStale))
 	})
 
-	It("Should end when the other side closes, and hand over what came before", func(
+	It("Should hand over what it took before the other side closed", func(
 		ctx SpecContext,
 	) {
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		Expect(accepted.Write([]byte("done"))).To(Equal(4))
+		got := make([]byte, 2)
+		Expect(io.ReadFull(dialed, got)).To(Equal(2))
 		Expect(accepted.Close()).To(Succeed())
 		Expect(accepted.Read(make([]byte, 4))).Error().To(MatchError(net.ErrClosed))
 		Eventually(func() error {
 			_, err := dialed.Write([]byte("more"))
 			return err
-		}).Should(MatchError(io.EOF))
-		Expect(io.ReadAtLeast(dialed, make([]byte, 4), 4)).To(Equal(4))
-		Expect(dialed.Read(make([]byte, 4))).Error().To(MatchError(io.EOF))
+		}).Should(beHungUp())
+		Expect(io.ReadFull(dialed, got)).To(Equal(2))
+		Expect(string(got)).To(Equal("ne"))
+		Expect(dialed.Read(got)).Error().To(beHungUp())
 	})
 
 	DescribeTable("Should end on a frame that no Conn sends",

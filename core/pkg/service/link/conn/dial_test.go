@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -74,7 +75,7 @@ var _ = Describe("Dial", func() {
 		cfg := dialConfig(serve(func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
 			requests <- r
-			Expect(MustSucceed(conn.Accept(w, r)).Close()).To(Succeed())
+			Expect(MustSucceed(conn.Accept(w, r, xtime.Uptime)).Close()).To(Succeed())
 		}))
 		cfg.URL += "?kind=calls"
 		cfg.Header = http.Header{"Authorization": {"Bearer key"}}
@@ -92,7 +93,9 @@ var _ = Describe("Dial", func() {
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
-				Expect(MustSucceed(conn.Accept(w, r)).Close()).To(Succeed())
+				Expect(
+					MustSucceed(conn.Accept(w, r, xtime.Uptime)).Close(),
+				).To(Succeed())
 			},
 		))
 		srv.EnableHTTP2 = true
@@ -164,7 +167,7 @@ var _ = Describe("Accept", func() {
 		r := httptest.NewRequest(http.MethodGet, "/connect", http.NoBody)
 		r.Header.Set("Upgrade", "websocket")
 		w := &httptest.ResponseRecorder{Body: new(bytes.Buffer)}
-		Expect(conn.Accept(w, r)).Error().To(SatisfyAll(
+		Expect(conn.Accept(w, r, xtime.Uptime)).Error().To(SatisfyAll(
 			MatchError(
 				validate.ErrValidation,
 			),
@@ -175,7 +178,7 @@ var _ = Describe("Accept", func() {
 	It("Should fail when the server cannot give its connection away", func() {
 		r := httptest.NewRequest(http.MethodGet, "/connect", http.NoBody)
 		r.Header.Set("Upgrade", "synnax-link")
-		Expect(conn.Accept(httptest.NewRecorder(), r)).Error().
+		Expect(conn.Accept(httptest.NewRecorder(), r, xtime.Uptime)).Error().
 			To(MatchError(http.ErrNotSupported))
 	})
 })

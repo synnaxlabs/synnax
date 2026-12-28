@@ -22,28 +22,66 @@ import (
 )
 
 // serveConnections serves the connections of Connections on the Branches that a
-// connection of a Listener can reach after its handshake.
+// connection of a Listener can reach after its handshake. The multiplexer waits for
+// each connection that has sent no request yet, and only Close of Connections ends one,
+// so the run does not wait for the multiplexer. closeConnections does.
 func (s *Server) serveConnections(sCtx signal.Context) {
-	given := &sharedListener{Listener: s.Connections}
-	s.listeners = append(s.listeners, given)
 	lis := &drainedListener{
-		Listener: given,
+		Listener: s.Connections,
 		ins:      s.Instrumentation,
 		conns:    make(chan net.Conn),
 		done:     make(chan struct{}),
 	}
-	sCtx.Go(func(context.Context) error {
-		return filterCloserError(lis.serve())
-	}, signal.WithKey("connections"), signal.RecoverWithErrOnPanic())
 	mux, kind := newMux(lis), connKindPlain
 	if !*s.Security.Insecure {
 		mux = newMux(tlsOnlyListener{Listener: lis, ins: s.Instrumentation})
 		kind = connKindNoHandshake
 	}
 	s.startBranches(sCtx, s.Listeners[0], mux, kind)
-	sCtx.Go(func(context.Context) error {
+	given, cancel := signal.WithCancel(
+		context.WithoutCancel(sCtx),
+		signal.WithInstrumentation(s.Instrumentation),
+	)
+	s.given = given
+	given.Go(func(context.Context) error {
+		return filterCloserError(lis.serve())
+	},
+		signal.WithKey("connections"),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
+	given.Go(func(context.Context) error {
 		return filterCloserError(mux.Serve())
-	}, signal.WithKey("connections_mux"), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("connections_mux"),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
+	sCtx.Go(func(ctx context.Context) error {
+		defer cancel()
+		select {
+		case <-ctx.Done():
+			return lis.Close()
+		case <-given.Done():
+			// The run returns this failure, so Close must not return it again.
+			err := given.Wait()
+			s.given = nil
+			return err
+		}
+	}, signal.WithKey("connections_run"), signal.CancelOnFail())
+}
+
+// closeConnections ends each connection that Connections gave, and waits until the
+// Server takes no more of them.
+func (s *Server) closeConnections() error {
+	if s.Connections == nil {
+		return nil
+	}
+	err := s.Connections.Close()
+	if s.given != nil {
+		err = errors.Combine(err, s.given.Wait())
+	}
+	return err
 }
 
 // drainedListener gives the Branches the connections of its Listener. Close of the

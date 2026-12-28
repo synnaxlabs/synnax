@@ -108,6 +108,8 @@ const (
 	TypeLogixController Type = v0.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = v0.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = v0.TypeScale
 	// TypeCoreLink identifies a link to another Core.
 	TypeCoreLink Type = v0.TypeCoreLink
 )

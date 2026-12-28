@@ -304,6 +304,13 @@ start stays, shows "Driver disabled", and you can delete it.
 
 </Field.Item>
 
+<Field.Item name="--no-driver-download" env="SYNNAX_NO_DRIVER_DOWNLOAD">
+
+Stops the Core from downloading the Driver release that it gives to its Drivers. Add the
+release with [`synnax driver add`](#driver-add) instead.
+
+</Field.Item>
+
 <Field.Item name="--no-update-backup" env="SYNNAX_NO_UPDATE_BACKUP">
 
 Skips the backup of the metadata before a new version first opens the data, so the Core
@@ -328,7 +335,9 @@ start. It makes reads slower.
 The free disk space, in megabytes, at which the Core stops saving telemetry. Live values
 and control go on. Saving starts again on its own once the free space is 1.25 times this
 number. The default is 1000, or 5 % of the disk if the disk is smaller than 20 GB. `0`
-never stops saving and never warns, so the Core can fill the disk and shut down. See
+never stops saving and never warns, so the Core can fill the disk and shut down. A
+[backup of a running Core](/reference/enterprise/production-checklist#save-the-metadata-of-a-running-core)
+also leaves this much space free. See
 [When the disk is full](/reference/enterprise/troubleshooting#the-disk-is-full).
 
 </Field.Item>
@@ -847,6 +856,27 @@ On Windows and macOS, a button in the
 [Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
 the same. See
 [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
+
+<Divider.Divider x />
+
+## Driver
+
+Manages the Driver releases that a Core gives to its Drivers.
+
+### driver add
+
+Adds Driver release files to a Core with no internet access. Download each file from the
+releases page with its `.ed25519` and `.mldsa` files, and put them in one folder. The
+command checks both signatures and copies the files to the data folder of the Core. The
+Core can run during the command.
+
+```bash
+synnax driver add synnax-driver-v0.64.0-linux
+```
+
+Without `--data`, the command uses the data folder of the Core service. For the Linux
+service, run it with `sudo`. When the Core starts, it removes old Driver releases, but
+keeps its own version, each newer one, and the three newest older ones.
 
 <Divider.Divider x />
 

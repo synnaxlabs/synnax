@@ -37,10 +37,11 @@ const (
 	// it as part of the age of a byte.
 	beatInterval = 50 * time.Millisecond
 	// maxTransit is the most data that a Conn sends before the other Core proves that
-	// it took some. Data that waits on a full line ages like data on a cut one, so
-	// this must leave the slowest line that links support, 2 Mbit/s, well inside
-	// maxAge: it takes 0.5 s there.
-	maxTransit = 128 << 10
+	// it took some. On a line that is full both ways, a beat waits behind this much
+	// data, and its return behind as much data of the other Core. Both waits and the
+	// delay of the line must stay well inside maxAge. On the slowest line that one Conn
+	// supports, 2 Mbit/s, they take 0.6 s. Two Conns that share a line need 3 Mbit/s.
+	maxTransit = 64 << 10
 	// maxFrame is the most data in one frame.
 	maxFrame = 32 << 10
 	// headSize is the size of the kind and the length in front of each frame.
@@ -69,6 +70,9 @@ var ErrStale = errors.Newf("no data younger than %s came from the other Core", m
 // behind a returned beat left after that beat did, so it is younger. This compares no
 // clocks of two hosts.
 //
+// A Conn hands over what it took before it ended. Data on the way when the other side
+// closes can be lost, as on any TCP connection.
+//
 // A Conn has no deadlines. It ends by itself.
 type Conn struct {
 	net.Conn
@@ -83,6 +87,8 @@ type Conn struct {
 	ready chan struct{}
 	// owed holds the newest beat that this side has not returned.
 	owed chan [beatSize]byte
+	// owes wakes the goroutine that returns the beat in owed when no writer does.
+	owes chan struct{}
 
 	// transit is the data that writers sent or are about to send, and how much of it
 	// the other Core took.
@@ -125,6 +131,7 @@ func newConn(carrier net.Conn, r *bufio.Reader, uptime func() time.Duration) *Co
 		uptime: uptime,
 		ready:  make(chan struct{}),
 		owed:   make(chan [beatSize]byte, 1),
+		owes:   make(chan struct{}, 1),
 		done:   make(chan struct{}),
 	}
 	c.transit.room = sync.NewCond(&c.transit)
@@ -266,13 +273,14 @@ func (c *Conn) waitForRoom(n int) error {
 	return nil
 }
 
-// writeData writes data and a beat behind it, whose return makes room again.
+// writeData writes data and a beat behind it, whose return makes room again. The beat
+// that this side owes goes first, or it would wait behind data that came after it.
 func (c *Conn) writeData(data []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	c.written += uint64(len(data))
-	frames := make([]byte, 0, 2*headSize+len(data)+beatSize)
-	return c.write(c.appendBeat(appendFrame(frames, frameData, data)))
+	frames := make([]byte, 0, 3*headSize+len(data)+2*beatSize)
+	return c.write(c.appendBeat(appendFrame(c.appendOwed(frames), frameData, data)))
 }
 
 func (c *Conn) writeBeat() error {
@@ -281,10 +289,26 @@ func (c *Conn) writeBeat() error {
 	return c.write(c.appendBeat(nil))
 }
 
-func (c *Conn) writeEcho(beat [beatSize]byte) error {
+// writeOwed returns the beat that this side owes, unless a writer already did.
+func (c *Conn) writeOwed() error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return c.write(appendFrame(nil, frameEcho, beat[:]))
+	echo := c.appendOwed(nil)
+	if len(echo) == 0 {
+		return nil
+	}
+	return c.write(echo)
+}
+
+// appendOwed appends the return of the beat that this side owes, if there is one. The
+// caller holds writeMu.
+func (c *Conn) appendOwed(b []byte) []byte {
+	select {
+	case beat := <-c.owed:
+		return appendFrame(b, frameEcho, beat[:])
+	default:
+		return b
+	}
 }
 
 // appendBeat appends a beat with the data that is in front of it. The caller holds
@@ -299,10 +323,12 @@ func appendFrame(b []byte, kind byte, content []byte) []byte {
 	return append(b, content...)
 }
 
+// write writes frames. A write that fails does not end c, because data that came before
+// can still wait in the connection. The goroutine that receives takes it and then ends
+// c, after maxAge at the latest.
 func (c *Conn) write(frames []byte) error {
 	if _, err := c.Conn.Write(frames); err != nil {
-		c.stop(err)
-		return c.cause
+		return c.wait()
 	}
 	return nil
 }
@@ -316,8 +342,8 @@ func (c *Conn) beat() {
 		select {
 		case <-ticker.C:
 			err = c.writeBeat()
-		case owed := <-c.owed:
-			if err = c.writeEcho(owed); err == nil && !isReady {
+		case <-c.owes:
+			if err = c.writeOwed(); err == nil && !isReady {
 				isReady = true
 				close(c.ready)
 			}
@@ -359,6 +385,10 @@ func (c *Conn) receiveFrame() error {
 		default:
 		}
 		c.owed <- [beatSize]byte(content)
+		select {
+		case c.owes <- struct{}{}:
+		default:
+		}
 	case frameEcho:
 		c.prove(content)
 	default:

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -53,7 +54,7 @@ func timeOfClock(
 	}
 	// A recorded channel that another clock times now can still hold older samples on
 	// its own stamps.
-	timesItself, err := storesOwnStamps(e, source)
+	_, timesItself, err := read.StoresOwnStamps(e, source)
 	if err != nil {
 		return 0, err
 	}
@@ -74,7 +75,7 @@ func timeOfClock(
 // stamps of its commits and of the pieces on each clock that the frame leaves, and then
 // for a sync of w in progress. The write then moves only onto clocks whose stamps are
 // durable. A wait releases the lock, so the caller then prepares the write again.
-func (w *logWriter) planMoves(ctx context.Context) error {
+func (w *groupWriter) planMoves(ctx context.Context) error {
 	if w.stamps == nil || w.unstored || w.in.n == 0 || w.in.held || w.in.taking {
 		return nil
 	}
@@ -110,7 +111,7 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 // waitPieces calls syncClock, then waits until the stamps of pieces are durable on
 // their clocks, both with the lock released. It skips the pieces that an earlier
 // prepare of the write found durable.
-func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
+func (w *groupWriter) waitPieces(ctx context.Context, pieces []piece) error {
 	var waits []piece
 	var needs []*log.Commit
 	for _, p := range pieces {
@@ -157,7 +158,7 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 // w syncs them, since the state takes back only the segments that w holds. The sync
 // does not wait, since the prepare of the write waited for those stamps. Each key then
 // starts a new segment on clock.
-func (w *logWriter) moveClock(
+func (w *groupWriter) moveClock(
 	ctx context.Context,
 	clock channel.Key,
 	first telem.TimeStamp,
@@ -195,7 +196,7 @@ func (w *logWriter) moveClock(
 // named returns the clock that Writer.Clocks names w by: for a group with a source, the
 // clock of the source at start, which a move does not change, and for a group that a
 // pause move made, the clock of the group that the open declared.
-func (w *logWriter) named() channel.Key {
+func (w *groupWriter) named() channel.Key {
 	if w.stamps != nil && w.stamps.source != 0 {
 		return w.stamps.times.ch.Key
 	}
@@ -208,7 +209,7 @@ func (w *logWriter) named() channel.Key {
 // sharedClock refuses a group with a source whose clock at start is the clock of
 // another group of an open, since Writer.Clocks would then name both groups alike.
 // writers holds the group writers of the open, with the clocks that it did not pick.
-func sharedClock(groups []Group, writers []*logWriter) error {
+func sharedClock(groups []Group, writers []*groupWriter) error {
 	for i, g := range groups {
 		if g.TimeOf == 0 {
 			continue
@@ -229,8 +230,8 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 }
 
 // timeOfTakeover returns errTimeOfTakeover for key when old or next has a source.
-func timeOfTakeover(old, next *logWriter, key channel.Key) error {
-	for _, g := range []*logWriter{old, next} {
+func timeOfTakeover(old, next *groupWriter, key channel.Key) error {
+	for _, g := range []*groupWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
 				errTimeOfTakeover,
