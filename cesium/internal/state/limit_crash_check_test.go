@@ -45,7 +45,7 @@ func crashImages(runKey uint64) (fs *Interceptor, images func() []xfs.FS) {
 	)
 	Expect(log.Prepare(disk, 1, logSize)).To(Succeed())
 	fs = Intercept(disk)
-	fs.After(On(OpWriteAt, OpSync), func(*Call) {
+	fs.After(On(OpWriteAt, OpSync), func() {
 		mu.Lock()
 		defer mu.Unlock()
 		taken = append(taken, MustSucceed(disk.Crash(fault.CrashConfig{
