@@ -15,9 +15,10 @@ operator which values are near or outside their limits.
 
 Redlines are available on [readout cells](/reference/visualize/tables#readout-cells) in
 tables and on readouts in [schematics](/reference/visualize/schematics). The color shows
-in a bar under the value. The bar has a zone for each band, and it fills to the current
-value in the color of the band that the value is in. A redline notifies no one. To alert
-an operator, use an [Arc alarm](/reference/alarms/arc).
+in a bar under the value. A pointer on the bar shows where the value is between its
+limits. When the value passes a limit, the whole bar takes the color of that limit. A
+redline notifies no one. To alert an operator, use an
+[Arc alarm](/reference/alarms/arc).
 
 <Image
   id="console/tables/redline/e699e73f3309/redline"
@@ -46,17 +47,20 @@ error color.
 
 ## Bands
 
-Each band has a threshold and a color. A band paints the values at or above its
-threshold (**≥**) and below the next higher threshold. A value below every threshold
-fills the bar in gray.
+Each band has a threshold and a color. A band holds the values at or above its threshold
+(**≥**) and below the next higher threshold.
 
 For example, a pressure value has two bands: yellow at 500 and red at 600.
 
-| Value | Color  |
-| ----- | ------ |
-| 450   | Gray   |
-| 550   | Yellow |
-| 650   | Red    |
+| Value | Bar                                                  |
+| ----- | ---------------------------------------------------- |
+| 450   | A pointer, with each band in a faint color behind it |
+| 550   | Yellow                                               |
+| 650   | Red                                                  |
+
+While the bar shows a color, the range of good values stays visible in a weaker one, so
+an operator sees how far the value is from it. A value past an end of the bar shows an
+arrow at that end.
 
 Two bands cannot have the same threshold. The Console shows the threshold of each in
 red, with the tooltip **Duplicate threshold**. To remove a band, click <Icon.Close /> on
@@ -65,10 +69,32 @@ the band.
 To make the bar flash while the value is in a band, click the flash button <Icon.Bolt />
 on the band.
 
-On a schematic, a band can also show that a value is as expected, such as a green band.
-Click the normal button <Icon.Check /> on that band. The
-[**Active** lens](/reference/visualize/schematics#focus-on-part-of-a-schematic) then
-fades a readout in the band, and keeps a readout in any other band bright.
+### Set a low limit
+
+To show that a value is too low, tell the redline which band is good:
+
+1. Add a band for the values that are too low, a band for the good values, and a band
+   for the values that are too high.
+2. Click the normal button <Icon.Check /> on the band with the good values.
+
+For example, a tank pressure must stay between 200 and 500:
+
+| Threshold | Color | Normal |
+| --------- | ----- | ------ |
+| 0         | Red   | No     |
+| 200       | Green | Yes    |
+| 500       | Red   | No     |
+
+The bar turns red below 200 and above 500. The lowest band also holds every value below
+its own threshold.
+
+When no band is normal, the values below the lowest band are the good ones. When the
+lowest band starts at 0 and no band is normal, the bar cannot tell which values are
+good, so it fills up to the value in the color of its band.
+
+On a schematic, the
+[**Active** lens](/reference/visualize/schematics#focus-on-part-of-a-schematic) fades a
+readout whose value is good, and keeps any other readout bright.
 
 <Divider.Divider x />
 

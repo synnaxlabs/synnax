@@ -331,19 +331,35 @@
 - The side connection points of a readout stay level with its number, with a strip or
   without one, so a strip never bends a line. The bottom point sits under the strip.
 - Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
-  square. Each band's range is its color at 22%. A fill runs from the low end to the
-  value, in the color of the band it is in, or gray l9 below the first band. A value in
-  a band fills at least 4% of the strip. The number and the box never take a band's
-  color. A flashing band dims the fill to 25% over the box for the second half of each
-  second, never the number, and every flashing readout dims on one shared clock. A stale
-  value does not flash. A stale fill stays in place, faded to 40% over the box.
+  square. Each band's range is its color at 22%. A 2.5 px pointer in gray l11 shows
+  where the value is, with a gap of the box fill on each side. In good values the strip
+  shows nothing else. In a band that has a color and is not normal, the whole strip
+  takes the color of the band, and the good values stay visible at 60% of it. So a value
+  under a low limit is as easy to see as one over a high limit. Past an end of the
+  strip, an arrow takes the place of the pointer. The number and the box never take a
+  band's color. Rejected: a fill that ends at the value, because a value far under a low
+  limit then shows almost no color; an arrow or a word at the corner; and the limits as
+  numbers or thin lines.
+- The strip covers its limits, not the values from 0: it reaches past the first and last
+  limits by 35% of the range between them, or as far as one limit is from 0. A redline
+  with no low limit and no threshold under 0 still starts at 0. The lowest band under a
+  normal band is a low limit, so it holds every value under it.
+- On a smooth scale the zones blend, but the strip out of bounds takes the band's own
+  color.
+- The good values are the normal bands, or with none, the values below the first band. A
+  redline with neither, such as an old one whose green band is not marked normal, fills
+  from the low end to the value in the color of its band, and at least 4% of the strip.
+- A flashing band dims the strip to 25% over the box for the second half of each second,
+  never the pointer or the number, and every flashing readout dims on one shared clock.
+  A stale value does not flash: its strip and pointer stay in place, faded to 40% over
+  the box.
 - A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
   px above the bottom of the cell and 16 px in from each side, with gray l3 under the
-  zones. The cell keeps its height, and the number stays level with the number of a cell
-  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
-  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
-  number is hard to read on it, and the strip of a readout, because many of them in one
-  table hide the values past a limit.
+  zones. The pointer stands out 2 px past both edges. The cell keeps its height, and the
+  number stays level with the number of a cell with no bands until it would touch the
+  bar. A sparkline ends above the bar. The cell keeps the fill that a person picks.
+  Rejected: a fill of the whole cell, because the number is hard to read on it, and the
+  strip of a readout, because many of them in one table hide the values past a limit.
 - In a table cell, the color of a name's entry fills the slim bar from end to end, and a
   stale value fades it to 40%. The name and the units stay level with a number until
   they would touch the bar. A visible sparkline hides the units, because the number then
@@ -355,9 +371,8 @@
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.
-- Each band has a Normal toggle, off by default. A band with a color that is not marked
-  normal marks its values as off nominal. A table has no toggle, because nothing there
-  reads it.
+- Each band has a Normal toggle, off by default, on a schematic and in a table. A band
+  with a color that is not marked normal marks its values as off nominal.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
