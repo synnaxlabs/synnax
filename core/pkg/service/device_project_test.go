@@ -1011,10 +1011,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				}
 
 				By("Naming the version that the Core does not read")
-				refuse(
-					session.File{Text: newer, Tree: true},
-					string(id.Type)+" version 99",
-				)
+				refuse(session.File{Text: newer}, string(id.Type)+" version 99")
 
 				By("Naming the type of a file that is not of a tree")
 				refuse(session.File{Text: text}, "cannot be imported by itself")
