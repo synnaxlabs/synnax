@@ -25,9 +25,8 @@ func (s *Layer) Folder(name string) (xfs.FS, error) {
 
 // CheckRoom returns an error that wraps ErrDiskFull when a file of size would take the
 // disk of the storage directory below twice LayerConfig.DiskReserve. Saving stops at
-// the
-// reserve itself, so a file that nobody waits for must leave room for a recording. The
-// check reserves nothing, so it cannot see what other writes take later.
+// the reserve itself, so a file that nobody waits for must leave room for a recording.
+// The check reserves nothing, so it cannot see what other writes take later.
 func (s *Layer) CheckRoom(size telem.Size) error {
 	c := s.checkpoints
 	return checkRoom(c.cfg, c.kvFS, c.cfg.Dirname, backgroundReserve, uint64(size))

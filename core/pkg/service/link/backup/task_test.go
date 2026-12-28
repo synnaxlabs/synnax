@@ -380,6 +380,20 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should name no Core when it cannot read the link", func(ctx SpecContext) {
+			newTask(ctx)
+			cfg.Link = uuid.New()
+			stored.Config = MustSucceed(msgpack.NewEncodedJSON(cfg))
+			begin(ctx, true)
+			settle()
+			Expect(statusOf(ctx)).To(haveStatus(
+				status.VariantError,
+				"Failed to back up the linked Core",
+				"not found",
+				nil,
+			))
+		})
+
 		It("Should say that it cannot delete an old backup until it can",
 			func(ctx SpecContext) {
 				cfg.Keep = 1

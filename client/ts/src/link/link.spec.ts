@@ -184,13 +184,14 @@ describe("Link", () => {
           await client.tasks.delete(created.key);
           await client.links.backups.delete(await ofLink(client));
         });
+        await created.start();
         const [stored] = await vi.waitFor(
           async () => {
             const backups = await ofLink(client);
             expect(backups).toHaveLength(1);
             return backups;
           },
-          { timeout: 20_000 },
+          { timeout: 10_000 },
         );
         expect(stored.name).toEqual(name);
 

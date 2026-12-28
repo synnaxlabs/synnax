@@ -88,8 +88,10 @@ type backupRun struct {
 	waits breaker.Breaker
 	// since is when the run began, or made its last backup.
 	since telem.TimeStamp
-	// shown is true while the status tells of the newest backup.
-	shown bool
+	// pruneErr is why the prune after the last backup failed, if it did. The status
+	// says
+	// so until the next one.
+	pruneErr error
 }
 
 // run looks at the backups that this Core holds until ctx ends, and makes one when it
@@ -112,9 +114,6 @@ func (r *backupRun) run(ctx context.Context) error {
 func (r *backupRun) look(ctx context.Context) error {
 	newest, err := r.factoryCfg.Backup.newest(r.cfg.Link)
 	due := err == nil && r.due(newest)
-	if err == nil && !due && r.shown {
-		return nil
-	}
 	var l link.Link
 	err = markHere(errors.Combine(err, r.factoryCfg.Link.NewRetrieve().
 		Where(link.MatchKeys(r.cfg.Link)).
@@ -125,14 +124,18 @@ func (r *backupRun) look(ctx context.Context) error {
 		if made, err = r.backUp(ctx, l); err == nil {
 			newest = &made
 			r.since = made.Time
-			err = r.prune(made)
+			r.pruneErr = r.prune(made)
 		}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	r.show(ctx, l.Name, newest, err)
-	return err
+	if err != nil {
+		r.show(ctx, l.Name, newest, err)
+		return err
+	}
+	r.show(ctx, l.Name, newest, r.pruneErr)
+	return nil
 }
 
 // due reports whether the next backup is due, with newest as the newest one. The clock
@@ -213,12 +216,15 @@ func (r *backupRun) show(
 	}
 	variant, message, description := describe(name, err)
 	r.ReportState(ctx, variant, message, description, data)
-	r.shown = newest != nil
 }
 
 // describe returns the status of a task whose last backup of the Core with the given
 // name ended with err.
 func describe(name string, err error) (_ status.Variant, message, description string) {
+	if name == "" {
+		// The link itself could not be read.
+		name = "the linked Core"
+	}
 	failed := "Failed to back up " + name
 	if err == nil {
 		return status.VariantSuccess, "Backed up " + name, ""
