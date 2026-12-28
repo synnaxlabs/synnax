@@ -15,11 +15,13 @@ import { labjack } from "@/labjack";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import {
+  countRequests,
   createTestClient,
   expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -338,19 +340,23 @@ describe("Uses", () => {
     });
 
     it("should fetch no uses after a rename of the task", async () => {
-      // The reader connects after the create, whose own news would refetch the uses.
       const ch = await createChannel();
       const { tsk, use, move } = await createTask([ch]);
       const reader = createTestClient();
       onTestFinished(async () => await reader.close());
       await reader.connect();
       await waitForStreamLive(reader.connection);
+      // Late news of the create would refetch the uses.
+      await waitForEarlierChanges(reader);
       const live = reader.channels.watch(usesRequest(ch));
       onTestFinished(live.onChange(() => {}));
       await live.retrieve();
-      const send = spyOnSend(reader);
+      // A new link to any channel during that fetch starts a refetch. The count starts
+      // after it.
+      const count = await countRequests(reader);
       const reads = () =>
-        requestsTo(send, "/channel/retrieve")
+        count
+          .to("/channel/retrieve")
           .map((r) => channel.retrieveRequestZ.parse(r))
           .filter(({ includeUses }) => includeUses).length;
       const task = reader.tasks.watch(tsk.key);
