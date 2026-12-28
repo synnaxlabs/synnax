@@ -231,9 +231,8 @@ func (p *sshProtocol) AdvertisedReferencesContext(
 // maxRefusal bounds how much of a refusal of the host is read.
 const maxRefusal = 1024
 
-// refusal returns the error of a host that ended the command before its branches. That
-// is
-// almost always because of the repository.
+// refusal returns the error of a host that ended the command before it gave its
+// branches. The cause is almost always the repository.
 func (p *sshProtocol) refusal() error {
 	why, err := p.why()
 	if err != nil {
@@ -242,9 +241,8 @@ func (p *sshProtocol) refusal() error {
 	return errors.Wrap(ErrRepository, why)
 }
 
-// why returns what the host says on stderr, in its own words, on one line. Call it
-// after
-// the output of the command ended.
+// why returns what the host says on stderr, in its own words, on one line. Call it when
+// the output of the command has ended.
 func (p *sshProtocol) why() (string, error) {
 	why, err := io.ReadAll(io.LimitReader(p.stderr, maxRefusal))
 	return strings.Join(strings.Fields(string(why)), " "), err
@@ -307,9 +305,8 @@ func (p *sshProtocol) send(write func(io.Writer) error) error {
 	return nil
 }
 
-// answer returns the output of the command after a request. It returns an error with
-// the
-// words of the host when the output is empty.
+// answer returns the output of the command after a request. When the output is empty,
+// it returns an error with the words of the host.
 func (p *sshProtocol) answer() (io.Reader, error) {
 	r, err := ioutil.NonEmptyReader(p.stdout)
 	if !errors.Is(err, ioutil.ErrEmptyReader) {
