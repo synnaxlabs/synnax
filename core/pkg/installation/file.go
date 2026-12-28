@@ -9,14 +9,14 @@
 
 // Package installation holds what a Core that runs as a service tells its own
 // computer: its state in core.json, the hold of an administrator in hold.json, and the
-// last update in update.json. They are files in the state folder, which every user of
-// the computer can read and only administrators can write. No file holds a secret or a
-// sample. The package also gives an administrator the log of the Core and a support
-// file.
+// last update in update.json, and copies of its log, its crash log, and its config
+// file. They are files in the state folder, which every user of the computer can read
+// and only
+// administrators can write. No file holds a secret or a sample. The package also gives
+// the log of the Core and a support file.
 package installation
 
 import (
-	"bytes"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -132,12 +132,7 @@ func write[T content](dir, name string, v T) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
-	if err = xfs.ReplaceFile(path, bytes.NewReader(data), filePerm); err != nil {
-		return err
-	}
-	// secureDir deletes a file that another account owns.
-	return xfs.OwnByAdmins(path)
+	return replace(filepath.Join(dir, name), data)
 }
 
 // overwrite writes v into the file name in dir, which needs no space for a second file.

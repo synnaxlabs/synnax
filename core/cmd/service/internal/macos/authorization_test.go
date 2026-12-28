@@ -69,8 +69,6 @@ var _ = Describe("Authorization", func() {
 			Set: func(setting, value string) error {
 				return call("set " + setting + " to " + value)
 			},
-			Log:         func() ([]byte, error) { return []byte("one\n"), call("log") },
-			SupportFile: func() ([]byte, error) { return []byte("PK"), call("support") },
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
@@ -135,18 +133,8 @@ var _ = Describe("Authorization", func() {
 			"set other-computers to off",
 			"set console-updates to on",
 			"set console-updates to off",
-			"log",
-			"support",
 		))
 	})
-
-	DescribeTable("Should send the bytes of a file to an administrator",
-		func(line, want string) {
-			Expect(ask(line + "\n" + approved)).To(Equal(want))
-		},
-		Entry("the log", "log", "ok 4\none\n"),
-		Entry("the support file", "support-file", "ok 2\nPK"),
-	)
 
 	DescribeTable("Should give another process the rest of the request",
 		func(line, args string) {
@@ -213,8 +201,6 @@ var _ = Describe("Authorization", func() {
 		Entry("start under a hold", "start-held"),
 		Entry("stop", "stop"),
 		Entry("change the port", "set port 9091"),
-		Entry("read the log", "log"),
-		Entry("read the support file", "support-file"),
 		Entry("update", "update 0.64.0"),
 		Entry("update from a file", "update-file"),
 		Entry("update now", "update-resume"),

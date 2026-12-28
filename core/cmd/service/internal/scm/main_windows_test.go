@@ -41,6 +41,10 @@ func bindDefaults() error {
 // envRefuse makes each call of the management tool fail.
 const envRefuse = "SYNNAX_TEST_SCM_REFUSE"
 
+// restartFile is the file that the Core of a spec makes, beside its config file, when a
+// user asks for a restart.
+const restartFile = "restart"
+
 // TestMain acts as the management tool when a Tool starts a copy of the test binary. It
 // runs the Core when Windows starts the test binary as a service, so a spec can install
 // a real service without a Core binary. The arguments are the name of the service, its
@@ -77,6 +81,11 @@ func TestMain(m *testing.M) {
 			return nil, nil
 		},
 		Resume: func(context.Context) error { return nil },
+		// The file tells the spec that the request came.
+		Restart: func() error {
+			path := filepath.Join(filepath.Dir(os.Args[2]), restartFile)
+			return os.WriteFile(path, nil, 0o600)
+		},
 	}}); err != nil {
 		os.Exit(1)
 	}

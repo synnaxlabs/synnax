@@ -254,6 +254,8 @@ oidc-providers:
 			Entry("a value in a block of its own", "license-key: |\n  "+secret+"\n"),
 			Entry("the encryption key", "secrets-key: "+secret),
 			Entry("a client secret", "oidc-providers: [{client-secret: "+secret+"}]"),
+			Entry("text in place of the providers", "oidc-providers: "+secret),
+			Entry("text in place of a provider", "oidc-providers: ["+secret+"]"),
 			Entry("a key in upper case", "PASSWORD: "+secret),
 			Entry("an unknown key", "api-token: "+secret),
 			Entry("a key with a spelling mistake", "pass-word: "+secret),
@@ -278,6 +280,18 @@ oidc-providers:
 		It("Should remove the comments", func() {
 			configure("insecure: true # the old password was " + secret + "\n")
 			Expect(text(build())).ToNot(ContainSubstring(secret))
+		})
+
+		It("Should show an address in place of a listener", func() {
+			configure("listen: [localhost:9090, 0.0.0.0:9091]\npassword: " + secret)
+			Expect(config(build())).To(HaveKeyWithValue(
+				"listen", []any{"localhost:9090", "0.0.0.0:9091"},
+			))
+		})
+
+		It("Should remove a number in place of the providers", func() {
+			configure("oidc-providers: 8675309123")
+			Expect(config(build())).To(HaveKeyWithValue("oidc-providers", "<removed>"))
 		})
 
 		It("Should remove a value with more than one line from a public key", func() {

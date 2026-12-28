@@ -12,6 +12,7 @@
 package service
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/samber/lo"
@@ -46,6 +47,9 @@ type StatusInfo struct {
 	Hold *installation.Hold
 	// Update is the last update that `synnax update` wrote, or nil when there is none.
 	Update *installation.Update
+	// LogCopy is the path of the copy of the log that each user can read. It is empty
+	// where the Core makes none.
+	LogCopy string
 	configInfo
 }
 
@@ -96,8 +100,8 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	}
 	formatConfig(c, info.configInfo)
 	// The last errors help to find why the Core does not run.
-	if info.Installed && info.ProcessID == 0 && info.LogFile != "" {
-		lines, err := readRecentLogs(info.LogFile, 10)
+	if info.Installed && info.ProcessID == 0 {
+		lines, err := readRecentLogs(cmp.Or(info.LogCopy, info.LogFile), 10)
 		if err == nil && len(lines) > 0 {
 			c.Println()
 			c.Println("Recent warnings/errors:")

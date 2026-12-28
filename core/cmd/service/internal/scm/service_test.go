@@ -377,6 +377,22 @@ var _ = Describe("Service", func() {
 			Expect(service.Stop()).To(Succeed())
 		}, SpecTimeout(startTimeout))
 
+		It("Should ask the Core for a restart", func(ctx SpecContext) {
+			writeConfig(validConfig)
+			Expect(start(ctx)).To(Succeed())
+			Expect(service.RequestRestart()).To(Succeed())
+			Eventually(filepath.Join(filepath.Dir(config), restartFile)).
+				WithContext(ctx).Should(BeAnExistingFile())
+			Expect(service.Status()).To(HaveField("State", "Running"))
+		}, SpecTimeout(startTimeout))
+
+		It("Should start a stopped Core for a restart", func(ctx SpecContext) {
+			writeConfig(validConfig)
+			Expect(service.RequestRestart()).To(Succeed())
+			Eventually(service.Status).WithContext(ctx).
+				Should(HaveField("State", "Running"))
+		}, SpecTimeout(startTimeout))
+
 		It("Should stop while it starts", func() {
 			writeConfig(validConfig)
 			Expect(service.Start()).To(Succeed())

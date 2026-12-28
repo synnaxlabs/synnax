@@ -9,6 +9,7 @@
     "state_folder": "/Library/Application Support/synnax-core/state",
     "socket": "/var/run/com.synnaxlabs.core.control.sock",
     "right": "com.synnaxlabs.core.manage",
+    "commands": ["service log", "service support-file"],
     "requests": [
       "start",
       "start-held",
@@ -21,8 +22,6 @@
       "set other-computers off",
       "set console-updates on",
       "set console-updates off",
-      "log",
-      "support-file",
       "update 0.64.0",
       "update-when-idle 0.64.0",
       "update-file",

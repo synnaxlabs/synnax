@@ -31,8 +31,10 @@ const GeneratedPassword = "generated root password"
 var generatedPassword = regexp.MustCompile("(" + GeneratedPassword + ").*")
 
 // keys names keys of a config file. A key whose value is a list of objects names the
-// keys of those objects.
+// keys of those objects, and has plainValue when a text can stand for an object.
 type keys map[string]keys
+
+const plainValue = ""
 
 // publicKeys names the keys of the config file of the Core that hold no secret. A
 // support file shows only their values, so it does not show the value of a new key, or
@@ -63,6 +65,7 @@ var publicKeys = keys{
 	"key-size":                        nil,
 	"license-file":                    nil,
 	"listen": {
+		plainValue:       nil,
 		"address":        nil,
 		"advertise":      nil,
 		"cert":           {"cert": nil, "key": nil, "source": nil},
@@ -170,12 +173,18 @@ func (k keys) redact(config map[string]any, values *[]string) map[string]any {
 
 // redactValue returns the value of a public key, whose objects can have the keys k.
 func (k keys) redactValue(value any, values *[]string) any {
+	_, plain := k[plainValue]
+	plain = plain || k == nil
 	switch v := value.(type) {
-	case nil, bool, int, int64, uint64, float64:
+	case nil, bool:
 		return v
+	case int, int64, uint64, float64:
+		if plain {
+			return v
+		}
 	case string:
 		// No public value has more than one line, and a private key does.
-		if !strings.Contains(v, "\n") {
+		if plain && !strings.Contains(v, "\n") {
 			return v
 		}
 	case []any:

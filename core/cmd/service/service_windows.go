@@ -241,6 +241,13 @@ func restartFromCore() error {
 	return err
 }
 
+// requestRestart asks the Core for a restart, and waits until it serves again. It
+// writes
+// each step of the start to w.
+func requestRestart(ctx context.Context, w io.Writer) error {
+	return launch.RequestRestart(ctx, w, core().RequestRestart, launchConfig())
+}
+
 // tool returns the management tool beside the binary of the service.
 func tool() (manager.Tool, error) {
 	binary, err := core().Binary()
@@ -453,13 +460,16 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{configInfo: readConfigInfo()}
+	info := StatusInfo{configInfo: readConfigInfo(ConfigPath())}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State
 		info.ProcessID = st.Process
 		info.Exit = st.Exit
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
+		return StatusInfo{}, err
+	}
+	if err := info.readCopies(); err != nil {
 		return StatusInfo{}, err
 	}
 	if err := info.readState(installation.StateDir()); err != nil {

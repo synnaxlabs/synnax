@@ -11,8 +11,10 @@ package service
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 
+	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -22,6 +24,33 @@ func requireAdministrator() error {
 		return errors.New("run this command as root")
 	}
 	return nil
+}
+
+// supportFileNote says who can run the support-file command.
+const supportFileNote = " Run the command as root."
+
+// answerData does nothing on Linux, which has no management tool.
+func answerData(*cobra.Command, func() ([]byte, error)) {}
+
+// supportSources returns where the support file finds the files of the Core, which only
+// root can read.
+func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
+	if err := requireAdministrator(); err != nil {
+		return installation.SupportFileConfig{}, err
+	}
+	cfg := installation.SupportFileConfig{
+		ConfigPath: info.ConfigPath,
+		ReadLog: func(limit int) ([]byte, error) {
+			return readLog(info.LogFile, limit)
+		},
+	}
+	if info.LogFile != "" {
+		cfg.CrashLogPath = filepath.Join(
+			filepath.Dir(info.LogFile),
+			installation.CrashLogFile,
+		)
+	}
+	return cfg, nil
 }
 
 // maxJournalLines is how much of the journal readLog asks for. The entries in 10 MB of

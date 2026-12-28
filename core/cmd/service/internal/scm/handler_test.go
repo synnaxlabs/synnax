@@ -103,6 +103,22 @@ var _ = Describe("Handler", func() {
 			To(Equal(installation.PhaseStopped))
 	})
 
+	It("Should ask the Core for a restart for a control code", func() {
+		restarts := make(chan struct{}, 1)
+		handler.Session.Restart = func() error { restarts <- struct{}{}; return nil }
+		results := execute(validConfig)
+		Eventually(changes).WithTimeout(time.Minute).
+			Should(Receive(HaveField("State", svc.Running)))
+		// Another code means nothing.
+		requests <- svc.ChangeRequest{Cmd: 129}
+		Consistently(restarts).ShouldNot(Receive())
+		requests <- svc.ChangeRequest{Cmd: 128}
+		Eventually(restarts).Should(Receive())
+		requests <- svc.ChangeRequest{Cmd: svc.Stop}
+		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
+		Expect(states()).To(Equal([]svc.State{svc.Running, svc.StopPending}))
+	})
+
 	It(
 		"Should return the code of an error, so that Windows starts the Core again",
 		func() {
