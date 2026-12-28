@@ -1,0 +1,122 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package core stores what a Core says about itself: the name that an administrator
+// gives it.
+package core
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ServiceConfig is the configuration for opening a [Service].
+type ServiceConfig struct {
+	// DB stores the name.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Key is the key of the cluster of this Core.
+	//
+	// [REQUIRED]
+	Key Key
+	// Instrumentation is for logging, tracing, metrics, etc.
+	//
+	// [OPTIONAL] - Defaults to noop instrumentation.
+	alamos.Instrumentation
+}
+
+var _ config.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements config.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Key = override.UUID(c.Key, other.Key)
+	return c
+}
+
+// Validate implements config.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("db", c.DB)
+	v.Ternary("key", c.Key == uuid.Nil(), "must be set")
+	return v.Error()
+}
+
+// Service stores the name of this Core.
+type Service struct {
+	key   Key
+	table *gorp.Table[Key, *Core]
+}
+
+// OpenService opens a [Service] with the given configurations. If the error is nil, the
+// Service must be closed with Close after use.
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	table, err := gorp.OpenTable(ctx, gorp.TableConfig[Key, *Core]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Service{key: cfg.Key, table: table}, nil
+}
+
+// Close closes the service and releases its resources.
+func (s *Service) Close() error { return s.table.Close() }
+
+// Name returns the name of this Core as tx reads it, and false when nobody has given it
+// one.
+func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
+	var c Core
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Core](s.key)), &c).
+		Exec(ctx, tx)
+	if errors.Is(err, query.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return c.Name, true, nil
+}
+
+// NewWriter opens a [Writer] that runs in tx.
+func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
+
+// Writer names this Core in one transaction. It makes no access check: the caller
+// authorizes the change.
+type Writer struct {
+	svc *Service
+	tx  gorp.Tx
+}
+
+// Rename gives this Core a name, in place of any that it holds. The connectivity check
+// shows the name before a login, so it must hold no secret. Rename returns a validation
+// error for a name that is empty or too long.
+func (w Writer) Rename(ctx context.Context, name string) error {
+	c := Core{Key: w.svc.key, Name: name}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	return w.svc.table.NewCreate().Entry(&c).Exec(ctx, w.tx)
+}

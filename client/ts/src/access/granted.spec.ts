@@ -70,6 +70,24 @@ describe("Granted", () => {
     );
   });
 
+  it("answers for the caller from the scope that narrows its session", async () => {
+    const grantee = await client.users.current.retrieve();
+    const deleteRanges: access.GrantedQuery = { ...RETRIEVE_RANGES, action: "delete" };
+    expect(await client.access.granted.retrieve(grantee, deleteRanges)).toBe(true);
+    const narrowed = new access.Granted({
+      policies: client.access.policies,
+      caller: () => client.auth.subject,
+      scope: () => ({
+        name: "Alice",
+        permissions: [{ types: ["range"], actions: ["retrieve"] }],
+      }),
+    });
+    expect(await narrowed.retrieve(grantee, RETRIEVE_RANGES)).toBe(true);
+    expect(await narrowed.retrieve(grantee, deleteRanges)).toBe(false);
+    const { grantee: other } = await createSubjectWithPolicy(createRangesPolicy());
+    expect(await narrowed.retrieve(other, RETRIEVE_RANGES)).toBe(true);
+  });
+
   it("throws for a user of another role when the caller cannot retrieve every policy", async () => {
     const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
     const { grantee: other } = await createSubjectWithPolicy(createRangesPolicy());

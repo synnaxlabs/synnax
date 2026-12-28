@@ -99,7 +99,7 @@ func (s *Service) PrepareSet(
 	if err != nil {
 		return avatar.Image{}, err
 	}
-	if caller := apiauth.GetSubject(ctx); subject != caller {
+	if caller := apiauth.GetSubject(ctx); !caller.Is(subject) {
 		// The binder checks the same access when it stores the picture. One picture
 		// decodes at a time, so a denied caller must not take the turn.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -189,9 +189,6 @@ type RetrieveRequest struct {
 	Subjects []resource.ID `json:"subjects"`
 }
 
-// Holders implements bind.Held.
-func (r RetrieveRequest) Holders() []resource.ID { return r.Subjects }
-
 // RetrieveResponse lists avatars.
 type RetrieveResponse struct {
 	// Avatars are the avatars of the requested subjects that have one.
@@ -199,15 +196,22 @@ type RetrieveResponse struct {
 }
 
 // Retrieve reads the avatars of the requested subjects in snap. It leaves out a subject
-// that has none.
+// that has none. It needs retrieve on each user but the caller.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
+	caller := apiauth.GetSubject(ctx)
 	subjects := req.Subjects
 	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+		subjects = []resource.ID{caller.ID()}
+	}
+	if err := snap.Enforce(lo.Reject(
+		subjects,
+		func(id resource.ID, _ int) bool { return caller.Is(id) },
+	)...); err != nil {
+		return RetrieveResponse{}, err
 	}
 	avatars := make([]avatar.Avatar, 0, len(subjects))
 	if err := s.avatar.NewRetrieve().

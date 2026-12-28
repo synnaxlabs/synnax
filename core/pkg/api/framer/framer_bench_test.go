@@ -136,7 +136,7 @@ func subjectContext(
 		svcframer.ResourceIDs(keys)...,
 	))
 	fCtx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fCtx.Set("Subject", u.ResourceID())
+	fCtx.Set("Session", auth.Session{Subject: u.ResourceID()})
 	return fCtx
 }
 
@@ -306,7 +306,7 @@ func openCalculationStreams(
 	// The streams outlive b.Context, which ends before the cleanup closes them.
 	streamCtx, cancel := context.WithCancel(context.Background())
 	fCtx := freighter.Context{Context: streamCtx, Params: freighter.Params{}}
-	fCtx.Set("Subject", u.ResourceID())
+	fCtx.Set("Session", auth.Session{Subject: u.ResourceID()})
 	clients := make([]calculationStream, count)
 	done := make(chan error, count)
 	for i := range clients {

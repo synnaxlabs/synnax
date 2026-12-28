@@ -19,6 +19,7 @@ import (
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
@@ -208,7 +209,7 @@ var _ = Describe("Resource", func() {
 					AuthedCtx(ctx, u),
 					apiresource.RetrieveRequest{IDs: []resource.ID{id}},
 				)).Error().To(MatchError(access.Denied(
-					u.ResourceID(),
+					rbactestutil.Subject(u.ResourceID()),
 					access.ActionRetrieve,
 					id,
 				).Error()))

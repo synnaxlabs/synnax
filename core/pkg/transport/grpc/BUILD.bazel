@@ -355,6 +355,7 @@ proto_library(
     srcs = ["rack/rack.proto"],
     deps = [
         "//core/pkg/api/rack:rack_proto",
+        "//core/pkg/installation:installation_proto",
         "//core/pkg/service/rack:rack_proto",
         "@protobuf//:empty_proto",
     ],
@@ -366,6 +367,7 @@ cpp_grpc_library(
     protos = [":rack_proto"],
     deps = [
         "//core/pkg/api/rack:rack_grpc",
+        "//core/pkg/installation:installation_grpc",
         "//core/pkg/service/rack:rack_grpc",
     ],
 )

@@ -21,10 +21,11 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { semver, TimeStamp, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { retrieveInfo, useConnected, usePoll } from "@/feature/core/poll";
+import { retrieveInfo } from "@/feature/core/poll";
 import { Update } from "@/feature/core/Update";
 import { useConfirmRestart } from "@/feature/core/useConfirmRestart";
 import { Connection } from "@/platform/connection";
+import { Core } from "@/platform/core";
 import { CoreLog } from "@/platform/core-log";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
@@ -40,14 +41,8 @@ const PHASES: Record<installation.Phase, string> = {
   failed: "Failed",
 };
 
-const toEntry = (entry: installation.LogEntry): CoreLog.Entry => {
-  const { level, time, logger, message, error, fields } = entry;
-  const parts = [message, error == null ? undefined : `error=${error}`, fields];
-  return { level, time, logger, text: parts.filter((part) => part != null).join(" ") };
-};
-
 const retrieveLog = async (client: Client): Promise<CoreLog.Entry[]> =>
-  (await client.installation.retrieveLog()).map(toEntry);
+  (await client.installation.retrieveLog()).map(CoreLog.fromInstallation);
 
 interface StateProps {
   state: installation.State;
@@ -56,7 +51,7 @@ interface StateProps {
 const State = ({ state }: StateProps): ReactElement => {
   const { phase, started, diskFull } = state;
   const connection = Synnax.useConnectionStatus();
-  if (!useConnected())
+  if (!Core.useConnected())
     return (
       <Text.Text status={connection.variant}>{Connection.label(connection)}</Text.Text>
     );
@@ -105,7 +100,7 @@ const formatBackup = ({ time, version }: installation.Backup): string => {
 
 const RestartEntry = (): ReactElement => {
   const client = Synnax.use();
-  const connected = useConnected();
+  const connected = Core.useConnected();
   const confirm = useConfirmRestart();
   const handleError = Status.useErrorHandler();
   const handleRestart = (): void =>
@@ -141,7 +136,7 @@ interface FactsProps {
 
 const Facts = ({ info, refresh }: FactsProps): ReactElement => {
   const { state, lastBackup, freeSpace } = info;
-  const diskFull = useConnected() && state.diskFull;
+  const diskFull = Core.useConnected() && state.diskFull;
   return (
     <Page.Card>
       <PlatformSettings.Entry
@@ -194,14 +189,14 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
 
 const SupportFileEntry = (): ReactElement => {
   const client = Synnax.use();
-  const connected = useConnected();
+  const connected = Core.useConnected();
   const download = Runtime.useDownload();
   const handleError = Status.useErrorHandler();
   const handleSave = (): void =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       await download({
-        stream: await client.installation.retrieveSupportFile(),
+        open: async () => await client.installation.retrieveSupportFile(),
         name: `synnax-support-${TimeStamp.now().toString("ISODate", "local")}`,
         extension: "zip",
       });
@@ -235,7 +230,7 @@ const ReadFailure = ({ message, error }: ReadFailureProps): ReactElement | null 
   );
 
 const Log = ({ state }: StateProps): ReactElement => {
-  const { data, error } = usePoll(retrieveLog);
+  const { data, error } = Core.usePoll(retrieveLog);
   const entries = data ?? [];
   const getCopyText = (): string =>
     [
@@ -270,7 +265,7 @@ const Log = ({ state }: StateProps): ReactElement => {
  * service.
  */
 export const Service = (): ReactElement | null => {
-  const { data: info, error, refresh } = usePoll(retrieveInfo);
+  const { data: info, error, refresh } = Core.usePoll(retrieveInfo);
   const failure = (
     <ReadFailure message="Failed to read the state of the Core" error={error} />
   );

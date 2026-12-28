@@ -180,6 +180,7 @@ const checkFacts = (
   clusterKey: info.clusterKey,
   nodeVersion: info.nodeVersion,
   nodeKey: info.nodeKey,
+  coreName: info.coreName,
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
   ...skewFacts(prev, info, config),

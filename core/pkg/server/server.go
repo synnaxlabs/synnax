@@ -105,6 +105,18 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the Listen method of a zero net.ListenConfig.
 	Listen func(ctx context.Context, network, address string) (net.Listener, error)
+	// Connections gives the Server connections that reached this computer some other
+	// way than through a Listener. The Server trusts one no more than a connection that
+	// it accepted itself. When the Server uses TLS, it closes one that TLSConn of
+	// freighter/http finds no TLS under. Each connection must take a small write while
+	// its other end does not read, as TCP does.
+	//
+	// Close of the Server first lets the calls in flight finish, as on a Listener. Then
+	// it closes Connections, whose Close must end each connection that it gave and make
+	// Accept return net.ErrClosed. When Serve fails, the caller closes Connections.
+	//
+	// [OPTIONAL]
+	Connections net.Listener
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -158,6 +170,9 @@ func (c Config) Override(other Config) Config {
 	c.Branches = override.Slice(c.Branches, other.Branches)
 	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Listen = override.Nil(c.Listen, other.Listen)
+	if other.Connections != nil {
+		c.Connections = other.Connections
+	}
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
 	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
@@ -244,6 +259,9 @@ func (s *Server) start() (err error) {
 		if l.bindsIPv6Loopback() {
 			s.bindIPv6Loopback(sCtx, l, tcpAddr.Port)
 		}
+	}
+	if s.Connections != nil {
+		s.serveConnections(sCtx)
 	}
 	return nil
 }
@@ -429,7 +447,7 @@ func (s *Server) startBranches(
 		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
-	bc.PlainLoopback = kind == connKindPlainLoopback
+	bc.NoHandshake = kind == connKindNoHandshake
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]

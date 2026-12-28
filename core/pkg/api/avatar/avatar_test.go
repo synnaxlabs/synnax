@@ -18,8 +18,10 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiavatar "github.com/synnaxlabs/synnax/pkg/api/avatar"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -96,6 +98,9 @@ var _ = Describe("Avatars", func() {
 	var (
 		bob, eve      user.User
 		asRoot, asBob func(context.Context) freighter.Context
+		// asNarrowedBob is bob in a session with a scope that allows every action on
+		// the resource types.
+		asNarrowedBob func(context.Context, ...resource.Type) context.Context
 		setOf         func(resource.ID) apiavatar.SetRequest
 		avatarOf      func(context.Context, resource.ID) avatar.Avatar
 		denied        func(access.Action, resource.ID) OmegaMatcher
@@ -110,6 +115,20 @@ var _ = Describe("Avatars", func() {
 		asBob = func(ctx context.Context) freighter.Context {
 			GinkgoHelper()
 			return logIn(ctx, bob.Name)
+		}
+		asNarrowedBob = func(
+			ctx context.Context,
+			types ...resource.Type,
+		) context.Context {
+			return SessionCtx(ctx, auth.Session{
+				Subject: bob.ResourceID(),
+				Scope: &auth.Scope{
+					Name: "narrowed",
+					Permissions: []auth.Permission{
+						{Types: types, Actions: access.AllActions},
+					},
+				},
+			})
 		}
 		setOf = func(subject resource.ID) apiavatar.SetRequest {
 			GinkgoHelper()
@@ -178,6 +197,15 @@ var _ = Describe("Avatars", func() {
 				Subject: eve.ResourceID(),
 				Image:   []byte("not an image"),
 			})).Error().To(denied(access.ActionCreate, eve.ResourceID()))
+		})
+
+		It("Should deny the user itself in a session that a scope narrows", func(
+			ctx SpecContext,
+		) {
+			Expect(setAvatar(
+				asNarrowedBob(ctx, resource.TypeUser),
+				setOf(bob.ResourceID()),
+			)).Error().To(MatchError(access.ErrDenied))
 		})
 
 		It("Should refuse a file that is not a picture", func(ctx SpecContext) {
@@ -331,6 +359,27 @@ var _ = Describe("Avatars", func() {
 			Expect(
 				retrieveAvatars(asBob(ctx), req),
 			).To(HaveField("Avatars", HaveLen(1)))
+		})
+
+		It("Should need retrieve on each user in a session that a scope narrows", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(setAvatar(asRoot(ctx), setOf(bob.ResourceID())))
+			MustSucceed(setAvatar(asRoot(ctx), setOf(eve.ResourceID())))
+			ofEve := apiavatar.RetrieveRequest{
+				Subjects: []resource.ID{eve.ResourceID()},
+			}
+			users := asNarrowedBob(ctx, resource.TypeUser)
+			Expect(retrieveAvatars(users, apiavatar.RetrieveRequest{})).Error().
+				To(denied(access.ActionRetrieve, bob.ResourceID()))
+			grant(ctx, bob.Key, access.ActionRetrieve, bob.ResourceID())
+			grant(ctx, bob.Key, access.ActionRetrieve, eve.ResourceID())
+			Expect(retrieveAvatars(users, apiavatar.RetrieveRequest{})).
+				To(HaveField("Avatars", HaveLen(1)))
+			Expect(retrieveAvatars(users, ofEve)).
+				To(HaveField("Avatars", HaveLen(1)))
+			Expect(retrieveAvatars(asNarrowedBob(ctx, resource.TypeChannel), ofEve)).
+				Error().To(denied(access.ActionRetrieve, eve.ResourceID()))
 		})
 	})
 })

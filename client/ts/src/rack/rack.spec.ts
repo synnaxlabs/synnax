@@ -344,6 +344,26 @@ describe("Rack", () => {
       expect(retrieved.version).toBe("0.61.3");
     });
   });
+
+  describe("retrieveLog", () => {
+    it("should throw a not found error for a rack that does not exist", async () => {
+      const { key } = await client.racks.create({ name: "log" });
+      await client.racks.delete(key);
+      await expect(client.racks.retrieveLog(key)).rejects.toSatisfy(
+        NotFoundError.matches,
+      );
+    });
+
+    it("should throw a validation error for an embedded rack", async () => {
+      const [{ key }] = await client.racks.retrieve({
+        where: { embedded: { eq: true } },
+      });
+      await expect(client.racks.retrieveLog(key)).rejects.toSatisfy(
+        ValidationError.matches,
+      );
+    });
+  });
+
   describe("tasks", () => {
     it("should list the tasks on a rack", async () => {
       const r = await client.racks.create({ name: "test" });

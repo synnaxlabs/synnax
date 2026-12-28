@@ -18,6 +18,7 @@ import (
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -354,7 +355,7 @@ var _ = Describe("Calculation", func() {
 			}},
 		})).Error().To(SatisfyAll(
 			MatchError(access.Denied(
-				u.ResourceID(),
+				rbactestutil.Subject(u.ResourceID()),
 				access.ActionRetrieve,
 				channel.ResourceID(out.Key()),
 			)),
@@ -506,7 +507,7 @@ var _ = Describe("Calculation", func() {
 		c := createCalculation(ctx, createVirtual(ctx))
 		Expect(retrieve(AuthedCtx(ctx, u), byKey(c))).Error().To(MatchError(
 			access.Denied(
-				u.ResourceID(),
+				rbactestutil.Subject(u.ResourceID()),
 				access.ActionRetrieve,
 				calculation.ResourceID(c.Key),
 			),
@@ -556,7 +557,7 @@ var _ = Describe("Calculation", func() {
 		})
 		deniedSecret := func() error {
 			return access.Denied(
-				u.ResourceID(),
+				rbactestutil.Subject(u.ResourceID()),
 				access.ActionRetrieve,
 				framer.ResourceIDs(channel.Keys{secret.Key()})[0],
 			)

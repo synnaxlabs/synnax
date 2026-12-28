@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -78,6 +79,11 @@ func Open(ctx context.Context, cfg Config) (s *Services, err error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Subject returns the subject of a full session of the user or rack with id.
+func Subject(id resource.ID) access.Subject {
+	return access.SubjectOf(auth.Session{Subject: id})
 }
 
 // CreateUser creates u holding a new role of its own with no policies, so the user can

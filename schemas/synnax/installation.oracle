@@ -367,18 +367,20 @@ LogLevel enum {
     error = "error"
     fatal = "fatal"
 
-    @doc value "is how serious an entry of the log is."
+    @cpp output "client/cpp/installation"
+    @doc value  "is how serious an entry of the log is."
+    @pb
 }
 
 LogEntry struct {
     time    telem.TimeStamp {
-        @doc value "is when the Core wrote the entry."
+        @doc value "is when the program wrote the entry."
     }
     level   LogLevel        {
         @doc value "is how serious the entry is."
     }
     logger  string          {
-        @doc value "is the part of the Core that wrote the entry."
+        @doc value "is the part of the program that wrote the entry."
     }
     message string          {
         @doc value "is what happened."
@@ -390,7 +392,9 @@ LogEntry struct {
         @doc value "is the rest of the entry, if any, such as `path=/data count=3`."
     }
 
-    @doc value "is one entry of the log of a Core."
+    @cpp output "client/cpp/installation"
+    @doc value  "is one entry of the log of a Core or of a Driver."
+    @pb
 }
 
 Backup struct {

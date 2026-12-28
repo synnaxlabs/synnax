@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
+	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -80,15 +81,16 @@ import (
 )
 
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
-// layer's handlers and middleware to them. The frame codec resolves channel keys
-// through the API layer's channel service.
+// layer's handlers and middleware to them. Every route of router reads the session
+// cookie, also one that router held before the call. The frame codec resolves channel
+// keys through the API layer's channel service.
 func Bind(layer *api.Layer, router *http.Router) {
 	framerServerOption := framer.WithCodec(
 		layer.Channel,
 		router.StreamMessageSizeLimit(),
 	)
 	csvEncoder := framer.NewCSVEncoder()
-	layer.BindTo(api.Transport{
+	t := api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
@@ -255,6 +257,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
+		),
+
+		// CORE
+		CoreRename: unary[core.RenameRequest, struct{}](
+			router,
+			"/api/v1/core/rename",
 		),
 
 		// LICENSE
@@ -720,6 +728,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 		RackDispatch: unary[rack.DispatchRequest, rack.DispatchResponse](
 			router,
 			"/api/v1"+api.PathRackDispatch,
+		),
+		// Racks alone write their logs, through gRPC.
+		RackWriteLog: noop.UnaryServer[rack.WriteLogRequest, struct{}]{},
+		RackRetrieveLog: unary[rack.RetrieveLogRequest, rack.RetrieveLogResponse](
+			router,
+			"/api/v1/rack/log/retrieve",
 		),
 
 		// TASK
@@ -1225,5 +1239,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/imex/export",
 			http.WithResponseEncoders(http.NewEncoder(imex.JSONCodec)),
 		),
-	})
+	}
+	// The router puts it on each route that it holds, before the login that reads it.
+	router.Use(sessionCookieMiddleware())
+	layer.BindTo(t)
 }

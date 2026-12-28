@@ -595,7 +595,7 @@ var _ = Describe("Passwords", func() {
 				To(Succeed())
 			logIn(ctx, passwordProof(username, "p"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, "p"))).Error().
+			Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, "p"), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should let a user that may update itself rename its own password", func(

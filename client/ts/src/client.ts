@@ -41,6 +41,7 @@ import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
+import { core } from "@/core";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import {
@@ -425,6 +426,7 @@ export default class Synnax extends framer.Client {
   readonly labels: label.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
+  readonly core: core.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -668,6 +670,7 @@ export default class Synnax extends framer.Client {
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
+    this.core = new core.Client({ unary, connection: this.conn });
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.installation = new installation.Client({
       unary,
@@ -759,6 +762,7 @@ export default class Synnax extends framer.Client {
       cache,
       users: this.users,
       caller: () => this.auth.subject,
+      scope: () => this.auth.session?.scope,
     });
     this.tasks = new task.Client({
       unary,

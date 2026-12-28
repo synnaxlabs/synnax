@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -940,6 +941,27 @@ var _ = Describe("Service", func() {
 					MatchError(access.ErrDenied),
 					MatchError(ContainSubstring("only a rack can resolve secrets")),
 				))
+			},
+		)
+		It("Should deny resolve to a rack in a session that a scope narrows",
+			func(ctx SpecContext) {
+				g := grantSecrets(ctx, createSecret(ctx, "v").Base().Key)
+				req := apisecret.ResolveRequest{Grant: g, Task: t.Key}
+				Expect(resolve(SessionCtx(ctx, auth.Session{
+					Subject: rk.ResourceID(),
+					Scope: &auth.Scope{
+						Name: "narrowed",
+						Permissions: []auth.Permission{{
+							Types:   []resource.Type{resource.TypeSecret},
+							Actions: all,
+						}},
+					},
+				}), req)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring("only a rack can resolve secrets")),
+				))
+				// The refused request spends no grant.
+				MustSucceed(resolve(SubjectCtx(ctx, rk.ResourceID()), req))
 			},
 		)
 		DescribeTable("Should refuse a wrong mix of grant, task, and secrets",

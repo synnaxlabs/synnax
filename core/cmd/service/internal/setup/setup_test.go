@@ -293,7 +293,7 @@ var _ = Describe("Finish", func() {
 		GinkgoHelper()
 		_, _, err := core.Auth.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 			Credentials: auth.Credentials{Username: username, Password: password},
-		}})
+		}}, nil)
 		return err
 	}
 

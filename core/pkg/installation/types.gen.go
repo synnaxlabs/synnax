@@ -815,13 +815,13 @@ func (l LogLevel) IsValid() bool {
 	}
 }
 
-// LogEntry is one entry of the log of a Core.
+// LogEntry is one entry of the log of a Core or of a Driver.
 type LogEntry struct {
-	// Time is when the Core wrote the entry.
+	// Time is when the program wrote the entry.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 	// Level is how serious the entry is.
 	Level LogLevel `json:"level" msgpack:"level"`
-	// Logger is the part of the Core that wrote the entry.
+	// Logger is the part of the program that wrote the entry.
 	Logger string `json:"logger" msgpack:"logger"`
 	// Message is what happened.
 	Message string `json:"message" msgpack:"message"`

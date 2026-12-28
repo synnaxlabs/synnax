@@ -47,7 +47,7 @@ func (s *Server) servePlainLoopback(sCtx signal.Context, l Listener, root cmux.C
 		fromLoopback(cmux.HTTP1Fast()),
 		fromLoopback(cmux.HTTP2()),
 	))
-	s.startBranches(sCtx, l, mux, connKindPlainLoopback)
+	s.startBranches(sCtx, l, mux, connKindNoHandshake)
 	sCtx.Go(func(context.Context) error {
 		return filterCloserError(mux.Serve())
 	},
@@ -69,42 +69,41 @@ func fromLoopback(m cmux.Matcher) cmux.MatchWriter {
 	}
 }
 
-// plainLoopbackListener marks each connection that a Branch gets from
-// servePlainLoopback, so that plainLoopbackCredentials can tell them from every other
-// connection.
-type plainLoopbackListener struct{ net.Listener }
+// plainListener marks each connection that a Branch gets with NoHandshake set, so that
+// plainCredentials can tell them from every other connection.
+type plainListener struct{ net.Listener }
 
 // Accept implements net.Listener.
-func (l plainLoopbackListener) Accept() (net.Conn, error) {
+func (l plainListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
 	}
-	return plainLoopbackConn{Conn: conn}, nil
+	return plainConn{Conn: conn}, nil
 }
 
-type plainLoopbackConn struct{ net.Conn }
+type plainConn struct{ net.Conn }
 
-// plainLoopbackCredentials are the credentials of a gRPC server that serves TLS. They
-// accept a connection without TLS only when plainLoopbackListener marked it, and report
-// it as one with no security. MuxCredentials refuses every other one.
-type plainLoopbackCredentials struct{ *fgrpc.MuxCredentials }
+// plainCredentials are the credentials of a gRPC server that serves TLS. They accept a
+// connection without TLS only when plainListener marked it, and report it as one with
+// no security. MuxCredentials refuses every other one.
+type plainCredentials struct{ *fgrpc.MuxCredentials }
 
-var _ credentials.TransportCredentials = plainLoopbackCredentials{}
+var _ credentials.TransportCredentials = plainCredentials{}
 
 // ServerHandshake implements credentials.TransportCredentials.
-func (c plainLoopbackCredentials) ServerHandshake(
+func (c plainCredentials) ServerHandshake(
 	conn net.Conn,
 ) (net.Conn, credentials.AuthInfo, error) {
-	if plain, ok := conn.(plainLoopbackConn); ok {
+	if plain, ok := conn.(plainConn); ok {
 		return insecure.NewCredentials().ServerHandshake(plain)
 	}
 	return c.MuxCredentials.ServerHandshake(conn)
 }
 
 // Clone implements credentials.TransportCredentials.
-func (c plainLoopbackCredentials) Clone() credentials.TransportCredentials {
-	return plainLoopbackCredentials{MuxCredentials: &fgrpc.MuxCredentials{
+func (c plainCredentials) Clone() credentials.TransportCredentials {
+	return plainCredentials{MuxCredentials: &fgrpc.MuxCredentials{
 		Instrumentation: c.Instrumentation,
 	}}
 }

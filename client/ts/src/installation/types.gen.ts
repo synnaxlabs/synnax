@@ -217,11 +217,11 @@ export interface UpdateZ extends UpdateZSchema {}
 export const updateZ: UpdateZ = updateZSchema;
 export interface Update extends z.infer<typeof updateZ> {}
 const logEntryZSchema = z.object({
-  /** time is when the Core wrote the entry. */
+  /** time is when the program wrote the entry. */
   time: telem.timeStampZ,
   /** level is how serious the entry is. */
   level: logLevelZ,
-  /** logger is the part of the Core that wrote the entry. */
+  /** logger is the part of the program that wrote the entry. */
   logger: z.string(),
   /** message is what happened. */
   message: z.string(),
@@ -232,7 +232,7 @@ const logEntryZSchema = z.object({
 });
 type LogEntryZSchema = typeof logEntryZSchema;
 export interface LogEntryZ extends LogEntryZSchema {}
-/** LogEntry is one entry of the log of a Core. */
+/** LogEntry is one entry of the log of a Core or of a Driver. */
 export const logEntryZ: LogEntryZ = logEntryZSchema;
 export interface LogEntry extends z.infer<typeof logEntryZ> {}
 const backupZSchema = z.object({

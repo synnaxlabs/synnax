@@ -353,7 +353,7 @@ var _ = Describe("API keys", func() {
 						MatchError(idempotency.ErrInProgress),
 					)))
 				}
-				MustSucceed2(authSvc.LogIn(ctx, keyProof(first.Token)))
+				MustSucceed2(authSvc.LogIn(ctx, keyProof(first.Token), nil))
 			})
 
 			It("Should not store the token as plain text", func(ctx SpecContext) {
@@ -532,7 +532,7 @@ var _ = Describe("API keys", func() {
 				res := MustSucceed(create(ctx, rootToken, r.ResourceID()))
 				deleteRack(ctx)
 				Expect(keyExists(ctx)).To(BeFalse())
-				Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+				Expect(authSvc.LogIn(ctx, keyProof(res.Token), nil)).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			})
 		})
@@ -646,7 +646,7 @@ var _ = Describe("API keys", func() {
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should deny a user deleting another subject's key", func(ctx SpecContext) {
@@ -670,13 +670,13 @@ var _ = Describe("API keys", func() {
 			res := MustSucceed(create(ctx, rootToken, eng.ResourceID()))
 			grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
-			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should ignore unknown keys", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
 			Expect(del(ctx, bobToken, uuid.New(), res.Key.Key)).To(Succeed())
-			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should not end the sessions of a password whose key is sent", func(
@@ -726,7 +726,7 @@ var _ = Describe("API keys", func() {
 				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(rackID))
-			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should rotate again with the old token when a response is lost", func(
@@ -737,7 +737,7 @@ var _ = Describe("API keys", func() {
 			MustSucceed(rotate(ctx, keyToken, old.Token))
 			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
 			logIn(ctx, keyProof(res.Token))
-			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should keep the lifetime of the old key", func(ctx SpecContext) {
@@ -793,7 +793,7 @@ var _ = Describe("API keys", func() {
 			third := MustSucceed(rotate(ctx, keyToken, second.Token))
 			Expect(rotate(ctx, keyToken, old.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
-			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			logIn(ctx, keyProof(second.Token))
 			logIn(ctx, keyProof(third.Token))
@@ -808,7 +808,7 @@ var _ = Describe("API keys", func() {
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
-			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token), nil)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 	})

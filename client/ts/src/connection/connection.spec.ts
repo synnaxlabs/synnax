@@ -1258,6 +1258,11 @@ describe("connection", () => {
           { type: "auth.failure", error: new AuthError("bad password") },
         ],
         ["nodeKey", base, { type: "check.success", info: createInfo({ nodeKey: 2 }) }],
+        [
+          "coreName",
+          base,
+          { type: "check.success", info: createInfo({ coreName: "Core A" }) },
+        ],
         ["retry", base, { type: "retry.scheduled", attempt: 1, nextAt }],
         ["retry.attempt", scheduled, { type: "retry.scheduled", attempt: 2, nextAt }],
         [
@@ -1287,6 +1292,7 @@ describe("connection", () => {
         "streamDenied",
         "epoch",
         "clusterKey",
+        "coreName",
         "clientVersion",
         "nodeVersion",
         "nodeKey",

@@ -11,27 +11,50 @@ package connectivity_test
 
 import (
 	"encoding/json"
+	"io"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
+
+// failingDB is a database whose reads of one key fail.
+type failingDB struct{ kv.DB }
+
+var errRead = errors.New("the disk is gone")
+
+func (*failingDB) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
 
 var _ = Describe("Check", func() {
 	var (
-		db     kv.DB
-		signer svctestutil.Signer
+		db      kv.DB
+		gorpDB  *gorp.DB
+		coreSvc *core.Service
+		signer  svctestutil.Signer
 	)
-	BeforeEach(func() {
+	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(memkv.New())
+		gorpDB = DeferClose(gorp.Wrap(memkv.New()))
+		coreSvc = MustOpen(core.OpenService(ctx, core.ServiceConfig{
+			DB:  gorpDB,
+			Key: node.Identity.Key,
+		}))
 		signer = svctestutil.NewSigner()
 	})
 	openLicense := func(
@@ -51,7 +74,9 @@ var _ = Describe("Check", func() {
 	newService := func(lic *license.Service, routes []bind.Route) *connectivity.Service {
 		GinkgoHelper()
 		return MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			DB:         gorpDB,
 			Identity:   node.Identity,
+			Core:       coreSvc,
 			License:    lic,
 			Replayable: func() []bind.Route { return routes },
 		}))
@@ -68,6 +93,46 @@ var _ = Describe("Check", func() {
 		Expect(res.ClusterKey).To(Equal(node.Identity.Key.String()))
 		Expect(res.NodeKey).To(Equal(node.Identity.HostKey))
 		Expect(res.NodeVersion).To(Equal(version.Get()))
+	})
+
+	It("Should leave out the name of a Core that nobody named", func(ctx SpecContext) {
+		encoded := MustSucceed(json.Marshal(check(ctx, openLicense(ctx))))
+		var fields map[string]any
+		Expect(json.Unmarshal(encoded, &fields)).To(Succeed())
+		Expect(fields).ToNot(HaveKey("name"))
+	})
+
+	It("Should return the last name that the Core was given", func(ctx SpecContext) {
+		svc := newService(openLicense(ctx), routes)
+		for _, name := range []string{"Core A", "Core B"} {
+			Expect(gorpDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return coreSvc.NewWriter(tx).Rename(ctx, name)
+			})).To(Succeed())
+			Expect(svc.Check(ctx, connectivity.CheckRequest{})).
+				To(HaveField("Name", name))
+		}
+	})
+
+	It("Should answer with no name when it cannot be read", func(ctx SpecContext) {
+		store := &failingDB{DB: db}
+		zapCore, logs := observer.New(zap.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(zapCore),
+		}))
+		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			DB:              gorp.Wrap(store),
+			Identity:        node.Identity,
+			Core:            coreSvc,
+			License:         openLicense(ctx),
+			Replayable:      func() []bind.Route { return routes },
+			Instrumentation: alamos.New("connectivity", alamos.WithLogger(logger)),
+		}))
+		res := MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
+		Expect(res.ClusterKey).To(Equal(node.Identity.Key.String()))
+		Expect(res.Name).To(BeEmpty())
+		Expect(logs.All()).To(ConsistOf(HaveField("Context", ContainElement(
+			zap.Error(errRead),
+		))))
 	})
 
 	It(
@@ -120,7 +185,9 @@ var _ = Describe("Check", func() {
 	It("Should read the routes once", func(ctx SpecContext) {
 		reads := 0
 		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+			DB:       gorpDB,
 			Identity: node.Identity,
+			Core:     coreSvc,
 			License:  openLicense(ctx),
 			Replayable: func() []bind.Route {
 				reads++

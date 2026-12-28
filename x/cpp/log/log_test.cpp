@@ -183,9 +183,10 @@ TEST(Log, testBoolToStr) {
     ASSERT_EQ(bool_to_str(false), "false");
 }
 
-/// @brief it should mask every character of a sensitive string.
+/// @brief it should show that a secret is set, but not its length.
 TEST(Log, testSensitiveString) {
-    ASSERT_EQ(sensitive_string("secret"), "******");
+    ASSERT_EQ(sensitive_string("secret"), "********");
+    ASSERT_EQ(sensitive_string("a longer secret"), "********");
     ASSERT_EQ(sensitive_string(""), "");
 }
 }
