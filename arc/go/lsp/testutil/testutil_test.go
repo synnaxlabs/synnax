@@ -189,7 +189,7 @@ var _ = Describe("Completion", func() {
 			OpenArcDocument(server, ctx, uri, "func test() {\n    i\n}")
 			completions := Completion(server, ctx, uri, 1, 5)
 			Expect(completions).ToNot(BeNil())
-			Expect(completions.Items).ToNot(BeEmpty())
+			Expect(HasCompletion(completions.Items, "if")).To(BeTrue())
 		},
 	)
 
