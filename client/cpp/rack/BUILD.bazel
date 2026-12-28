@@ -24,6 +24,9 @@ cc_library(
         "proto.gen.h",
         "rack.h",
         "types.gen.h",
+        "update/json.gen.h",
+        "update/proto.gen.h",
+        "update/types.gen.h",
     ],
     implementation_deps = [
         "//core/pkg/transport/grpc:rack_grpc",
@@ -38,12 +41,15 @@ cc_library(
         "//client/cpp/task",
         "//core/pkg/api/rack:rack_grpc",
         "//core/pkg/service/rack:rack_grpc",
+        "//core/pkg/service/rack/update:update_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/patch",
         "//x/cpp/pb",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 
@@ -58,6 +64,7 @@ cc_test(
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

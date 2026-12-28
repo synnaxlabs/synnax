@@ -15,10 +15,12 @@
 #include "client/cpp/installation/proto.gen.h"
 #include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/rack.h"
+#include "client/cpp/rack/update/proto.gen.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 
 #include "core/pkg/api/rack/pb/rack.pb.h"
+#include "core/pkg/service/rack/update/pb/rack_update.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 
 namespace synnax::rack {
@@ -28,6 +30,7 @@ Client::Client(
     std::unique_ptr<DeleteClient> rack_delete_client,
     std::unique_ptr<DispatchClient> rack_dispatch_client,
     std::unique_ptr<WriteLogClient> rack_write_log_client,
+    std::unique_ptr<CheckUpdateClient> rack_check_update_client,
     task::Client tasks
 ):
     rack_create_client(std::move(rack_create_client)),
@@ -35,6 +38,7 @@ Client::Client(
     rack_delete_client(std::move(rack_delete_client)),
     rack_dispatch_client(std::move(rack_dispatch_client)),
     rack_write_log_client(std::move(rack_write_log_client)),
+    rack_check_update_client(std::move(rack_check_update_client)),
     tasks(std::move(tasks)) {}
 
 std::pair<Rack, x::errors::Error>
@@ -118,5 +122,17 @@ Client::write_log(const std::vector<installation::LogEntry> &entries) const {
         *req.add_entries() = std::move(pb);
     }
     return this->rack_write_log_client->send("/rack/log/write", req).second;
+}
+
+std::pair<update::Answer, x::errors::Error> Client::check_update(
+    const update::Check &check,
+    const std::chrono::system_clock::time_point deadline
+) const {
+    auto [req, req_err] = check.to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->rack_check_update_client
+                          ->send_until("/rack/update/check", req, deadline);
+    if (err) return {{}, err};
+    return update::Answer::from_proto(res);
 }
 }

@@ -86,6 +86,7 @@ var expectedServiceNames = []string{
 	"grpc.opcua_server.OPCUAServerDeleteService",
 	"grpc.opcua_server.OPCUAServerDispatchService",
 	"grpc.opcua_server.OPCUAServerRetrieveService",
+	"grpc.rack.RackCheckUpdateService",
 	"grpc.rack.RackCreateService",
 	"grpc.rack.RackDeleteService",
 	"grpc.rack.RackDispatchService",

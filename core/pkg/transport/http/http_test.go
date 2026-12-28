@@ -216,6 +216,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/rack/log/retrieve",
 			),
 			Entry(
+				"unary rack update request",
+				http.MethodPost,
+				"/api/v1/rack/update/request",
+			),
+			Entry(
+				"unary rack update retrieve",
+				http.MethodPost,
+				"/api/v1/rack/update/retrieve",
+			),
+			Entry(
 				"unary NI device create",
 				http.MethodPost,
 				"/api/v1/ni/device/create",
@@ -691,13 +701,17 @@ var _ = Describe("HTTP", func() {
 			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 		})
 
-		It("Should not register the route that writes the log of a rack", func() {
-			res := httptestutil.Serve(
-				app,
-				httptest.NewRequest(http.MethodPost, "/api/v1/rack/log/write", nil),
-			)
-			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
-		})
+		DescribeTable("Should not register a route that only a rack calls",
+			func(path string) {
+				res := httptestutil.Serve(
+					app,
+					httptest.NewRequest(http.MethodPost, path, nil),
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+			},
+			Entry("to write its log", "/api/v1/rack/log/write"),
+			Entry("to check for its update", "/api/v1/rack/update/check"),
+		)
 	})
 
 	Describe("License gate", func() {

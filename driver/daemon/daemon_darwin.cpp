@@ -75,13 +75,19 @@ std::pair<fs::path, x::errors::Error> executable_path() {
     _NSGetExecutablePath(nullptr, &size);
     std::vector<char> buf(size);
     if (_NSGetExecutablePath(buf.data(), &size) != 0)
-        return {{}, x::errors::Error("failed to get current executable path")};
+        return {
+            {},
+            x::errors::Error(INSTALL_ERROR, "failed to get current executable path")
+        };
     std::error_code ec;
     auto path = fs::canonical(buf.data(), ec);
     if (ec)
         return {
             {},
-            x::errors::Error("failed to get current executable path: " + ec.message())
+            x::errors::Error(
+                INSTALL_ERROR,
+                "failed to get current executable path: " + ec.message()
+            )
         };
     return {path, x::errors::NIL};
 }
@@ -107,6 +113,12 @@ x::errors::Error start() {
 const auto NOT_INSTALLED = x::errors::Error(
     "the Driver service is not installed. Run sudo synnax-driver install"
 );
+
+const auto NOT_SERVICE = x::errors::Error(
+    INSTALL_ERROR,
+    "The Driver does not run as a service, so nothing starts it again. Run `sudo "
+    "synnax-driver install`."
+);
 }
 
 int run(const Config &config) {
@@ -131,6 +143,45 @@ x::errors::Error load_env() {
     // Without the service, login saves the state of the user, which no file configures.
     if (!installed()) return x::errors::NIL;
     return x::env::load_file(ENV_FILE);
+}
+
+std::string platform() {
+    return "macos";
+}
+
+x::errors::Error can_update() {
+    const auto [binary, err] = executable_path();
+    if (err) return err;
+    // launchd sets it to the label of the job that it starts.
+    const char *job = std::getenv("XPC_SERVICE_NAME");
+    if (job == nullptr || job != LABEL || geteuid() != 0 || binary != BINARY_PATH)
+        return NOT_SERVICE;
+    return x::errors::NIL;
+}
+
+fs::path update_dir() {
+    // Only root can write here, so no user can change a file after its check.
+    return BINARY_PATH.parent_path() / "update";
+}
+
+x::errors::Error clear_update() {
+    std::error_code ec;
+    fs::remove_all(update_dir(), ec);
+    if (ec)
+        return x::errors::Error(
+            INSTALL_ERROR,
+            "failed to delete an old update: " + ec.message()
+        );
+    return x::errors::NIL;
+}
+
+x::errors::Error
+install_update(const fs::path &release, x::breaker::Breaker & /*breaker*/) {
+    return install_binary(release, BINARY_PATH, 0, 0);
+}
+
+x::errors::Error serve_update() {
+    return x::errors::Error(INSTALL_ERROR, "the Driver replaces its own binary here");
 }
 
 x::errors::Error install_service() {

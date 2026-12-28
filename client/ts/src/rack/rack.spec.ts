@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeStamp, zod } from "@synnaxlabs/x";
+import { id, sleep, TimeStamp, uuid, zod } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -359,6 +359,32 @@ describe("Rack", () => {
         where: { embedded: { eq: true } },
       });
       await expect(client.racks.retrieveLog(key)).rejects.toSatisfy(
+        ValidationError.matches,
+      );
+    });
+  });
+
+  describe("update", () => {
+    it("should report no check for a Driver that never connected", async () => {
+      const { key } = await client.racks.create({ name: "update" });
+      const state = await client.racks.retrieveUpdate(key);
+      expect(state.check).toBeUndefined();
+      expect(state.requested).toBeUndefined();
+      expect(state.ended).toBeUndefined();
+    });
+
+    it("should throw a validation error for a Driver that is not connected", async () => {
+      const { key } = await client.racks.create({ name: "update" });
+      await expect(
+        client.racks.requestUpdate(key, { version: "0.63.0", tasks: [uuid.create()] }),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should throw a validation error for an embedded rack", async () => {
+      const [{ key }] = await client.racks.retrieve({
+        where: { embedded: { eq: true } },
+      });
+      await expect(client.racks.retrieveUpdate(key)).rejects.toSatisfy(
         ValidationError.matches,
       );
     });

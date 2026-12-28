@@ -16,6 +16,7 @@ export * from "@/platform/task/check";
 export * from "@/platform/task/controls";
 export * from "@/platform/task/createCommand";
 export * from "@/platform/task/CreateMenuItem";
+export * from "@/platform/task/Drifted";
 export * from "@/platform/task/EnabledCheckbox";
 export * from "@/platform/task/fields";
 export * from "@/platform/task/Form";
