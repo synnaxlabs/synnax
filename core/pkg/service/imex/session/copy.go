@@ -785,6 +785,10 @@ func (w *copyWriter) write(
 		return resource.ID{}, err
 	}
 	write, err := w.imp.Decode(env, rec.file)
+	// Some links are not in the format, such as the channels of a graph Arc.
+	if missing := w.imp.links.TakeErr(); err == nil {
+		err = missing
+	}
 	if err != nil {
 		return resource.ID{}, err
 	}
