@@ -61,7 +61,16 @@ ReadChannel union on type extends v2.ReadChannel {
 
 BaseWriteChannel = v2.BaseWriteChannel
 
-WriteChannel = v2.WriteChannel
+WriteChannel union on type extends v2.WriteChannel {
+    analog {
+        scale scale.Key? {
+            @doc value """
+                is the key of the scale that turns the volts of the port into the unit
+                of the command, if any. The task uses it backwards.
+            """
+        }
+    }
+}
 
 ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {

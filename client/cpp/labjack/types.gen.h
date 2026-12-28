@@ -91,6 +91,9 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
 /// @brief AnalogWriteChannel drives an analog output on a DAC port.
 struct AnalogWriteChannel : public BaseWriteChannel {
     std::string type = "analog";
+    /// @brief scale is the key of the scale that turns the volts of the port into the
+    /// unit of the command, if any. The task uses it backwards.
+    std::optional<::synnax::scale::Key> scale;
 
     AnalogWriteChannel() { this->port = "DAC0"; }
 

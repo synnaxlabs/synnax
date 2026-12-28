@@ -51,42 +51,6 @@ export interface ZIndexPhaseZ extends ZIndexPhaseZSchema {}
 export const zIndexPhaseZ: ZIndexPhaseZ = zIndexPhaseZSchema;
 export type ZIndexPhase = z.infer<typeof zIndexPhaseZ>;
 
-export const UNITS = [
-  "Volts",
-  "Amps",
-  "DegF",
-  "DegC",
-  "DegR",
-  "Kelvins",
-  "Strain",
-  "Ohms",
-  "Hz",
-  "Seconds",
-  "Meters",
-  "Inches",
-  "Degrees",
-  "Radians",
-  "g",
-  "MetersPerSecondSquared",
-  "Newtons",
-  "Pounds",
-  "KilogramForce",
-  "PoundsPerSquareInch",
-  "Bar",
-  "Pascals",
-  "VoltsPerVolt",
-  "mVoltsPerVolt",
-  "NewtonMeters",
-  "InchPounds",
-  "InchOunces",
-  "FootPounds",
-] as const;
-const unitsZSchema = z.enum(UNITS);
-type UnitsZSchema = typeof unitsZSchema;
-export interface UnitsZ extends UnitsZSchema {}
-export const unitsZ: UnitsZ = unitsZSchema;
-export type Units = z.infer<typeof unitsZ>;
-
 export const ACCEL_SENSITIVITY_UNITS = ["mVoltsPerG", "VoltsPerG"] as const;
 const accelSensitivityUnitsZSchema = z.enum(ACCEL_SENSITIVITY_UNITS);
 type AccelSensitivityUnitsZSchema = typeof accelSensitivityUnitsZSchema;
@@ -515,12 +479,17 @@ const commandedAOChannelZSchema = z.object({
   cmdChannelName: z.string().default(""),
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
+  /**
+   * scale is the key of the scale that turns the volts or amperes of the port into the
+   * unit of the command, if any. The task uses it backwards.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
 export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
 /**
  * CommandedAOChannel carries the command and state channels of a commanded analog
- * output.
+ * output, and the scale of its commands.
  */
 export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
 export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
@@ -583,129 +552,6 @@ export const CJC_SCHEMAS: {
   builtin: builtinCJCZ,
   const_val: constValCJCZ,
   chan: chanCJCZ,
-};
-
-const linearScaleZSchema = z.object({
-  type: z.literal("linear"),
-  /** slope is the multiplier applied to the raw value. */
-  slope: z.number().default(1),
-  /** yIntercept is the offset added after scaling. */
-  yIntercept: z.number().default(0),
-  /** preScaledUnits are the units of the raw value before scaling. */
-  preScaledUnits: unitsZ.default("Volts"),
-  /** scaledUnits are the units of the value after scaling. */
-  scaledUnits: z.string().default("Volts"),
-});
-type LinearScaleZSchema = typeof linearScaleZSchema;
-export interface LinearScaleZ extends LinearScaleZSchema {}
-/** LinearScale maps raw values to engineering units with a slope and intercept. */
-export const linearScaleZ: LinearScaleZ = linearScaleZSchema;
-export interface LinearScale extends z.infer<typeof linearScaleZ> {}
-
-const mapScaleZSchema = z.object({
-  type: z.literal("map"),
-  /** preScaledMin is the lower bound of the raw input range. */
-  preScaledMin: z.number().default(0),
-  /** preScaledMax is the upper bound of the raw input range. */
-  preScaledMax: z.number().default(1),
-  /** scaledMin is the lower bound of the scaled output range. */
-  scaledMin: z.number().default(0),
-  /** scaledMax is the upper bound of the scaled output range. */
-  scaledMax: z.number().default(1),
-  /** preScaledUnits are the units of the raw value before scaling. */
-  preScaledUnits: unitsZ.default("Volts"),
-  /** scaledUnits are the units of the value after scaling. */
-  scaledUnits: z.string().default("Volts"),
-});
-type MapScaleZSchema = typeof mapScaleZSchema;
-export interface MapScaleZ extends MapScaleZSchema {}
-/** MapScale maps a raw range linearly onto a scaled range. */
-export const mapScaleZ: MapScaleZ = mapScaleZSchema;
-export interface MapScale extends z.infer<typeof mapScaleZ> {}
-
-const tableScaleZSchema = z.object({
-  type: z.literal("table"),
-  /** preScaledVals are the raw breakpoints, monotonically increasing. */
-  preScaledVals: z
-    .number()
-    .array()
-    .default(() => []),
-  /** scaledVals are the engineering-unit values at each breakpoint. */
-  scaledVals: z
-    .number()
-    .array()
-    .default(() => []),
-  /** preScaledUnits are the units of the raw values before scaling. */
-  preScaledUnits: unitsZ.default("Volts"),
-  /** scaledUnits are the units of the values after scaling. */
-  scaledUnits: z.string().default("Volts"),
-});
-type TableScaleZSchema = typeof tableScaleZSchema;
-export interface TableScaleZ extends TableScaleZSchema {}
-/** TableScale maps raw values to engineering units via a lookup table. */
-export const tableScaleZ: TableScaleZ = tableScaleZSchema;
-export interface TableScale extends z.infer<typeof tableScaleZ> {}
-
-const polynomialScaleZSchema = z.object({
-  type: z.literal("polynomial"),
-  /** forwardCoeffs are the coefficients mapping pre-scaled to scaled values. */
-  forwardCoeffs: z
-    .number()
-    .array()
-    .default(() => []),
-  /** reverseCoeffs are the coefficients mapping scaled to pre-scaled values. */
-  reverseCoeffs: z
-    .number()
-    .array()
-    .default(() => []),
-  /** preScaledUnits are the units of the raw value before scaling. */
-  preScaledUnits: unitsZ.default("Volts"),
-  /** scaledUnits are the units of the value after scaling. */
-  scaledUnits: z.string().default("Volts"),
-});
-type PolynomialScaleZSchema = typeof polynomialScaleZSchema;
-export interface PolynomialScaleZ extends PolynomialScaleZSchema {}
-/** PolynomialScale maps raw values to engineering units with a polynomial. */
-export const polynomialScaleZ: PolynomialScaleZ = polynomialScaleZSchema;
-export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
-
-const noneScaleZSchema = z.object({
-  type: z.literal("none"),
-});
-type NoneScaleZSchema = typeof noneScaleZSchema;
-export interface NoneScaleZ extends NoneScaleZSchema {}
-/** NoneScale applies no scaling; the raw value is used directly. */
-export const noneScaleZ: NoneScaleZ = noneScaleZSchema;
-export interface NoneScale extends z.infer<typeof noneScaleZ> {}
-
-export const SCALE_TYPES = ["linear", "map", "table", "polynomial", "none"] as const;
-const scaleTypeZSchema = z.enum(SCALE_TYPES);
-type ScaleTypeZSchema = typeof scaleTypeZSchema;
-export interface ScaleTypeZ extends ScaleTypeZSchema {}
-export const scaleTypeZ: ScaleTypeZ = scaleTypeZSchema;
-export type ScaleType = z.infer<typeof scaleTypeZ>;
-
-const scaleZSchema = z.discriminatedUnion("type", [
-  linearScaleZ,
-  mapScaleZ,
-  tableScaleZ,
-  polynomialScaleZ,
-  noneScaleZ,
-]);
-type ScaleZSchema = typeof scaleZSchema;
-export interface ScaleZ extends ScaleZSchema {}
-/** Scale determines how raw sensor values are transformed to engineering units. */
-export const scaleZ: ScaleZ = scaleZSchema;
-export type Scale = LinearScale | MapScale | TableScale | PolynomialScale | NoneScale;
-
-export const SCALE_SCHEMAS: {
-  [K in ScaleType]: z.ZodType<Extract<Scale, { type: K }>>;
-} = {
-  linear: linearScaleZ,
-  map: mapScaleZ,
-  table: tableScaleZ,
-  polynomial: polynomialScaleZ,
-  none: noneScaleZ,
 };
 
 const ciFrequencyChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
@@ -1016,6 +862,71 @@ type DigitalWriteConfigZSchema = typeof digitalWriteConfigZSchema;
 export interface DigitalWriteConfigZ extends DigitalWriteConfigZSchema {}
 export const digitalWriteConfigZ: DigitalWriteConfigZ = digitalWriteConfigZSchema;
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
+
+const aoCurrentChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_current"),
+  });
+type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
+export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
+/** AOCurrentChannel drives a current output. */
+export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
+export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
+
+const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
+  type: z.literal("ao_func_gen"),
+  /** waveType selects the waveform to generate. */
+  waveType: waveTypeZ.default("Sine"),
+  /** frequency is the waveform frequency, in Hertz. */
+  frequency: z.number().gt(0),
+  /** amplitude is the waveform amplitude. */
+  amplitude: z.number().default(0),
+  /** offset is the waveform DC offset. */
+  offset: z.number().default(0),
+});
+type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
+export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
+/**
+ * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
+ */
+export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
+export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
+
+const aoVoltageChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_voltage"),
+  });
+type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
+export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
+/** AOVoltageChannel drives a voltage output. */
+export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
+export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
+
+const aoChannelZSchema = z.discriminatedUnion("type", [
+  aoCurrentChannelZ,
+  aoFuncGenChannelZ,
+  aoVoltageChannelZ,
+]);
+type AOChannelZSchema = typeof aoChannelZSchema;
+export interface AOChannelZ extends AOChannelZSchema {}
+/**
+ * AOChannel is a single NI analog output channel. The type field selects the output
+ * mode and the fields that accompany it.
+ */
+export const aoChannelZ: AOChannelZ = aoChannelZSchema;
+export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
+
+export const AO_CHANNEL_SCHEMAS: {
+  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
+} = {
+  ao_current: aoCurrentChannelZ,
+  ao_func_gen: aoFuncGenChannelZ,
+  ao_voltage: aoVoltageChannelZ,
+};
 
 const aiVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1468,15 +1379,6 @@ export const AI_CHANNEL_SCHEMAS: {
   ai_voltage_rms: aiVoltageRMSChannelZ,
   ai_voltage_with_excit: aiVoltageWithExcitChannelZ,
 };
-const customScaleZSchema = z.object({
-  /** customScale is the scale applied to the raw measurement. */
-  customScale: scaleZ.prefault({ type: "none" }),
-});
-type CustomScaleZSchema = typeof customScaleZSchema;
-export interface CustomScaleZ extends CustomScaleZSchema {}
-/** CustomScale applies a user-defined scale to the raw measurement. */
-export const customScaleZ: CustomScaleZ = customScaleZSchema;
-export interface CustomScale extends z.infer<typeof customScaleZ> {}
 
 const counterReadConfigZSchema = task.readConfigZ
   .extend({
@@ -1499,6 +1401,14 @@ export interface CounterReadConfigZ extends CounterReadConfigZSchema {}
 export const counterReadConfigZ: CounterReadConfigZ = counterReadConfigZSchema;
 export interface CounterReadConfig extends z.infer<typeof counterReadConfigZ> {}
 
+const analogWriteConfigZSchema = writeConfigZ.extend({
+  channels: aoChannelZ.array().default(() => []),
+});
+type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
+export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
+export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
+export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}
+
 const analogReadConfigZSchema = task.readConfigZ
   .extend({
     channels: aiChannelZ.array().default(() => []),
@@ -1519,78 +1429,3 @@ type AnalogReadConfigZSchema = typeof analogReadConfigZSchema;
 export interface AnalogReadConfigZ extends AnalogReadConfigZSchema {}
 export const analogReadConfigZ: AnalogReadConfigZ = analogReadConfigZSchema;
 export interface AnalogReadConfig extends z.infer<typeof analogReadConfigZ> {}
-
-const aoCurrentChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(customScaleZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_current"),
-  });
-type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
-export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
-/** AOCurrentChannel drives a current output. */
-export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
-export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
-
-const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
-  type: z.literal("ao_func_gen"),
-  /** waveType selects the waveform to generate. */
-  waveType: waveTypeZ.default("Sine"),
-  /** frequency is the waveform frequency, in Hertz. */
-  frequency: z.number().gt(0),
-  /** amplitude is the waveform amplitude. */
-  amplitude: z.number().default(0),
-  /** offset is the waveform DC offset. */
-  offset: z.number().default(0),
-});
-type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
-export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
-/**
- * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
- */
-export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
-export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
-
-const aoVoltageChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(customScaleZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_voltage"),
-  });
-type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
-export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
-/** AOVoltageChannel drives a voltage output. */
-export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
-export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
-
-const aoChannelZSchema = z.discriminatedUnion("type", [
-  aoCurrentChannelZ,
-  aoFuncGenChannelZ,
-  aoVoltageChannelZ,
-]);
-type AOChannelZSchema = typeof aoChannelZSchema;
-export interface AOChannelZ extends AOChannelZSchema {}
-/**
- * AOChannel is a single NI analog output channel. The type field selects the output
- * mode and the fields that accompany it.
- */
-export const aoChannelZ: AOChannelZ = aoChannelZSchema;
-export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
-
-export const AO_CHANNEL_SCHEMAS: {
-  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
-} = {
-  ao_current: aoCurrentChannelZ,
-  ao_func_gen: aoFuncGenChannelZ,
-  ao_voltage: aoVoltageChannelZ,
-};
-
-const analogWriteConfigZSchema = writeConfigZ.extend({
-  channels: aoChannelZ.array().default(() => []),
-});
-type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
-export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
-export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
-export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}

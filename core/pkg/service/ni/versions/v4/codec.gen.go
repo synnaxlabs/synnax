@@ -928,9 +928,6 @@ func (aoc AOChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.CustomScale.EncodeOrc(w); err != nil {
-			return err
-		}
 		if err := v.CommandedAOChannel.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -949,9 +946,6 @@ func (aoc AOChannel) EncodeOrc(w *orc.Writer) error {
 			return err
 		}
 		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.CustomScale.EncodeOrc(w); err != nil {
 			return err
 		}
 		if err := v.CommandedAOChannel.EncodeOrc(w); err != nil {
@@ -976,9 +970,6 @@ func (aoc *AOChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.CustomScale.DecodeOrc(r); err != nil {
 			return err
 		}
 		if err := v.CommandedAOChannel.DecodeOrc(r); err != nil {
@@ -1013,9 +1004,6 @@ func (aoc *AOChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.CustomScale.DecodeOrc(r); err != nil {
 			return err
 		}
 		if err := v.CommandedAOChannel.DecodeOrc(r); err != nil {
@@ -1892,6 +1880,60 @@ func (cjc *CJC) DecodeOrc(r *orc.Reader) error {
 		cjc.Variant = v
 	default:
 		return errors.Newf("CJC: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (caoc CommandedAOChannel) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(caoc.CmdChannel))
+	w.Uint32(uint32(caoc.StateChannel))
+	w.String(caoc.CmdChannelName)
+	w.String(caoc.StateChannelName)
+	if caoc.Scale != nil {
+		w.Bool(true)
+		w.Write((*caoc.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (caoc *CommandedAOChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		caoc.CmdChannel = channel.Key(rawV)
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		caoc.StateChannel = channel.Key(rawV)
+	}
+	if caoc.CmdChannelName, err = r.String(); err != nil {
+		return err
+	}
+	if caoc.StateChannelName, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			caoc.Scale = &hv
+		}
 	}
 	return nil
 }

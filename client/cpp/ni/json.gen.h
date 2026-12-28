@@ -129,20 +129,6 @@ inline x::json::json Resistance::to_json() const {
     return j;
 }
 
-inline CustomScale CustomScale::parse(x::json::Parser parser) {
-    return CustomScale{
-        .custom_scale = parser.has("custom_scale")
-                          ? parse_scale(parser.child("custom_scale"))
-                          : Scale{std::in_place_type<NoneScale>},
-    };
-}
-
-inline x::json::json CustomScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["custom_scale"] = ::synnax::ni::to_json(this->custom_scale);
-    return j;
-}
-
 inline BaseAIChannel BaseAIChannel::parse(x::json::Parser parser) {
     return BaseAIChannel{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
@@ -525,6 +511,7 @@ inline CommandedAOChannel CommandedAOChannel::parse(x::json::Parser parser) {
         ),
         .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
         .state_channel_name = parser.field<std::string>("state_channel_name", ""),
+        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
     };
 }
 
@@ -534,6 +521,7 @@ inline x::json::json CommandedAOChannel::to_json() const {
     j["state_channel"] = this->state_channel;
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 
@@ -574,114 +562,6 @@ inline x::json::json ChanCJC::to_json() const {
     x::json::json j = x::json::json::object();
     j["port"] = this->port;
     j["source"] = this->source;
-    return j;
-}
-
-inline LinearScale LinearScale::parse(x::json::Parser parser) {
-    LinearScale result;
-    result.slope = parser.field<double>("slope", 1);
-    result.y_intercept = parser.field<double>("y_intercept", 0);
-    result.pre_scaled_units = parser.field<std::string>("pre_scaled_units", "Volts");
-    result.scaled_units = parser.field<std::string>("scaled_units", "Volts");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json LinearScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["slope"] = this->slope;
-    j["y_intercept"] = this->y_intercept;
-    j["pre_scaled_units"] = this->pre_scaled_units;
-    j["scaled_units"] = this->scaled_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline MapScale MapScale::parse(x::json::Parser parser) {
-    MapScale result;
-    result.pre_scaled_min = parser.field<double>("pre_scaled_min", 0);
-    result.pre_scaled_max = parser.field<double>("pre_scaled_max", 1);
-    result.scaled_min = parser.field<double>("scaled_min", 0);
-    result.scaled_max = parser.field<double>("scaled_max", 1);
-    result.pre_scaled_units = parser.field<std::string>("pre_scaled_units", "Volts");
-    result.scaled_units = parser.field<std::string>("scaled_units", "Volts");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json MapScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["pre_scaled_min"] = this->pre_scaled_min;
-    j["pre_scaled_max"] = this->pre_scaled_max;
-    j["scaled_min"] = this->scaled_min;
-    j["scaled_max"] = this->scaled_max;
-    j["pre_scaled_units"] = this->pre_scaled_units;
-    j["scaled_units"] = this->scaled_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline TableScale TableScale::parse(x::json::Parser parser) {
-    TableScale result;
-    result.pre_scaled_vals = parser.field<std::vector<double>>(
-        "pre_scaled_vals",
-        std::vector<double>{}
-    );
-    result.scaled_vals = parser.field<std::vector<double>>(
-        "scaled_vals",
-        std::vector<double>{}
-    );
-    result.pre_scaled_units = parser.field<std::string>("pre_scaled_units", "Volts");
-    result.scaled_units = parser.field<std::string>("scaled_units", "Volts");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json TableScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["pre_scaled_vals"] = this->pre_scaled_vals;
-    j["scaled_vals"] = this->scaled_vals;
-    j["pre_scaled_units"] = this->pre_scaled_units;
-    j["scaled_units"] = this->scaled_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline PolynomialScale PolynomialScale::parse(x::json::Parser parser) {
-    PolynomialScale result;
-    result.forward_coeffs = parser.field<std::vector<double>>(
-        "forward_coeffs",
-        std::vector<double>{}
-    );
-    result.reverse_coeffs = parser.field<std::vector<double>>(
-        "reverse_coeffs",
-        std::vector<double>{}
-    );
-    result.pre_scaled_units = parser.field<std::string>("pre_scaled_units", "Volts");
-    result.scaled_units = parser.field<std::string>("scaled_units", "Volts");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json PolynomialScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["forward_coeffs"] = this->forward_coeffs;
-    j["reverse_coeffs"] = this->reverse_coeffs;
-    j["pre_scaled_units"] = this->pre_scaled_units;
-    j["scaled_units"] = this->scaled_units;
-    j["type"] = this->type;
-    return j;
-}
-
-inline NoneScale NoneScale::parse(x::json::Parser parser) {
-    NoneScale result;
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json NoneScale::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["type"] = this->type;
     return j;
 }
 
@@ -1610,7 +1490,6 @@ inline AOCurrentChannel AOCurrentChannel::parse(x::json::Parser parser) {
     AOCurrentChannel result;
     static_cast<BaseAOChannel &>(result) = BaseAOChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<CommandedAOChannel &>(result) = CommandedAOChannel::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
@@ -1621,8 +1500,6 @@ inline x::json::json AOCurrentChannel::to_json() const {
     if (const auto parent = BaseAOChannel::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = CommandedAOChannel::to_json(); parent.is_object())
         j.update(parent);
     j["type"] = this->type;
@@ -1658,7 +1535,6 @@ inline AOVoltageChannel AOVoltageChannel::parse(x::json::Parser parser) {
     AOVoltageChannel result;
     static_cast<BaseAOChannel &>(result) = BaseAOChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<CommandedAOChannel &>(result) = CommandedAOChannel::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
@@ -1669,8 +1545,6 @@ inline x::json::json AOVoltageChannel::to_json() const {
     if (const auto parent = BaseAOChannel::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = CommandedAOChannel::to_json(); parent.is_object())
         j.update(parent);
     j["type"] = this->type;
@@ -1687,21 +1561,6 @@ inline CJC parse_cjc(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const CJC &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline Scale parse_scale(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "linear") return LinearScale::parse(parser);
-    if (discriminator == "map") return MapScale::parse(parser);
-    if (discriminator == "table") return TableScale::parse(parser);
-    if (discriminator == "polynomial") return PolynomialScale::parse(parser);
-    if (discriminator == "none") return NoneScale::parse(parser);
-    parser.field_err("type", "unknown Scale type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Scale &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

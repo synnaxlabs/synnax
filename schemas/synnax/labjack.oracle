@@ -178,7 +178,15 @@ BaseWriteChannel struct {
 
 WriteChannel union on type extends BaseWriteChannel {
     analog {
-        port string = "DAC0"
+        port  string = "DAC0"
+        scale scale.Key? {
+            @doc value     """
+                is the key of the scale that turns the volts of the port into the unit
+                of the command, if any. The task uses it backwards.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
 
         @doc value "drives an analog output on a DAC port."
     }

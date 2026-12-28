@@ -15,8 +15,6 @@ import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 
-Units = v2.Units
-
 AccelSensitivityUnits = v2.AccelSensitivityUnits
 
 AccelChargeSensitivityUnits = v2.AccelChargeSensitivityUnits
@@ -77,13 +75,11 @@ VelocitySensitivityUnits = v2.VelocitySensitivityUnits
 
 ChargeUnits = v2.ChargeUnits
 
-Scale = v2.Scale
-
 MinMaxVal struct {
     range spatial.ClosedBounds = { lower = 0, upper = 1 } {
         @doc value """
-            is the expected range of the signal. An input has it in the unit of its
-            reading, before its scale, and an output in the unit of its command.
+            is the expected range of the signal, in the unit of the port, such as volts.
+            The scale of the channel does not change it.
         """
     }
 
@@ -109,8 +105,6 @@ VoltageExcitation = v2.VoltageExcitation
 Bridge = v2.Bridge
 
 Resistance = v2.Resistance
-
-CustomScale = v2.CustomScale
 
 BaseAIChannel struct extends v3.BaseAIChannel {
     port   uint16 = 0 {
@@ -642,10 +636,22 @@ BaseAOChannel struct extends v3.BaseAOChannel {
     }
 }
 
-CommandedAOChannel = v3.CommandedAOChannel
+CommandedAOChannel struct extends v3.CommandedAOChannel {
+    scale scale.Key? {
+        @doc value """
+            is the key of the scale that turns the volts or amperes of the port into the
+            unit of the command, if any. The task uses it backwards.
+        """
+    }
+
+    @doc value  """
+        carries the command and state channels of a commanded analog output, and the
+        scale of its commands.
+    """
+}
 
 AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
-    ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_current extends MinMaxVal, CommandedAOChannel {
         @doc value "drives a current output."
     }
     ao_func_gen {
@@ -667,7 +673,7 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
             generates a waveform from task start to task stop, with no commands.
         """
     }
-    ao_voltage extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_voltage extends MinMaxVal, CommandedAOChannel {
         @doc value "drives a voltage output."
     }
 
@@ -741,7 +747,15 @@ WriteConfig struct extends task.PersistConfig {
     @go marshal
 }
 
-AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
+AnalogWriteConfig struct extends v3.AnalogWriteConfig {
+    inline scale.InlineList? {
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+    }
+}
 
 DigitalReadConfig struct extends v3.DigitalReadConfig {
     -device

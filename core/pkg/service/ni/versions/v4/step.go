@@ -21,7 +21,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
-// step is one of the curves that the reading of a v3 input went through.
+// step is one of the curves between the port of a v3 channel and its value.
 type step struct {
 	// curve is nil when the curve was not finished and so gives no value.
 	curve *curve.Curve
@@ -39,6 +39,42 @@ func newPolynomialStep(forward, reverse []float64) step {
 	s := newStep(task.PolynomialScale{Coeffs: forward})
 	s.reverse = reverse
 	return s
+}
+
+// invertedStep returns the step whose curve turns the reading that a polynomial with
+// the coefficients reverse gives for a value back into that value. A line has an exact
+// one, and any other polynomial a table across limits. The curve is nil when two values
+// within limits have one reading.
+func invertedStep(reverse []float64, limits v3.MinMaxVal) step {
+	last := len(reverse) - 1
+	for last > 1 && reverse[last] == 0 {
+		last--
+	}
+	switch {
+	case last < 1 || last == 1 && reverse[1] == 0:
+		return step{}
+	case last == 1:
+		return newStep(task.LinearScale{
+			Slope: 1 / reverse[1], Offset: -reverse[0] / reverse[1],
+		})
+	}
+	values := samplesOf(spatial.ClosedBounds{
+		Lower: min(limits.MinVal, limits.MaxVal),
+		Upper: max(limits.MinVal, limits.MaxVal),
+	})
+	readings := slices.Clone(values)
+	curve.Evaluate(
+		curve.Curve{Variant: curve.PolynomialCurve{Coeffs: reverse}}, readings,
+	)
+	if readings[0] > readings[len(readings)-1] {
+		slices.Reverse(readings)
+		slices.Reverse(values)
+	}
+	c := newTable(readings, values)
+	if c.Validate() != nil {
+		return step{}
+	}
+	return step{curve: &c}
 }
 
 // invert returns the lowest and the highest reading whose value is from lower to upper,
@@ -234,21 +270,35 @@ func afterLine(line curve.LinearCurve, c curve.Curve) curve.Curve {
 	return c
 }
 
-// samplePoints is the number of points of the table that sample returns.
+// samplePoints is the number of points of a table that stands in for another curve.
 const samplePoints = 1000
 
 // sample returns a table of the values of second for the values of first across
 // readings.
 func sample(first, second curve.Curve, readings spatial.ClosedBounds) curve.Curve {
-	width := readings.Upper - readings.Lower
-	at := lo.Times(samplePoints, func(i int) float64 {
-		return readings.Lower + width*float64(i)/(samplePoints-1)
-	})
+	at := samplesOf(readings)
 	values := slices.Clone(at)
 	curve.Evaluate(first, values)
 	curve.Evaluate(second, values)
+	return newTable(at, values)
+}
+
+// samplesOf returns numbers at equal distances across bounds, both ends included.
+func samplesOf(bounds spatial.ClosedBounds) []float64 {
+	width := bounds.Upper - bounds.Lower
+	return lo.Times(samplePoints, func(i int) float64 {
+		if i == samplePoints-1 {
+			return bounds.Upper
+		}
+		return bounds.Lower + width*float64(i)/(samplePoints-1)
+	})
+}
+
+// newTable returns the table that gives each of values for the reading at the same
+// position.
+func newTable(readings, values []float64) curve.Curve {
 	return curve.Curve{Variant: curve.TableCurve{Breakpoints: lo.Map(
-		at,
+		readings,
 		func(reading float64, i int) curve.Breakpoint {
 			return curve.Breakpoint{PreScaled: reading, Scaled: values[i]}
 		},

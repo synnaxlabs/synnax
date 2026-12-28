@@ -29,68 +29,6 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-// Units enumerates the engineering units for NI analog channel values.
-type Units = v3.Units
-
-const (
-	// UnitsVolts is volts.
-	UnitsVolts Units = v3.UnitsVolts
-	// UnitsAmps is amperes.
-	UnitsAmps Units = v3.UnitsAmps
-	// UnitsDegF is degrees Fahrenheit.
-	UnitsDegF Units = v3.UnitsDegF
-	// UnitsDegC is degrees Celsius.
-	UnitsDegC Units = v3.UnitsDegC
-	// UnitsDegR is degrees Rankine.
-	UnitsDegR Units = v3.UnitsDegR
-	// UnitsKelvins is kelvins.
-	UnitsKelvins Units = v3.UnitsKelvins
-	// UnitsStrain is strain.
-	UnitsStrain Units = v3.UnitsStrain
-	// UnitsOhms is ohms.
-	UnitsOhms Units = v3.UnitsOhms
-	// UnitsHz is hertz.
-	UnitsHz Units = v3.UnitsHz
-	// UnitsSeconds is seconds.
-	UnitsSeconds Units = v3.UnitsSeconds
-	// UnitsMeters is meters.
-	UnitsMeters Units = v3.UnitsMeters
-	// UnitsInches is inches.
-	UnitsInches Units = v3.UnitsInches
-	// UnitsDegrees is degrees.
-	UnitsDegrees Units = v3.UnitsDegrees
-	// UnitsRadians is radians.
-	UnitsRadians Units = v3.UnitsRadians
-	// UnitsG is acceleration in g.
-	UnitsG Units = v3.UnitsG
-	// UnitsMetersPerSecondSquared is meters per second squared.
-	UnitsMetersPerSecondSquared Units = v3.UnitsMetersPerSecondSquared
-	// UnitsNewtons is newtons.
-	UnitsNewtons Units = v3.UnitsNewtons
-	// UnitsPounds is pounds.
-	UnitsPounds Units = v3.UnitsPounds
-	// UnitsKilogramForce is kilograms of force.
-	UnitsKilogramForce Units = v3.UnitsKilogramForce
-	// UnitsPoundsPerSquareInch is pounds per square inch.
-	UnitsPoundsPerSquareInch Units = v3.UnitsPoundsPerSquareInch
-	// UnitsBar is bar.
-	UnitsBar Units = v3.UnitsBar
-	// UnitsPascals is pascals.
-	UnitsPascals Units = v3.UnitsPascals
-	// UnitsVoltsPerVolt is volts per volt.
-	UnitsVoltsPerVolt Units = v3.UnitsVoltsPerVolt
-	// UnitsMVoltsPerVolt is millivolts per volt.
-	UnitsMVoltsPerVolt Units = v3.UnitsMVoltsPerVolt
-	// UnitsNewtonMeters is newton meters.
-	UnitsNewtonMeters Units = v3.UnitsNewtonMeters
-	// UnitsInchPounds is inch-pounds.
-	UnitsInchPounds Units = v3.UnitsInchPounds
-	// UnitsInchOunces is inch-ounces.
-	UnitsInchOunces Units = v3.UnitsInchOunces
-	// UnitsFootPounds is foot-pounds.
-	UnitsFootPounds Units = v3.UnitsFootPounds
-)
-
 // AccelSensitivityUnits are the units of an accelerometer's sensitivity rating.
 type AccelSensitivityUnits = v3.AccelSensitivityUnits
 
@@ -467,47 +405,10 @@ const (
 	ChargeUnitsPicoCoulombs ChargeUnits = v3.ChargeUnitsPicoCoulombs
 )
 
-// Scale determines how raw sensor values are transformed to engineering units.
-type Scale = v3.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = v3.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v3.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and intercept.
-	LinearScaleType ScaleType = v3.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v3.MapScaleType
-	// TableScaleType maps raw values to engineering units via a lookup table.
-	TableScaleType ScaleType = v3.TableScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v3.PolynomialScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = v3.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and intercept.
-type LinearScale = v3.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = v3.MapScale
-
-// TableScale maps raw values to engineering units via a lookup table.
-type TableScale = v3.TableScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = v3.PolynomialScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = v3.NoneScale
-
 // MinMaxVal bounds the expected signal range.
 type MinMaxVal struct {
-	// Range is the expected range of the signal. An input has it in the unit of its
-	// reading, before its scale, and an output in the unit of its command.
+	// Range is the expected range of the signal, in the unit of the port, such as
+	// volts. The scale of the channel does not change it.
 	Range spatial.ClosedBounds `json:"range" msgpack:"range"`
 }
 
@@ -557,9 +458,6 @@ type Bridge = v3.Bridge
 
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = v3.Resistance
-
-// CustomScale applies a user-defined scale to the raw measurement.
-type CustomScale = v3.CustomScale
 
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
@@ -2695,8 +2593,20 @@ type BaseAOChannel struct {
 }
 
 // CommandedAOChannel carries the command and state channels of a commanded analog
-// output.
-type CommandedAOChannel = v3.CommandedAOChannel
+// output, and the scale of its commands.
+type CommandedAOChannel struct {
+	// CmdChannel is the Synnax channel commands are read from.
+	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	// StateChannel is the Synnax channel the output state is written to.
+	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	// CmdChannelName is the human-readable name of the command channel.
+	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	// StateChannelName is the human-readable name of the state channel.
+	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	// Scale is the key of the scale that turns the volts or amperes of the port into
+	// the unit of the command, if any. The task uses it backwards.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
 
 // AOChannelVariant is implemented by every AOChannel variant.
 type AOChannelVariant interface {
@@ -2707,7 +2617,6 @@ type AOChannelVariant interface {
 type AOCurrentChannel struct {
 	BaseAOChannel
 	MinMaxVal
-	CustomScale
 	CommandedAOChannel
 }
 
@@ -2716,7 +2625,6 @@ func (AOCurrentChannel) isAOChannelVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (a *AOCurrentChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2724,7 +2632,6 @@ func (a *AOCurrentChannel) SetDefaults() {
 func (a AOCurrentChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -2761,7 +2668,6 @@ func (a AOFuncGenChannel) Validate() error {
 type AOVoltageChannel struct {
 	BaseAOChannel
 	MinMaxVal
-	CustomScale
 	CommandedAOChannel
 }
 
@@ -2770,7 +2676,6 @@ func (AOVoltageChannel) isAOChannelVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (a *AOVoltageChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2778,7 +2683,6 @@ func (a *AOVoltageChannel) SetDefaults() {
 func (a AOVoltageChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -3181,6 +3085,9 @@ type AnalogWriteConfig struct {
 	WriteConfig
 	// Channels are the analog output channels the task drives.
 	Channels []AOChannel `json:"channels" msgpack:"channels"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3214,6 +3121,9 @@ func (a AnalogWriteConfig) Validate() error {
 	v.Exec(a.WriteConfig.Validate)
 	for i := range a.Channels {
 		v.Exec(func() error { return validate.PathedError(a.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
+	}
+	if a.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(a.Inline.Validate(), "inline") })
 	}
 	return v.Error()
 }

@@ -63,18 +63,18 @@ func unitSymbol(name string) string {
 	return name
 }
 
-// readingUnit returns the symbol of the unit that variant, an analog or counter input,
-// reads in, or an empty string for an input that reads a plain number.
-func readingUnit(variant any) string {
+// portUnit returns the symbol of the unit that variant, an analog or counter input or
+// an analog output, reads or writes at its port, or an empty string for a plain number.
+func portUnit(variant any) string {
 	switch v := variant.(type) {
-	case AIVoltageChannel, AIVoltageRMSChannel:
+	case AIVoltageChannel, AIVoltageRMSChannel, AOVoltageChannel:
 		return "V"
 	case AIVoltageWithExcitChannel:
 		if v.ScaledByExcitation {
 			return "V/V"
 		}
 		return "V"
-	case AICurrentChannel, AICurrentRMSChannel:
+	case AICurrentChannel, AICurrentRMSChannel, AOCurrentChannel:
 		return "A"
 	case AIFreqVoltageChannel:
 		return "Hz"

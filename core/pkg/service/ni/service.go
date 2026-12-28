@@ -62,7 +62,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED when Legacy is set]
 	Channel *channel.Service
-	// Scale stores the scales that analog and counter inputs use.
+	// Scale stores the scales that analog and counter inputs and analog outputs use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
@@ -180,7 +180,7 @@ func (s *Service) openTasks(
 		return err
 	}
 	if s.AnalogWrite, err = config.OpenService(
-		ctx, analogWriteServiceConfig(cfg, s.Devices),
+		ctx, s.analogWriteServiceConfig(cfg),
 	); !ok(err, s.AnalogWrite) {
 		return err
 	}
@@ -265,17 +265,16 @@ func (s *Service) analogReadServiceConfig(
 	}
 }
 
-// analogWriteServiceConfig returns the config of the store of analog write tasks, whose
-// devices the service devices holds.
-func analogWriteServiceConfig(
+// analogWriteServiceConfig returns the config of the store of analog write tasks.
+func (s *Service) analogWriteServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig] {
 	return config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
 		DB:         cfg.DB,
 		References: analogWriteConfigReferences(),
 		Migrations: []gorp.Migration{
 			v3.AnalogWriteMigration,
+			v4.StageOutputScalesMigration,
 			v4.AnalogWriteMigration,
 			gorp.DanglingMigration(danglingDevices),
 		},
@@ -289,15 +288,31 @@ func analogWriteServiceConfig(
 		SetEntryKey:     (*AnalogWriteConfig).SetKey,
 		PatchEntry:      (*AnalogWriteConfig).Patch,
 		HashEntry:       (*AnalogWriteConfig).HashContent,
-		HashReferences: hashDevices(
-			devices,
-			func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
-			func(ch AOChannel) (*device.Key, bool) {
-				base := ch.Base()
-				return base.Device, base.Disabled
-			},
+		HashReferences: s.hashScales(
+			hashDevices(
+				s.Devices,
+				func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
+				func(ch AOChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			scaledAnalogOutputs,
 		),
-		HashedTables:  device.HashedTables(),
+		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
+		CheckReferences: s.checkScales(scaledAnalogOutputs),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *AnalogWriteConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			list := c.Inline
+			c.Inline = nil
+			return s.liftScales(
+				ctx, snap, cfg.Instrumentation, name, list, analogOutputs(c),
+			)
+		},
 		ValidateEntry: (*AnalogWriteConfig).Validate,
 	}
 }

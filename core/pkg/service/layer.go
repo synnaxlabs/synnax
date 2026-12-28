@@ -1841,6 +1841,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Sift.PositionMigration(),
 			l.NI.AnalogScaleMigration(taskNames(l.Task)),
 			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.NI.OutputScaleMigration(taskNames(l.Task)),
 			l.LabJack.ScaleMigration(taskNames(l.Task)),
 			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),

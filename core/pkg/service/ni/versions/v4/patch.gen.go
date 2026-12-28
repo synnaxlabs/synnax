@@ -85,6 +85,16 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&awc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&awc.Channels, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || awc.Inline == nil {
+			return patch.OptionalValue(&awc.Inline, c)
+		}
+		next := *awc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		awc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -99,6 +109,12 @@ func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
 		awc.Channels[i0].HashContent(h)
+	}
+	if awc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		awc.Inline.HashContent(h)
 	}
 }
 
@@ -2228,13 +2244,6 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aocc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aocc.CustomScale.CustomScale, c, func(def *AOCurrentChannel) {
-				aocc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aocc.CustomScale.CustomScale.Patch(c)
 	case "cmd_channel":
 		return patch.Value(&aocc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -2243,6 +2252,8 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aocc.CommandedAOChannel.CmdChannelName, c.Next())
 	case "state_channel_name":
 		return patch.Value(&aocc.CommandedAOChannel.StateChannelName, c.Next())
+	case "scale":
+		return patch.OptionalValue(&aocc.CommandedAOChannel.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -2259,11 +2270,16 @@ func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aocc.BaseAOChannel.Device)[:])
 	}
 	aocc.MinMaxVal.Range.HashContent(h)
-	aocc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aocc.CommandedAOChannel.StateChannel))
 	h.String(aocc.CommandedAOChannel.CmdChannelName)
 	h.String(aocc.CommandedAOChannel.StateChannelName)
+	if aocc.CommandedAOChannel.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aocc.CommandedAOChannel.Scale)[:])
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -2326,13 +2342,6 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aovc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aovc.CustomScale.CustomScale, c, func(def *AOVoltageChannel) {
-				aovc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aovc.CustomScale.CustomScale.Patch(c)
 	case "cmd_channel":
 		return patch.Value(&aovc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -2341,6 +2350,8 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aovc.CommandedAOChannel.CmdChannelName, c.Next())
 	case "state_channel_name":
 		return patch.Value(&aovc.CommandedAOChannel.StateChannelName, c.Next())
+	case "scale":
+		return patch.OptionalValue(&aovc.CommandedAOChannel.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -2357,11 +2368,16 @@ func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aovc.BaseAOChannel.Device)[:])
 	}
 	aovc.MinMaxVal.Range.HashContent(h)
-	aovc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aovc.CommandedAOChannel.StateChannel))
 	h.String(aovc.CommandedAOChannel.CmdChannelName)
 	h.String(aovc.CommandedAOChannel.StateChannelName)
+	if aovc.CommandedAOChannel.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aovc.CommandedAOChannel.Scale)[:])
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
