@@ -1012,6 +1012,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(Succeed())
 		}
 		whole := readValues[telem.TimeStamp](ctx, db, idx)
+		// A writer that stores nothing keeps no stamps once it closes.
+		Expect(openData(ctx, 10*telem.SecondTS).Close(ctx)).To(Succeed())
 		w := openData(ctx, 11*telem.SecondTS)
 		remove(idx, 11)
 		Expect(readValues[telem.TimeStamp](ctx, db, idx)).To(Equal(whole))
