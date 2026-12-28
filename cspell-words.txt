@@ -327,6 +327,7 @@ framecodec
 framertestutil
 frametimes
 freighterctx
+freighterctxauthorization
 freighterctxkeep
 freighterctxorigin
 freighterctxparams
@@ -1017,6 +1018,7 @@ unthemed
 untimed
 unuse
 unvalidated
+upgrader
 upserts
 uptrace
 usbmodem

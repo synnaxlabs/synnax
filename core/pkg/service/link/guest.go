@@ -31,8 +31,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// guestIdleTime is how long a session on another Core lives without a call.
-const guestIdleTime = time.Hour
+const (
+	// guestIdleTime is how long a session on another Core lives without a call.
+	guestIdleTime = time.Hour
+	// maxGuestName is the most characters that a Core takes in the name of a scope.
+	maxGuestName = 256
+)
 
 // guest is a session on the other Core of a link for one session here.
 type guest struct {
@@ -262,7 +266,7 @@ func (s *Service) guestName(
 	}
 	// A narrowed subject comes from another Core, which named the person already.
 	if scope := subject.Scope(); scope != nil {
-		return scope.Name + ", through " + here, nil
+		return through(scope.Name, here), nil
 	}
 	name := subject.ID().String()
 	if subject.ID().Type == resource.TypeUser {
@@ -279,7 +283,13 @@ func (s *Service) guestName(
 		}
 		name = lo.CoalesceOrEmpty(u.Name, name)
 	}
-	return name + ", through " + here, nil
+	return through(name, here), nil
+}
+
+// through adds here to name. It cuts the end of a long result, so the person stays.
+func through(name, here string) string {
+	full := []rune(name + ", through " + here)
+	return string(full[:min(len(full), maxGuestName)])
 }
 
 // openGuest opens a session on the other Core of p. Its errors say that the call was

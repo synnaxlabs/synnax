@@ -817,7 +817,7 @@ export default class Synnax extends framer.Client {
       connect: (key) =>
         // The environment can name another Core by now, which must not get the token.
         new Synnax(
-          { ...params, host, port, insecure, caCert, secure: undefined },
+          { ...params, host, port, insecure, caCert },
           {
             root: transport.linkedRoot(key),
             loadToken: async () => await this.auth.liveToken(),

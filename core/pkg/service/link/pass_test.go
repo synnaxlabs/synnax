@@ -503,6 +503,18 @@ var _ = Describe("Pass", func() {
 			))
 		})
 
+		It("Should cut a name that is too long for the other Core", func(
+			ctx SpecContext,
+		) {
+			person := strings.Repeat("é", 250)
+			session.Scope = &auth.Scope{Name: person}
+			call(ctx)
+			Expect(a.guests.scopes()).To(ConsistOf(SatisfyAll(
+				HaveField("Name", person+", thro"),
+				HaveField("Validate()", Succeed()),
+			)))
+		})
+
 		It("Should do no more than the session here can", func(ctx SpecContext) {
 			channels := resource.ID{Type: resource.TypeChannel}
 			grant(ctx, access.ActionRetrieve, channels)
