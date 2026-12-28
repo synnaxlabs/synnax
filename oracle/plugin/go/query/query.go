@@ -645,6 +645,14 @@ func addImports(
 	refRoots []referencesInfo,
 	repoRoot string,
 ) {
+	// addX adds the package name of x/go.
+	addX := func(name string) {
+		imps.AddInternal(name, gomod.ResolveImportPath(
+			"x/go/"+name,
+			repoRoot,
+			gomod.DefaultModulePrefix,
+		))
+	}
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -659,14 +667,7 @@ func addImports(
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
-		imps.AddInternal(
-			"compare",
-			gomod.ResolveImportPath(
-				"x/go/compare",
-				repoRoot,
-				gomod.DefaultModulePrefix,
-			),
-		)
+		addX("compare")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -686,22 +687,11 @@ func addImports(
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsErrors) ||
 		lo.SomeBy(refRoots, referencesInfo.needsErrors) {
-		for _, name := range []string{"errors", "validate"} {
-			imps.AddInternal(
-				name,
-				gomod.ResolveImportPath(
-					"x/go/"+name,
-					repoRoot,
-					gomod.DefaultModulePrefix,
-				),
-			)
-		}
+		addX("errors")
+		addX("validate")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
-		imps.AddInternal(
-			"set",
-			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
-		)
+		addX("set")
 	}
 }
 

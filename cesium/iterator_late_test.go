@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -182,21 +184,24 @@ var _ = Describe("Late keys of a read", func() {
 	// new segment and the second has none yet. It then ends the write and commits it.
 	seekInFirstWrite := func(
 		ctx context.Context,
-		gate *opGateFS,
+		disk *fstestutil.Interceptor,
 		w *cesium.Writer,
 		fr cesium.Frame,
 		iter *cesium.Iterator,
 	) {
 		GinkgoHelper()
-		gate.arm("create", ".seg")
+		gate := disk.Hold(nth(1, func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE != 0 &&
+				strings.HasSuffix(c.Path, ".seg")
+		}))
 		written := make(chan error, 1)
 		go func() {
 			_, _, err := w.Write(ctx, fr, nil)
 			written <- err
 		}()
-		Eventually(gate.waiting).Should(Receive())
+		Eventually(gate.Held).Should(BeClosed())
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		close(gate.release)
+		gate.Release()
 		Eventually(written).Should(Receive(Succeed()))
 		MustSucceed2(w.Commit(ctx, nil))
 	}
@@ -300,13 +305,13 @@ var _ = Describe("Late keys of a read", func() {
 	DescribeTable("Should take a late key and its index together when a seek comes "+
 		"between the segments of their first write",
 		func(ctx SpecContext, frame func() telem.Frame[cesium.ChannelKey]) {
-			gate := newOpGateFS(xfs.NewMem())
-			db = mustOpenDBOnFS(ctx, gate)
+			disk := fstestutil.Intercept(xfs.NewMem())
+			db = mustOpenDBOnFS(ctx, disk)
 			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
 			store(ctx, 10, otherIdx, other)
 			iter := read(idx, data, other)
 			w := open(ctx, 10, idx, data)
-			seekInFirstWrite(ctx, gate, w, frame(), iter)
+			seekInFirstWrite(ctx, disk, w, frame(), iter)
 			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
 			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
@@ -332,8 +337,8 @@ var _ = Describe("Late keys of a read", func() {
 		"comes between their new segments", func(ctx SpecContext) {
 		r := createPartRoot(ctx)
 		r.close(ctx)
-		gate := newOpGateFS(r.disk)
-		r.FS = gate
+		disk := fstestutil.Intercept(r.disk)
+		r.FS = disk
 		// The reopen drops the Reads of both keys, whose samples only the part holds.
 		r.open(ctx)
 		db = r.db
@@ -345,7 +350,7 @@ var _ = Describe("Late keys of a read", func() {
 			},
 		})))
 		w := open(ctx, 20, 1, 2)
-		seekInFirstWrite(ctx, gate, w, telem.MultiFrame(
+		seekInFirstWrite(ctx, disk, w, telem.MultiFrame(
 			[]cesium.ChannelKey{1, 2},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(20, 21), telem.NewSeriesV[int64](20, 21),

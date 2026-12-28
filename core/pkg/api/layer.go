@@ -47,6 +47,8 @@ import (
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -88,6 +90,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -426,6 +429,22 @@ type Transport struct {
 	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
 	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
+	// GIT REMOTE
+	GitRemoteCreate freighter.UnaryServer[
+		remote.CreateRequest,
+		remote.CreateResponse,
+	]
+	GitRemoteRetrieve freighter.UnaryServer[
+		remote.RetrieveRequest,
+		remote.RetrieveResponse,
+	]
+	GitRemoteDispatch freighter.UnaryServer[remote.DispatchRequest, struct{}]
+	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
+
+	// GIT UNIT
+	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
+
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
 		environment.CreateRequest,
@@ -668,6 +687,8 @@ type Layer struct {
 	config          config.LayerConfig
 
 	SiftEnvironment *environment.Service
+	GitRemote       *remote.Service
+	GitUnit         *unit.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
@@ -999,6 +1020,14 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+
+		// GIT REMOTE
+		t.GitRemoteCreate,
+		t.GitRemoteRetrieve,
+		t.GitRemoteDispatch,
+		t.GitRemoteDelete,
+		t.GitUnitRetrieve,
+		t.GitPush,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1526,6 +1555,20 @@ func (l *Layer) BindTo(t Transport) {
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
+	// GIT REMOTE
+	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
+	bind.Retrieve(l.binder, t.GitRemoteRetrieve, l.GitRemote.Retrieve)
+	t.GitRemoteDispatch.BindHandler(bind.Write(l.binder, l.GitRemote.Dispatch))
+	t.GitRemoteDelete.BindHandler(bind.Write(l.binder, l.GitRemote.Delete))
+
+	// GIT UNIT
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitUnitRetrieve,
+		l.GitUnit.RetrieveHandler(l.binder),
+	)
+	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
+
 	// SIFT ENVIRONMENT
 	bind.Create(
 		l.binder,
@@ -1692,7 +1735,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
-		Mirrors:           svcchannel.MirrorTables(),
+		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
 		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
@@ -2033,6 +2076,17 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitRemote, err = remote.NewService(remote.ServiceConfig{
+		Remote: cfg.Service.GitRemote,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		Unit:   cfg.Service.GitUnit,
+		Remote: cfg.Service.GitRemote,
 	}); err != nil {
 		return nil, err
 	}
