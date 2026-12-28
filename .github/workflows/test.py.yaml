@@ -378,8 +378,8 @@ jobs:
           (success() || !cancelled() && inputs.newest && steps.types.outcome ==
           'failure')
         timeout-minutes:
-          &timeout ${{ env.SERVICES == 'native' && (matrix.os == 'macos-26-intel' && 20
-          || 10) || 5 }}
+          &timeout ${{ env.SERVICES == 'native' && matrix.os == 'macos-26-intel' && 20
+          || 10 }}
         run: uv run pytest
 
       - name: Test with coverage
