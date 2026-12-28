@@ -383,7 +383,7 @@ BaseAIChannel struct extends ScaledInput {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -816,7 +816,7 @@ BaseCIChannel struct extends ScaledInput {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -1146,7 +1146,7 @@ DIChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -1391,6 +1391,8 @@ Scaled struct {
     @go marshal
     @py hand
     @py include "client/py/synnax/ni/scaled"
+    @ts hand
+    @ts include "client/ts/src/ni/scaled"
 }
 
 ScaledInput struct extends Scaled {

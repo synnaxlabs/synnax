@@ -29,7 +29,7 @@ indent_size = 2
 
 # |||| JSON ||||
 
-[*.{json,code-workspace}]
+[*.json]
 indent_size = 2
 
 # |||| MARKDOWN ||||

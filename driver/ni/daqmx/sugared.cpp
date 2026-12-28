@@ -44,6 +44,7 @@ static x::errors::Error lateness_error(const Status status) {
 static x::errors::Error
 parse_error(const std::shared_ptr<API> &dmx, const Status status) {
     if (status == 0) return x::errors::NIL;
+    if (status == DAQmxErrorFunctionNotInLibrary) return FUNCTION_NOT_IN_LIBRARY;
     if (auto err = lateness_error(status)) return err;
     const auto err_msg = get_error_msg(dmx);
     return x::errors::Error{
@@ -948,24 +949,6 @@ x::errors::Error SugaredAPI::CreateAIPosRVDTChan(
         voltageExcitFreq,
         acExcitWireMode,
         customScaleName
-    ));
-}
-
-x::errors::Error SugaredAPI::CreateAIPowerChan(
-    TaskHandle task,
-    const char physicalChannel[],
-    const char nameToAssignToChannel[],
-    float64 voltageSetpoint,
-    float64 currentSetpoint,
-    bool32 outputEnable
-) {
-    return process_error(dmx->CreateAIPowerChan(
-        task,
-        physicalChannel,
-        nameToAssignToChannel,
-        voltageSetpoint,
-        currentSetpoint,
-        outputEnable
     ));
 }
 
@@ -3869,66 +3852,6 @@ x::errors::Error SugaredAPI::ReadDigitalU8(
         sampsPerChanRead,
         reserved
     ));
-}
-
-x::errors::Error SugaredAPI::ReadPowerBinaryI16(
-    TaskHandle task,
-    int32 numSampsPerChan,
-    float64 timeout,
-    int32 fillMode,
-    int16 readArrayVoltage[],
-    int16 readArrayCurrent[],
-    uInt32 arraySizeInSamps,
-    int32 *sampsPerChanRead,
-    bool32 *reserved
-) {
-    return process_error(dmx->ReadPowerBinaryI16(
-        task,
-        numSampsPerChan,
-        timeout,
-        fillMode,
-        readArrayVoltage,
-        readArrayCurrent,
-        arraySizeInSamps,
-        sampsPerChanRead,
-        reserved
-    ));
-}
-
-x::errors::Error SugaredAPI::ReadPowerF64(
-    TaskHandle task,
-    int32 numSampsPerChan,
-    float64 timeout,
-    int32 fillMode,
-    float64 readArrayVoltage[],
-    float64 readArrayCurrent[],
-    uInt32 arraySizeInSamps,
-    int32 *sampsPerChanRead,
-    bool32 *reserved
-) {
-    return process_error(dmx->ReadPowerF64(
-        task,
-        numSampsPerChan,
-        timeout,
-        fillMode,
-        readArrayVoltage,
-        readArrayCurrent,
-        arraySizeInSamps,
-        sampsPerChanRead,
-        reserved
-    ));
-}
-
-x::errors::Error SugaredAPI::ReadPowerScalarF64(
-    TaskHandle task,
-    float64 timeout,
-    float64 *voltage,
-    float64 *current,
-    bool32 *reserved
-) {
-    return process_error(
-        dmx->ReadPowerScalarF64(task, timeout, voltage, current, reserved)
-    );
 }
 
 x::errors::Error SugaredAPI::ReadRaw(

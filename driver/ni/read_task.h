@@ -161,10 +161,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         for (std::size_t i = 0; i < this->channels.size(); i++) {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            ch->bind_remote_info(remote_ch, aliases[i]);
-            this->inputs.push_back(
-                {.ch = remote_ch, .scale = ch->scale, .raw = ch->raw}
-            );
+            ch->dev_loc = aliases[i];
+            this->inputs.push_back(ch->input);
+            this->inputs.back().ch = remote_ch;
         }
         if (const auto scale_err = common::bind_inputs(
                 client->channels,

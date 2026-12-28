@@ -28,7 +28,10 @@ MODEL = "Modbus"
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for sampling data from a Modbus server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating a Modbus read

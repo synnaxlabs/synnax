@@ -147,6 +147,40 @@ var _ = Describe("Python Actions Plugin", func() {
 			)
 		})
 
+		It(
+			"Should hide the secret of a payload in the payload and the envelope",
+			func() {
+				resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Login struct { password string { @sensitive } }
+
+				Counter struct {
+					key uuid
+
+					action Unlock { code string { @sensitive } }
+
+					action SignIn { login Login }
+
+					action Borrow = Login
+
+					action Reset { note string }
+				}
+			`, "counter", loader, p)
+				ExpectContent(resp, "actions_gen.py").ToContain(
+					"from x.sensitive import SensitiveModel",
+					"class UnlockPayload(SensitiveModel):",
+					"code: str = Field(repr=False)",
+					"class UnlockAction(SensitiveModel):",
+					"class SignInPayload(SensitiveModel):",
+					"class SignInAction(SensitiveModel):",
+					"class BorrowAction(SensitiveModel):",
+					"class ResetPayload(BaseModel):",
+					"class ResetAction(BaseModel):",
+				)
+			},
+		)
+
 		It("Should import a type of the namespace from the types module", func() {
 			resp := MustGenerate(`
 				@py output "client/py/synnax/counter"

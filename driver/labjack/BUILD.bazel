@@ -119,6 +119,7 @@ cc_test(
     deps = [
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/labjack",
         "//driver/labjack:store",
         "//driver/labjack:testutil",

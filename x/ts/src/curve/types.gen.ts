@@ -21,9 +21,9 @@ export interface TypeZ extends TypeZSchema {}
 export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;
 const breakpointZSchema = z.object({
-  /** preScaled is the reading at the breakpoint. */
-  preScaled: z.number(),
-  /** scaled is the value at the breakpoint. */
+  /** raw is the raw reading at the breakpoint. */
+  raw: z.number(),
+  /** scaled is the scaled value at the breakpoint. */
   scaled: z.number(),
 });
 type BreakpointZSchema = typeof breakpointZSchema;
@@ -37,24 +37,24 @@ export type Coefficient = z.infer<typeof coefficientZ>;
 
 const linearCurveZSchema = z.object({
   type: z.literal("linear"),
-  /** slope is the multiplier of the reading. */
+  /** slope is the multiplier of the raw reading. */
   slope: z.number().default(1),
   /** offset is the offset added to the product. */
   offset: z.number().default(0),
 });
 type LinearCurveZSchema = typeof linearCurveZSchema;
 export interface LinearCurveZ extends LinearCurveZSchema {}
-/** LinearCurve turns a reading into a value with a slope and an offset. */
+/** LinearCurve turns a raw reading into a scaled value with a slope and an offset. */
 export const linearCurveZ: LinearCurveZ = linearCurveZSchema;
 export interface LinearCurve extends z.infer<typeof linearCurveZ> {}
 
 const mapCurveZSchema = z.object({
   type: z.literal("map"),
-  /** preScaled is the pair of readings, which must differ. */
-  preScaled: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
+  /** raw is the pair of raw readings, which must differ. */
+  raw: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   /**
-   * scaled is the pair of values, one for each reading. Its lower may be above its
-   * upper, for a sensor whose value falls as its reading rises.
+   * scaled is the pair of scaled values, one for each raw reading. Its lower may be
+   * above its upper, for a sensor whose value falls as its reading rises.
    */
   scaled: spatial.endpointsZ.prefault({ lower: 0, upper: 1 }),
 });
@@ -68,11 +68,11 @@ export interface MapCurve extends z.infer<typeof mapCurveZ> {}
 
 const tableCurveZSchema = z.object({
   type: z.literal("table"),
-  /** breakpoints are the breakpoints, in increasing order of reading. */
+  /** breakpoints are the breakpoints, in increasing order of raw reading. */
   breakpoints: breakpointZ
     .array()
     .min(2, "Breakpoints must hold at least 2 items")
-    .check(zod.increasing((item: Breakpoint) => item.preScaled, "preScaled")),
+    .check(zod.increasing((item: Breakpoint) => item.raw, "raw")),
 });
 type TableCurveZSchema = typeof tableCurveZSchema;
 export interface TableCurveZ extends TableCurveZSchema {}
@@ -93,7 +93,7 @@ const polynomialCurveZSchema = z.object({
 });
 type PolynomialCurveZSchema = typeof polynomialCurveZSchema;
 export interface PolynomialCurveZ extends PolynomialCurveZSchema {}
-/** PolynomialCurve turns a reading into a value with a polynomial. */
+/** PolynomialCurve turns a raw reading into a scaled value with a polynomial. */
 export const polynomialCurveZ: PolynomialCurveZ = polynomialCurveZSchema;
 export interface PolynomialCurve extends z.infer<typeof polynomialCurveZ> {}
 
@@ -105,7 +105,7 @@ const curveZSchema = z.discriminatedUnion("type", [
 ]);
 type CurveZSchema = typeof curveZSchema;
 export interface CurveZ extends CurveZSchema {}
-/** Curve turns the reading of an input into a value, such as volts into psi. */
+/** Curve turns a raw reading into a scaled value, such as volts into psi. */
 export const curveZ: CurveZ = curveZSchema;
 export type Curve = LinearCurve | MapCurve | TableCurve | PolynomialCurve;
 

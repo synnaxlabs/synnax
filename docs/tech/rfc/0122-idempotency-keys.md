@@ -67,9 +67,9 @@ with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
 
 A replay runs the same access checks as the first call, against the caller's access at
 replay time: create access on the request, retrieve access on the response through
-`bind.Returns`, which each converted response implements, and create access on each
-subject the create made a record for, such as an API key's subject, unless that subject
-is the caller. A key never grants access.
+`bind.Returns`, which each converted response implements, and, on each subject the
+create made a record for, the access that the create needed, unless that subject is the
+caller. An API key's subject needs create and update. A key never grants access.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
 first response cannot be given again. The entities are already stored. The one part of a
@@ -107,9 +107,9 @@ same key and token, with no write, so two retries in flight cannot leave a token
 does not log in. The API key table sets `IdempotencyData`, so Gorp clears the sealed
 token on every delete of the key, a cascade from its user or rack included. Gorp finds
 the entries in the table's index that name the key, and a replay then gets a not-found
-error. A replay needs create on the key's subject, unless the subject is the caller, so
-a caller who lost that access cannot read the token. API keys have no action broadcast,
-so it sends none.
+error. A replay needs create and update on the key's subject, unless the subject is the
+caller, so a caller who lost that access cannot read the token. API keys have no action
+broadcast, so it sends none.
 
 ### 1.5 Expiry
 
