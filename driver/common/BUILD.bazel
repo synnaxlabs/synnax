@@ -25,6 +25,32 @@ cc_library(
 )
 
 cc_library(
+    name = "holders",
+    srcs = ["holders.cpp"],
+    hdrs = ["holders.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "holders_test",
+    size = "small",
+    srcs = ["holders_test.cpp"],
+    deps = [
+        ":holders",
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "input",
     hdrs = ["input.h"],
     visibility = ["//visibility:public"],

@@ -44,10 +44,10 @@
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/bus/factory.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
@@ -154,7 +154,7 @@ protected:
     );
     Server server;
     std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
-    bus::ReadClaims claims{"TCP"};
+    common::ReadClaims claims{"TCP"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;

@@ -12,11 +12,12 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
-#include "driver/bus/holders.h"
+#include "driver/common/holders.h"
 #include "driver/errors/errors.h"
 
-namespace driver::bus {
+namespace driver::common {
 Holders::Claim::Claim(std::shared_ptr<Holders> holders, std::string key):
     holders(std::move(holders)), key(std::move(key)) {}
 
@@ -61,5 +62,35 @@ ReadClaims::claim(const std::string &device, const synnax::task::Task &task) {
             ),
         };
     return {std::move(claim), x::errors::NIL};
+}
+
+std::pair<std::vector<std::unique_ptr<Holders::Claim>>, x::errors::Error>
+OutputClaims::claim(
+    const synnax::task::Task &task,
+    const std::string &serial,
+    const std::string &device,
+    const std::vector<Output> &outputs
+) {
+    std::vector<std::unique_ptr<Holders::Claim>> claims;
+    claims.reserve(outputs.size());
+    for (const auto &[key, name]: outputs) {
+        auto [claim, holder] = Holders::take(
+            this->holders,
+            serial + "/" + key,
+            task.key.to_string(),
+            task.name
+        );
+        if (holder.has_value())
+            return {
+                std::vector<std::unique_ptr<Holders::Claim>>{},
+                x::errors::Error(
+                    driver::errors::CONFIGURATION_ERROR,
+                    "The task '" + *holder + "' controls " + name + " on '" + device +
+                        "'. Stop that task first."
+                ),
+            };
+        claims.push_back(std::move(claim));
+    }
+    return {std::move(claims), x::errors::NIL};
 }
 }

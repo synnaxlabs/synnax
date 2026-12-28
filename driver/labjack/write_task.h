@@ -22,6 +22,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
 
+#include "driver/common/holders.h"
 #include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
@@ -69,11 +70,14 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     std::map<synnax::channel::Key, std::unique_ptr<OutputChan>> outputs;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
+    /// @brief the name of the device.
+    std::string device_name;
 
     WriteTaskConfig(WriteTaskConfig &&other) noexcept:
         ::synnax::labjack::WriteConfig(std::move(other)),
         outputs(std::move(other.outputs)),
-        serial(std::move(other.serial)) {}
+        serial(std::move(other.serial)),
+        device_name(std::move(other.device_name)) {}
 
     WriteTaskConfig(const WriteTaskConfig &) = delete;
 
@@ -135,6 +139,7 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             return;
         }
         this->serial = std::to_string(dev.serial);
+        this->device_name = dev.name;
         std::vector<synnax::channel::Key> keys;
         keys.reserve(2 * this->outputs.size());
         for (const auto &[_, ch]: this->outputs) {
@@ -198,8 +203,14 @@ class WriteSink final : public common::Sink {
     const WriteTaskConfig cfg;
     /// @brief acquires the device on each start.
     const std::shared_ptr<device::Manager> devs;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
     /// @brief the device that the task writes to. Set on start and released on stop.
     std::shared_ptr<device::Device> dev;
+    /// @brief the claim on each output. Set on start and released on stop.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     /// @brief the buffer of ports to use for the next write.
     std::vector<const char *> ports_buf;
     /// @brief the buffer of values to use for the next write.
@@ -213,14 +224,49 @@ class WriteSink final : public common::Sink {
         return x::errors::NIL;
     }
 
+    /// @brief claims each output of the task by its address, since one output has
+    /// several names, such as FIO4 and DIO4.
+    x::errors::Error claim_outputs() {
+        std::vector<const char *> ports;
+        ports.reserve(this->cfg.outputs.size());
+        for (const auto &[_, ch]: this->cfg.outputs)
+            ports.push_back(ch->cfg.port.c_str());
+        std::vector<int> addrs(ports.size());
+        if (auto err = this->dev->names_to_addrs(
+                ports.size(),
+                ports.data(),
+                addrs.data(),
+                nullptr
+            ))
+            return err;
+        std::vector<common::OutputClaims::Output> outs;
+        outs.reserve(ports.size());
+        for (std::size_t i = 0; i < ports.size(); i++)
+            outs.push_back({.key = std::to_string(addrs[i]), .name = ports[i]});
+        auto [taken, err] = this->outputs.claim(
+            this->task,
+            this->cfg.serial,
+            this->cfg.device_name,
+            outs
+        );
+        this->claims = std::move(taken);
+        return err;
+    }
+
 public:
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
     explicit WriteSink(
         const std::shared_ptr<device::Manager> &devs,
-        WriteTaskConfig cfg
+        WriteTaskConfig cfg,
+        synnax::task::Task task,
+        common::OutputClaims outputs
     ):
         Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
         cfg(std::move(cfg)),
-        devs(devs) {}
+        devs(devs),
+        task(std::move(task)),
+        outputs(std::move(outputs)) {}
 
     void reset_buffer(const size_t alloc) {
         this->ports_buf.clear();
@@ -229,14 +275,20 @@ public:
         this->values_buf.reserve(alloc);
     }
 
-    /// @brief claims the device. The outputs keep the values the device has until
-    /// a command comes.
+    /// @brief claims the device and the outputs. The outputs keep the values the device
+    /// has until a command comes.
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
-        return this->acquire();
+        if (auto err = this->acquire()) return err;
+        auto err = this->claim_outputs();
+        if (err) this->dev.reset();
+        return err;
     }
 
-    /// @brief releases the claim on the device.
+    /// @brief releases the claims on the device and the outputs.
     x::errors::Error stop() override {
+        this->claims.clear();
         this->dev.reset();
         return x::errors::NIL;
     }
