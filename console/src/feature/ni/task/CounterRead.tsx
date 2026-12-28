@@ -169,7 +169,9 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
 ];
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const CounterRead = Task.wrapForm({
   Properties,

@@ -9,4 +9,5 @@
 
 export * from "@/platform/page/Card";
 export * from "@/platform/page/Frame";
+export * from "@/platform/page/open";
 export * from "@/platform/page/section";

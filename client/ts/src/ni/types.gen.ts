@@ -369,7 +369,7 @@ const diChannelZSchema = z.object({
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
+  /** channel is the Synnax channel that samples are written to. */
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),

@@ -270,8 +270,8 @@ class Payload(BaseModel):
             ignored on writes from clients. Compare against a status's config_hash to
             detect drift.
         tares: Are the tares of the channels that the task writes, at most one for each.
-            The Core changes them only through the tare commands of the task, and
-            ignores them on every other write.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.

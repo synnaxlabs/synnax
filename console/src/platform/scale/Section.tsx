@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
-import { type closedBounds, curve, deep, strings } from "@synnaxlabs/x";
+import { type closedBounds, curve, DataType, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -172,8 +172,11 @@ export interface SectionProps extends Paths {
   tareable?: boolean;
   /** The task skips the channel, so the user can clear its tare but not take one. */
   skipped?: boolean;
-  /** Called when the user gives a scale to a channel that had none. */
-  onScaled?: () => void;
+  /**
+   * Where the task keeps the data type of a channel that a deploy creates. The first
+   * scale sets it to float64, so the channel keeps the fraction of its values.
+   */
+  dataTypePath?: deep.Target<string>;
 }
 
 /**
@@ -193,7 +196,7 @@ export const Section = ({
   scales,
   tareable = false,
   skipped = false,
-  onScaled,
+  dataTypePath,
 }: SectionProps): ReactElement => {
   const client = Synnax.use();
   const taskKey = Task.useKey();
@@ -223,7 +226,8 @@ export const Section = ({
     if (next == null) remove(path);
     else {
       set(path, next);
-      if (picked == null) onScaled?.();
+      if (picked == null && dataTypePath != null)
+        set(dataTypePath, DataType.FLOAT64.toString());
     }
     if (created != null && created.key === picked) void discard(created);
   };
