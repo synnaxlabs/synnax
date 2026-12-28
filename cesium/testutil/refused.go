@@ -27,6 +27,51 @@ func AppendRefusedSeal(fs xfs.FS) {
 	AppendRecord(fs, 1, &log.Seal{Segment: 1 << 40})
 }
 
+// ChangeLog writes the records that change returns in place of each record of the
+// pointer log generation of fs, the root of a closed DB, and frames the log again.
+func ChangeLog(
+	fs xfs.FS,
+	generation uint64,
+	change func(log.Record) []log.Record,
+) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDWR))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	b := make([]byte, MustSucceed(f.Stat()).Size())
+	MustSucceed(f.ReadAt(b, 0))
+	db := MustBeOK(log.HeaderDB(b))
+	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
+	out, prev := b[:log.FramesStart:log.FramesStart], h.CRC()
+	end := int64(log.FramesStart)
+	for at := log.NextMagic(b, 0, end); at >= 0; at = log.NextMagic(b, 0, end) {
+		fr := MustSucceed(log.DecodeFrame(b[at:], db, generation, uint64(at)))
+		end = at + int64(fr.Size())
+		var changed []byte
+		for entries := fr.Entries; len(entries) > 0; {
+			var (
+				d log.Decoder
+				e log.Entry
+			)
+			entries = entries[MustSucceed(d.Reset(entries)):]
+			for r, ok := MustSucceed2(d.Next()); ok; r, ok = MustSucceed2(d.Next()) {
+				for _, c := range change(r) {
+					e.Add(c)
+				}
+			}
+			changed = append(changed, e.Bytes()...)
+		}
+		fr.Entries, fr.PrevCRC = changed, prev
+		start := len(out)
+		out = fr.Append(out, db, generation, uint64(start))
+		prev = MustSucceed(
+			log.DecodeFrame(out[start:], db, generation, uint64(start)),
+		).CRC
+	}
+	Expect(len(out)).To(BeNumerically("<=", len(b)))
+	MustSucceed(f.WriteAt(append(out, make([]byte, len(b)-len(out))...), 0))
+	Expect(f.Sync()).To(Succeed())
+}
+
 // AppendRecord appends an entry that holds only r to the pointer log generation of fs,
 // the root of a closed DB.
 func AppendRecord(fs xfs.FS, generation uint64, r log.Record) {

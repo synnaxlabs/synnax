@@ -346,10 +346,10 @@ func bury(s *state.Snapshot) []RepairSegment {
 }
 
 // find reads the logs: it applies each entry before the first bad frame to the state,
-// as an open does, but skips and lists each record that the state refuses, and lists
-// the bad frames and their records. With a bad part, the state lacks the records of
-// that part, which an entry can name, so find applies each record as after a bad frame,
-// once it knows every later entry.
+// as an open does, but skips and lists each Seal that the state refuses, and lists the
+// bad frames and their records. With a bad part, the state lacks the records of that
+// part, which an entry can name, so find applies each record alone, as after a bad
+// frame, once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
 	strict := len(rp.rep.BadParts) == 0
@@ -368,8 +368,23 @@ func (rp *repairer) find(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				rp.rep.Refused = rp.rep.Refused || len(skipped) > 0
-				return rp.skip(sequence, records, skipped)
+				for _, s := range skipped {
+					rec := recordOf(sequence, s.Record)
+					// A Seal adds no sample. Without another record, a later Commit can
+					// take the wrong bytes, or a channel does not read.
+					if _, ok := s.Record.(*log.Seal); !ok {
+						return errors.Wrapf(
+							s.Reason,
+							"a repair cannot skip the %s of entry %d",
+							rec.Kind,
+							sequence,
+						)
+					}
+					rec.Reason = s.Reason.Error()
+					rp.rep.Skipped = append(rp.rep.Skipped, rec)
+					rp.rep.Refused = true
+				}
+				return nil
 			}
 			if gap == 1 {
 				rp.gap.add(records)

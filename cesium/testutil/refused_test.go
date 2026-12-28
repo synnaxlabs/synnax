@@ -63,3 +63,33 @@ var _ = Describe("AppendRecord", func() {
 			To(MatchError(log.ErrUnknown))
 	})
 })
+
+var _ = Describe("ChangeLog", func() {
+	It("Should write the records that change returns, in valid frames", func(
+		ctx SpecContext,
+	) {
+		fs := xfs.NewMem()
+		db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+		id := cesium.WithIdentity(db.Identity().DB)
+		Expect(db.Close(ctx)).To(Succeed())
+		testutil.AppendRecord(fs, 1, &log.Restart{})
+		testutil.AppendRefusedSeal(fs)
+		testutil.AppendRecord(fs, 1, &log.Restart{})
+		testutil.ChangeLog(fs, 1, func(r log.Record) []log.Record {
+			if _, ok := r.(*log.Seal); ok {
+				return []log.Record{&log.Restart{}, &log.Restart{}}
+			}
+			return []log.Record{r}
+		})
+		restarts := 0
+		testutil.ChangeLog(fs, 1, func(r log.Record) []log.Record {
+			if _, ok := r.(*log.Restart); ok {
+				restarts++
+			}
+			return []log.Record{r}
+		})
+		Expect(restarts).To(BeNumerically(">=", 4))
+		db = MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs), id))
+		Expect(db.Close(ctx)).To(Succeed())
+	})
+})

@@ -1343,20 +1343,43 @@ var _ = Describe("Repair", func() {
 
 	// unknown creates a segment of a format version that no Core knows.
 	unknown := &log.Create{Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15}
-	// expectUnknown expects a repair to refuse unknown without a question and without a
-	// change of a file.
-	expectUnknown := func(ctx context.Context) {
+	// expectNothing expects a repair to fail with an error that each of is matches,
+	// with
+	// no question and no change of a file.
+	expectNothing := func(ctx context.Context, is ...types.GomegaMatcher) {
 		GinkgoHelper()
 		before := snapshotFS(fs)
 		Expect(repair(ctx, func(cesium.Report) bool {
 			defer GinkgoRecover()
 			Fail("the repair asked")
 			return true
-		})).Error().To(And(
-			beMarked(log.ErrUnknown),
-			Not(beMarked(cesium.ErrRecordRefused)),
-		))
+		})).Error().To(And(is...))
 		Expect(snapshotFS(fs)).To(Equal(before))
+	}
+	expectUnknown := func(ctx context.Context) {
+		GinkgoHelper()
+		expectNothing(ctx, beMarked(log.ErrUnknown),
+			Not(beMarked(cesium.ErrRecordRefused)))
+	}
+	// before puts r before a record.
+	before := func(r log.Record) func(log.Record) []log.Record {
+		return func(next log.Record) []log.Record { return []log.Record{r, next} }
+	}
+	// slotOf changes the slot of a Commit in the one segment of key.
+	slotOf := func(
+		key *cesium.ChannelKey,
+		change func(*log.Slot),
+	) func(log.Record) []log.Record {
+		return func(r log.Record) []log.Record {
+			GinkgoHelper()
+			slots := r.(*log.Commit).Slots
+			i := slices.IndexFunc(slots, func(s log.Slot) bool {
+				return s.Segment == segmentIDs(*key)[0]
+			})
+			Expect(i).To(BeNumerically(">=", 0))
+			change(&slots[i])
+			return []log.Record{r}
+		}
 	}
 
 	It("Should skip a record that the state refuses, and keep every sample",
@@ -1382,67 +1405,166 @@ var _ = Describe("Repair", func() {
 		},
 	)
 
-	It("Should keep every sample of a segment that one log compacted twice, when it "+
-		"skips a refused record", func(ctx SpecContext) {
-		capped = []cesium.Option{
-			cesium.WithFileSizeCap(2*extra + 64),
-			cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
-		}
-		session(ctx, func(db *cesium.DB) {
-			commitFrames(ctx, db, keys, 10*telem.SecondTS,
-				frameAt(keys, append(dense(10, 11), dense(12, 13)...)))
-			// compact deletes the second at of chs, and waits for the copy of each
-			// file.
-			compact := func(at telem.TimeStamp, chs ...cesium.ChannelKey) {
-				GinkgoHelper()
-				var old []uint64
-				for _, key := range chs {
-					old = append(old, segmentIDs(key)...)
-				}
-				Expect(old).To(HaveLen(len(chs)))
-				del(ctx, db, chs, at, at+1)
-				for i, key := range chs {
-					Eventually(func() []uint64 { return segmentIDs(key) }).
-						Should(SatisfyAll(HaveLen(1), Not(ContainElement(old[i]))))
-				}
-			}
-			// The second delete cuts the copy that the first one left of the data, and
-			// takes its stamps out of the clock file.
-			compact(10, data)
-			compact(12, idx, data)
-		})
-		var copies int
+	// countOf counts the records of log 1 for which is returns true.
+	countOf := func(is func(log.Record) bool) (n int) {
+		GinkgoHelper()
 		walkLog(1, func(r log.Record) {
-			if c, ok := r.(*log.Create); ok && c.Key == data {
-				copies++
+			if is(r) {
+				n++
 			}
 		}, func(int64, int64) {})
-		Expect(copies).To(Equal(3))
-		testutil.AppendRefusedSeal(fs)
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Seal")))
-		Expect(rep.Unrecovered).To(BeEmpty())
-		expectRead(ctx, append(dense(10, 11), seconds(13)...), []int64{11, 13})
+		return n
+	}
+	createsData := func(r log.Record) bool {
+		c, ok := r.(*log.Create)
+		return ok && c.Key == data
+	}
+	// changeSeal passes the Seal of segment id in log 1 through change.
+	changeSeal := func(id uint64, change func(log.Seal) []log.Record) {
+		GinkgoHelper()
+		testutil.ChangeLog(fs, 1, func(r log.Record) []log.Record {
+			if s, ok := r.(*log.Seal); ok && s.Segment == id {
+				return change(*s)
+			}
+			return []log.Record{r}
+		})
+	}
+	again := func(s log.Seal) []log.Record { return []log.Record{&s, &s} }
+	longer := func(s log.Seal) []log.Record { s.Length++; return []log.Record{&s} }
+
+	DescribeTable("Should keep every sample when it skips a Seal that a later Create "+
+		"and Commits of the channel follow",
+		func(ctx SpecContext, change func(log.Seal) []log.Record, reason string) {
+			// The first commit fills a segment. The second segment stays open.
+			capped = []cesium.Option{cesium.WithFileSizeCap(24 * telem.Byte)}
+			write(ctx, []telem.TimeStamp{10, 11, 12}, []telem.TimeStamp{13},
+				[]telem.TimeStamp{14})
+			Expect(countOf(createsData)).To(Equal(2))
+			for _, key := range keys {
+				changeSeal(segmentIDs(key)[0], change)
+			}
+			Expect(open(ctx)).Error().To(beMarked(cesium.ErrRecordRefused))
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.Skipped).To(HaveLen(2))
+			Expect(rep.Skipped).To(HaveEach(SatisfyAll(
+				HaveField("Kind", "Seal"),
+				HaveField("Reason", ContainSubstring(reason)),
+			)))
+			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
+			write(ctx, []telem.TimeStamp{15}, []telem.TimeStamp{16})
+			expectRead(ctx, seconds(10, 11, 12, 13, 14, 15, 16),
+				[]int64{10, 11, 12, 13, 14, 15, 16})
+			Expect(MustSucceed(repair(ctx, yes))).To(BeZero())
+		},
+		Entry("a second Seal", again, "which is sealed"),
+		Entry("a Seal of another length", longer, "not its committed"),
+	)
+
+	Describe("of a segment that one log compacted twice", func() {
+		// first is the first segment of the data.
+		var first uint64
+		BeforeEach(func(ctx SpecContext) {
+			capped = []cesium.Option{
+				cesium.WithFileSizeCap(2*extra + 64),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
+			}
+			session(ctx, func(db *cesium.DB) {
+				commitFrames(ctx, db, keys, 10*telem.SecondTS,
+					frameAt(keys, append(dense(10, 11), dense(12, 13)...)))
+				first = segmentIDs(data)[0]
+				// compact deletes the second at of chs, and waits for the copy of each
+				// file.
+				compact := func(at telem.TimeStamp, chs ...cesium.ChannelKey) {
+					GinkgoHelper()
+					var old []uint64
+					for _, key := range chs {
+						old = append(old, segmentIDs(key)...)
+					}
+					Expect(old).To(HaveLen(len(chs)))
+					del(ctx, db, chs, at, at+1)
+					for i, key := range chs {
+						Eventually(func() []uint64 { return segmentIDs(key) }).
+							Should(SatisfyAll(HaveLen(1), Not(ContainElement(old[i]))))
+					}
+				}
+				// The second delete cuts the copy that the first one left of the data,
+				// and takes its stamps out of the clock file.
+				compact(10, data)
+				compact(12, idx, data)
+			})
+			Expect(countOf(createsData)).To(Equal(3))
+		})
+
+		DescribeTable("Should keep every sample when it skips a Seal",
+			func(ctx SpecContext, refuse func()) {
+				refuse()
+				Expect(open(ctx)).Error().To(beMarked(cesium.ErrRecordRefused))
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Seal")))
+				Expect(rep.Unrecovered).To(BeEmpty())
+				expectRead(ctx, append(dense(10, 11), seconds(13)...), []int64{11, 13})
+			},
+			Entry("after the copies", func() { testutil.AppendRefusedSeal(fs) }),
+			Entry("before the copies", func() { changeSeal(first, again) }),
+		)
+
+		It("Should offer nothing when the copy needs the Seal", func(ctx SpecContext) {
+			changeSeal(first, longer)
+			expectNothing(ctx, beMarked(state.ErrRefused),
+				MatchError(ContainSubstring("a repair cannot skip the Replace")))
+		})
 	})
 
-	It("Should set aside the file of a segment whose Create the state refuses", func(
-		ctx SpecContext,
-	) {
-		write(ctx, []telem.TimeStamp{10, 11})
-		const lost = 1 << 40
-		testutil.AppendRecord(fs, 1, &log.Create{
-			Segment: lost, Key: data, Clock: idx, Version: 1,
-		})
-		name, b := segmentPath(data, lost), []byte("samples")
-		Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Create")))
-		Expect(
-			rep.Unrecovered,
-		).To(HaveExactElements(HaveField("Name", name+".unrecovered")))
-		expectRead(ctx, seconds(10, 11), []int64{10, 11})
-		Expect(xfs.ReadFile(fs, name+".unrecovered")).To(Equal(b))
-	})
+	// A later Commit of a segment takes the bytes after its length.
+	DescribeTable(
+		"Should offer nothing for a refused record that is no Seal",
+		func(
+			ctx SpecContext,
+			change func(log.Record) []log.Record,
+			kind, reason string,
+		) {
+			write(ctx, []telem.TimeStamp{10}, []telem.TimeStamp{11},
+				[]telem.TimeStamp{12}, []telem.TimeStamp{13})
+			commits := 0
+			testutil.ChangeLog(fs, 1, func(r log.Record) []log.Record {
+				if _, ok := r.(*log.Commit); ok {
+					if commits++; commits == 2 {
+						return change(r)
+					}
+				}
+				return []log.Record{r}
+			})
+			Expect(open(ctx)).Error().To(beMarked(cesium.ErrRecordRefused))
+			expectNothing(ctx, beMarked(state.ErrRefused),
+				MatchError(ContainSubstring("a repair cannot skip the "+kind)),
+				MatchError(ContainSubstring(reason)))
+		},
+		Entry("a Commit whose clock slot ends too low",
+			slotOf(&idx, func(s *log.Slot) { s.Length = 1 }), "Commit", "not above"),
+		Entry("a Commit whose data slot ends too low",
+			slotOf(&data, func(s *log.Slot) { s.Length = 1 }), "Commit", "not above"),
+		Entry("a Commit whose data slot names a segment that no Create made",
+			slotOf(&data, func(s *log.Slot) { s.Segment = 1 << 40 }), "Commit",
+			"which no create made"),
+		Entry(
+			"a Create",
+			before(&log.Create{Segment: 1 << 40, Key: 1, Clock: 1, Version: 1}),
+			"Create",
+			"not from 1 to below the limit",
+		),
+		Entry("a Tombstone", before(&log.Tombstone{Key: 1, Start: 9, End: 3}),
+			"Tombstone", ""),
+		Entry(
+			"a Replace",
+			before(&log.Replace{Old: 1 << 40, New: 1<<40 + 1, Length: 8}),
+			"Replace",
+			"",
+		),
+		Entry("a Check", before(&log.Check{Segment: 1 << 40, Key: 1}), "Check",
+			"which no create made"),
+		Entry("a Reserve", before(&log.Reserve{Segments: 1, Alignments: 1}), "Reserve",
+			"below"),
+	)
 
 	DescribeTable(
 		"Should offer nothing for a segment of a format version that it does "+

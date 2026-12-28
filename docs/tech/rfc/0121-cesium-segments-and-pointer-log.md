@@ -1596,8 +1596,9 @@ since a lost record can be all that named it.
    clock, no overlap is needed to show such a delete: when an older part holds a sample
    that the newer records of the clock lack, each key that the clock times loses its
    sample at that alignment, since a delete of a clock is refused while another key has
-   data there. A record that breaks a rule with no damage before it is skipped and
-   listed too, but only when a person runs the repair (§6).
+   data there. A Seal that breaks a rule with no damage before it is skipped and listed
+   too, but only when a person runs the repair (§6). Any other such record fails the
+   repair, since a later Commit could take its bytes.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one extent, from the full blocks that pass

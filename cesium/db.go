@@ -97,7 +97,7 @@ var (
 	// new database in such a root and sets aside each segment file.
 	ErrHeadsLost = recovery.ErrHeadsLost
 	// ErrRecordRefused marks the error of an Open on the pointer log whose log holds a
-	// record that passes its checks and breaks a rule. Repair skips such a record.
+	// record that passes its checks and breaks a rule. Repair can skip a Seal.
 	ErrRecordRefused = recovery.ErrRecordRefused
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
 	// Close of a writer: a sync of the pointer log failed, and no write is durable

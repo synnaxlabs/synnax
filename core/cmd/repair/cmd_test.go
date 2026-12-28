@@ -413,7 +413,7 @@ var _ = Describe("Repair", func() {
 				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
 			)
 			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
-				To(MatchError(cesium.ErrRecordRefused))
+				To(MatchError(ContainSubstring("Run `synnax repair`")))
 			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir))
 			Expect(out).To(MatchRegexp(
 				`(?s)Records that break a rule.*Seal.*which no create made.*` +

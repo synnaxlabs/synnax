@@ -91,8 +91,8 @@ const headsLostRefusal = "the heads and logs of the telemetry files are lost. Pu
 // recordRefusal is the text of an open that found a record that breaks a rule, which a
 // start does not repair.
 const recordRefusal = "the storage log of the telemetry files holds a record that " +
-	"breaks a rule. Run `synnax repair`, which lists the record, then asks before it " +
-	"skips it"
+	"breaks a rule. Run `synnax repair`. If it can skip the record and lose no " +
+	"sample, it lists the record, then asks"
 
 // repairAndOpen repairs the time-series data of cfg on fs, which an open refused with
 // damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
