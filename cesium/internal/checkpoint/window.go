@@ -149,7 +149,7 @@ func (c *Cache) Window(
 	if w := c.cachedWindow(k, ch); w != nil {
 		return w, nil
 	}
-	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	lo, hi, err := rangeOf(ch)
 	if err != nil {
 		return nil, err
 	}

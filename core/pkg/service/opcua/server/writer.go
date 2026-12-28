@@ -458,3 +458,16 @@ func (w Writer) checkGroup(ctx context.Context, s Server) error {
 		new(s.Rack.ResourceID()),
 	)
 }
+
+// securedChannel returns the settings of a signed or encrypted connection, or false
+// for a connection without security.
+func securedChannel(c Connection) (SecuredChannel, bool) {
+	switch v := c.Security.Variant.(type) {
+	case SignSecurity:
+		return v.SecuredChannel, true
+	case SignAndEncryptSecurity:
+		return v.SecuredChannel, true
+	default:
+		return SecuredChannel{}, false
+	}
+}
