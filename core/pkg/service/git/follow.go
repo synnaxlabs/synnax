@@ -119,6 +119,21 @@ func (w Writer) Follow(ctx context.Context, branch string, from, to Hash) error 
 	return w.refs.NewCreate().Entries(&moved).Exec(ctx, w.tx)
 }
 
+// Reset moves branch of the Core from one commit to another. A branch that no longer
+// holds from stays, because a caller read it before somebody committed on it. Reset
+// returns an error wrapping query.ErrNotFound when the repository does not hold to.
+func (w Writer) Reset(ctx context.Context, branch string, from, to Hash) error {
+	if _, err := w.Retrieve(ctx, to); err != nil {
+		return err
+	}
+	name := plumbing.NewBranchReferenceName(branch).String()
+	held, err := w.ref(ctx, name)
+	if err != nil || held == "" || held != from {
+		return err
+	}
+	return w.refs.NewCreate().Entry(&Ref{Name: name, Hash: to}).Exec(ctx, w.tx)
+}
+
 // Forget removes the branches of the remote, for a Core that no longer follows it. It
 // removes the branch of the Core too when it holds the same commit. A branch with a
 // commit that the remote lacks stays, so nobody loses a commit.

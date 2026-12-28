@@ -19,8 +19,10 @@ _DEFAULT_INTERVAL = 5.0
 _DEFAULT_TIMEOUT_FACTOR = 3
 # The most that the server clock may run slower than the local clock, as a fraction.
 _MAX_CLOCK_DRIFT = 1e-3
-# How long a stream past its deadline waits for each next message before it fails.
-_STALL_GRACE = 0.5
+# A stream past its deadline fails after this many waits in a row bring no message.
+_GRACE_WAITS = 5
+# The seconds of each wait.
+_GRACE_WAIT = 0.1
 # The request parameter in which a client asks for keep-alives, in nanoseconds.
 _PARAM = "freighterctxkeep_alive"
 
@@ -97,7 +99,9 @@ class Liveness:
         self._last_sent = start
         self._last_receipt = start
         self._offset = math.inf
-        self._grace_end: float | None = None
+        # The waits left before an overdue stream fails, or None before the first one.
+        self._waits: int | None = None
+        self._wait_end = start
         self.armed = False
 
     def receive(self, data: str) -> None:
@@ -121,7 +125,7 @@ class Liveness:
         self._offset = min(now - sent, self._offset + drift)
         self._last_receipt = now
         self._last_sent = max(self._last_sent, sent + self._offset)
-        self._grace_end = None
+        self._waits = None
         self.armed = True
 
     def overdue(self) -> bool:
@@ -136,17 +140,21 @@ class Liveness:
         return self._last_sent + self._limit - self._now()
 
     def grace(self) -> float:
-        """Returns the seconds that an overdue stream waits for its next message before
-        it fails. The wait holds across reads, and restarts after each message.
+        """Returns the seconds that an overdue stream waits for its next message, or
+        zero when it must fail. The waits count across reads, and start again after each
+        message. A wait counts once however late it ends, because a process that stood
+        still could not read.
         """
         now = self._now()
-        if self._grace_end is None:
-            self._grace_end = now + _STALL_GRACE
-        return self._grace_end - now
+        if self._waits is None:
+            self._waits, self._wait_end = _GRACE_WAITS, now + _GRACE_WAIT
+        elif now >= self._wait_end:
+            self._waits, self._wait_end = self._waits - 1, now + _GRACE_WAIT
+        return self._wait_end - now if self._waits > 0 else 0.0
 
     def heard(self) -> None:
         """Restarts the grace period after a data message arrives."""
-        self._grace_end = None
+        self._waits = None
 
     def unreachable(self) -> Unreachable:
         """Returns the error that a stalled stream raises."""

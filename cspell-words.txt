@@ -13,6 +13,7 @@ alamostestutil
 algoliasearch
 alives
 allclose
+altssh
 analysistest
 anlg
 anypb
@@ -751,6 +752,7 @@ rdynamic
 readback
 rebindable
 reboiler
+receivepack
 recenters
 recompiles
 reconfig

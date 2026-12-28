@@ -34,15 +34,15 @@ type Key = uuid.UUID
 type AuthType string
 
 const (
-	// GithubAppAuthType reads a repository on GitHub or GitHub Enterprise Server as a
-	// GitHub App.
+	// GithubAppAuthType reaches a repository on GitHub or GitHub Enterprise Server as a
+	// GitHub App. The Core asks for a token that can write only for a push.
 	GithubAppAuthType AuthType = "github_app"
-	// GitlabTokenAuthType reads a repository on GitLab with an access token. The Core
+	// GitlabTokenAuthType reaches a repository on GitLab with an access token. The Core
 	// warns before the token expires.
 	GitlabTokenAuthType AuthType = "gitlab_token"
-	// TokenAuthType reads a repository over HTTPS with a user name and a token.
+	// TokenAuthType reaches a repository over HTTPS with a user name and a token.
 	TokenAuthType AuthType = "token"
-	// SSHAuthType reads a repository over SSH with a key.
+	// SSHAuthType reaches a repository over SSH with a key.
 	SSHAuthType AuthType = "ssh"
 )
 
@@ -51,8 +51,8 @@ type AuthVariant interface {
 	isAuthVariant()
 }
 
-// GithubAppAuth reads a repository on GitHub or GitHub Enterprise Server as a GitHub
-// App.
+// GithubAppAuth reaches a repository on GitHub or GitHub Enterprise Server as a GitHub
+// App. The Core asks for a token that can write only for a push.
 type GithubAppAuth struct {
 	tls.TLS
 	// ClientID is the client ID of the GitHub App.
@@ -78,7 +78,7 @@ func (g GithubAppAuth) Validate() error {
 	return v.Error()
 }
 
-// GitlabTokenAuth reads a repository on GitLab with an access token. The Core warns
+// GitlabTokenAuth reaches a repository on GitLab with an access token. The Core warns
 // before the token expires.
 type GitlabTokenAuth struct {
 	tls.TLS
@@ -102,7 +102,7 @@ func (g GitlabTokenAuth) Validate() error {
 	return v.Error()
 }
 
-// TokenAuth reads a repository over HTTPS with a user name and a token.
+// TokenAuth reaches a repository over HTTPS with a user name and a token.
 type TokenAuth struct {
 	tls.TLS
 	// Username is the user name that goes with the token.
@@ -128,7 +128,7 @@ func (t TokenAuth) Validate() error {
 	return v.Error()
 }
 
-// SSHAuth reads a repository over SSH with a key.
+// SSHAuth reaches a repository over SSH with a key.
 type SSHAuth struct {
 	// PrivateKey is the secret that holds the private key.
 	PrivateKey secret.Key `json:"private_key" msgpack:"private_key"`
@@ -148,7 +148,8 @@ func (s SSHAuth) Validate() error {
 	return v.Error()
 }
 
-// Auth is how the Core proves to the host that it may read the repository.
+// Auth is how the Core proves to the host that it may read the repository, and write it
+// for a push.
 type Auth struct {
 	Variant AuthVariant
 }
@@ -296,7 +297,7 @@ type Remote struct {
 	Branch string `json:"branch" msgpack:"branch"`
 	// Folder is the folder of the configuration in the repository. Empty for the root.
 	Folder string `json:"folder" msgpack:"folder"`
-	// Auth is how the Core proves that it may read the repository.
+	// Auth is how the Core proves that it may reach the repository.
 	Auth Auth `json:"auth" msgpack:"auth"`
 }
 
