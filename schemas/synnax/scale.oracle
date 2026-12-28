@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/curve"
@@ -160,4 +161,20 @@ InlineList struct {
     @pb omit
     @py omit
     @ts omit
+}
+
+RawReadings struct {
+    channel channel.Key = 0 {
+        @doc value     """
+            is the channel that the readings are written to. Zero until it exists.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  """
+        says where a task saves the readings of an input, before the scale and the tare.
+    """
+    @go marshal
 }

@@ -1542,6 +1542,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Git:             l.Git,
 		Remote:          l.GitRemote,
 		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
 	}); !ok(err, l.GitUnit) {
 		return nil, err
 	}

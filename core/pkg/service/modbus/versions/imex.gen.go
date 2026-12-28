@@ -43,6 +43,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 			Union:    "channels.*.type",
 			Variants: []string{"holding_register", "input_register"},
 		},
+		{Path: "channels.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }

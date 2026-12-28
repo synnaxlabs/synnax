@@ -416,7 +416,8 @@ A [scale](/reference/hardware/scales) turns the reading of a channel into a valu
 as the frequency of a flow meter into liters per minute. In the Console, pick it in the
 **Scaling** section of the channel. In code, set `scale` to its key. The scale takes the
 reading in the `units` of the channel. Two types have no `units`: an **Edge count**
-channel reads a number of edges, and a **Duty cycle** channel reads from 0 to 1.
+channel reads a number of edges, and a **Duty cycle** channel reads from 0 to 1. A
+channel can also [save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 <Divider.Divider x />
 

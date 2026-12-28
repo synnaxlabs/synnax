@@ -964,7 +964,7 @@ var _ = Describe("Service", func() {
 		var channels channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			channels = MustSucceed(
-				channeltestutil.CreateVirtual(ctx, db, channelSvc, 4),
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 5),
 			)
 		})
 
@@ -978,11 +978,13 @@ var _ = Describe("Service", func() {
 						"type":    "analog",
 						"port":    "AIN0",
 						"channel": channels[0],
+						"raw":     map[string]any{"channel": channels[3]},
 					},
 					map[string]any{
 						"type":    "thermocouple",
 						"port":    "AIN2",
 						"channel": channels[1],
+						"raw":     map[string]any{"channel": channels[4]},
 					},
 					map[string]any{
 						"type":     "digital",
@@ -996,7 +998,9 @@ var _ = Describe("Service", func() {
 			id := device.ResourceID(dev.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
 				{Channel: channels[0], Device: id, Address: "AIN0"},
+				{Channel: channels[3], Device: id, Address: "AIN0"},
 				{Channel: channels[1], Device: id, Address: "AIN2"},
+				{Channel: channels[4], Device: id, Address: "AIN2"},
 				{Channel: channels[2], Device: id, Address: "DIO4", Disabled: true},
 				{Device: id, Address: "DIO5"},
 			}))

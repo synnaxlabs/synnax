@@ -157,7 +157,8 @@ const rule = (await client.cleanupRules.applied(channel.key)).get(channel.key);
 The answer has no entry for a channel that no rule applies to. It also has none for a
 virtual channel, which stores no data.
 
-When you delete a folder, a channel, or a project, its rule goes too.
+When you delete a folder, a channel, or a project, its rule goes too. When you delete a
+rule, the next nearest one applies, which can delete data sooner.
 
 <Divider.Divider x />
 

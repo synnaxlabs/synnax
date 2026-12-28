@@ -297,10 +297,23 @@ type DeleteRequest struct {
 }
 
 // Delete deletes the rules with the given keys. A key that matches no rule is ignored.
+// A wider rule can then delete the samples sooner, so the subject needs the same access
+// to samples as for Create.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
+	var rules []cleanup.Rule
+	if err := s.internal.NewRetrieve().
+		Where(cleanup.MatchKeys(req.Keys...)).
+		Entries(&rules).
+		SkipMissingKeys().
+		Exec(ctx, tx); err != nil {
+		return struct{}{}, err
+	}
+	if err := s.enforceDelete(ctx, tx, rules...); err != nil {
+		return struct{}{}, err
+	}
 	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
 }
