@@ -34,6 +34,7 @@ var AnalogReadConfigLadder = imex.Ladder[AnalogReadConfig]{
 	Latest: Latest,
 	Links: []imex.Link{
 		{Path: "channels.*.scale", Type: "scale"},
+		{Path: "channels.*.raw.channel", Type: "channel"},
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
 	},
@@ -84,6 +85,7 @@ var CounterReadConfigLadder = imex.Ladder[CounterReadConfig]{
 	Latest: Latest,
 	Links: []imex.Link{
 		{Path: "channels.*.scale", Type: "scale"},
+		{Path: "channels.*.raw.channel", Type: "channel"},
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
 	},
