@@ -149,9 +149,7 @@ func (r *records) at(
 // the files, such as a built-in color that a person renamed.
 func (r *records) match(path string, id, project resource.ID) {
 	at := place{typ: id.Type, path: path}
-	r.matched[at] = append(
-		r.matched[at], record{Resource: resource.Resource{ID: id}, project: project},
-	)
+	r.matched[at] = append(r.matched[at], record{ID: id, project: project})
 }
 
 // named returns the records of type t that path names in a file of the project: those
