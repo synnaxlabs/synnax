@@ -213,23 +213,28 @@ func (p *sshProtocol) UploadPack(
 	_ context.Context,
 	req *packp.UploadPackRequest,
 ) (*packp.UploadPackResponse, error) {
-	if err := req.UploadRequest.Encode(p.stdin); err != nil {
-		return nil, err
-	}
-	if err := req.UploadHaves.Encode(p.stdin, false); err != nil {
-		return nil, err
-	}
-	if err := pktline.NewEncoder(p.stdin).EncodeString("done\n"); err != nil {
-		return nil, err
-	}
-	if err := p.stdin.Close(); err != nil {
-		return nil, err
+	if err := p.request(req); err != nil {
+		return nil, p.conn.cause(err)
 	}
 	res := packp.NewUploadPackResponse(req)
 	if err := res.Decode(io.NopCloser(p.stdout)); err != nil {
 		return nil, err
 	}
 	return res, nil
+}
+
+// request sends req to the command. The errors of go-git hold no cause.
+func (p *sshProtocol) request(req *packp.UploadPackRequest) error {
+	if err := req.UploadRequest.Encode(p.stdin); err != nil {
+		return err
+	}
+	if err := req.UploadHaves.Encode(p.stdin, false); err != nil {
+		return err
+	}
+	if err := pktline.NewEncoder(p.stdin).EncodeString("done\n"); err != nil {
+		return err
+	}
+	return p.stdin.Close()
 }
 
 // end closes the connection once. The SSH library closes one that fails by itself.

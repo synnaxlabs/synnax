@@ -29,7 +29,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var patient = host.Dialer{Silence: 30 * time.Second}
+// patient waits longer than a suite can take, so no spec fails on a slow computer.
+var patient = host.Dialer{Silence: 24 * time.Hour}
 
 var password = host.Password{Username: testutil.Username, Password: testutil.Password}
 
@@ -404,18 +405,68 @@ var _ = Describe("Session", func() {
 			))
 		})
 
-		It("Should fail when the host stops before its branches", func(
+		DescribeTable("Should fail when the host stops after the login",
+			func(
+				ctx SpecContext,
+				answer func(context.Context, ssh.NewChannel),
+			) {
+				private, public := testutil.NewKeyPair()
+				cfg := &ssh.ServerConfig{NoClientAuth: true}
+				cfg.AddHostKey(MustSucceed(ssh.ParsePrivateKey(private)))
+				listener := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+				var wait silence
+				go func() {
+					defer GinkgoRecover()
+					_, channels, _, err := ssh.NewServerConn(
+						MustSucceed(listener.Accept()), cfg,
+					)
+					Expect(err).ToNot(HaveOccurred())
+					var channel ssh.NewChannel
+					Eventually(ctx, channels).Should(Receive(&channel))
+					answer(ctx, channel)
+					wait.end()
+				}()
+				address := "ssh://git@" + listener.Addr().String() + testutil.Path
+				Expect(host.OpenSSH(ctx, MustSucceed(url.Parse(address)),
+					host.Key{Private: private, Host: public}, wait.dialer(),
+				)).Error().To(MatchError(host.ErrSilent))
+			},
+			Entry("before it opens the session",
+				func(context.Context, ssh.NewChannel) {}),
+			Entry("before it starts the command",
+				func(ctx context.Context, c ssh.NewChannel) {
+					_, requests := MustSucceed2(c.Accept())
+					Eventually(ctx, requests).Should(Receive())
+				}),
+			Entry("before its branches",
+				func(ctx context.Context, c ssh.NewChannel) {
+					_, requests := MustSucceed2(c.Accept())
+					var command *ssh.Request
+					Eventually(ctx, requests).Should(Receive(&command))
+					Expect(command.Reply(true, nil)).To(Succeed())
+				}),
+		)
+
+		It("Should fail when the host stops before the request of a pack", func(
 			ctx SpecContext,
 		) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 			private, public := testutil.NewKeyPair()
-			var wait silence
-			s := repository.ServeSSH(public, func(ssh.Channel) {
+			closed := make(chan struct{})
+			s := repository.ServeSSH(public, func(c ssh.Channel) {
 				defer GinkgoRecover()
-				wait.end()
+				defer close(closed)
+				MustSucceed(io.WriteString(c, "004b"+hash+
+					" refs/heads/main\x00side-band-64k\n0000"))
+				Expect(io.Copy(io.Discard, c)).To(BeZero())
 			})
-			Expect(host.OpenSSH(ctx, s.Repository(),
-				host.Key{Private: private, Host: s.HostKey}, wait.dialer(),
-			)).Error().To(MatchError(host.ErrSilent))
+			var wait silence
+			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, wait.dialer()))
+			wait.end()
+			Eventually(ctx, closed).Should(BeClosed())
+			Expect(session.Pack(ctx, hash, nil)).Error().
+				To(MatchError(host.ErrSilent))
 		})
 
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {

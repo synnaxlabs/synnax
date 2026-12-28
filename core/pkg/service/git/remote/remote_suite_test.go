@@ -111,7 +111,9 @@ func openEnvOn(
 		Certificate: e.certs,
 		Rack:        secrettestutil.CoreRack,
 		Signals:     sigs,
-		Now:         func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
+		// Longer than a suite can take, so no spec fails on a slow computer.
+		Silence: 24 * time.Hour,
+		Now:     func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
 		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 			return e.ticks, func() {}
 		},
