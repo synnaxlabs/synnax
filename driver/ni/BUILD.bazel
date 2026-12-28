@@ -96,6 +96,8 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/errors",
         "//driver/ni",
