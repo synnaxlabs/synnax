@@ -25,19 +25,6 @@ import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 
-/**
- * Samples stamped this close to a fetch may commit after it answers, so a fetch never
- * marks them as covered.
- */
-const COMMIT_MARGIN = TimeSpan.seconds(1);
-
-/**
- * The margin of a calculated channel. A later input can still add, drop, or change an
- * output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
- * through. The margin is proven for three levels of calculations.
- */
-const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(TimeSpan.milliseconds(3 * 1500));
-
 export interface Props extends Partial<
   Pick<dynamic.Props, "dynamicBufferSize" | "now">
 > {
@@ -79,6 +66,15 @@ export interface Props extends Partial<
 const DEFAULT_BUDGET = Size.megabytes(128);
 const DEFAULT_STALE_THRESHOLD = TimeSpan.minutes(10);
 const DEFAULT_LIVE_SAMPLES = 2 ** 17;
+
+// Samples stamped this close to a fetch may commit after it answers, so a fetch never
+// marks them as covered.
+const COMMIT_MARGIN = TimeSpan.seconds(1);
+
+// The margin of a calculated channel. A later input can still add, drop, or change an
+// output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
+// through. The margin is proven for three levels of calculations.
+const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(TimeSpan.milliseconds(3 * 1500));
 
 // ENTRY_OVERHEAD estimates the memory of a block apart from its samples, so that blocks
 // with no samples count against the budget too.

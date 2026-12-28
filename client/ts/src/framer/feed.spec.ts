@@ -519,11 +519,11 @@ describe("Feed", () => {
       await expect
         .poll(() => valuesOf(sub, calc.key), POLL)
         .toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
-      // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
-      // the stamps from it on hold b's sample at -2000 ms.
       // The pause lets the catch-up read go first. A read after the write would bring
       // history's values itself, and hide a block that does not yield.
       await sleep.sleep(TimeSpan.milliseconds(300));
+      // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
+      // the stamps from it on hold b's sample at -2000 ms.
       await write(b, [-1500, -1000, -500, 0, 500], [200, 200, 200, 200, 200]);
       const history = Array.from(
         await client.read(new TimeRange(at([-2000])[0], boundary), calc.key),
