@@ -838,10 +838,10 @@ var _ = Describe("Cutover", func() {
 				found := stored(ctx)
 				Expect(found).To(HaveLen(1))
 				Expect(found[0]).To(Equal(scale.Scale{
-					Key:       found[0].Key,
-					Name:      named.Name,
-					InputUnit: "V",
-					Curve:     curve.Curve{Variant: expected},
+					Key:     found[0].Key,
+					Name:    named.Name,
+					RawUnit: "V",
+					Curve:   curve.Curve{Variant: expected},
 				}))
 				Expect(got["ai"].Variant).To(SatisfyAll(
 					HaveField("Scale", HaveValue(Equal(found[0].Key))),
@@ -855,8 +855,8 @@ var _ = Describe("Cutover", func() {
 			Entry("a map",
 				taskv2.MapScale{PreScaledMin: 0.5, PreScaledMax: 4.5, ScaledMax: 500},
 				curve.MapCurve{
-					PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-					Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+					Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+					Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
 				},
 			),
 			Entry("a table out of order",
@@ -864,7 +864,7 @@ var _ = Describe("Cutover", func() {
 					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
 				},
 				curve.TableCurve{Breakpoints: []curve.Breakpoint{
-					{PreScaled: 0, Scaled: 0}, {PreScaled: 1, Scaled: 10},
+					{Raw: 0, Scaled: 0}, {Raw: 1, Scaled: 10},
 				}},
 			),
 			Entry("a polynomial",
@@ -886,7 +886,7 @@ var _ = Describe("Cutover", func() {
 			Expect(got["tc"].Variant).To(HaveField("Scale", Not(BeNil())))
 			Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
 				HaveField("Name", "Stand"),
-				HaveField("InputUnit", "°F"),
+				HaveField("RawUnit", "°F"),
 			)))
 		})
 

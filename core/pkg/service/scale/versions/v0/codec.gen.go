@@ -40,8 +40,8 @@ func (rr *RawReadings) DecodeOrc(r *orc.Reader) error {
 func (s Scale) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.String(s.Name)
-	w.String(s.InputUnit)
-	w.String(s.OutputUnit)
+	w.String(s.RawUnit)
+	w.String(s.ScaledUnit)
 	if err := s.Curve.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -76,10 +76,10 @@ func (s *Scale) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
-	if s.InputUnit, err = r.String(); err != nil {
+	if s.RawUnit, err = r.String(); err != nil {
 		return err
 	}
-	if s.OutputUnit, err = r.String(); err != nil {
+	if s.ScaledUnit, err = r.String(); err != nil {
 		return err
 	}
 	if err = s.Curve.DecodeOrc(r); err != nil {

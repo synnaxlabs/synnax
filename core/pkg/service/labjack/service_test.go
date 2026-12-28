@@ -219,7 +219,7 @@ var _ = Describe("Service", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("port AIN2 is in K, but its scale")),
 			))
-			set(ctx, "K", "input_unit")
+			set(ctx, "K", "raw_unit")
 			Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
 		})
 
@@ -249,7 +249,7 @@ var _ = Describe("Service", func() {
 			) {
 				key := createOutput(ctx, false)
 				Expect(svc.Write.Check(ctx, db, key)).To(Succeed())
-				set(ctx, "K", "input_unit")
+				set(ctx, "K", "raw_unit")
 				Expect(svc.Write.Check(ctx, db, key)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("port DAC0 is in V, but its scale")),

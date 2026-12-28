@@ -34,8 +34,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.Breakpoint{PreScaled: 1.5, Scaled: 2.5}),
-			Entry("zero values", v0.Breakpoint{PreScaled: 0, Scaled: 0}),
+			Entry("fully populated", v0.Breakpoint{Raw: 1.5, Scaled: 2.5}),
+			Entry("zero values", v0.Breakpoint{Raw: 0, Scaled: 0}),
 		)
 	})
 	Describe("Curve", func() {
@@ -51,11 +51,11 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("linear variant", v0.Curve{Variant: v0.LinearCurve{Slope: 1.5, Offset: 2.5}}),
 			Entry("map variant", v0.Curve{Variant: v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
-				Scaled:    spatial.Endpoints{Lower: 5.5, Upper: 6.5},
+				Raw:    spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
+				Scaled: spatial.Endpoints{Lower: 5.5, Upper: 6.5},
 			}}),
 			Entry("table variant", v0.Curve{Variant: v0.TableCurve{
-				Breakpoints: []v0.Breakpoint{{PreScaled: 2.5, Scaled: 3.5}},
+				Breakpoints: []v0.Breakpoint{{Raw: 2.5, Scaled: 3.5}},
 			}}),
 			Entry("polynomial variant", v0.Curve{Variant: v0.PolynomialCurve{Coeffs: []float64{1.5}}}),
 		)
@@ -63,7 +63,7 @@ var _ = Describe("Codec", func() {
 })
 
 func BenchmarkEncodeDecodeBreakpoint(b *testing.B) {
-	seed := v0.Breakpoint{PreScaled: 1.5, Scaled: 2.5}
+	seed := v0.Breakpoint{Raw: 1.5, Scaled: 2.5}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -98,7 +98,7 @@ func BenchmarkEncodeDecodeCurve(b *testing.B) {
 
 func FuzzDecodeBreakpoint(f *testing.F) {
 	{
-		seed := v0.Breakpoint{PreScaled: 1.5, Scaled: 2.5}
+		seed := v0.Breakpoint{Raw: 1.5, Scaled: 2.5}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -106,7 +106,7 @@ func FuzzDecodeBreakpoint(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Breakpoint{PreScaled: 0, Scaled: 0}
+		seed := v0.Breakpoint{Raw: 0, Scaled: 0}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -146,8 +146,8 @@ func FuzzDecodeCurve(f *testing.F) {
 	}
 	{
 		seed := v0.Curve{Variant: v0.MapCurve{
-			PreScaled: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
-			Scaled:    spatial.Endpoints{Lower: 5.5, Upper: 6.5},
+			Raw:    spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
+			Scaled: spatial.Endpoints{Lower: 5.5, Upper: 6.5},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -157,7 +157,7 @@ func FuzzDecodeCurve(f *testing.F) {
 	}
 	{
 		seed := v0.Curve{Variant: v0.TableCurve{
-			Breakpoints: []v0.Breakpoint{{PreScaled: 2.5, Scaled: 3.5}},
+			Breakpoints: []v0.Breakpoint{{Raw: 2.5, Scaled: 3.5}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
