@@ -44,6 +44,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 		},
 		{Path: "endpoints.*.messages.*.bindings.*.channel", Type: "channel"},
 		{Path: "endpoints.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "endpoints.*.messages.*.bindings.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
