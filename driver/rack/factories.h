@@ -23,10 +23,10 @@ namespace driver::rack {
 using FactoryList = std::vector<std::unique_ptr<task::Factory>>;
 
 /// @brief adds a stand-in that refuses each task of the integration because the Core
-/// runs core_version, another minor. A Driver on another minor can misread what its
+/// of config runs another minor. A Driver on another minor can misread what its
 /// Core sends.
 void configure_mismatch(
-    const std::string &core_version,
+    const Config &config,
     const std::string &integration_name,
     FactoryList &factories
 );
@@ -42,11 +42,7 @@ void configure_integration(
     F factory_creator
 ) {
     if (config.incompatible_core_version) {
-        configure_mismatch(
-            *config.incompatible_core_version,
-            integration_name,
-            factories
-        );
+        configure_mismatch(config, integration_name, factories);
         return;
     }
     if (!config.integration_enabled(integration_name)) {

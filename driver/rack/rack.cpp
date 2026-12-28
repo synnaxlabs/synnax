@@ -392,9 +392,16 @@ std::unique_ptr<update::Updater> Rack::new_updater(
                 .instance = x::uuid::create(),
                 .updatable = !update_err,
             },
-        .check = [client](
-                     const update::Check &check
-                 ) { return client->racks.check_update(check); },
+        .check =
+            [client](const update::Check &check, const x::telem::TimeSpan timeout) {
+                return client->racks.check_update(
+                    check,
+                    std::chrono::system_clock::now() +
+                        std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                            timeout.chrono()
+                        )
+                );
+            },
         .prepare = [&cfg](const std::string &version, x::breaker::Breaker &breaker)
             -> std::pair<std::filesystem::path, x::errors::Error> {
             const auto [source, err] = cfg.update_source();
@@ -435,23 +442,16 @@ void Rack::reached_core() {
 
 namespace {
 /// @returns the rack status while the Core runs another minor, which err describes.
-/// failure is why the Driver could not update itself, if it tried.
-status::Health needs_update(
-    const x::errors::Error &err,
-    const std::optional<update::Failure> &failure
-) {
-    const auto cause = failure.has_value()
-                         ? " " + failure->message + ": " + failure->description
-                         : "";
+/// advice is what a person does about it, from update_advice.
+status::Health needs_update(const x::errors::Error &err, const std::string &advice) {
     return {
         .variant = synnax::status::VARIANT_ERROR,
         .message = NEEDS_UPDATE_MSG,
         .description =
-            sentence(err) + cause +
+            sentence(err) +
             " The Driver keeps its running tasks and starts no new ones. The "
-            "Console cannot stop the tasks until the Driver restarts. "
-            "Install the Driver release that matches the Core, then restart "
-            "the Driver.",
+            "Console cannot stop the tasks until the Driver restarts. " +
+            advice,
     };
 }
 }
@@ -524,11 +524,13 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         );
         updater = this->new_updater(cfg, ungated, on_shutdown);
     }
-    const auto update = [&]() -> std::optional<update::Failure> {
-        if (updater == nullptr) return std::nullopt;
-        return updater->connect(this->breaker);
+    // Updates the Driver if it can, and returns what a person does if it did not.
+    const auto update = [&] {
+        if (updater == nullptr) return update_advice(false);
+        const auto failure = updater->connect(this->breaker);
+        return update_advice(updater->updatable(), failure);
     };
-    cfg.update_failure = update();
+    cfg.update_advice = update();
     if (!this->breaker.running()) return;
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
@@ -626,19 +628,17 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
         // One try for each connect, because a failure can last for days.
-        bool updated = false;
-        std::optional<update::Failure> update_failure;
+        std::optional<std::string> advice;
         // The factories hold the Core version and cluster from startup, so a new
         // cluster, or a Core that became compatible, needs a new Driver process.
         while (
             const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
             if (check_err.matches(NEEDS_UPDATE)) {
-                if (!updated) update_failure = update();
-                updated = true;
+                if (!advice.has_value()) advice = update();
                 if (!this->breaker.running()) return;
                 if (cfg.hold.update->get() == std::nullopt)
                     LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
-                cfg.hold.update->raise(needs_update(check_err, update_failure));
+                cfg.hold.update->raise(needs_update(check_err, *advice));
                 // The state can last for days, so the wait logs nothing.
                 this->breaker.wait_for(this->update_check_interval);
                 if (!this->breaker.running()) return;
@@ -649,7 +649,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
-        if (!updated) update_failure = update();
+        if (!advice.has_value()) advice = update();
         if (!this->breaker.running()) return;
         cfg.hold.update->clear();
         gate->open();

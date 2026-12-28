@@ -187,7 +187,11 @@ std::string platform() {
 x::errors::Error can_update() {
     // systemd sets it only for a unit that has the runtime directory.
     const char *dir = std::getenv("RUNTIME_DIRECTORY");
-    if (dir != nullptr && RUNTIME_DIR == dir && fs::exists(UPDATE_PATH_UNIT_PATH))
+    // Another file would start again on its old version, and update without end.
+    std::error_code ec;
+    const auto binary = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec && binary == BINARY_PATH && dir != nullptr && RUNTIME_DIR == dir &&
+        fs::exists(UPDATE_PATH_UNIT_PATH))
         return x::errors::NIL;
     return x::errors::Error(
         INSTALL_ERROR,

@@ -124,11 +124,14 @@ Client::write_log(const std::vector<installation::LogEntry> &entries) const {
     return this->rack_write_log_client->send("/rack/log/write", req).second;
 }
 
-std::pair<update::Answer, x::errors::Error>
-Client::check_update(const update::Check &check) const {
+std::pair<update::Answer, x::errors::Error> Client::check_update(
+    const update::Check &check,
+    const std::chrono::system_clock::time_point deadline
+) const {
     auto [req, req_err] = check.to_proto();
     if (req_err) return {{}, req_err};
-    auto [res, err] = this->rack_check_update_client->send("/rack/update/check", req);
+    auto [res, err] = this->rack_check_update_client
+                          ->send_until("/rack/update/check", req, deadline);
     if (err) return {{}, err};
     return update::Answer::from_proto(res);
 }

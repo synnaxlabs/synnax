@@ -243,7 +243,10 @@ does (§3.3). A newer Driver hotfix stays. By itself, it updates only while no t
 and before the tasks that start on their own. A Core update ends each Driver's stream,
 so the Driver stops its tasks and reconnects (`driver/task/manager.cpp:201`,
 `driver/rack/rack.cpp:38-53`). The version check and the update run at that connect,
-before any task starts again.
+before any task starts again. On the same minor, the tasks wait at most 30 s in all for
+it. Then the Driver goes on with its version and tries again at its next connect. A
+Driver that is not the binary its service starts never updates, so it cannot start again
+on its old version without end.
 
 A person can also update or restart a Driver from the Console. The Driver asks its Core
 every 5 s for such a request, also when their minors differ. The request names the tasks

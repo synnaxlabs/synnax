@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -108,6 +109,28 @@ cc_test(
     deps = [
         ":daemon",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Stands in for the Driver in .github/scripts/test_driver_service.sh, which needs root and a systemd to itself.
+cc_binary(
+    name = "service_test_driver",
+    testonly = True,
+    srcs = [
+        "service_test_driver.cpp",
+        "update_units.h",
+    ],
+    target_compatible_with = select({
+        ":nilinuxrt": ["@platforms//:incompatible"],
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":daemon",
+        ":handoff",
+        "//driver/update",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
     ],
 )
 

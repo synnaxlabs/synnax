@@ -252,6 +252,17 @@ Config::check_core(const synnax::Synnax &client, const Compatible &compatible) c
     );
 }
 
+std::string
+update_advice(const bool updatable, const std::optional<update::Failure> &failure) {
+    const std::string advice = updatable
+                                 ? "Right-click the Driver in the Devices toolbar of "
+                                   "the Console, and select Update or restart."
+                                 : "Install the Driver release that matches the Core, "
+                                   "then restart the Driver.";
+    if (!failure.has_value()) return advice;
+    return failure->message + ": " + failure->description + " " + advice;
+}
+
 std::pair<update::Source, x::errors::Error> Config::update_source() const {
     // The client applies the same default to its own copy.
     auto conn = this->connection;

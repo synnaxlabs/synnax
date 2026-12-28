@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <functional>
@@ -51,8 +52,12 @@ struct RunningTask {
 struct Config {
     /// @brief what each check says of this Driver.
     Check self;
-    /// @brief sends a check to the Core.
-    std::function<std::pair<Answer, x::errors::Error>(const Check &check)> check;
+    /// @brief sends a check to the Core, and gives up after timeout.
+    std::function<std::pair<Answer, x::errors::Error>(
+        const Check &check,
+        x::telem::TimeSpan timeout
+    )>
+        check;
     /// @brief downloads a release, checks its signatures, and starts it once to prove
     /// that it runs here. It gives up when the breaker stops.
     /// @returns the path of the binary.
@@ -76,28 +81,39 @@ struct Config {
     std::function<void()> restart;
     /// @brief the time between two checks.
     x::telem::TimeSpan interval = x::telem::SECOND * 5;
+    /// @brief how long a check waits for the Core.
+    x::telem::TimeSpan timeout = x::telem::SECOND * 10;
+    /// @brief how long connect waits for a release of the same minor. The Core can need
+    /// long to get it, and the tasks work without it.
+    x::telem::TimeSpan patience = x::telem::SECOND * 30;
 };
 
 /// @brief updates this Driver from a thread of its own: when a person asks the Core for
 /// it, and at a connect to a Core with another release. No task stops before the new
 /// release is ready and the Core confirms that the request still stands.
 class Updater {
+    using TimePoint = std::chrono::steady_clock::time_point;
+
     const Config cfg;
     x::breaker::Breaker breaker;
-    /// @brief guards wake, connecting, and failure.
+    /// @brief guards wake, connecting, connected_at, and failure.
     std::mutex mu;
     std::condition_variable cv;
     /// @brief true when the next check must not wait.
     bool wake = false;
     /// @brief true while connect waits.
     bool connecting = false;
+    /// @brief when connect began to wait.
+    TimePoint connected_at;
     /// @brief the failure that connect returns.
     std::optional<Failure> failure;
     std::thread thread;
 
     void run();
-    /// @brief waits for the time of the next check.
-    void wait();
+    /// @brief waits for the time of the next check, or for limit if it comes first.
+    void wait(const std::optional<TimePoint> &limit);
+    /// @returns when an update to version that nobody asked for must end.
+    std::optional<TimePoint> own_limit(const std::string &version);
     [[nodiscard]] bool is_connecting();
     /// @brief lets connect return with failure.
     void end_connect(std::optional<Failure> failure);
@@ -126,8 +142,12 @@ public:
     /// @brief updates this Driver when no task runs and it is outdated. Call it at each
     /// connect to the Core, before any task starts. It returns once the Driver can go
     /// on with its version, or once breaker stops, as it does when the Driver restarts.
+    /// It gives up a release of the same minor that is not ready in time.
     /// @returns why the update failed, or nullopt when there was none.
     [[nodiscard]] std::optional<Failure> connect(x::breaker::Breaker &breaker);
+
+    /// @returns whether this Driver can replace itself.
+    [[nodiscard]] bool updatable() const { return this->cfg.self.updatable; }
 
     /// @brief stops the updater, and gives up an update in progress. Idempotent.
     void stop();

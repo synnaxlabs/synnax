@@ -50,7 +50,8 @@ protected:
     Config config() {
         return {
             .self = {.version = "0.63.0", .updatable = true},
-            .check = [this](const Check &check) -> std::pair<Answer, x::errors::Error> {
+            .check = [this](const Check &check, const x::telem::TimeSpan)
+                -> std::pair<Answer, x::errors::Error> {
                 const std::lock_guard lock{this->mu};
                 if (const auto err = this->on_check(check)) return {{}, err};
                 if (check.stopping && !check.failure)
@@ -330,6 +331,105 @@ TEST_F(UpdaterConnectTest, FailsOnceForEachConnect) {
     EXPECT_EQ(this->get_calls().size(), 1);
     EXPECT_TRUE(updater.connect(this->breaker).has_value());
     EXPECT_EQ(this->get_calls().size(), 2);
+}
+
+/// @brief it should let the tasks start when a release of the same minor is not ready
+/// in time, and try again at the next connect.
+TEST_F(UpdaterConnectTest, GivesUpLateRelease) {
+    this->prepare_hangs = true;
+    auto cfg = this->connect_config();
+    cfg.patience = 20 * x::telem::MILLISECOND;
+    Updater updater(std::move(cfg));
+    EXPECT_EQ(
+        updater.connect(this->breaker).value().message,
+        "Version 0.63.1 was not ready in time"
+    );
+    EXPECT_TRUE(this->breaker.running());
+    // The preparation is over before the tasks start.
+    const std::vector<std::string> once = {"prepare 0.63.1", "give up"};
+    EXPECT_EQ(this->get_calls(), once);
+    EXPECT_TRUE(updater.connect(this->breaker).has_value());
+    EXPECT_EQ(this->get_calls().size(), 4);
+}
+
+/// @brief it should install nothing when the release gets ready just after the limit.
+TEST_F(UpdaterConnectTest, ReadyAfterLimit) {
+    auto cfg = this->connect_config();
+    cfg.patience = 20 * x::telem::MILLISECOND;
+    // It ignores its breaker, so it ends with a release that is good to install.
+    cfg.prepare = [this](const std::string &version, x::breaker::Breaker &breaker)
+        -> std::pair<std::filesystem::path, x::errors::Error> {
+        this->call("prepare " + version);
+        while (breaker.running())
+            breaker.wait_for(x::telem::SECOND);
+        return {"new", x::errors::NIL};
+    };
+    Updater updater(std::move(cfg));
+    EXPECT_TRUE(updater.connect(this->breaker).has_value());
+    int checks = 0;
+    {
+        const std::lock_guard lock{this->mu};
+        this->on_check = [&checks](const Check &) {
+            checks++;
+            return x::errors::NIL;
+        };
+    }
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const std::lock_guard lock{this->mu};
+        return checks > 3;
+    }());
+    EXPECT_TRUE(this->breaker.running());
+    const std::vector<std::string> want = {"prepare 0.63.1"};
+    EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should wait without a limit for a release of another minor, because no
+/// task can start before it.
+TEST_F(UpdaterConnectTest, WaitsForAnotherMinor) {
+    this->release = "0.64.0";
+    this->prepare_hangs = true;
+    auto cfg = this->connect_config();
+    cfg.patience = x::telem::MILLISECOND;
+    int checks = 0;
+    this->on_check = [&checks](const Check &) {
+        checks++;
+        return x::errors::NIL;
+    };
+    Updater updater(std::move(cfg));
+    std::thread stop([&] {
+        // Each check is a millisecond or more after the one before.
+        EXPECT_EVENTUALLY_TRUE([&] {
+            const std::lock_guard lock{this->mu};
+            return checks > 20;
+        }());
+        const std::vector<std::string> want = {"prepare 0.64.0"};
+        EXPECT_EQ(this->get_calls(), want);
+        this->breaker.stop();
+    });
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    stop.join();
+}
+
+/// @brief it should count the first check in the limit, and end each check by it.
+TEST_F(UpdaterConnectTest, LimitsChecks) {
+    this->prepare_hangs = true;
+    auto cfg = this->connect_config();
+    cfg.patience = 50 * x::telem::MILLISECOND;
+    std::vector<x::telem::TimeSpan> timeouts;
+    cfg.check = [&,
+                 check = cfg.check](const Check &c, const x::telem::TimeSpan timeout) {
+        {
+            const std::lock_guard lock{this->mu};
+            timeouts.push_back(timeout);
+        }
+        return check(c, timeout);
+    };
+    Updater updater(std::move(cfg));
+    EXPECT_TRUE(updater.connect(this->breaker).has_value());
+    const std::lock_guard lock{this->mu};
+    EXPECT_TRUE(std::ranges::any_of(timeouts, [](const x::telem::TimeSpan timeout) {
+        return timeout <= 50 * x::telem::MILLISECOND;
+    }));
 }
 
 /// @brief it should let the tasks reach the Core while it does a person's request.

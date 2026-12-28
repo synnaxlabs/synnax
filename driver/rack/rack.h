@@ -92,6 +92,14 @@ inline const x::errors::Error RESTARTING = x::errors::SY.sub("driver").sub(
 /// @brief the message of the rack status while the Core runs another minor.
 const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
 
+/// @returns what a person does about a Core that runs another minor than the Driver.
+/// @param updatable whether the Driver can replace itself.
+/// @param failure why the Driver could not update itself, if it tried.
+[[nodiscard]] std::string update_advice(
+    bool updatable,
+    const std::optional<update::Failure> &failure = std::nullopt
+);
+
 /// @brief returns true when this Driver can work with a Core of the given version.
 using Compatible = std::function<bool(const std::string &core_version)>;
 
@@ -375,9 +383,9 @@ struct Config {
     /// @brief the version of the Core when it runs another minor than this Driver. The
     /// Driver then starts no tasks. Set by load_remote.
     std::optional<std::string> incompatible_core_version;
-    /// @brief why the Driver could not update itself to the release of the Core, if it
-    /// tried. Set by Rack::run.
-    std::optional<update::Failure> update_failure;
+    /// @brief what a person does about a Core that runs another minor. Set by
+    /// Rack::run.
+    std::string update_advice = rack::update_advice(false);
     /// @brief the error that kept the outbox from opening, from outbox_failure. The
     /// rack status reports it. Set by Rack::run.
     x::errors::Error outbox_err;

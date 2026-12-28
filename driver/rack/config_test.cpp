@@ -327,6 +327,25 @@ TEST_F(RackConfigTest, IncompatibleCoreRunsOnlyRackStatus) {
     );
 }
 
+/// @brief it should name the way in the Console only when the Driver can update itself,
+/// and why an update failed.
+TEST(UpdateAdviceTest, NamesNextStep) {
+    const std::string install = "Install the Driver release that matches the Core, "
+                                "then restart the Driver.";
+    const std::string console = "Right-click the Driver in the Devices toolbar of the "
+                                "Console, and select Update or restart.";
+    const update::Failure failure{
+        .message = "Could not get version 0.64.0 ready",
+        .description = "No route to the Core. No task was stopped.",
+    };
+    const std::string cause = "Could not get version 0.64.0 ready: No route to the "
+                              "Core. No task was stopped. ";
+    EXPECT_EQ(update_advice(false), install);
+    EXPECT_EQ(update_advice(true), console);
+    EXPECT_EQ(update_advice(false, failure), cause + install);
+    EXPECT_EQ(update_advice(true, failure), cause + console);
+}
+
 /// @brief it should add a File Browser to the rack only when the file integration is
 /// on.
 TEST_F(RackConfigTest, FileBrowserFollowsIntegration) {

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -182,11 +183,14 @@ public:
 
     /// @brief tells the Core what the Driver of the rack that this client is logged in
     /// as runs and does.
+    /// @param deadline the time at which the check gives up with freighter::TIMEOUT.
     /// @returns the answer of the Core, or an error that matches ACCESS_DENIED when the
     /// client is not logged in as a rack, or VALIDATION when the rack is embedded.
     [[nodiscard]]
-    std::pair<update::Answer, x::errors::Error>
-    check_update(const update::Check &check) const;
+    std::pair<update::Answer, x::errors::Error> check_update(
+        const update::Check &check,
+        std::chrono::system_clock::time_point deadline
+    ) const;
 
 private:
     std::unique_ptr<CreateClient> rack_create_client;

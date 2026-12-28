@@ -62,6 +62,10 @@ struct Version {
     int candidate = std::numeric_limits<int>::max();
 };
 
+bool same_minor(const Version &a, const Version &b) {
+    return std::tie(a.major, a.minor) == std::tie(b.major, b.minor);
+}
+
 /// @brief parses a version such as 0.63.1 or 0.64.0-rc.2, or returns nullopt when it is
 /// malformed.
 std::optional<Version> parse_version(const std::string &text) {
@@ -91,7 +95,7 @@ bool outdated(const std::string &mine, const std::string &core) {
     if (!a || !b) return false;
     const auto is_dev = [](const Version &v) { return v.major == 0 && v.minor == 0; };
     if (is_dev(*a) || is_dev(*b)) return false;
-    if (std::tie(a->major, a->minor) != std::tie(b->major, b->minor)) return true;
+    if (!same_minor(*a, *b)) return true;
     return std::tie(a->patch, a->candidate) < std::tie(b->patch, b->candidate);
 }
 
@@ -118,6 +122,7 @@ std::optional<Failure> Updater::connect(x::breaker::Breaker &breaker) {
     {
         const std::lock_guard lock{this->mu};
         this->wake = this->connecting = true;
+        this->connected_at = std::chrono::steady_clock::now();
         this->failure.reset();
     }
     this->cv.notify_all();
@@ -127,12 +132,23 @@ std::optional<Failure> Updater::connect(x::breaker::Breaker &breaker) {
     return this->failure;
 }
 
-void Updater::wait() {
+void Updater::wait(const std::optional<TimePoint> &limit) {
     std::unique_lock lock{this->mu};
-    this->cv.wait_for(lock, this->cfg.interval.chrono(), [this] {
+    const TimePoint next = std::chrono::steady_clock::now() +
+                           this->cfg.interval.chrono();
+    this->cv.wait_until(lock, std::min(next, limit.value_or(next)), [this] {
         return this->wake || !this->breaker.running();
     });
     this->wake = false;
+}
+
+std::optional<Updater::TimePoint> Updater::own_limit(const std::string &version) {
+    const auto mine = parse_version(this->cfg.self.version);
+    const auto theirs = parse_version(version);
+    // No task can start against another minor, so the wait costs nothing.
+    if (!mine || !theirs || !same_minor(*mine, *theirs)) return std::nullopt;
+    const std::lock_guard lock{this->mu};
+    return this->connected_at + this->cfg.patience.chrono();
 }
 
 bool Updater::is_connecting() {
@@ -156,13 +172,43 @@ void Updater::run() {
         std::string version;
         /// @brief null for a restart.
         std::unique_ptr<Preparation> preparation;
+        /// @brief when an update at a connect must end, or nullopt for never.
+        std::optional<TimePoint> limit;
+
+        /// @returns the time until limit, or max when it is less.
+        [[nodiscard]] x::telem::TimeSpan remaining(const x::telem::TimeSpan max) const {
+            if (!this->limit.has_value()) return max;
+            return std::min(
+                max,
+                x::telem::TimeSpan(*this->limit - std::chrono::steady_clock::now())
+            );
+        }
+
+        [[nodiscard]] bool late() const {
+            return this->remaining(x::telem::SECOND) <= x::telem::TimeSpan::ZERO();
+        }
     };
     std::optional<Job> job;
     Check check = this->cfg.self;
-    for (; this->breaker.running(); this->wait()) {
+    for (; this->breaker.running(); this->wait(job ? job->limit : std::nullopt)) {
+        if (job.has_value() && job->late()) {
+            Failure failure{
+                .message = "Version " + job->version + " was not ready in time",
+                .description = "The Driver goes on with its version. It tries again at "
+                               "its next connect.",
+            };
+            LOG(WARNING) << "[update] " << failure.message << ". "
+                         << failure.description;
+            // The tasks start after this, so nothing of the job can stay.
+            job.reset();
+            this->end_connect(std::move(failure));
+        }
         // Read before the check, so an answer from before the connect does not end it.
         const bool connecting = this->is_connecting();
-        const auto [answer, err] = this->cfg.check(check);
+        const auto [answer, err] = this->cfg.check(
+            check,
+            job ? job->remaining(this->cfg.timeout) : this->cfg.timeout
+        );
         if (err) {
             // The Core ends a request when the checks stay away, so none is dropped
             // here.
@@ -203,6 +249,7 @@ void Updater::run() {
                     this->cfg,
                     *answer.version
                 ),
+                .limit = this->own_limit(*answer.version),
             };
         }
         // The tasks do not wait for the request of a person.
@@ -213,7 +260,7 @@ void Updater::run() {
         std::optional<Failure> failure;
         if (job->preparation != nullptr) {
             const auto *const prepared = job->preparation->get();
-            if (prepared == nullptr) continue;
+            if (prepared == nullptr || job->late()) continue;
             if (prepared->second)
                 failure = create_failure(
                     "Could not get version " + job->version + " ready",
@@ -262,7 +309,7 @@ std::optional<Failure> Updater::finish(
         auto last = this->cfg.self;
         last.request = request->key;
         last.stopping = true;
-        const auto [answer, err] = this->cfg.check(last);
+        const auto [answer, err] = this->cfg.check(last, this->cfg.timeout);
         // The Core can have the check without this Driver having the answer. Then the
         // request would stand until this Driver reaches the Core again, however late.
         if (err)
