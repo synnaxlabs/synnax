@@ -111,7 +111,6 @@ func openEnvOn(
 		Certificate: e.certs,
 		Rack:        secrettestutil.CoreRack,
 		Signals:     sigs,
-		Silence:     5 * time.Second,
 		Now:         func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
 		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 			return e.ticks, func() {}
