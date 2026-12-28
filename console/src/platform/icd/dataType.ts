@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, scale } from "@synnaxlabs/client";
 import { DataType, payload } from "@synnaxlabs/x";
 
 import type { Field } from "@/platform/icd/read";
+import { Scale } from "@/platform/scale";
 
 /** The data type of the channel that a field of each kind takes by default. */
 const DEFAULT_DATA_TYPES: Record<payload.Kind, string> = {
@@ -31,6 +32,7 @@ export const VALUE_TYPES: Record<payload.Kind, string> = {
   boolean: DataType.BOOLEAN.toString(),
 };
 
+/** @returns whether the ICD itself scales the raw value of the field. */
 const isScaled = ({
   scale,
   offset,
@@ -68,13 +70,26 @@ const holds = (field: icd.BinaryField, to: payload.Kind, dataType: string): bool
   return bits <= new DataType(dataType).density.valueOf() * 8;
 };
 
+/** @returns whether a read can put the values of field through a Library scale. */
+export const takesScale = (field: Field): boolean => {
+  const kind = valueKind(field);
+  return kind === "float" || widens(kind, "float");
+};
+
 /**
  * @returns whether the Core writes the values of field to a channel of the data type. A
  * value writes to a channel of its kind. A number or a boolean also writes to a float,
  * and an unsigned number or a boolean to any integer. A scaled field writes only to a
  * float, and a binary field only to an integer that holds its bits.
+ * @param through - The scale that the read puts the values through, if any. It gives a
+ * number, which writes to a channel of any number type.
  */
-export const converts = (field: Field, dataType: string): boolean => {
+export const converts = (
+  field: Field,
+  dataType: string,
+  through?: scale.Key,
+): boolean => {
+  if (through != null) return takesScale(field) && Scale.holdsScaled(dataType);
   const to = payload.kindOf(dataType);
   if (to == null || (isScaled(field) && to !== "float")) return false;
   const kind = valueKind(field);
@@ -102,17 +117,19 @@ export const encodes = (field: Field, dataType: string): boolean => {
 };
 
 /**
- * @returns the data type of the channel that a field takes by default. A scaled field
- * takes float64, because the Core scales only float channels.
+ * @returns the data type of the channel that a field takes by default. A field takes
+ * float64 when the ICD scales it or when a read puts it through a scale.
  */
-export const defaultDataType = (field: Field): string =>
-  isScaled(field) ? DataType.FLOAT64.toString() : DEFAULT_DATA_TYPES[valueKind(field)];
+export const defaultDataType = (field: Field, through?: scale.Key): string =>
+  through != null || isScaled(field)
+    ? DataType.FLOAT64.toString()
+    : DEFAULT_DATA_TYPES[valueKind(field)];
 
 /**
  * @returns the data type of the channel that deploying creates for a binding of field.
  * A binding with an empty or absent data type takes the default of field.
  */
 export const bindingDataType = (
-  { dataType = "" }: { dataType?: string },
+  { dataType = "", scale: through }: { dataType?: string; scale?: scale.Key },
   field: Field,
-): string => (dataType === "" ? defaultDataType(field) : dataType);
+): string => (dataType === "" ? defaultDataType(field, through) : dataType);

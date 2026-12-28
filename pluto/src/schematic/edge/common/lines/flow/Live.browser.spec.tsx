@@ -85,13 +85,12 @@ const edge = (variant: string, key = "line") =>
   });
 
 const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
-  const { draw, renderedWidth } = Edge.resolveSpec(e.config.variant);
+  const { draw } = Edge.resolveSpec(e.config.variant);
   return {
     key: e.key,
-    variant: e.config.variant,
-    tubular: Edge.tubular(draw),
+    draw,
     color: e.config.strokeColor,
-    width: renderedWidth(2),
+    width: Edge.Lines.widthOf(draw, 2),
     strokeWidth: 2,
     points: [
       { x, y: 10 },
@@ -102,7 +101,6 @@ const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
     labels: [],
   };
 };
-const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
 
 const draw = async (
   edges: schematic.Edge[],
@@ -125,7 +123,7 @@ const draw = async (
       <div style={{ width: 600, height: 400 }}>
         <ReactFlow>
           <svg>
-            <Edge.Lines.Drawing lines={lines} edges={edges} drawOf={drawOf} />
+            <Edge.Lines.Drawing lines={lines} edges={edges} />
           </svg>
         </ReactFlow>
       </div>
@@ -180,7 +178,6 @@ describe("Live lines", () => {
               <Edge.Lines.Drawing
                 lines={lines}
                 edges={[live, plain]}
-                drawOf={drawOf}
                 faded={faded ? new Set(["live", "plain"]) : undefined}
               />
             </svg>
@@ -192,22 +189,30 @@ describe("Live lines", () => {
     const svg = container.querySelector(".pluto-lines")!;
     const easing = () =>
       [...svg.querySelectorAll("*")].filter((el) => el.getAnimations().length > 0);
+    // An ease can end before a slow computer looks at it, so this keeps each one.
+    const eased: Element[] = [];
+    svg.addEventListener("transitionrun", ({ target }) => {
+      if (target instanceof Element) eased.push(target);
+    });
     await withMotionAsync(async () => {
       // An ease starts from a style that the browser resolved, which this read forces.
       expect(easing().length).toBe(0);
       await rerender(view(true, false));
-      const eased = easing();
-      expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
-      expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
-      expect(eased.some((el) => el.matches("text"))).toBe(true);
+      await vi.waitFor(() => {
+        expect(easing().length).toBe(0);
+        expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
+        expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
+        expect(eased.some((el) => el.matches("text"))).toBe(true);
+      });
       // WebKit runs the ease of a child after the ease of the ink that it inherits.
       eased.forEach((el) =>
         expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
       );
-      await vi.waitFor(() => expect(easing().length).toBe(0));
+      eased.length = 0;
       await rerender(view(true, true));
       await rerender(view(false, true));
       expect(easing().length).toBe(0);
+      expect(eased).toHaveLength(0);
     });
   });
 
@@ -220,7 +225,7 @@ describe("Live lines", () => {
     const moving = (contents: number) => String(Flow.lineTint(contents, true));
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(1)));
     expect(marks.getAttribute("stroke-width")).toBe("7");
-    const phase = () => marks.getAttribute("stroke-dashoffset");
+    const phase = () => marks.firstElementChild?.getAttribute("stroke-dashoffset");
     const before = phase();
     await vi.waitFor(() => expect(phase()).not.toBe(before));
     set("contents", 3);
@@ -503,7 +508,7 @@ describe("Live lines", () => {
     const phase = (key: string) =>
       Number(
         container
-          .querySelector(`[id$="-line-${key}-flow"]`)
+          .querySelector(`[id$="-line-${key}-flow"] > path`)
           ?.getAttribute("stroke-dashoffset"),
       );
     await vi.waitFor(() => expect(phase("right") - phase("left")).toBeCloseTo(180));
@@ -518,7 +523,8 @@ describe("Live lines", () => {
     const current = () => container.querySelector('[id$="-flow"]');
     await update([ln]);
     expect(current() === marks).toBe(true);
-    expect(container.querySelectorAll('clipPath[id*="-gaps-"]')).toHaveLength(2);
+    // When a clip has a clip of its own, WebKit is slow and cuts off the outer walls.
+    expect(container.querySelector("clipPath[clip-path]")).toBeNull();
     const group = marks.parentElement!;
     const svg = marks.ownerSVGElement!;
     const probe = document.createElementNS(svg.namespaceURI, "rect");
@@ -577,6 +583,6 @@ describe("Live lines", () => {
           marks.firstElementChild?.getAttribute("stroke-dasharray")?.split(" ").length,
         ).toBeGreaterThan(2),
       );
-    else expect(marks.hasAttribute("stroke-dashoffset")).toBe(true);
+    else expect(marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(true);
   });
 });

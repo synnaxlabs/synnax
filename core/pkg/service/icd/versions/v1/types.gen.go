@@ -19,9 +19,11 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -2797,6 +2799,8 @@ type ICD struct {
 	// Uses are the tasks that use the ICD and that the caller can read, filled only
 	// when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Project is the project that holds the ICD. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2823,6 +2827,9 @@ type ReadBinding struct {
 	// Absent takes the default of the field's kind. The Core ignores it once the
 	// channel exists.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 // ReadMessage reads one message of an ICD.

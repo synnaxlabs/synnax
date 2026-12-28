@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -70,6 +71,7 @@ var (
 	channelSvc  *channel.Service
 	framerSvc   *framer.Service
 	statusSvc   *status.Service
+	scales      *scale.Service
 )
 
 func TestDriver(t *testing.T) {
@@ -107,6 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
 	}))
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
@@ -126,19 +129,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:        node.DB,
 		NameRules: channeltestutil.NameRules(),
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groups)
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,

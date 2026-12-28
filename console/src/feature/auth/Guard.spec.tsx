@@ -10,6 +10,7 @@
 import {
   channel,
   connection,
+  installation,
   ProviderLinkedError,
   type Synnax as Client,
   user,
@@ -63,6 +64,7 @@ import {
   serveOIDC,
 } from "@/platform/core/server/testutil";
 import { findButton } from "@/platform/modals/testutil";
+import type { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 import {
   CONNECTION_PARAMS,
@@ -722,6 +724,41 @@ describe("auth guard", () => {
       await screen.findByText("CNSA 2.0 proxy not running", {}, { timeout: 10000 }),
     ).toBeTruthy();
     expectProxyReason(document.body);
+  });
+
+  describe("a desktop Console and a certificate", () => {
+    const CA = "a1".repeat(32);
+    const answer = (certificate: Trust.Certificate): void => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
+        clearMocks();
+      });
+      mockWindows("main");
+      mockIPC((cmd) => (cmd === "core_certificate" ? certificate : null));
+    };
+
+    it("should say that the certificate of the Core changed", async () => {
+      answer({ state: "changed" });
+      await renderUnreachable({ insecure: false, ca: CA });
+      expect(
+        await screen.findByText(
+          "The certificate of the Core changed",
+          {},
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("The codes match")).toBeNull();
+    });
+
+    it("should let a person compare the code of a Core they forgot", async () => {
+      answer({ state: "unknown", ca: CA });
+      await renderUnreachable({ insecure: false });
+      expect(
+        await screen.findByText("The codes match", {}, { timeout: 10000 }),
+      ).toBeTruthy();
+      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+    });
   });
 
   it("should not offer to edit the connection in a browser", async () => {

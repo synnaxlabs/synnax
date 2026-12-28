@@ -61,7 +61,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 	setup := func(ctx context.Context, options ...cesium.Option) {
 		GinkgoHelper()
 		failing = &atomic.Bool{}
-		fs = takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing}
+		fs = failWhile(xfs.NewMem(), segmentSync, failing, errTakeBackSync)
 		opts = options
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()

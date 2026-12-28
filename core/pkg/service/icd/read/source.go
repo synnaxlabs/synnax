@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -122,32 +123,32 @@ type sourceRead struct {
 	// groups holds the position in Source.groups of the group of each codec binding, or
 	// -1 for the binding of a time field that writes no channel.
 	groups []int
+	// converters holds the converter of each codec binding, or nil for a binding with
+	// no scale.
+	converters []*scale.Converter
 	// first and end bound the positions in Source.groups of the groups of the read.
 	first, end int
 }
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
-// holds the channels of the bindings, and enumerations the enumerations that the fields
-// of ic link. The fields of a message on stored channels make one group for each
-// selection of multiplexor values, since a payload holds only the fields that its
-// values select. The time field of a read times each of these groups. Each field on a
-// virtual channel is a group of its own, with no time.
+// holds the channels of the bindings, enumerations the enumerations that the fields of
+// ic link, and scaler the scales of the bindings. The fields of a message on stored
+// channels make one group for each selection of multiplexor values, since a payload
+// holds only the fields that its values select. The time field of a read times each of
+// these groups. Each field on a virtual channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
+	scaler *scale.Scaler,
 ) (*Source, error) {
 	s := &Source{
 		reads:   make([]sourceRead, len(rd.Messages)),
 		samples: make([][][]byte, len(rd.Messages)),
 		last:    -1,
 	}
-	var (
-		jsonMessages   []codec.JSONMessage
-		textMessages   []codec.TextMessage
-		binaryMessages []codec.BinaryMessage
-	)
+	var messages codecMessages
 	for r, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(r)})
 		msg, ok := ic.Message(rm.Message)
@@ -158,29 +159,11 @@ func newSource(
 		if len(rm.Bindings) == 0 {
 			return nil, validate.PathedError(unbound(msg), path...)
 		}
-		bindings, err := s.add(r, rm, msg, channels)
+		bindings, err := s.add(r, rm, msg, channels, scaler)
 		if err != nil {
 			return nil, validate.PathedError(err, path...)
 		}
-		switch p := msg.Payload.Variant.(type) {
-		case icd.JSONPayload:
-			jsonMessages = append(jsonMessages, codec.JSONMessage{
-				Name:         msg.Name,
-				Payload:      p,
-				Bindings:     bindings,
-				Enumerations: enumerations,
-			})
-		case icd.TextPayload:
-			textMessages = append(textMessages, codec.TextMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
-			})
-		case icd.BinaryPayload:
-			binaryMessages = append(binaryMessages, codec.BinaryMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
-			})
-		default:
-			panic(errors.Newf("read: unknown payload %T", p))
-		}
+		messages.add(msg, bindings, enumerations)
 		s.samples[r] = make([][]byte, len(bindings))
 	}
 	most := 0
@@ -189,85 +172,121 @@ func newSource(
 	}
 	s.dropped = make([]bool, most)
 	var err error
-	switch s.format {
-	case payload.FormatJSON:
-		var j *codec.JSON
-		if j, err = codec.NewJSON(jsonMessages); err == nil {
-			s.decoder = j
-		}
-	case payload.FormatText:
-		var t *codec.Text
-		if t, err = codec.NewText(textMessages); err == nil {
-			s.decoder = text{codec: t}
-		}
-	case payload.FormatBinary:
-		var b *codec.Binary
-		if b, err = codec.NewBinary(binaryMessages); err == nil {
-			s.decoder = b
-		}
-	default:
-		panic(errors.Newf("read: unknown payload format %s", s.format))
-	}
-	if err != nil {
+	if s.decoder, err = messages.decoder(s.format); err != nil {
 		return nil, validate.PathedError(err, rd.Path...)
 	}
 	return s, nil
 }
 
+// codecMessages holds the messages of a read for the codec of their format.
+type codecMessages struct {
+	json   []codec.JSONMessage
+	text   []codec.TextMessage
+	binary []codec.BinaryMessage
+}
+
+// add adds msg with its bindings to the messages of its format.
+func (m *codecMessages) add(
+	msg icd.Message,
+	bindings []codec.Binding,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) {
+	switch p := msg.Payload.Variant.(type) {
+	case icd.JSONPayload:
+		m.json = append(m.json, codec.JSONMessage{
+			Name:         msg.Name,
+			Payload:      p,
+			Bindings:     bindings,
+			Enumerations: enumerations,
+		})
+	case icd.TextPayload:
+		m.text = append(m.text, codec.TextMessage{
+			Name: msg.Name, Payload: p, Bindings: bindings,
+		})
+	case icd.BinaryPayload:
+		m.binary = append(m.binary, codec.BinaryMessage{
+			Name: msg.Name, Payload: p, Bindings: bindings,
+		})
+	default:
+		panic(errors.Newf("read: unknown payload %T", p))
+	}
+}
+
+// decoder returns the decoder of the messages of format.
+func (m *codecMessages) decoder(format payload.Format) (decoder, error) {
+	switch format {
+	case payload.FormatJSON:
+		j, err := codec.NewJSON(m.json)
+		if err != nil {
+			return nil, err
+		}
+		return j, nil
+	case payload.FormatText:
+		t, err := codec.NewText(m.text)
+		if err != nil {
+			return nil, err
+		}
+		return text{codec: t}, nil
+	case payload.FormatBinary:
+		b, err := codec.NewBinary(m.binary)
+		if err != nil {
+			return nil, err
+		}
+		return b, nil
+	default:
+		panic(errors.Newf("read: unknown payload format %s", format))
+	}
+}
+
 // add groups the bindings of rm, read r of msg, and returns the codec binding of each,
 // and one more for a time field that times a group but writes no channel. It returns a
-// validation error at the path of a binding that has no channel, or whose channel does
-// not exist.
+// validation error at the path of a binding that has no channel, or whose channel or
+// scale does not exist.
 func (s *Source) add(
 	r int,
 	rm icd.ReadMessage,
 	msg icd.Message,
 	channels map[channel.Key]icdv0.Channel,
+	scaler *scale.Scaler,
 ) ([]codec.Binding, error) {
-	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
+	rd := sourceRead{
+		groups:     make([]int, len(rm.Bindings)),
+		converters: make([]*scale.Converter, len(rm.Bindings)),
+		first:      len(s.groups),
+	}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
 	// timeAt is the position of the first binding of the time field, or -1.
 	timeAt := -1
 	for i, b := range rm.Bindings {
-		at := []string{"bindings", strconv.Itoa(i), "channel"}
-		if b.Channel == 0 {
-			return nil, validate.PathedError(validate.Errorf(
-				"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
-			), at...)
-		}
-		ch, ok := channels[b.Channel]
-		if !ok {
+		ch, err := boundChannel(b, msg, channels)
+		if err != nil {
 			return nil, validate.PathedError(
-				validate.Errorf("channel %d does not exist", b.Channel),
-				at...,
+				err, "bindings", strconv.Itoa(i), "channel",
 			)
 		}
-		bindings = append(
-			bindings,
-			codec.Binding{Field: b.Field, DataType: ch.DataType},
-		)
+		binding := codec.Binding{Field: b.Field, DataType: ch.DataType}
+		if b.Scale != nil {
+			// A scaled field decodes as a float, whatever its channel holds.
+			binding.DataType = telem.Float64T
+			if rd.converters[i], err = scaler.Converter(
+				*b.Scale, ch.Name, ch.DataType,
+			); err != nil {
+				return nil, validate.PathedError(
+					err, "bindings", strconv.Itoa(i), "scale",
+				)
+			}
+		}
+		bindings = append(bindings, binding)
 		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
 			timeAt = i
 		}
-		sel := selectionIn(msg.Payload, b.Field)
-		g := -1
-		if !ch.Virtual {
-			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return !g.Virtual && g.selection.equal(sel)
-			}); k >= 0 {
-				g = rd.first + k
-			}
-		}
-		if g < 0 {
-			g = len(s.groups)
-			s.groups = append(s.groups, group{
-				Read:      r,
-				Message:   msg.Name,
-				Virtual:   ch.Virtual,
-				selection: sel,
-				stamp:     -1,
-			})
-		}
+		g := s.groupOf(rd.first, group{
+			Read:      r,
+			Message:   msg.Name,
+			Virtual:   ch.Virtual,
+			selection: selectionIn(msg.Payload, b.Field),
+			stamp:     -1,
+		})
 		rd.groups[i] = g
 		grp := &s.groups[g]
 		grp.Channels = append(grp.Channels, b.Channel)
@@ -297,6 +316,39 @@ func (s *Source) add(
 	}
 	s.reads[r] = rd
 	return bindings, nil
+}
+
+// boundChannel returns the channel of b, a binding of msg, or a validation error when b
+// has no channel or its channel does not exist.
+func boundChannel(
+	b icd.ReadBinding,
+	msg icd.Message,
+	channels map[channel.Key]icdv0.Channel,
+) (icdv0.Channel, error) {
+	if b.Channel == 0 {
+		return icdv0.Channel{}, validate.Errorf(
+			"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
+		)
+	}
+	ch, ok := channels[b.Channel]
+	if !ok {
+		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", b.Channel)
+	}
+	return ch, nil
+}
+
+// groupOf returns the index of the group from first on that holds the stored channels
+// of the selection of g. It adds g when there is none, or when g is virtual.
+func (s *Source) groupOf(first int, g group) int {
+	if !g.Virtual {
+		if k := slices.IndexFunc(s.groups[first:], func(o group) bool {
+			return !o.Virtual && o.selection.equal(g.selection)
+		}); k >= 0 {
+			return first + k
+		}
+	}
+	s.groups = append(s.groups, g)
+	return len(s.groups) - 1
 }
 
 // Groups returns the groups of every read, in read order and then binding order.
@@ -344,8 +396,16 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		// select, and a group writes only when it has each of its samples.
 		unselected := false
 		for j, b := range grp.bindings {
-			grp.data[j] = s.samples[r][b]
-			unselected = unselected || len(grp.data[j]) == 0
+			data := s.samples[r][b]
+			if len(data) == 0 {
+				unselected = true
+				break
+			}
+			if converter := rd.converters[b]; converter != nil {
+				data = converter.Convert(data)
+				s.samples[r][b] = data
+			}
+			grp.data[j] = data
 		}
 		if unselected {
 			continue

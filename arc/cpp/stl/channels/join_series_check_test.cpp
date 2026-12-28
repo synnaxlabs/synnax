@@ -75,14 +75,12 @@ fired(const std::vector<std::vector<Part>> &frames, const bool join) {
     n.inputs.push_back(channel);
     ir::IR ir;
     ir.nodes.push_back(n);
-    const runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{DATA, ::x::telem::FLOAT32_T}},
-    };
-    auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    auto s = ASSERT_NIL_P(runtime::state::State::open(ir));
+    const auto channels = std::make_shared<State>(
+        std::vector<Digest>{{DATA, ::x::telem::FLOAT32_T}},
+        std::vector<Group>{}
     );
-    Module module(nullptr, nullptr);
+    Module module(channels, nullptr);
     auto node = ASSERT_NIL_P(module.create(
         runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(s->node("source")))
     ));
@@ -94,8 +92,8 @@ fired(const std::vector<std::vector<Part>> &frames, const bool join) {
             frame.emplace(DATA, data_of(p));
             frame.emplace_time(::x::telem::NO_GROUP, time_of(p));
         }
-        s->ingest(frame);
-        if (join) s->join_series();
+        channels->ingest(frame);
+        if (join) channels->join_series();
         int cycles = 0;
         for (bool changed = true; changed; cycles++) {
             changed = false;
@@ -119,7 +117,7 @@ fired(const std::vector<std::vector<Part>> &frames, const bool join) {
             }
         }
         ::x::telem::Frame out;
-        s->flush_into(out, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+        channels->flush_into(out, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
     }
     return samples;
 }

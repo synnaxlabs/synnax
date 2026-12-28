@@ -13,7 +13,6 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { bounds } from "@synnaxlabs/x";
 import { type ReactElement, useRef, useState } from "react";
 
-import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Handle } from "@/schematic/node/common/handle";
 import {
@@ -22,6 +21,7 @@ import {
   type Measurement,
   measurementsOf,
 } from "@/schematic/node/symbol/measurements";
+import { Coil } from "@/schematic/node/vessels/coil";
 
 interface Props {
   configs: ReadonlyMap<string, schematic.ElementConfig>;
@@ -68,7 +68,7 @@ const helpOf = (
 };
 
 const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
-  const fitted = useFittedCoils();
+  const fitted = Coil.useFitted();
   const first = targets[0];
   const common = targets.every((t) => t.value === first.value)
     ? first.value
@@ -119,7 +119,7 @@ const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
 
 /** The shape dimensions shared by one or more selected symbols. */
 export const DimensionFields = ({ configs, onChange, reach }: Props): ReactElement => {
-  const tubesOf = Handle.useTubes();
+  const tubesOf = Handle.useAllTubes();
   const sections = Map.groupBy(measurementsOf(configs, tubesOf), (t) => t.section);
   return (
     <>

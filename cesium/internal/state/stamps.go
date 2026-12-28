@@ -144,10 +144,10 @@ func (s *State) checkStampWaits() {
 
 // WaitStamps waits until the durable pointers of clock hold the stamps of the samples
 // of each of commits. Each is a commit against the stored stamps of clock, which w made
-// before TakeClock or with no TakeClock, or has not made yet. It returns an error that
-// wraps ctx.Err() when ctx ends first, and the commits then stay visible. It returns an
-// error when clock took back a stamp that commits need, after the owner took back in
-// the same step the visible data of w that needed it.
+// or has not made yet. It returns an error that wraps ctx.Err() when ctx ends first,
+// and the commits then stay visible. It returns an error when clock took back a stamp
+// that commits need, after the owner took back in the same step the visible data of w
+// that needed it.
 func (w *Writer) WaitStamps(
 	ctx context.Context,
 	clock uint32,
@@ -271,12 +271,7 @@ func (s *State) cutToDurable(w *Writer, seg *segEntry) {
 	if seg.vis.Sealed {
 		resealDurable(w, ch, seg)
 	}
-	ch.checkViews()
-	if gone {
-		ch.publishCut()
-	} else {
-		ch.publish()
-	}
+	ch.publishBack(gone)
 }
 
 // holds reports whether the pointers of c, a clock, in the durable view or the visible
@@ -296,7 +291,7 @@ func (c *keyEntry) holds(
 	// need is the sample index of the first sample that no pointer holds yet.
 	need, hi := a.SampleIndex(), a.SampleIndex()+n-1
 	old := noSpan()
-	i, found := slices.BinarySearchFunc(c.order, first, byFirst)
+	i, found := slices.BinarySearchFunc(c.next.order, first, byFirst)
 	if !found && i > 0 {
 		i--
 	}
@@ -311,12 +306,12 @@ func (c *keyEntry) holds(
 		// in time order that ends at or after need holds need, or none does.
 		var p Pointer
 		ok, fallible := false, false
-		for ; i < len(c.order) && c.order[i].first <= last; i++ {
-			s := segs[c.order[i].seg]
+		for ; i < len(c.next.order) && c.next.order[i].first <= last; i++ {
+			s := segs[c.next.order[i].seg]
 			if pre != nil && s.vis.Part != 0 {
 				continue
 			}
-			q, has := pointerOf(s, c.order[i].ptr, durableView)
+			q, has := pointerOf(s, c.next.order[i].ptr, durableView)
 			if has && q.Alignment.DomainIndex() == a.DomainIndex() && q.end() >= need {
 				p, ok, fallible = q, true, unchecked(s.vis)
 				break

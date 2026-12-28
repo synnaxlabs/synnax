@@ -25,12 +25,14 @@ import {
   useState,
 } from "react";
 
+import { Question } from "@/feature/auth/Certificate";
 import { Login } from "@/feature/auth/Login";
 import { Shell } from "@/feature/shell";
 import { Access } from "@/platform/access";
 import { Connection } from "@/platform/connection";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 /**
@@ -142,7 +144,11 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
-  const reason = Session.Core.proxyReasonOf(Session.Core.useSelectSelected()?.cnsa2);
+  const target = Session.Core.useSelectSelected();
+  const reason = Session.Core.proxyReasonOf(target);
+  // a page that a Core serves reaches it through the browser
+  const { certificate } = Trust.use(target);
+  const untrusted = Trust.statusOf(target, certificate);
   const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
@@ -155,7 +161,10 @@ const Trouble = (): ReactElement => {
       <Connection.Target />
       {reason != null && (
         <Flex.Box y align="center" gap="small">
-          <Status.Summary variant="error" message="CNSA 2.0 proxy not running" />
+          <Status.Summary
+            variant="error"
+            message={Session.Core.proxyMessageOf(target)}
+          />
           <Text.Text
             level="small"
             color={9}
@@ -163,6 +172,24 @@ const Trouble = (): ReactElement => {
             className={CSS.BE("connection", "proxy-reason")}
           >
             <Core.ProxyReason parts={reason} />
+          </Text.Text>
+        </Flex.Box>
+      )}
+      {target != null && certificate?.state === "unknown" && (
+        <Flex.Box y align="center" gap="large">
+          <Question core={target} ca={certificate.ca} />
+        </Flex.Box>
+      )}
+      {reason == null && untrusted != null && certificate?.state !== "unknown" && (
+        <Flex.Box y align="center" gap="small">
+          <Status.Summary variant="error" message={untrusted.message} />
+          <Text.Text
+            level="small"
+            color={9}
+            flow
+            className={CSS.BE("connection", "proxy-reason")}
+          >
+            {untrusted.description}
           </Text.Text>
         </Flex.Box>
       )}

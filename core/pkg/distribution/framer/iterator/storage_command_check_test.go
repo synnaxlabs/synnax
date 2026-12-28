@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -33,7 +34,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -300,13 +300,9 @@ var _ = Describe("Storage stream check", func() {
 		logs *observer.ObservedLogs,
 	) {
 		GinkgoHelper()
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.ErrorLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
 		// Cesium and the node share ins, so the log holds wherever it is written.
-		ins := alamos.New("check", alamos.WithLogger(logger))
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.ErrorLevel)
 		failing := &atomic.Pointer[string]{}
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{

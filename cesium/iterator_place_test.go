@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -211,7 +212,7 @@ var _ = Describe(
 				extra = []cesium.Option{
 					cesium.WithPartSize(telem.Byte),
 					cesium.WithGCConfig(
-						cesium.GCConfig{Rate: 1 << 20, Threshold: 0.01},
+						rewrite.GCConfig{Rate: 1 << 20, Threshold: 0.01},
 					),
 				}
 			})

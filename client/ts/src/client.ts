@@ -38,6 +38,7 @@ import { calculation } from "@/calculation";
 import { can } from "@/can";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
+import { cleanup } from "@/cleanup";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
@@ -51,19 +52,20 @@ import {
 } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
+import { git } from "@/git";
 import { group } from "@/group";
 import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
-import { inspector } from "@/inspector";
-import { binding } from "@/inspector/binding";
+import { installation } from "@/installation";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { logix } from "@/logix";
 import { modbus } from "@/modbus";
 import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
@@ -75,6 +77,7 @@ import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
+import { scale } from "@/scale";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -317,7 +320,9 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
+  cleanup_rule: changes(cleanup.ACTION_CHANNEL_NAME, cleanup.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
+  commit: null,
   device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
@@ -332,6 +337,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.slave.DELETE_CHANNEL_NAME,
   ),
   framer: null,
+  git_remote: changes(git.remote.ACTION_CHANNEL_NAME, git.remote.DELETE_CHANNEL_NAME),
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
@@ -346,6 +352,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
+  logix_controller: changes(
+    logix.controller.SET_CHANNEL_NAME,
+    logix.controller.DELETE_CHANNEL_NAME,
+  ),
   modbus_server: changes(
     modbus.server.SET_CHANNEL_NAME,
     modbus.server.DELETE_CHANNEL_NAME,
@@ -365,6 +375,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
   rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
+  scale: changes(scale.ACTION_CHANNEL_NAME, scale.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -415,13 +426,15 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
-  readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
+  readonly cleanupRules: cleanup.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
+  readonly scales: scale.Client;
   readonly license: license.Client;
+  readonly installation: installation.Client;
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
@@ -429,8 +442,10 @@ export default class Synnax extends framer.Client {
   readonly http: http.Client;
   readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
+  readonly git: git.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
+  readonly logix: logix.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly rtsp: rtsp.Client;
@@ -447,7 +462,7 @@ export default class Synnax extends framer.Client {
   readonly certificates: certificate.Client;
   readonly icds: icd.Client;
   readonly schematics: schematic.Client;
-  readonly lineplots: lineplot.Client;
+  readonly linePlots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
   readonly videos: video.Client;
@@ -566,20 +581,28 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
       (
         await this.channels.lookUp(lookups, {
           includePath: lookups.some((l) => typeof l === "string"),
+          project,
         })
       ).map((ch) => ({
         ...ch.payload,
         path: ch.path,
       }));
-    const retrieveTopLevel = async (names: channel.Name[]) => {
-      // The Core fails a request that names a channel that the caller cannot retrieve,
-      // but inside an "and" it leaves the channel out.
-      const where = { and: [{ name: { in: names } }, { grouped: false }] };
-      return (await this.channels.retrieve({ where })).map((ch) => ch.payload);
+    const retrieveTopLevel = async (
+      names: channel.Name[],
+      project?: project.Lookup,
+    ) => {
+      // A name of digits has no '.', so it is the path of a channel in no group. The
+      // Core fails a request that names a channel that the caller cannot retrieve, but
+      // inside an "and" it leaves the channel out.
+      const found = await this.channels.retrieve({
+        where: { and: [{ path: { in: names } }] },
+        project: project == null ? undefined : await this.projects.lookUpKey(project),
+      });
+      return found.map((ch) => ch.payload);
     };
     super({
       stream: transport.stream,
@@ -587,6 +610,7 @@ export default class Synnax extends framer.Client {
       file: transport.file,
       retrieveChannels,
       retrieveTopLevel,
+      lookUpProject: async (lookup) => await this.projects.lookUpKey(lookup),
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       node: () => this.conn.status.details.nodeKey,
@@ -654,9 +678,15 @@ export default class Synnax extends framer.Client {
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
     this.license = new license.Client({ unary, connection: this.conn, cache });
+    this.installation = new installation.Client({
+      unary,
+      file: this.transport.file,
+    });
     this.labels = new label.Client({ unary, cache });
+    this.cleanupRules = new cleanup.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
+    this.scales = new scale.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -675,8 +705,10 @@ export default class Synnax extends framer.Client {
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
-        lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
+        lineplot: (keys, to) => this.linePlots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        logix_controller: (keys, to) =>
+          this.logix.controllers.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
@@ -698,6 +730,11 @@ export default class Synnax extends framer.Client {
           this.websocket.servers.setGroupRequest(keys, to),
       },
     });
+    this.projects = new project.Client({
+      unary,
+      file: this.transport.file,
+      cache,
+    });
     this.channels = new channel.Client({
       framer: this,
       unary,
@@ -705,15 +742,8 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+      projects: this.projects,
       node: () => this.conn.status.details.nodeKey,
-    });
-    this.forPluto = inspector.createTools({
-      cache,
-      cacheEnabled: parsedParams.cache,
-      closing: this.closing.signal,
-      bind: (key, changed) => this.channels[binding.selection](key, changed),
-      resources: this.resources[binding.resources],
-      ...inspector.lookups(unary),
     });
     this.calculations = new calculation.Client({
       unary,
@@ -741,16 +771,12 @@ export default class Synnax extends framer.Client {
       users: this.users,
       caller: () => this.auth.subject,
     });
-    this.projects = new project.Client({
-      unary,
-      file: this.transport.file,
-      cache,
-    });
     this.tasks = new task.Client({
       unary,
       framer: this,
       cache,
       statuses: this.statuses,
+      onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({
       unary,
@@ -776,10 +802,16 @@ export default class Synnax extends framer.Client {
       tasks: this.tasks,
     });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
-    this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.serial = new serial.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.can = new can.Client({
       unary,
       cache,
@@ -803,6 +835,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
+    this.git = new git.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,
@@ -810,7 +843,7 @@ export default class Synnax extends framer.Client {
       cache,
       groupStore: this.groups.store,
     });
-    this.lineplots = new lineplot.Client({ unary, cache });
+    this.linePlots = new lineplot.Client({ unary, cache });
     this.panels = new panel.Client({
       unary,
       cache,

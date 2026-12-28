@@ -579,8 +579,8 @@ var _ = Describe("Writer", func() {
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 		})
-		It("Should end the domain of the clock that storage picked for a channel, "+
-			"so that late data lands", func(ctx SpecContext) {
+		DescribeTable("Should end the domain of the clock that storage picked for a "+
+			"channel, so that late data lands", func(ctx SpecContext, autoCommit bool) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -602,17 +602,18 @@ var _ = Describe("Writer", func() {
 				MustCommit(w)
 			}
 			w := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{free.Key()},
-				Start:          10 * telem.SecondTS,
-				Sync:           new(true),
+				ControlSubject:   testSubject,
+				Keys:             channel.Keys{free.Key()},
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: &autoCommit,
+				Sync:             new(true),
 			}))
 			clock := channel.Key(freeClock)
 			write(w, clock, 10)
 			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
 			write(w, clock, 20)
 			fill := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
+				ControlSubject: control.Subject{Name: "late"},
 				Keys:           channel.Keys{free.Key()},
 				Start:          12 * telem.SecondTS,
 				Mode:           writer.ModePersistOnly,
@@ -628,7 +629,10 @@ var _ = Describe("Writer", func() {
 			)).Get(cesium.ChannelKey(free.Key()))
 			Expect(DataOf(stored)).
 				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
-		})
+		},
+			Entry("in a session that commits by itself", true),
+			Entry("in a session that commits on request", false),
+		)
 		It("Should return no clocks from NewTimedStream for a key with no channel",
 			func(ctx SpecContext) {
 				_, _, writers := openServices(ctx)

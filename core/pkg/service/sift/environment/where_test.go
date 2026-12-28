@@ -10,6 +10,8 @@
 package environment_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -38,7 +40,7 @@ var _ = Describe("Where", Ordered, func() {
 		var secrets *secret.Service
 		svc, secrets, _ = openService(ctx, whereDB, env.Status, env.Rack, nil)
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))

@@ -13,15 +13,13 @@ from console.schematic.symbol import Symbol
 class Light(Symbol):
     """Schematic light symbol (read-only boolean display)"""
 
-    _symbol_group: str | None = "Control hardware"
-
     def __init__(self, *, label: str, channel_name: str):
         """Initialize a light symbol with configuration.
 
         :param label: Display label for the symbol
         :param channel_name: Channel name for the light state
         """
-        super().__init__(label=label, symbol_type="Light", rotatable=True)
+        super().__init__(label=label, symbol_type="Light")
         self.channel_name = channel_name
 
     def _apply_properties(self) -> None:

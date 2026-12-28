@@ -103,7 +103,7 @@ func newGroupRemovalReport(
 				if !ok {
 					name = r.Member.Key
 				}
-				noun := strings.ReplaceAll(string(r.Member.Type), "_", " ")
+				noun := resource.Noun(r.Member.Type)
 				s := status.Status[any]{
 					Name:        r.GroupName,
 					Variant:     status.VariantWarning,
@@ -584,22 +584,21 @@ func splitTask(svc *task.Service, statuses *status.Service) config.SplitTask {
 			Exec(ctx, tx); err != nil {
 			return nil, err
 		}
-		w := svc.NewWriter(tx)
+		w := svc.NewWriter(tx).WithRenameIfTaken(true)
 		keys := make([]task.Key, count)
 		names := make([]string, count)
 		for i := range count {
-			names[i] = fmt.Sprintf("%s (time %d)", old.Name, i+2)
 			t := task.Task{
 				Rack:     old.Rack,
-				Name:     names[i],
+				Name:     fmt.Sprintf("%s (time %d)", old.Name, i+2),
 				Type:     old.Type,
 				Config:   msgpack.EncodedJSON{},
 				Internal: old.Internal,
 			}
 			if err := w.Create(ctx, &t); err != nil {
-				return nil, errors.Wrapf(err, "task %q", names[i])
+				return nil, errors.Wrapf(err, "task %q", t.Name)
 			}
-			keys[i] = t.Key
+			keys[i], names[i] = t.Key, t.Name
 		}
 		return keys, statuses.NewWriter(tx).Set(ctx, new(splitStatus(old.Name, names)))
 	}
@@ -632,7 +631,7 @@ func splitStatus(name string, further []string) status.Status[any] {
 }
 
 // retiredChannelNames are the internal channels the Core announced ontology, range
-// alias, and legacy device changes on.
+// alias, legacy device, and calculation status changes on.
 var retiredChannelNames = []string{
 	"sy_ontology_resource_set",
 	"sy_ontology_resource_delete",
@@ -644,19 +643,37 @@ var retiredChannelNames = []string{
 	"sy_device_action_set",
 	"sy_device_set",
 	"sy_device_delete",
+	"sy_calculation_status",
+	"sy_calculation_state",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It
-// does nothing when none exist.
+// keeps and logs one that another record references, such as a task.
 func deleteRetiredChannels(
 	ctx context.Context,
+	ins alamos.Instrumentation,
 	db *gorp.DB,
 	ch *channel.Service,
 ) error {
-	return db.WithTx(ctx, func(tx gorp.Tx) error {
-		return ch.NewWriter(tx).
-			DeleteManyByNames(ctx, retiredChannelNames, true)
-	})
+	for _, name := range retiredChannelNames {
+		err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			return ch.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, true)
+		})
+		if restricted, ok := errors.AsType[gorp.RestrictError](err); ok {
+			ins.L.Warn(
+				"kept a retired channel that another record references",
+				zap.String("name", name),
+				zap.String(
+					"holder", restricted.Holder.Table+" "+restricted.Holder.Key,
+				),
+			)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // everyRecord admits each resource. A start migration has no subject, so it reads every
