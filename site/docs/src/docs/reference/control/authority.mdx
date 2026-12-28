@@ -57,7 +57,9 @@ gets no error.
 </Rule.Item>
 <Rule.Item title="255 is the highest authority">
 
-A writer at 255 keeps control against every writer that opened after it.
+A writer at 255 keeps control against every writer that opened after it. So an operator
+who took [absolute control](/reference/control/manual#take-absolute-control) before an
+automation started keeps a stored channel, even against an abort at 255.
 
 </Rule.Item>
 <Rule.Item title="Each channel has its own control">
@@ -114,7 +116,7 @@ A Press sequence controls `press_vlv_cmd`, a command channel. It writes at 100, 
     },
     {
       label: "The operator clicks the control icon of the valve.",
-      reason: "Nobody can take control from a writer at 255.",
+      reason: "A click takes control at 254 or less, and 255 is higher.",
     },
   ]}
 />
