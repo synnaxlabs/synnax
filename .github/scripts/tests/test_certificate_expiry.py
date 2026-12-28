@@ -68,9 +68,15 @@ def env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def expires(env: dict[str, str]) -> datetime:
+def ends(env: dict[str, str]) -> list[datetime]:
+    """The expiry of each certificate. They can differ by some seconds."""
+    return [expiry(secret, kind, env) for secret, kind in CERTIFICATES.items()]
+
+
+@pytest.fixture(scope="module")
+def expires(ends: list[datetime]) -> datetime:
     """The earlier expiry of the two certificates."""
-    return min(expiry(secret, kind, env) for secret, kind in CERTIFICATES.items())
+    return min(ends)
 
 
 class TestCheck:
@@ -79,35 +85,35 @@ class TestCheck:
         assert timedelta(days=99) < left <= timedelta(days=100)
 
     def test_should_pass_with_more_than_45_days_left(
-        self, env: dict[str, str], expires: datetime
+        self, env: dict[str, str], ends: list[datetime]
     ) -> None:
-        ok, lines = check(env, now=expires - timedelta(days=45, seconds=1))
+        ok, lines = check(env, now=min(ends) - timedelta(days=45, seconds=1))
         assert ok
         assert lines.pop().startswith(f"{AZURE}: expires 2999-01-01, ")
         assert lines == [
-            f"{APPLICATION} certificate: expires {expires:%Y-%m-%d}, 45 days left",
-            f"{INSTALLER} certificate: expires {expires:%Y-%m-%d}, 45 days left",
+            f"{APPLICATION} certificate: expires {ends[0]:%Y-%m-%d}, 45 days left",
+            f"{INSTALLER} certificate: expires {ends[1]:%Y-%m-%d}, 45 days left",
         ]
 
-    def test_should_fail_with_45_days_left(
-        self, env: dict[str, str], expires: datetime
+    def test_should_fail_with_less_than_45_days_left(
+        self, env: dict[str, str], ends: list[datetime]
     ) -> None:
-        ok, lines = check(env, now=expires - timedelta(days=45))
+        ok, lines = check(env, now=min(ends) - timedelta(days=44, hours=12))
         assert not ok
-        state = f"expires {expires:%Y-%m-%d}, 45 days left"
         assert lines == [
-            f"{APPLICATION} certificate: {state}",
-            f"{INSTALLER} certificate: {state}",
+            f"{APPLICATION} certificate: expires {ends[0]:%Y-%m-%d}, 44 days left",
+            f"{INSTALLER} certificate: expires {ends[1]:%Y-%m-%d}, 44 days left",
             lines[2],
             f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE",
         ]
 
     def test_should_fail_at_the_expiry(
-        self, env: dict[str, str], expires: datetime
+        self, env: dict[str, str], ends: list[datetime]
     ) -> None:
-        ok, lines = check(env, now=expires)
+        ok, lines = check(env, now=max(ends))
         assert not ok
-        assert lines[0] == f"{APPLICATION} certificate: expired {expires:%Y-%m-%d}"
+        assert lines[0] == f"{APPLICATION} certificate: expired {ends[0]:%Y-%m-%d}"
+        assert lines[1] == f"{INSTALLER} certificate: expired {ends[1]:%Y-%m-%d}"
         assert lines[-1] == f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE"
 
     @pytest.mark.parametrize(
