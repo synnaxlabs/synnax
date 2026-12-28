@@ -128,6 +128,7 @@ calctestutil
 callees
 canable
 canbus
+canbusversions
 canfd
 cangaroo
 canid
@@ -144,6 +145,7 @@ centiday
 centidays
 centisecond
 centiseconds
+certificateversions
 certtestutil
 cesiumtestutil
 cespare
@@ -290,7 +292,9 @@ errvar
 ethcat
 ethercat
 ethercatmaster
+ethercatmasterversions
 ethercatslave
+ethercatslaveversions
 etimes
 excit
 expandednodeid
@@ -418,11 +422,13 @@ hotspots
 hresult
 htmls
 httprequest
+httpserverversions
 httptestutil
 httpv
 icds
 icdtestutil
 icdv
+icdversions
 ICONSTOP
 idents
 IDOK
@@ -453,6 +459,7 @@ jsontext
 jsonv
 kadm
 kafkacluster
+kafkaclusterversions
 kafkaversions
 kbit
 kcluster
@@ -469,12 +476,15 @@ kiloseconds
 kolkata
 kvaser
 kvfs
+labelversions
 labjack
 labjackdevice
+labjackdeviceversions
 lastexitcode
 launchpadcontent
 legacydevice
 legacydevicev
+legacydeviceversions
 legacyv
 lerp
 libayatana
@@ -505,6 +515,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logversions
 lookback
 lreal
 lsan
@@ -544,12 +555,14 @@ mmin
 mochi
 modbus
 modbusserver
+modbusserverversions
 modbustestutil
 modeless
 modicon
 monostate
 mosquitto
 mqttbroker
+mqttbrokerversions
 mqtts
 mqttv
 msgpcode
@@ -570,9 +583,11 @@ nethttp
 netsh
 networkidle
 nichassis
+nichassisversions
 nico
 nidaqmx
 nidevice
+nideviceversions
 nilable
 nilinuxrt
 nisyscfg
@@ -616,6 +631,7 @@ onln
 onsi
 opcua
 opcuaserver
+opcuaserverversions
 opcuatls
 opcuav
 operationlimits
@@ -687,6 +703,7 @@ racktestutil
 rackversions
 randn
 rangerv
+rangerversions
 rawfile
 rbactestutil
 rcgen
@@ -741,6 +758,7 @@ rtph
 rtprio
 rtrimstr
 rtspcamera
+rtspcameraversions
 rtsps
 runsv
 rustls
@@ -769,6 +787,7 @@ seldon
 selectables
 sels
 selsrc
+serialportversions
 servercapabilities
 serverpb
 servicecolor
@@ -777,6 +796,8 @@ shapekind
 shiki
 shirou
 shownormal
+siftenvironment
+siftenvironmentversions
 siftstack
 siifind
 siigetbyte
@@ -872,6 +893,7 @@ taskset
 tasktestutil
 taskv
 taskversions
+tcpserverversions
 tcrc
 tdms
 teardowns
@@ -887,6 +909,7 @@ testpackage
 testpass
 testpaths
 testutil
+testuuidentry
 tetratelabs
 textutil
 thans
@@ -922,6 +945,7 @@ typeutil
 typev
 udint
 udpsocket
+udpsocketversions
 ufeff
 uform
 ulint
@@ -1003,6 +1027,8 @@ valuerank
 vcan
 versionless
 versiontest
+videoversions
+viewversions
 vmihailenco
 vmsgpack
 vsym
@@ -1013,6 +1039,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+websocketserverversions
 welcomefinishpage
 werror
 wordmark
