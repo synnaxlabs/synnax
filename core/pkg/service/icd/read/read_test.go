@@ -926,6 +926,10 @@ var _ = Describe("Read", func() {
 					"a.raw.channel: channel name of data type string cannot take raw "+
 						"readings",
 				),
+				Entry("Should not belong to a tag that holds text", nameKey, valueKey,
+					"a.raw.channel: channel name of data type string has no raw "+
+						"readings, because it does not hold numbers",
+				),
 				Entry("Should not be the channel of the tag", valueKey, valueKey,
 					"a.raw.channel: channel 2 is also written by a.channel",
 				),

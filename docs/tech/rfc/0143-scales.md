@@ -156,7 +156,8 @@ In the Core, MQTT uses the Go `ReadTask` (`core/pkg/service/driver/read_task.go`
 Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both read each field
 through one ICD reader (`core/pkg/service/icd/read`), which applies the curve. For an
 input that saves its reading, it reads the field a second time with no curve, so the
-Core needs no copy step. They have no tare today and gain none here.
+Core needs no copy step. A Sparkplug B tag has no ICD, so MQTT decodes its value a
+second time itself. They have no tare today and gain none here.
 
 The Driver reads the records when it configures the task, as it reads ICDs
 (`driver/icd/retrieve.cpp`). A deleted or unreadable scale fails the deploy.

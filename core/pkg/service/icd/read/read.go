@@ -415,6 +415,7 @@ func (c Checker) claim(key channel.Key, path []string) error {
 // writes to it.
 func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 	path := slices.Concat(t.Path, []string{"channel"})
+	rawPath := slices.Concat(t.Path, []string{"raw", "channel"})
 	if ch, ok := c.channels[t.Channel]; ok {
 		if !takes(ch.DataType) {
 			return validate.PathedError(validate.Errorf(
@@ -425,6 +426,12 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 			return validate.PathedError(validate.Errorf(
 				"%s cannot take scaled values", describe(ch),
 			), path...)
+		}
+		if t.Raw != nil && !holdsNumbers(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"%s has no raw readings, because it does not hold numbers",
+				describe(ch),
+			), rawPath...)
 		}
 	}
 	if err := c.claim(t.Channel, path); err != nil {
@@ -437,14 +444,13 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 	if !ok {
 		return nil
 	}
-	path = slices.Concat(t.Path, []string{"raw", "channel"})
 	if !holdsNumbers(raw.DataType) {
-		return validate.PathedError(rawMisfit(describe(raw)), path...)
+		return validate.PathedError(rawMisfit(describe(raw)), rawPath...)
 	}
 	if err := c.checkRawTime(t.Channel, raw); err != nil {
-		return validate.PathedError(err, path...)
+		return validate.PathedError(err, rawPath...)
 	}
-	return c.claim(t.Raw.Channel, path)
+	return c.claim(t.Raw.Channel, rawPath)
 }
 
 // checkRawTime returns a validation error when raw stores the raw readings of the

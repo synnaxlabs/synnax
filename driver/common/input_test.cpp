@@ -215,8 +215,7 @@ TEST_F(TestBindRawChannels, testRefusesAChannelThatTheTaskWrites) {
     auto second = first;
     second.ch.key = 2;
     second.ch.name = "PT-2";
-    const std::string reason = ": the task also writes it for another input. Pick "
-                               "another channel.";
+    const std::string reason = ": the task already writes to it. Pick another channel.";
     this->refuses(
         {first, second},
         "Channel " + raw.name + " cannot take the raw readings of PT-2" + reason

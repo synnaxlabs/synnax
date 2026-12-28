@@ -454,20 +454,19 @@ Set `channel` to the key of a `float64` channel, or leave out `raw`.
 <Problem.Item message={["Channel ... cannot take the raw readings of ...", "channel ... cannot take raw readings", "so its raw readings have no time"]}>
 <Problem.Cause>
 
-Another input of the task writes the raw channel, the raw channel does not have a data
-type for the readings, or it stores its samples while the channel of the input is
-virtual.
+The task already writes to the raw channel, the raw channel does not have a data type
+for the readings, or it stores its samples while the channel of the input is virtual.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Use a `float64` channel that no other input writes. If the channel of the input is
-virtual, use a virtual one.
+Use a `float64` channel that the task does not write to yet. If the channel of the input
+is virtual, use a virtual one.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Channel ... saves its raw readings, but its data type is ..."}>
+<Problem.Item message={["Channel ... saves its raw readings, but its data type is ...", "channel ... has no raw readings, because it does not hold numbers"]}>
 <Problem.Cause>
 
 The input does not read numbers, so it has no raw readings.

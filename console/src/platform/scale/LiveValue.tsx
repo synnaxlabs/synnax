@@ -45,7 +45,9 @@ const nextValue = (
   value: number,
 ): string | undefined => {
   const next = c == null ? reading : curve.evaluate(c, reading);
-  if (Math.abs(next - value) <= 10 ** -digitsOf(next)) return undefined;
+  // The difference of two equal values that are not finite is NaN.
+  if (Object.is(next, value) || Math.abs(next - value) <= 10 ** -digitsOf(next))
+    return undefined;
   return format(next, unit);
 };
 

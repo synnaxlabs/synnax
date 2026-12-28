@@ -141,8 +141,7 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
                             " cannot take the raw readings of " + in.ch.name + ": ";
         if (!written.insert(raw.key).second)
             return refuse(
-                prefix + "the task also writes it for another input. Pick another "
-                         "channel."
+                prefix + "the task already writes to it. Pick another channel."
             );
         const auto &dt = raw.data_type;
         if (dt != in.read_type() && dt != x::telem::FLOAT32_T &&

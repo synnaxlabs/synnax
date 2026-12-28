@@ -478,7 +478,10 @@ describe("Scale.Section", () => {
       });
     });
 
-    it("should not repeat a value that a redeploy keeps", async () => {
+    it.each<[string, [number, number], Record<string, string | undefined>]>([
+      ["a value", [250, 5], { "Reading now": "5.000", "Value now": "250.0" }],
+      ["NaN", [NaN, NaN], { "Reading now": undefined, "Value now": "NaN" }],
+    ])("should not repeat %s that a redeploy keeps", async (_, samples, texts) => {
       const s = await createScale(client);
       const pair = await createPair(true);
       const [main, raw] = pair;
@@ -490,11 +493,7 @@ describe("Scale.Section", () => {
       await reportTaskRunning(client, tsk, "stale");
       await renderSection(tsk, { rawPath, unit: "V" });
       await screen.findByLabelText("Unit of the value");
-      await awaitLive(pair, [250, 5], {
-        "Reading now": "5.000",
-        "Value now": "250.0",
-        "Value after redeploy": undefined,
-      });
+      await awaitLive(pair, samples, { ...texts, "Value after redeploy": undefined });
     });
   });
 

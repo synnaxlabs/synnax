@@ -253,6 +253,7 @@ func (s *Source) add(
 ) ([]codec.Binding, error) {
 	rd := sourceRead{first: len(s.groups)}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
+	fields := fieldsOf(msg.Payload)
 	// write adds the codec binding that reads the field of b as dt, converts it, and
 	// writes it to ch, the channel with key.
 	write := func(
@@ -285,7 +286,8 @@ func (s *Source) add(
 				err, slices.Concat([]string{"bindings", strconv.Itoa(i)}, segments)...,
 			)
 		}
-		ch, err := boundChannel(b, msg, channels)
+		name := "field " + fields[b.Field].name
+		ch, err := boundChannel(b.Channel, name, channels)
 		if err != nil {
 			return nil, at(err, "channel")
 		}
@@ -306,9 +308,7 @@ func (s *Source) add(
 		if b.Raw == nil {
 			continue
 		}
-		raw, err := rawChannel(
-			*b.Raw, "field "+fieldsOf(msg.Payload)[b.Field].name, channels,
-		)
+		raw, err := rawChannel(*b.Raw, name, channels)
 		if err != nil {
 			return nil, at(err, "raw", "channel")
 		}
@@ -339,21 +339,19 @@ func (s *Source) add(
 	return bindings, nil
 }
 
-// boundChannel returns the channel of b, a binding of msg, or a validation error when b
-// has no channel or its channel does not exist.
+// boundChannel returns the channel with key, which takes the values of the input that
+// name names, or a validation error when key is zero or the channel does not exist.
 func boundChannel(
-	b icd.ReadBinding,
-	msg icd.Message,
+	key channel.Key,
+	name string,
 	channels map[channel.Key]icdv0.Channel,
 ) (icdv0.Channel, error) {
-	if b.Channel == 0 {
-		return icdv0.Channel{}, validate.Errorf(
-			"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
-		)
+	if key == 0 {
+		return icdv0.Channel{}, validate.Errorf("%s has no channel", name)
 	}
-	ch, ok := channels[b.Channel]
+	ch, ok := channels[key]
 	if !ok {
-		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", b.Channel)
+		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", key)
 	}
 	return ch, nil
 }
