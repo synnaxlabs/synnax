@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -107,7 +108,9 @@ func (s *sender) channels(
 func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64) {
 	GinkgoHelper()
 	w := MustSucceed(s.Framer.OpenWriter(ctx, framer.WriterConfig{
-		Keys: keys, TimeGroups: []channel.Keys{keys},
+		Keys:           keys,
+		TimeGroups:     []channel.Keys{keys},
+		ControlSubject: control.Subject{Name: "Recorder"},
 	}))
 	fr := framer.Frame{}.Append(
 		w.Clocks()[0],
