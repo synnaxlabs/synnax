@@ -70,36 +70,27 @@ const (
 type AIChannelType = versions.AIChannelType
 
 const (
-	AIChannelTypeAIVoltage                   AIChannelType = versions.AIChannelTypeAIVoltage
-	AIChannelTypeAIAccel                     AIChannelType = versions.AIChannelTypeAIAccel
-	AIChannelTypeAIBridge                    AIChannelType = versions.AIChannelTypeAIBridge
-	AIChannelTypeAICurrent                   AIChannelType = versions.AIChannelTypeAICurrent
-	AIChannelTypeAIForceBridgeTable          AIChannelType = versions.AIChannelTypeAIForceBridgeTable
-	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = versions.AIChannelTypeAIForceBridgeTwoPointLin
-	AIChannelTypeAIForceIEPE                 AIChannelType = versions.AIChannelTypeAIForceIEPE
-	AIChannelTypeAIMicrophone                AIChannelType = versions.AIChannelTypeAIMicrophone
-	AIChannelTypeAIPressureBridgeTable       AIChannelType = versions.AIChannelTypeAIPressureBridgeTable
-	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = versions.AIChannelTypeAIPressureBridgeTwoPointLin
-	AIChannelTypeAIResistance                AIChannelType = versions.AIChannelTypeAIResistance
-	AIChannelTypeAIRTD                       AIChannelType = versions.AIChannelTypeAIRTD
-	AIChannelTypeAIStrainGauge               AIChannelType = versions.AIChannelTypeAIStrainGauge
-	AIChannelTypeAITempBuiltin               AIChannelType = versions.AIChannelTypeAITempBuiltin
-	AIChannelTypeAIThermocouple              AIChannelType = versions.AIChannelTypeAIThermocouple
-	AIChannelTypeAITorqueBridgeTable         AIChannelType = versions.AIChannelTypeAITorqueBridgeTable
-	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = versions.AIChannelTypeAITorqueBridgeTwoPointLin
-	AIChannelTypeAIVelocityIEPE              AIChannelType = versions.AIChannelTypeAIVelocityIEPE
-	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
-	AIChannelTypeAIAccelCharge               AIChannelType = versions.AIChannelTypeAIAccelCharge
-	AIChannelTypeAICharge                    AIChannelType = versions.AIChannelTypeAICharge
-	AIChannelTypeAICurrentRMS                AIChannelType = versions.AIChannelTypeAICurrentRMS
-	AIChannelTypeAIForceBridgePolynomial     AIChannelType = versions.AIChannelTypeAIForceBridgePolynomial
-	AIChannelTypeAIFreqVoltage               AIChannelType = versions.AIChannelTypeAIFreqVoltage
-	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = versions.AIChannelTypeAIPressureBridgePolynomial
-	AIChannelTypeAIThermistorIEx             AIChannelType = versions.AIChannelTypeAIThermistorIEx
-	AIChannelTypeAIThermistorVEx             AIChannelType = versions.AIChannelTypeAIThermistorVEx
-	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = versions.AIChannelTypeAITorqueBridgePolynomial
-	AIChannelTypeAIVoltageRMS                AIChannelType = versions.AIChannelTypeAIVoltageRMS
-	AIChannelTypeAIVoltageWithExcit          AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
+	AIChannelTypeAIVoltage             AIChannelType = versions.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel               AIChannelType = versions.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge              AIChannelType = versions.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent             AIChannelType = versions.AIChannelTypeAICurrent
+	AIChannelTypeAIForceIEPE           AIChannelType = versions.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone          AIChannelType = versions.AIChannelTypeAIMicrophone
+	AIChannelTypeAIResistance          AIChannelType = versions.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                 AIChannelType = versions.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge         AIChannelType = versions.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin         AIChannelType = versions.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple        AIChannelType = versions.AIChannelTypeAIThermocouple
+	AIChannelTypeAIVelocityIEPE        AIChannelType = versions.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge         AIChannelType = versions.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge              AIChannelType = versions.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS          AIChannelType = versions.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIFreqVoltage         AIChannelType = versions.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIThermistorIEx       AIChannelType = versions.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx       AIChannelType = versions.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAIVoltageRMS          AIChannelType = versions.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit    AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
 )
 
 // AOChannelType is the type of an analog output channel.

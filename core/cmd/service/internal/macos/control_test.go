@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"bufio"
 	"io"
 	"net"
 	"os"
@@ -271,7 +272,9 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should fail when the job gives no answer", func() {
-			serve(func(net.Conn) {})
+			serve(func(conn net.Conn) {
+				Expect(bufio.NewReader(conn).ReadString('\n')).To(Equal("start\n"))
+			})
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("gave no answer")))
 		})

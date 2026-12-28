@@ -9,7 +9,7 @@
 
 import { Client, neon } from "@neondatabase/serverless";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
-import { drizzle as drizzleHTTP } from "drizzle-orm/neon-http";
+import { drizzle } from "drizzle-orm/neon-http";
 import { drizzle as drizzleWS } from "drizzle-orm/neon-serverless";
 import type { PgDatabase, PgQueryResultHKT, PgTransaction } from "drizzle-orm/pg-core";
 
@@ -40,7 +40,7 @@ export interface Store {
 }
 
 export const open = (url: string): Store => ({
-  query: drizzleHTTP(neon(url), { schema }),
+  query: drizzle(neon(url), { schema }),
   transact: async (fn) => {
     const client = new Client(url);
     await client.connect();

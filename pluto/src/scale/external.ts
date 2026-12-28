@@ -10,5 +10,8 @@
 export * from "@/scale/draft";
 export * from "@/scale/due";
 export * from "@/scale/Edit";
+export { InlineFields, type InlineFieldsProps } from "@/scale/Fields";
+export * from "@/scale/fits";
+export * from "@/scale/Picker";
 export * from "@/scale/queries";
 export * from "@/scale/Units";

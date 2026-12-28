@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -62,9 +63,11 @@ var _ = It("Check: the move keeps a slave that maps an entry of 0 bits", func(
 		})
 	})).To(Succeed())
 	svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-		DB:     cdb,
-		Status: env.Status,
-		Legacy: devices,
+		DB:      cdb,
+		Status:  env.Status,
+		Legacy:  devices,
+		Channel: openChannels(ctx, cdb, env.Status, env.Group),
+		Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb})),
 	}))
 	var moved []slave.Slave
 	Expect(svc.Slaves.NewRetrieve().Entries(&moved).Exec(ctx, cdb)).To(Succeed())

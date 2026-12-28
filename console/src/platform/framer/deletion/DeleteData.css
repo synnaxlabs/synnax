@@ -19,20 +19,7 @@
 }
 
 .console-delete-data__body {
-    display: grid;
     grid-template: minmax(50rem, 1fr) 27rem / minmax(56rem, 28%) minmax(0, 1fr);
-    flex: 1 1 0;
-    min-height: 0;
-    gap: 2rem;
-    padding: 0.5rem var(--pluto-modal-inset) 2.5rem;
-    overflow-y: auto;
-
-    & > * {
-        overflow: hidden;
-        border: 1px solid var(--pluto-gray-l5);
-        border-radius: var(--pluto-border-radius-large);
-        background: var(--pluto-gray-l1);
-    }
 
     @media (width < 900px) {
         grid-template: 36rem 60rem 27rem / minmax(0, 1fr);
