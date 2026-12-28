@@ -91,8 +91,8 @@ export class Reader {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The
    * samples of every range arrive in time order.
-   * @param channels - the channels to read, by key or by name. A frame read by name is
-   * keyed by name.
+   * @param channels - the channels to read, as channels, keys, or names. A frame read
+   * by name is keyed by name.
    * @param opts - see {@link ReadOptions}.
    * @param shape - see {@link ReadShape}.
    * @returns the samples as a frame.

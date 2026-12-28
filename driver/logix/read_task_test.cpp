@@ -30,6 +30,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/logix/connection/connection.h"
 #include "driver/logix/errors/errors.h"
@@ -285,7 +286,8 @@ TEST_F(LogixReadTest, FillsNaN) {
     EXPECT_FALSE(res.warning.empty());
 }
 
-/// @brief it should read a scaled tag as float64 and give its curve to the task, and
+/// @brief it should read a scaled tag as float64 and give its curve and the channel of
+/// its raw readings to the task, and
 /// write NaN for a bad value only when the channel itself holds floats.
 TEST_F(LogixReadTest, ReadsScaledTags) {
     this->controller.set<std::int32_t>("Count", 300);
@@ -300,14 +302,39 @@ TEST_F(LogixReadTest, ReadsScaledTags) {
     this->bind("Missing", whole);
     for (auto &ch: this->config["channels"])
         ch["scale"] = scale.key.to_string();
+    const auto raw = create_virtual_channel(*this->client);
+    this->config["channels"][0]["raw"] = {{"channel", raw.key}};
     const auto source = this->start_source();
     for (const auto &input: source->inputs())
         EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
     x::telem::Frame fr;
     ASSERT_NIL(source->read(this->breaker, fr).error);
     EXPECT_EQ(fr.at<double>(narrow.key, 0), 300);
     EXPECT_TRUE(std::isnan(fr.at<double>(real.key, 0)));
     EXPECT_FALSE(fr.contains(whole.key));
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(LogixReadTest, TareEndsWithTheSettings) {
+    this->bind("Rate", create_virtual_channel(*this->client));
+    const auto other = ASSERT_NIL_P(
+        testutil::create_record(*this->client, this->rack.key, this->controller)
+    );
+    common::expect_tare_ends(
+        this->config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {{"/channels/0/tag", "Speed"}, {"/device", other.key.to_string()}},
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 100}}
+    );
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.

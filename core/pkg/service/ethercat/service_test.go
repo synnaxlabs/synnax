@@ -756,6 +756,7 @@ var _ = Describe("Service", func() {
 						"data_type": "int16",
 						"device":    typed("slave"),
 						"channel":   channels[0],
+						"raw":       map[string]any{"channel": channels[3]},
 					},
 					map[string]any{
 						"type":      "entry",
@@ -786,6 +787,11 @@ var _ = Describe("Service", func() {
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
 				{
 					Channel: channels[0],
+					Device:  slave.ResourceID(device.TypedKey("slave")),
+					Address: "0x6000:01",
+				},
+				{
+					Channel: channels[3],
 					Device:  slave.ResourceID(device.TypedKey("slave")),
 					Address: "0x6000:01",
 				},

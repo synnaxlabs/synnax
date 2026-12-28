@@ -21,7 +21,6 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { alignmentOf } from "@/framer/cache/testutil";
 import { UnexpectedError } from "@/index";
@@ -953,13 +952,13 @@ describe("Store", () => {
     });
 
     it("should keep a calculation's left blocks until the commit point passes them", () => {
-      const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
+      const clock = new ManualClock(BLOCK.end.add(TimeSpan.seconds(5)));
       const store = createStore({ now: clock.now });
       stream(store, 100, 0, [1, 2]);
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(reader.CALCULATION_COMMIT_MARGIN);
+      clock.advance(store.commitMargin(calc.key));
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
     });
@@ -985,13 +984,11 @@ describe("Store", () => {
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
-      expect(reader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
-      expect(reader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
       for (const key of [index.key, data.key])
-        expect(store.commitMargin(key)).toEqual(reader.COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(1));
       // The last key is the clock of a calculation.
       for (const key of [calc.key, calc.key - channel.MIN_KEY])
-        expect(store.commitMargin(key)).toEqual(reader.CALCULATION_COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(5.5));
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {

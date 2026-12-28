@@ -14,7 +14,6 @@ import { channel } from "@/channel";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
-import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
 // INDEX is an index channel, and its own clock. DATA streams on its clock.
@@ -432,7 +431,7 @@ describe("Joins", () => {
 
     it("should send back a member when the change touches the block of the commit point", () => {
       let now = RANGE.end;
-      const { joins } = createJoins(() => now);
+      const { store, joins } = createJoins(() => now);
       joins.landed(INDEX, joins.waiting(INDEX));
       const next = RANGE.span.seconds;
       write(joins, dataAt([1, 2], 0), dataAt([next + 1], 2));
@@ -441,7 +440,7 @@ describe("Joins", () => {
       expect(keysOf(joins)).toEqual([DATA]);
       joins.landed(INDEX, joins.waiting(INDEX));
       write(joins, dataAt([next + 2], 3));
-      now = now.add(reader.COMMIT_MARGIN);
+      now = now.add(store.commitMargin(DATA));
       expect(joins.invalidate(DATA, change).size).toBe(0);
     });
 

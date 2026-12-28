@@ -175,6 +175,10 @@ Transport::Transport(
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
         grpc::task::TaskDispatchService>(pool, base_target, versions);
+    this->task_tare = unary<
+        grpc::task::TareRequest,
+        google::protobuf::Empty,
+        grpc::task::TaskTareService>(pool, base_target, versions);
     this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
@@ -490,6 +494,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     task_retrieve->use(mw);
     task_delete->use(mw);
     task_dispatch->use(mw);
+    task_tare->use(mw);
     labjack_device_create->use(mw);
     labjack_device_retrieve->use(mw);
     labjack_device_dispatch->use(mw);

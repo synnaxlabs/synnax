@@ -16,7 +16,7 @@ import {
   type CrudeTimeStamp,
   deep,
   type destructor,
-  type Series,
+  type MultiSeries,
   TimeRange,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -201,9 +201,9 @@ export class Range {
     return await this.rangeClient.retrieve({ parents: [this.key] });
   }
 
-  async read(channel: channel.Key | channel.Name): Promise<Series>;
+  async read(channel: channel.Lookup | channel.Payload): Promise<MultiSeries>;
   async read(channels: channel.Params): Promise<framer.Frame>;
-  async read(channels: channel.Params): Promise<Series | framer.Frame> {
+  async read(channels: channel.Params): Promise<MultiSeries | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
   }
 
@@ -544,8 +544,9 @@ export class Client extends query.Retriever<
    * Attaches the configuration of the Core to the range: the commit that each unit last
    * applied. A unit is one project, or the Global tier. It replaces the configuration
    * that the range had.
-   * @returns a warning for each unit that has applied no commit and that you can
-   * retrieve.
+   * @returns a warning for each unit that has applied no commit, and for each one whose
+   * commit the Core could not fetch from the Git host. It leaves out the units that you
+   * cannot retrieve.
    * @throws {NotFoundError} if no range has the key.
    * @throws {ValidationError} if no unit has applied a commit.
    */

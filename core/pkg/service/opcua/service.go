@@ -77,6 +77,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

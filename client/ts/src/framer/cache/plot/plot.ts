@@ -24,7 +24,7 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnsupportedError, ValidationError } from "@/errors";
+import { UnsupportedError, ValidationError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
@@ -319,11 +319,12 @@ export class Plot {
     const extremesKept = this.limit.extremesKept === true;
     const next = this.advance(view, home, extremesKept);
     const targets = this.targets(view, home, extremesKept);
-    const settling = this.limit.settling === true;
-    this.tiles.request(targets, settling);
     const near = this.near(targets, home);
-    this.before.update(near.before, settling);
-    this.after.update(near.after, settling);
+    if (this.limit.settling !== true) {
+      this.tiles.request(targets);
+      this.before.update(near.before);
+      this.after.update(near.after);
+    }
     // A held tile that reaches past tilesEnd covers raw samples the window still draws.
     const rawRange = this.rawRange(home);
     const drawEnd = rawRange.start.before(rawRange.end)
@@ -498,7 +499,6 @@ export class Plot {
       try {
         const [payload] = await this.props.retrieveChannels([this.key]);
         if (this.closed) return;
-        if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
         if (payload.virtual && !payload.calculated)
           throw new ValidationError(
             `virtual channel ${payload.name} has no samples to draw`,
@@ -788,7 +788,7 @@ export class Plot {
         this.steps = this.steps.slice(i + 1);
         break;
       }
-      this.tiles.request(next, this.limit.settling === true);
+      if (this.limit.settling !== true) this.tiles.request(next);
       specs.push(...next);
     }
     return specs;
