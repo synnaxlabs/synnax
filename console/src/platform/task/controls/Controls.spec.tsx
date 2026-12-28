@@ -152,6 +152,7 @@ describe("Controls.Controls", () => {
     const FailedControls = () => (
       <Task.Controls.Controls
         failure={{
+          error: new Error(failed.message),
           status: failed,
           taskStatusTime: Task.useStatus()?.time,
           configHash: CONFIG_HASH,
