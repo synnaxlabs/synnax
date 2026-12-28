@@ -90,7 +90,7 @@ var _ = Describe("Applied", func() {
 
 	It("Should return not found for a channel that does not exist",
 		func(ctx SpecContext) {
-			Expect(appliedTo(ctx, channel.Key(1<<20 + 9999))).Error().
+			Expect(appliedTo(ctx, channel.Key(1<<20+9999))).Error().
 				To(MatchError(query.ErrNotFound))
 		})
 })

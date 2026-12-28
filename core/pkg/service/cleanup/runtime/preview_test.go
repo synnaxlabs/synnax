@@ -285,7 +285,10 @@ var _ = Describe("Service", func() {
 			f.write(ctx, func(tx gorp.Tx) error {
 				return gorp.WrapWriter[ranger.Key, *ranger.Range](tx).Set(
 					ctx,
-					&ranger.Range{Key: uuid.New(), TimeRange: f.ago(80).Range(f.ago(90))},
+					&ranger.Range{
+						Key:       uuid.New(),
+						TimeRange: f.ago(80).Range(f.ago(90)),
+					},
 				)
 			})
 			Expect(MustSucceed(svc.Preview(ctx, cleanup.Rule{

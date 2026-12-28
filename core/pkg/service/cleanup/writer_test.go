@@ -308,7 +308,9 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should refuse an edit of a field that no edit changes",
 			func(ctx SpecContext, field string, value any) {
-				Expect(writer.Apply(ctx, rule.Key, set(field, value))).To(MatchError(validate.ErrValidation))
+				Expect(
+					writer.Apply(ctx, rule.Key, set(field, value)),
+				).To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
 			},
 			Entry("the target", "target", nil),
@@ -330,7 +332,9 @@ var _ = Describe("Writer", func() {
 		It("Should return not found for a rule that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(writer.Apply(ctx, uuid.New(), set("keep", day))).To(MatchError(query.ErrNotFound))
+			Expect(
+				writer.Apply(ctx, uuid.New(), set("keep", day)),
+			).To(MatchError(query.ErrNotFound))
 		})
 	})
 

@@ -70,6 +70,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -353,6 +354,8 @@ type Layer struct {
 	Cleanup *cleanup.Service
 	// CleanupRuntime works out what the cleanup rules delete, and deletes it each hour.
 	CleanupRuntime *cleanupruntime.Service
+	// GitUnit says how far each project, and the Global tier, is behind Git.
+	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -541,6 +544,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	g.Go(func() error { return l.CleanupRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
+	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
 }
 
@@ -1495,6 +1499,24 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Rack:            coreRack.Key,
 		Signals:         l.Signals,
 	}); !ok(err, l.GitRemote) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
 		return nil, err
 	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{

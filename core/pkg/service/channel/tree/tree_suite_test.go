@@ -87,7 +87,8 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 				tx gorp.Tx,
 				folders []group.Key,
 			) error {
-				if err := e.rules.NewWriter(tx).DeleteGroups(ctx, folders...); err != nil {
+				if err := e.rules.NewWriter(tx).
+					DeleteGroups(ctx, folders...); err != nil {
 					return err
 				}
 				return e.channels.NewWriter(tx).DeleteTombstones(ctx, folders...)

@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 package runtime
 
 import (
@@ -398,7 +399,8 @@ func (s *Service) deleteChunk(
 	return nil, nil
 }
 
-// left returns the part of deletes that the rule of p still deletes. A person can change
+// left returns the part of deletes that the rule of p still deletes. A person can
+// change
 // the rule, a range, or a label while a long pass works.
 func (s *Service) left(
 	ctx context.Context,

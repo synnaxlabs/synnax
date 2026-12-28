@@ -286,7 +286,8 @@ var _ = Describe("Run", func() {
 					if err != nil {
 						return err
 					}
-					return f.services.Channel.NewWriter(tx).SetGroup(ctx, &key, ch.Key())
+					return f.services.Channel.NewWriter(tx).
+						SetGroup(ctx, &key, ch.Key())
 				},
 				before: from(40, 1),
 			}),
@@ -385,7 +386,9 @@ var _ = Describe("Run", func() {
 			advance(telem.Hour)
 			Expect(stored(ctx, a)).To(Equal(from(17, 1)))
 			Expect(stored(ctx, b)).To(Equal(from(17, 1)))
-			Expect(statusOf(ctx, keys[0])).To(HaveField("Variant", status.VariantSuccess))
+			Expect(
+				statusOf(ctx, keys[0]),
+			).To(HaveField("Variant", status.VariantSuccess))
 		})
 
 		It("Should wait together with a new rule", func(ctx SpecContext) {

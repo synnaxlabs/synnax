@@ -185,9 +185,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
 
   /**
    * Returns the cleanup rule that applies to each channel: its own, or else that of its
-   * folder, of a folder above, of its project, or of the whole Core. The `target` of the
-   * rule tells where it comes from. A channel with no rule and a virtual channel, which
-   * stores no data, are absent.
+   * folder, of a folder above, of its project, or of the whole Core. The `target` of
+   * the rule tells where it comes from. A channel with no rule and a virtual channel,
+   * which stores no data, are absent.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not read a channel.
    */
