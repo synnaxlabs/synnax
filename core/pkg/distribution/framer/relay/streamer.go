@@ -244,27 +244,9 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 				return err
 			}
 		}
-		return s.forward(ctx, sub, state)
+		f := forwarding{streamer: s, sub: sub, state: state}
+		return f.run(ctx)
 	}, o.Signal...)
-}
-
-// sendMissed sends through send a missed marker for the drops whose buffered frames are
-// among the first received frames, with the missed ranges of the streamer's channels.
-// It returns whether drops remain that wait for later frames.
-func (s *streamer) sendMissed(
-	sub *subscriber,
-	received uint64,
-	send func(Response) error,
-) (bool, error) {
-	ranges, ok, pending := sub.takeMissed(received)
-	if !ok {
-		return pending, nil
-	}
-	keys := s.keys.Load().keys
-	maps.DeleteFunc(ranges, func(k channel.Key, _ telem.TimeRange) bool {
-		return !keys.Contains(k)
-	})
-	return pending, send(Response{Missed: true, MissedRanges: ranges})
 }
 
 // awaitOpenAck waits for the relay to confirm the opening demand, then signals
@@ -281,44 +263,44 @@ func (s *streamer) awaitOpenAck(ctx context.Context, ack chan struct{}) error {
 	return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{})
 }
 
-// forward applies key updates from the inlet and sends matching frames from responses
-// until the context is canceled or the inlet closes. After a value on missed, it sends
-// a missed marker once it has sent every frame buffered before the drop. Each response
-// after a request counts it in Applied. When responses closes, it returns nil if
-// another streamer replaced s, and errDropped if not.
-func (s *streamer) forward(
-	ctx context.Context,
-	sub *subscriber,
-	state *demandState,
-) error {
-	responses, missed := sub.responses, sub.missed
+// forwarding is one connection of a streamer to the delta, over which it forwards
+// frames. Only the goroutine of run uses it.
+type forwarding struct {
+	*streamer
+	sub   *subscriber
+	state *demandState
 	// pendingAcks holds the ack channels of key updates the tapper has not applied
 	// yet. The tapper applies demands in order, so the head always closes first.
 	// Waiting here instead of blocking on the send keeps frames for live keys flowing
 	// while an update propagates.
-	var pendingAcks []chan struct{}
-	lost := false
-	// received counts the frames taken from responses. At the top of the loop, the
-	// streamer has forwarded all of them.
-	var received uint64
+	pendingAcks []chan struct{}
+	// received counts the frames taken from the responses of sub. Between two turns of
+	// run, the streamer has forwarded all of them.
+	received uint64
 	// applied counts the requests since the open, which each response carries.
-	applied := 0
-	send := func(res Response) error {
-		res.Applied = applied
-		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
-	}
+	applied int
+}
+
+// run applies key updates from the inlet and sends matching frames from the responses
+// of the subscriber until the context is canceled or the inlet closes. After a value on
+// missed, it sends a missed marker once it has sent every frame buffered before the
+// drop. Each response after a request counts it in Applied. When the responses close,
+// it returns nil if another streamer replaced the streamer, and errDropped if not.
+func (f *forwarding) run(ctx context.Context) error {
+	responses, missed := f.sub.responses, f.sub.missed
+	lost := false
 	for {
 		// Checking missed here, not only in the select, sends a marker right after
 		// the frames due before it.
 		if lost || len(missed) > 0 {
 			var err error
-			if lost, err = s.sendMissed(sub, received, send); err != nil {
+			if lost, err = f.sendMissed(ctx); err != nil {
 				return err
 			}
 		}
 		var nextAck chan struct{}
-		if len(pendingAcks) > 0 {
-			nextAck = pendingAcks[0]
+		if len(f.pendingAcks) > 0 {
+			nextAck = f.pendingAcks[0]
 		}
 		select {
 		case <-ctx.Done():
@@ -326,63 +308,95 @@ func (s *streamer) forward(
 		case <-missed:
 			lost = true
 		case <-nextAck:
-			pendingAcks = pendingAcks[1:]
-			if err := send(Response{Ack: true}); err != nil {
+			f.pendingAcks = f.pendingAcks[1:]
+			if err := f.send(ctx, Response{Ack: true}); err != nil {
 				return err
 			}
-		case req, ok := <-s.In.Outlet():
+		case req, ok := <-f.In.Outlet():
 			if !ok {
 				return nil
 			}
-			req.Keys = lo.Uniq(req.Keys)
-			// The keys must change before the demand, so the delta accepts frames for
-			// an added channel as soon as the relay taps it.
-			s.setKeys(req.Keys, req.UntimedKeys)
-			applied++
-			d := demand{addr: s.addr, keys: req.Keys, state: state}
-			if req.AckRequested {
-				d.ack = make(chan struct{})
-				pendingAcks = append(pendingAcks, d.ack)
-			}
-			if err := s.relay.sendDemand(ctx, d); err != nil {
+			if err := f.updateKeys(ctx, req); err != nil {
 				return err
 			}
 		case r, ok := <-responses:
 			if !ok {
-				// The select can take the closed responses before a pending signal.
-				if len(missed) > 0 {
-					if _, err := s.sendMissed(sub, received, send); err != nil {
-						return err
-					}
-				}
-				if sub.replaced {
-					return nil
-				}
-				return errDropped
+				return f.finish(ctx)
 			}
-			received++
-			// A frame buffered before a key update can hold channels the streamer no
-			// longer wants, and samples of an added channel whose clocks it was not
-			// owed when it accepted the frame. So it gets the keys that both sets hold.
-			ks := s.keys.Load()
-			keys := ks.keys
-			if r.accepted != ks {
-				keys = keys.Difference(keys.Difference(r.accepted.keys))
-			}
-			kept := dropRepeats(&r, keys, ks.untimed)
-			filtered := kept.KeepTimed(keys, ks.untimed, r.owed)
-			if filtered.Empty() {
-				continue
-			}
-			if err := send(Response{
-				Frame:   filtered,
-				Group:   r.Group,
-				Aligned: r.Aligned,
-			}); err != nil {
+			if err := f.sendFrame(ctx, r); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func (f *forwarding) send(ctx context.Context, res Response) error {
+	res.Applied = f.applied
+	return signal.SendUnderContext(ctx, f.Out.Inlet(), res)
+}
+
+// sendMissed sends a missed marker for the drops whose buffered frames are among the
+// received ones, with the missed ranges of the streamer's channels. It returns whether
+// drops remain that wait for later frames.
+func (f *forwarding) sendMissed(ctx context.Context) (bool, error) {
+	ranges, ok, pending := f.sub.takeMissed(f.received)
+	if !ok {
+		return pending, nil
+	}
+	keys := f.keys.Load().keys
+	maps.DeleteFunc(ranges, func(k channel.Key, _ telem.TimeRange) bool {
+		return !keys.Contains(k)
+	})
+	return pending, f.send(ctx, Response{Missed: true, MissedRanges: ranges})
+}
+
+// updateKeys changes the streamer to the keys of req and sends the relay their demand.
+func (f *forwarding) updateKeys(ctx context.Context, req Request) error {
+	req.Keys = lo.Uniq(req.Keys)
+	// The keys must change before the demand, so the delta accepts frames for an added
+	// channel as soon as the relay taps it.
+	f.setKeys(req.Keys, req.UntimedKeys)
+	f.applied++
+	d := demand{addr: f.addr, keys: req.Keys, state: f.state}
+	if req.AckRequested {
+		d.ack = make(chan struct{})
+		f.pendingAcks = append(f.pendingAcks, d.ack)
+	}
+	return f.relay.sendDemand(ctx, d)
+}
+
+// sendFrame sends the part of r that the streamer wants, or nothing when r holds none.
+func (f *forwarding) sendFrame(ctx context.Context, r Response) error {
+	f.received++
+	// A frame buffered before a key update can hold channels the streamer no longer
+	// wants, and samples of an added channel whose clocks it was not owed when it
+	// accepted the frame. So it gets the keys that both sets hold.
+	ks := f.keys.Load()
+	keys := ks.keys
+	if r.accepted != ks {
+		keys = keys.Difference(keys.Difference(r.accepted.keys))
+	}
+	kept := dropRepeats(&r, keys, ks.untimed)
+	filtered := kept.KeepTimed(keys, ks.untimed, r.owed)
+	if filtered.Empty() {
+		return nil
+	}
+	return f.send(ctx, Response{Frame: filtered, Group: r.Group, Aligned: r.Aligned})
+}
+
+// finish sends the missed marker that is due once the responses have closed. It returns
+// nil if another streamer replaced the streamer, and errDropped if not.
+func (f *forwarding) finish(ctx context.Context) error {
+	// The select can take the closed responses before a pending signal.
+	if len(f.sub.missed) > 0 {
+		if _, err := f.sendMissed(ctx); err != nil {
+			return err
+		}
+	}
+	if f.sub.replaced {
+		return nil
+	}
+	return errDropped
 }
 
 // dropRepeats returns the frame of r without the series of each clock of r.Repeats that
