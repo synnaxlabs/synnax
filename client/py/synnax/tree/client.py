@@ -108,17 +108,18 @@ class Client:
         :param root: The folder of the tree. The export makes it when it does not exist.
         :param projects: The project or the projects to write, by key or name.
         :param global_: Whether to write the records in no project.
-        :param prune: Whether to delete each file whose record the Core does not have.
-            Such a record can be one that a person deleted in the Core, or one that an
-            apply left out. It does not delete the files of a tree in a folder of root.
-        :returns: The paths of the files whose record the Core does not have.
+        :param prune: Whether to delete each file of the tree that the export did not
+            write. The record of such a file is one that a person deleted in the Core,
+            one that an apply left out, or one that the export wrote to another file. It
+            does not delete the files of a tree in a folder of root.
+        :returns: The paths of the files of the tree that the export did not write.
         :raises NotFoundError: If a project does not exist.
         :raises AccessDenied: If the caller cannot retrieve one of the records.
         :raises ValidationError: If prune would delete the files of a folder that is not
             the root of a tree. Then it writes nothing.
         """
         if prune and not (Path(root) / git.FORMAT_FILE).is_file():
-            others = _without_record(Path(root), set(), every=True)
+            others = _not_written(Path(root), set(), every=True)
             if len(others) > 0:
                 raise ValidationError(
                     f"{root} is not the root of a tree, which holds {git.FORMAT_FILE}, "
@@ -140,7 +141,7 @@ class Client:
             with zipfile.ZipFile(dest) as archive:
                 names = archive.namelist()
                 archive.extractall(root)
-        gone = _without_record(root, set(names), every=not keys and not global_)
+        gone = _not_written(root, set(names), every=not keys and not global_)
         if prune:
             for path in gone:
                 _delete(root, path)
@@ -363,7 +364,7 @@ def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
     return base
 
 
-def _without_record(root: Path, written: set[str], *, every: bool) -> list[str]:
+def _not_written(root: Path, written: set[str], *, every: bool) -> list[str]:
     """Returns the paths of the files with a record in the tree at root that an export
     did not write, sorted. It looks only in the units of written, unless the export
     wrote every one, and in no tree in a folder of root.

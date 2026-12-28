@@ -36,8 +36,8 @@ def add_commands(
         description=(
             "Writes one JSON file for each record of the Core to a folder. With "
             "neither --project nor --global, it writes every record. It overwrites the "
-            "file of each record, and lists each file whose record the Core does not "
-            "have."
+            "file of each record, and lists each other file of the tree: its record is "
+            "not in the Core, or is now in another file."
         ),
     )
     export.add_argument("root", help="The folder of the tree. It can be a new one.")
@@ -57,7 +57,7 @@ def add_commands(
     export.add_argument(
         "--prune",
         action="store_true",
-        help="Delete each file whose record the Core does not have.",
+        help="Delete each file of the tree that the export did not write.",
     )
     export.set_defaults(run=_with_client(_run_export))
     plan = commands.add_parser(
@@ -210,7 +210,7 @@ def _run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> boo
     prompt.info(f"Wrote the records to {args.root}.")
     if len(gone) > 0:
         done = "Deleted" if args.prune else "Kept"
-        prompt.info(f"{done} these files, whose records the Core does not have:")
+        prompt.info(f"{done} these files, which the export did not write:")
         for path in gone:
             prompt.info(f"  {path}")
         if not args.prune:
