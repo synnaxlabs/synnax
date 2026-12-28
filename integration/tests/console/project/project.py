@@ -248,8 +248,8 @@ class Project(ConsoleCase):
             self.console.layout.close_tab(p)
 
         # The export holds a file that names the project, one file per record in the
-        # folder of its type, and panels whose tabs name the records. A folder name is in
-        # lower case.
+        # folder of its type, and panels whose tabs name the records. The name of a
+        # folder is in lower case.
         root = os.path.join(self._export_dir, "projects", "ImportSpace".lower())
 
         def read(*path: str) -> dict[str, Any]:
