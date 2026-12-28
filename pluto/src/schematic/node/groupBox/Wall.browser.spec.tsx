@@ -260,7 +260,10 @@ describe("Trace", () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
     const store = Reported.createStore<Node.GroupBox.Trace>();
-    // No symbol has this key, so the outline fails to load.
+    const load = Promise.withResolvers<never>();
+    const retrieve = vi
+      .spyOn(client.schematics.symbols, "retrieve")
+      .mockReturnValue(load.promise);
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
       "sealed",
@@ -275,6 +278,9 @@ describe("Trace", () => {
         </Theming.Provider>
       </Wrapper>,
     );
+    await vi.waitFor(() => expect(retrieve).toHaveBeenCalled());
+    expect(store.get().get("c")).toBeUndefined();
+    load.reject(new Error("The load failed."));
     const trace = await vi.waitFor(() => {
       const found = store.get().get("c");
       if (found == null || found.rings.length === 0) throw new Error("no trace");
@@ -723,6 +729,8 @@ describe("Container face", () => {
       client,
     );
     await wallOf(container);
+    // A look finds its color in the list of all colors, which the Core can answer late.
+    await client.colors.watch({}).retrieve();
     const blue = color.hex(color.construct("#3366cc"));
     await vi.waitFor(() => {
       recorder.lower2d.calls.length = 0;

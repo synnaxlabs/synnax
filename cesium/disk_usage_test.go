@@ -182,11 +182,7 @@ func (r *usageRoot) fileSize(keys ...cesium.ChannelKey) (size telem.Size) {
 		}
 	}
 	for _, key := range keys {
-		dir := channelKeyToPath(key)
-		if !MustSucceed(r.fs.Exists(dir)) {
-			continue
-		}
-		for _, info := range MustSucceed(r.fs.List(dir)) {
+		for _, info := range MustSucceed(listDir(r.fs, channelKeyToPath(key))) {
 			name := info.Name()
 			if path.Ext(name) == ".seg" ||
 				path.Ext(name) == ".domain" && name[0] >= '0' && name[0] <= '9' {

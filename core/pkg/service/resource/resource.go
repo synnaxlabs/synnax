@@ -64,6 +64,7 @@ var nouns = map[Type]string{
 	TypeCoreLink:        "link",
 	TypeEtherCATMaster:  "EtherCAT master",
 	TypeEtherCATSlave:   "EtherCAT slave",
+	TypeGitRemote:       "Git remote",
 	TypeHTTPServer:      "HTTP server",
 	TypeICD:             "ICD",
 	TypeKafkaCluster:    "Kafka cluster",

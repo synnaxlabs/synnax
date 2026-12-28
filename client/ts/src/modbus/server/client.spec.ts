@@ -272,7 +272,7 @@ describe("Modbus server", async () => {
           s.key,
           modbus.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow('no editable field at "key"');
       expect((await client.modbus.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

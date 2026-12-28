@@ -141,6 +141,8 @@ class Runtime {
     x::telem::MonoClock clock;
     x::queue::SPSC<x::telem::Frame> inputs;
     x::queue::SPSC<Output> outputs;
+    /// @brief the used frames of outputs, which run_thread fills again.
+    x::queue::SPSC<x::telem::Frame> used;
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
@@ -204,6 +206,7 @@ public:
         clock(cfg.now),
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
+        used(x::queue::SPSC<x::telem::Frame>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
         report(cfg.report),
         exited(cfg.exited),
@@ -272,6 +275,7 @@ public:
                 }
                 deadline = this->scheduler->next_deadline();
                 Output out;
+                if (this->used.try_pop(out.frame)) out.frame.clear();
                 out.authority_changes = this->state->flush_authority_changes();
                 this->channels->clear_reads(cycle.now);
                 this->clock.advance(this->flush(out.frame, cycle.now));
@@ -330,6 +334,7 @@ public:
         this->run_thread.join();
         this->inputs.close();
         this->outputs.close();
+        this->used.reset();
         (*this->channels).reset();
         this->state->reset();
         (*this->scheduler).reset();
@@ -351,6 +356,13 @@ public:
     }
 
     bool read(Output &out) { return this->outputs.pop(out); }
+
+    /// @brief gives back the frame of an output that the caller is done with. The
+    /// runtime thread then frees or fills it, so the allocator lock of its memory stays
+    /// on that thread. A normal thread that holds that lock can delay a real-time
+    /// runtime. Call it only from the thread that calls read. When too many frames
+    /// wait, it frees frame on the calling thread.
+    void reuse(x::telem::Frame frame) { this->used.push(std::move(frame)); }
 
     /// @brief finds the times that the newest series of the channels can use. See
     /// stl::channels::State::use_times. Call it only on a runtime that is not started.

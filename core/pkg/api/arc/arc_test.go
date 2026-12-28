@@ -12,6 +12,7 @@ package arc_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 	"uuid"
 
@@ -41,13 +42,28 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var errRead = errors.New("the disk is gone")
+
+// failingDB is a database whose reads fail.
+type failingDB struct{ kv.DB }
+
+func (failingDB) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
+
+func (failingDB) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
+	return nil, errRead
+}
 
 // scopedAction is a short local alias for the Arc action envelope.
 type scopedAction = actions.Scoped[arc.Key, arc.Action]
@@ -818,6 +834,22 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+
+		It("Should fail when it cannot read the channels", func(ctx SpecContext) {
+			_, _, outer := createCalculated(ctx, "calc_unread")
+			unread := MustSucceed(apiarc.NewService(apiConfig, apiarc.ServiceConfig{
+				DB: gorp.Wrap(failingDB{DB: db.DB}, gorp.WithCodec(db.Codec)),
+			})).Calculations(func(
+				context.Context,
+				apiarc.CalculationsRequest,
+			) (struct{}, error) {
+				return struct{}{}, nil
+			})
+			Expect(unread(
+				ctx,
+				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+			)).Error().To(MatchError(errRead))
+		})
 
 		It(
 			"Should return empty lists for channels that read no calculation",

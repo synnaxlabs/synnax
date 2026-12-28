@@ -83,6 +83,17 @@ var _ = Describe("Core", func() {
 		))
 	})
 
+	It("Should not start when its secrets folder does not exist", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		viper.Set(
+			start.FlagSecretsDir,
+			filepath.Join(GinkgoT().TempDir(), "missing"),
+		)
+		Expect(newCore().Run(ctx)).To(MatchError(os.ErrNotExist))
+	})
+
 	It("Should not be created with an invalid configuration", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
 	})

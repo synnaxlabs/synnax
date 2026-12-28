@@ -38,6 +38,7 @@ import { calculation } from "@/calculation";
 import { can } from "@/can";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
+import { cleanup } from "@/cleanup";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
@@ -52,6 +53,7 @@ import {
 } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
+import { git } from "@/git";
 import { group } from "@/group";
 import { http } from "@/http";
 import { icd } from "@/icd";
@@ -320,6 +322,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
+  cleanup_rule: changes(cleanup.ACTION_CHANNEL_NAME, cleanup.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
   commit: null,
   core_link: changes(link.ACTION_CHANNEL_NAME, link.DELETE_CHANNEL_NAME),
@@ -337,6 +340,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.slave.DELETE_CHANNEL_NAME,
   ),
   framer: null,
+  git_remote: changes(git.remote.ACTION_CHANNEL_NAME, git.remote.DELETE_CHANNEL_NAME),
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
@@ -428,6 +432,7 @@ export default class Synnax extends framer.Client {
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
+  readonly cleanupRules: cleanup.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly scales: scale.Client;
@@ -442,6 +447,7 @@ export default class Synnax extends framer.Client {
   readonly http: http.Client;
   readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
+  readonly git: git.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
   readonly logix: logix.Client;
@@ -687,6 +693,7 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
     });
     this.labels = new label.Client({ unary, cache });
+    this.cleanupRules = new cleanup.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.scales = new scale.Client({ unary, cache });
@@ -840,6 +847,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
+    this.git = new git.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,

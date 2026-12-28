@@ -465,10 +465,9 @@ func (s *source) Next(ctx node.Context) {
 		}
 		if err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ser, ab)
-			continue
+		} else {
+			given.add(out, timeSeries)
 		}
-		given.add(out, timeSeries)
 		s.take(number, ser, ab)
 	}
 	if given.series > 0 {

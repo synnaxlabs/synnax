@@ -28,10 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -68,6 +71,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -370,6 +374,21 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LinkDelete = noop.UnaryServer[link.DeleteRequest, struct{}]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 
+	// GIT REMOTE
+	t.GitRemoteCreate = noop.UnaryServer[
+		remote.CreateRequest,
+		remote.CreateResponse,
+	]{}
+	t.GitRemoteRetrieve = noop.UnaryServer[
+		remote.RetrieveRequest,
+		remote.RetrieveResponse,
+	]{}
+	t.GitRemoteDispatch = noop.UnaryServer[remote.DispatchRequest, struct{}]{}
+	t.GitRemoteDelete = noop.UnaryServer[remote.DeleteRequest, struct{}]{}
+
+	// GIT UNIT
+	t.GitUnitRetrieve = noop.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]{}
+
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[
 		environment.CreateRequest,
@@ -384,6 +403,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// RANGE
 	t.RangeDelete = noop.UnaryServer[apiranger.DeleteRequest, struct{}]{}
+	t.RangeAttachConfiguration = noop.UnaryServer[
+		apiranger.AttachConfigurationRequest,
+		apiranger.AttachConfigurationResponse,
+	]{}
 	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
 	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
 	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
@@ -464,6 +487,29 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
+	]{}
+
+	// CLEANUP RULE
+	t.CleanupRuleCreate = noop.UnaryServer[
+		cleanup.CreateRequest,
+		cleanup.CreateResponse,
+	]{}
+	t.CleanupRuleRetrieve = noop.UnaryServer[
+		cleanup.RetrieveRequest,
+		cleanup.RetrieveResponse,
+	]{}
+	t.CleanupRuleDelete = noop.UnaryServer[cleanup.DeleteRequest, struct{}]{}
+	t.CleanupRuleDispatch = noop.UnaryServer[
+		cleanup.DispatchRequest,
+		struct{},
+	]{}
+	t.CleanupRulePreview = noop.UnaryServer[
+		cleanup.PreviewRequest,
+		svccleanup.Preview,
+	]{}
+	t.CleanupRuleApplied = noop.UnaryServer[
+		cleanup.AppliedRequest,
+		cleanup.AppliedResponse,
 	]{}
 
 	// CALCULATION

@@ -39,6 +39,7 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
@@ -48,6 +49,8 @@ import (
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -90,6 +93,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -216,6 +221,11 @@ type Transport struct {
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
+	// RangeAttachConfiguration stores the commit of each unit of the Core on a range.
+	RangeAttachConfiguration freighter.UnaryServer[
+		ranger.AttachConfigurationRequest,
+		ranger.AttachConfigurationResponse,
+	]
 	// KV
 	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
@@ -302,6 +312,16 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// CLEANUP RULE
+	CleanupRuleCreate   freighter.UnaryServer[cleanup.CreateRequest, cleanup.CreateResponse]
+	CleanupRuleRetrieve freighter.UnaryServer[cleanup.RetrieveRequest, cleanup.RetrieveResponse]
+	CleanupRuleDelete   freighter.UnaryServer[cleanup.DeleteRequest, struct{}]
+	// CleanupRuleDispatch applies path actions to a cleanup rule.
+	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, struct{}]
+	// CleanupRulePreview returns what a cleanup rule would delete.
+	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
+	// CleanupRuleApplied returns the cleanup rules that apply to channels.
+	CleanupRuleApplied freighter.UnaryServer[cleanup.AppliedRequest, cleanup.AppliedResponse]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -433,6 +453,21 @@ type Transport struct {
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
+
+	// GIT REMOTE
+	GitRemoteCreate freighter.UnaryServer[
+		remote.CreateRequest,
+		remote.CreateResponse,
+	]
+	GitRemoteRetrieve freighter.UnaryServer[
+		remote.RetrieveRequest,
+		remote.RetrieveResponse,
+	]
+	GitRemoteDispatch freighter.UnaryServer[remote.DispatchRequest, struct{}]
+	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
+
+	// GIT UNIT
+	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -649,6 +684,7 @@ type Layer struct {
 	Table           *table.Service
 	Panel           *panel.Service
 	Label           *label.Service
+	Cleanup         *cleanup.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
@@ -678,6 +714,8 @@ type Layer struct {
 
 	Link            *link.Service
 	SiftEnvironment *environment.Service
+	GitRemote       *remote.Service
+	GitUnit         *unit.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
@@ -832,6 +870,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeRetrieve,
 		t.RangeDelete,
 		t.RangeDispatch,
+		t.RangeAttachConfiguration,
 
 		// KV
 		t.KVCreate,
@@ -914,6 +953,14 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDelete,
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
+
+		// CLEANUP RULE
+		t.CleanupRuleCreate,
+		t.CleanupRuleRetrieve,
+		t.CleanupRuleDelete,
+		t.CleanupRuleDispatch,
+		t.CleanupRulePreview,
+		t.CleanupRuleApplied,
 
 		// CALCULATION
 		t.CalculationCreate,
@@ -1018,6 +1065,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkDispatch,
 		t.LinkDelete,
 		t.LinkConnect,
+
+		// GIT REMOTE
+		t.GitRemoteCreate,
+		t.GitRemoteRetrieve,
+		t.GitRemoteDispatch,
+		t.GitRemoteDelete,
+		t.GitUnitRetrieve,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1293,6 +1347,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
+	t.RangeAttachConfiguration.BindHandler(
+		bind.WriteUnchecked(db, l.Range.AttachConfiguration),
+	)
 
 	// KV
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
@@ -1383,6 +1440,14 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
+
+	// CLEANUP RULE
+	bind.Create(l.binder, t.CleanupRuleCreate, l.Cleanup.Create, l.Cleanup.Replay())
+	bind.Retrieve(l.binder, t.CleanupRuleRetrieve, l.Cleanup.Retrieve)
+	t.CleanupRuleDelete.BindHandler(bind.Write(l.binder, l.Cleanup.Delete))
+	t.CleanupRuleDispatch.BindHandler(bind.Write(l.binder, l.Cleanup.Dispatch))
+	t.CleanupRulePreview.BindHandler(l.Cleanup.Preview)
+	bind.Retrieve(l.binder, t.CleanupRuleApplied, l.Cleanup.Applied)
 
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
@@ -1550,6 +1615,19 @@ func (l *Layer) BindTo(t Transport) {
 	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
 	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
 
+	// GIT REMOTE
+	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
+	bind.Retrieve(l.binder, t.GitRemoteRetrieve, l.GitRemote.Retrieve)
+	t.GitRemoteDispatch.BindHandler(bind.Write(l.binder, l.GitRemote.Dispatch))
+	t.GitRemoteDelete.BindHandler(bind.Write(l.binder, l.GitRemote.Delete))
+
+	// GIT UNIT
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitUnitRetrieve,
+		l.GitUnit.RetrieveHandler(l.binder),
+	)
+
 	// SIFT ENVIRONMENT
 	bind.Create(
 		l.binder,
@@ -1716,7 +1794,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
-		Mirrors:           svcchannel.MirrorTables(),
+		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
 		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
@@ -1883,7 +1961,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Range, err = ranger.NewService(ranger.ServiceConfig{
-		Ranger: cfg.Service.Ranger,
+		Ranger:        cfg.Service.Ranger,
+		Configuration: cfg.Service.RangeConfiguration,
+		RBAC:          cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1941,6 +2021,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Color, err = color.NewService(color.ServiceConfig{
 		Color: cfg.Service.Color,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Cleanup, err = cleanup.NewService(cleanup.ServiceConfig{
+		Cleanup: cfg.Service.Cleanup,
+		Runtime: cfg.Service.CleanupRuntime,
+		DB:      cfg.Distribution.DB,
+		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -2073,6 +2161,16 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Link, err = link.NewService(link.ServiceConfig{
 		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitRemote, err = remote.NewService(remote.ServiceConfig{
+		Remote: cfg.Service.GitRemote,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		Unit: cfg.Service.GitUnit,
 	}); err != nil {
 		return nil, err
 	}

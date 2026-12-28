@@ -248,6 +248,7 @@ func (s *Service) roleOf(
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
+		resource.TypeGitRemote, resource.TypeCleanupRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
 		resource.TypeMqttBroker,

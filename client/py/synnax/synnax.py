@@ -32,6 +32,7 @@ from synnax import (
     can as can_,
     certificate,
     channel,
+    cleanup,
     color,
     connection,
     control as control_,
@@ -40,6 +41,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -474,6 +476,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -543,6 +550,10 @@ class Synnax(framer.Client):
     @_Lazy
     def labels(self) -> label.Client:
         return label.Client(self._transport.unary)
+
+    @_Lazy
+    def cleanup_rules(self) -> cleanup.Client:
+        return cleanup.Client(self._transport.unary)
 
     @_Lazy
     def colors(self) -> color.Client:

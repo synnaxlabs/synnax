@@ -276,47 +276,33 @@ func GetCoreConfigFromViper(
 	if err != nil {
 		return CoreConfig{}, err
 	}
-	durations, err := durationsFromViper()
-	if err != nil {
+	cfg := configFromFlags(ins)
+	if err = setDurations(&cfg); err != nil {
 		return CoreConfig{}, err
 	}
-	taskWorkerCount, err := taskWorkerCountFromViper()
-	if err != nil {
+	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(); err != nil {
 		return CoreConfig{}, err
 	}
-	oidcProviders, err := parseOIDCProviders()
-	if err != nil {
+	if cfg.oidcProviders, err = parseOIDCProviders(); err != nil {
 		return CoreConfig{}, err
 	}
 	if viper.GetBool(FlagDisableChannelNameValidation) {
 		return CoreConfig{}, errDisableChannelNameValidation
 	}
-	fips, err := fipsFromViper(ins, serviceConfigPath)
-	if err != nil {
+	if cfg.fips, err = fipsFromViper(ins, serviceConfigPath); err != nil {
 		return CoreConfig{}, err
 	}
-	cfg := configFromFlags(ins)
-	cfg.fips = fips
 	cfg.serviceConfigPath = serviceConfigPath
 	cfg.licenseKey = licenseKey
 	cfg.listeners = listeners
 	cfg.certFactoryConfig = factoryCfg
 	cfg.secretsKey = secretsKey
-	cfg.slowConsumerTimeout = durations[FlagSlowConsumerTimeout]
-	cfg.sessionIdleTimeout = durations[FlagSessionIdleTimeout]
-	cfg.idempotencyTTL = durations[FlagIdempotencyTTL]
-	cfg.apiKeyMaxLifetime = durations[FlagKeyMaxLifetime]
-	cfg.taskOpTimeout = durations[FlagTaskOpTimeout]
-	cfg.taskPollInterval = durations[FlagTaskPollInterval]
-	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
-	cfg.taskWorkerCount = taskWorkerCount
 	// The default depends on the size of the disk, so only a set flag counts.
 	if viper.IsSet(FlagDiskReserve) {
 		cfg.diskReserve = new(
 			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
-	cfg.oidcProviders = oidcProviders
 	return defaultCoreConfig().Override(cfg), nil
 }
 
@@ -375,25 +361,27 @@ func secretsKeyFromViper() (secret.EncryptionKey, error) {
 	return key, nil
 }
 
-// durationsFromViper returns the value of each duration flag, by flag name.
-func durationsFromViper() (map[string]time.Duration, error) {
-	durations := make(map[string]time.Duration)
-	for _, flag := range []string{
-		FlagSlowConsumerTimeout,
-		FlagSessionIdleTimeout,
-		FlagIdempotencyTTL,
-		FlagKeyMaxLifetime,
-		FlagTaskOpTimeout,
-		FlagTaskPollInterval,
-		FlagTaskShutdownTimeout,
+// setDurations sets each duration of cfg to the value of its flag.
+func setDurations(cfg *CoreConfig) error {
+	for _, d := range []struct {
+		flag string
+		dst  *time.Duration
+	}{
+		{FlagSlowConsumerTimeout, &cfg.slowConsumerTimeout},
+		{FlagSessionIdleTimeout, &cfg.sessionIdleTimeout},
+		{FlagIdempotencyTTL, &cfg.idempotencyTTL},
+		{FlagKeyMaxLifetime, &cfg.apiKeyMaxLifetime},
+		{FlagTaskOpTimeout, &cfg.taskOpTimeout},
+		{FlagTaskPollInterval, &cfg.taskPollInterval},
+		{FlagTaskShutdownTimeout, &cfg.taskShutdownTimeout},
 	} {
-		d, err := duration.Parse(viper.GetString(flag))
+		v, err := duration.Parse(viper.GetString(d.flag))
 		if err != nil {
-			return nil, errors.Wrapf(err, "invalid --%s", flag)
+			return errors.Wrapf(err, "invalid --%s", d.flag)
 		}
-		durations[flag] = d
+		*d.dst = v
 	}
-	return durations, nil
+	return nil
 }
 
 // taskWorkerCountFromViper returns the task worker count flag, which must fit in a

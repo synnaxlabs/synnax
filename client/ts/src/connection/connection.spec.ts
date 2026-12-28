@@ -2176,7 +2176,9 @@ describe("connection", () => {
         { escalateAfter: Infinity },
         { ...FAST_RETRY, maxRetries: Infinity },
       );
-      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow();
+      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow(
+        "timed out after 50ms",
+      );
       await client.close();
     });
   });

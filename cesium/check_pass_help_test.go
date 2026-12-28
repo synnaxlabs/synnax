@@ -173,15 +173,7 @@ func checkFiles(
 	out := make(map[cesium.ChannelKey]int, len(keys))
 	for _, key := range keys {
 		out[key] = 0
-		dir := channelKeyToPath(key)
-		ok, err := fs.Exists(dir)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		infos, err := fs.List(dir)
+		infos, err := listDir(fs, channelKeyToPath(key))
 		if err != nil {
 			return nil, err
 		}

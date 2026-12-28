@@ -60,7 +60,13 @@ describe("Channel.ContextMenu", () => {
     );
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ch.key }));
-    for (const item of ["Move to folder", "Copy", "Download data", "Delete"])
+    for (const item of [
+      "Move to folder",
+      "Copy",
+      "Download data",
+      "Delete data",
+      "Delete",
+    ])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -469,8 +475,8 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe("Download data", () => {
-    it("should offer the channels that hold samples", async () => {
+  describe.each(["Download data", "Delete data"])("%s", (item) => {
+    it("should be there for the channels that hold samples", async () => {
       const [stored, live] = await Promise.all([
         newStoredChannel(client),
         createVirtualChannel(client),
@@ -483,7 +489,37 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       await waitFor(() => expect(screen.getAllByText("Copy")).toHaveLength(2));
-      expect(screen.getAllByText("Download data")).toHaveLength(1);
+      expect(screen.getAllByText(item)).toHaveLength(1);
+    });
+  });
+
+  describe("Delete data", () => {
+    it("should open the dialog on the channels that hold samples", async () => {
+      const [a, b, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Delete data"));
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+    });
+
+    it("should leave the item out for a user who may only delete channels", async () => {
+      const ch = await newStoredChannel(client);
+      const grants = {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.TYPE_RESOURCE_ID],
+      };
+      const subject = await createTestClientWithGrants(client, grants);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Delete data")).toBeNull();
     });
   });
 

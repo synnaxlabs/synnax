@@ -30,7 +30,7 @@ import {
   project,
   type StagePlan,
 } from "@/director";
-import type { Card as CardShot, End as EndShot } from "@/film";
+import type { Card, End } from "@/film";
 import { Cursor } from "@/remotion/Cursor";
 import {
   type Box,
@@ -244,7 +244,7 @@ const Grain = ({ seed, opacity, blend }: GrainProps): ReactElement => (
 );
 
 interface CardViewProps {
-  shot: CardShot;
+  shot: Card;
   opacity: number;
   offset: number;
 }
@@ -279,7 +279,7 @@ const CardView = ({ shot, opacity, offset }: CardViewProps): ReactElement => (
 );
 
 interface EndViewProps {
-  shot: EndShot;
+  shot: End;
   opacity: number;
   seed: number;
 }

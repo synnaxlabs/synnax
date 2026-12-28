@@ -10,5 +10,17 @@
 import "zod/compile";
 
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { beforeAll } from "vitest";
+import { commands, server } from "vitest/browser";
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    collectGarbage: () => Promise<void>;
+  }
+}
 
 failOnConsoleOutput();
+
+// Firefox can free the pages of past spec files in one pause of many seconds.
+if (server.browser === "firefox")
+  beforeAll(async () => await commands.collectGarbage());
