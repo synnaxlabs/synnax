@@ -439,6 +439,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+installationpb
 instdir
 interleavings
 interner

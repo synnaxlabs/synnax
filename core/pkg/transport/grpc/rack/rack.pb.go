@@ -17,6 +17,7 @@ package rack
 
 import (
 	pb1 "github.com/synnaxlabs/synnax/pkg/api/rack/pb"
+	pb2 "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	pb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -272,11 +273,56 @@ func (x *DispatchRequest) GetActions() [][]byte {
 	return nil
 }
 
+// WriteLogRequest holds new log entries of the rack that sends it, oldest first.
+type WriteLogRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*pb2.LogEntry        `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteLogRequest) Reset() {
+	*x = WriteLogRequest{}
+	mi := &file_core_pkg_transport_grpc_rack_rack_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteLogRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteLogRequest) ProtoMessage() {}
+
+func (x *WriteLogRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_rack_rack_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteLogRequest.ProtoReflect.Descriptor instead.
+func (*WriteLogRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_rack_rack_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *WriteLogRequest) GetEntries() []*pb2.LogEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
 var File_core_pkg_transport_grpc_rack_rack_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_rack_rack_proto_rawDesc = "" +
 	"\n" +
-	"'core/pkg/transport/grpc/rack/rack.proto\x12\tgrpc.rack\x1a\x1fcore/pkg/api/rack/pb/rack.proto\x1a#core/pkg/service/rack/pb/rack.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n" +
+	"'core/pkg/transport/grpc/rack/rack.proto\x12\tgrpc.rack\x1a\x1fcore/pkg/api/rack/pb/rack.proto\x1a+core/pkg/installation/pb/installation.proto\x1a#core/pkg/service/rack/pb/rack.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n" +
 	"\rCreateRequest\x12+\n" +
 	"\x05racks\x18\x01 \x03(\v2\x15.service.rack.pb.RackR\x05racks\"=\n" +
 	"\x0eCreateResponse\x12+\n" +
@@ -288,7 +334,9 @@ const file_core_pkg_transport_grpc_rack_rack_proto_rawDesc = "" +
 	"\x0fDispatchRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12!\n" +
 	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\x12\x18\n" +
-	"\aactions\x18\x03 \x03(\fR\aactions2P\n" +
+	"\aactions\x18\x03 \x03(\fR\aactions\"S\n" +
+	"\x0fWriteLogRequest\x12@\n" +
+	"\aentries\x18\x01 \x03(\v2&.installation.installation.pb.LogEntryR\aentries2P\n" +
 	"\x11RackCreateService\x12;\n" +
 	"\x04Exec\x12\x18.grpc.rack.CreateRequest\x1a\x19.grpc.rack.CreateResponse2X\n" +
 	"\x13RackRetrieveService\x12A\n" +
@@ -296,7 +344,9 @@ const file_core_pkg_transport_grpc_rack_rack_proto_rawDesc = "" +
 	"\x11RackDeleteService\x128\n" +
 	"\x04Exec\x12\x18.grpc.rack.DeleteRequest\x1a\x16.google.protobuf.Empty2Q\n" +
 	"\x13RackDispatchService\x12:\n" +
-	"\x04Exec\x12\x1a.grpc.rack.DispatchRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
+	"\x04Exec\x12\x1a.grpc.rack.DispatchRequest\x1a\x16.google.protobuf.Empty2Q\n" +
+	"\x13RackWriteLogService\x12:\n" +
+	"\x04Exec\x12\x1a.grpc.rack.WriteLogRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
 	"\rcom.grpc.rackB\tRackProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/rack\xa2\x02\x03GRX\xaa\x02\tGrpc.Rack\xca\x02\tGrpc\\Rack\xe2\x02\x15Grpc\\Rack\\GPBMetadata\xea\x02\n" +
 	"Grpc::Rackb\x06proto3"
 
@@ -312,35 +362,40 @@ func file_core_pkg_transport_grpc_rack_rack_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_rack_rack_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_rack_rack_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_core_pkg_transport_grpc_rack_rack_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_core_pkg_transport_grpc_rack_rack_proto_goTypes = []any{
 	(*CreateRequest)(nil),        // 0: grpc.rack.CreateRequest
 	(*CreateResponse)(nil),       // 1: grpc.rack.CreateResponse
 	(*RetrieveRequest)(nil),      // 2: grpc.rack.RetrieveRequest
 	(*DeleteRequest)(nil),        // 3: grpc.rack.DeleteRequest
 	(*DispatchRequest)(nil),      // 4: grpc.rack.DispatchRequest
-	(*pb.Rack)(nil),              // 5: service.rack.pb.Rack
-	(*pb1.RetrieveRequest)(nil),  // 6: api.rack.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 7: api.rack.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 8: google.protobuf.Empty
+	(*WriteLogRequest)(nil),      // 5: grpc.rack.WriteLogRequest
+	(*pb.Rack)(nil),              // 6: service.rack.pb.Rack
+	(*pb1.RetrieveRequest)(nil),  // 7: api.rack.pb.RetrieveRequest
+	(*pb2.LogEntry)(nil),         // 8: installation.installation.pb.LogEntry
+	(*pb1.RetrieveResponse)(nil), // 9: api.rack.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 10: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_rack_rack_proto_depIdxs = []int32{
-	5, // 0: grpc.rack.CreateRequest.racks:type_name -> service.rack.pb.Rack
-	5, // 1: grpc.rack.CreateResponse.racks:type_name -> service.rack.pb.Rack
-	6, // 2: grpc.rack.RetrieveRequest.request:type_name -> api.rack.pb.RetrieveRequest
-	0, // 3: grpc.rack.RackCreateService.Exec:input_type -> grpc.rack.CreateRequest
-	2, // 4: grpc.rack.RackRetrieveService.Exec:input_type -> grpc.rack.RetrieveRequest
-	3, // 5: grpc.rack.RackDeleteService.Exec:input_type -> grpc.rack.DeleteRequest
-	4, // 6: grpc.rack.RackDispatchService.Exec:input_type -> grpc.rack.DispatchRequest
-	1, // 7: grpc.rack.RackCreateService.Exec:output_type -> grpc.rack.CreateResponse
-	7, // 8: grpc.rack.RackRetrieveService.Exec:output_type -> api.rack.pb.RetrieveResponse
-	8, // 9: grpc.rack.RackDeleteService.Exec:output_type -> google.protobuf.Empty
-	8, // 10: grpc.rack.RackDispatchService.Exec:output_type -> google.protobuf.Empty
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6,  // 0: grpc.rack.CreateRequest.racks:type_name -> service.rack.pb.Rack
+	6,  // 1: grpc.rack.CreateResponse.racks:type_name -> service.rack.pb.Rack
+	7,  // 2: grpc.rack.RetrieveRequest.request:type_name -> api.rack.pb.RetrieveRequest
+	8,  // 3: grpc.rack.WriteLogRequest.entries:type_name -> installation.installation.pb.LogEntry
+	0,  // 4: grpc.rack.RackCreateService.Exec:input_type -> grpc.rack.CreateRequest
+	2,  // 5: grpc.rack.RackRetrieveService.Exec:input_type -> grpc.rack.RetrieveRequest
+	3,  // 6: grpc.rack.RackDeleteService.Exec:input_type -> grpc.rack.DeleteRequest
+	4,  // 7: grpc.rack.RackDispatchService.Exec:input_type -> grpc.rack.DispatchRequest
+	5,  // 8: grpc.rack.RackWriteLogService.Exec:input_type -> grpc.rack.WriteLogRequest
+	1,  // 9: grpc.rack.RackCreateService.Exec:output_type -> grpc.rack.CreateResponse
+	9,  // 10: grpc.rack.RackRetrieveService.Exec:output_type -> api.rack.pb.RetrieveResponse
+	10, // 11: grpc.rack.RackDeleteService.Exec:output_type -> google.protobuf.Empty
+	10, // 12: grpc.rack.RackDispatchService.Exec:output_type -> google.protobuf.Empty
+	10, // 13: grpc.rack.RackWriteLogService.Exec:output_type -> google.protobuf.Empty
+	9,  // [9:14] is the sub-list for method output_type
+	4,  // [4:9] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_rack_rack_proto_init() }
@@ -354,9 +409,9 @@ func file_core_pkg_transport_grpc_rack_rack_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_rack_rack_proto_rawDesc), len(file_core_pkg_transport_grpc_rack_rack_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   5,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_rack_rack_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_rack_rack_proto_depIdxs,

@@ -32,6 +32,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/errors",
+        "//client/cpp/installation",
         "//client/cpp/resource",
         "//client/cpp/status",
         "//client/cpp/task",
@@ -54,6 +55,7 @@ cc_test(
         ":rack",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
