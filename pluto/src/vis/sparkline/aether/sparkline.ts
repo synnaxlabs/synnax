@@ -679,7 +679,9 @@ export class Sparkline {
     if (upper - lower < least)
       [lower, upper] = [middle - least / 2, middle + least / 2];
     const height = upper - lower;
-    this.bands.forEach(({ from }) => {
+    this.bands.forEach(({ from, isOpen }) => {
+      // An open band shows no edge at its threshold.
+      if (isOpen) return;
       if (from > upper && from - upper < height * REACH)
         upper = from + height * REACH_PAD;
       if (from < lower && lower - from < height * REACH)

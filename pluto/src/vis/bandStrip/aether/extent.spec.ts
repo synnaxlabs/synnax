@@ -131,6 +131,7 @@ describe("nominalZones", () => {
       ],
     ],
     ["the part below the first limit with no normal band", HIGH, [[0, 0.64]]],
+    ["a band with no color under a limit", [band(0, "plain"), band(80)], [[0, 0.8]]],
     [
       "a band with no color between limits",
       [band(0), band(20, "plain"), band(80)],
