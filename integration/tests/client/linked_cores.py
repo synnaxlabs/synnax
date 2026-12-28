@@ -291,7 +291,7 @@ class _Faults(_LinkedCores):
                 "short_hang", client, self.near.stall, self.near.resume, SHORT_HANG
             )
             self._break("cut_far", client, self.far.sever, self.far.restore)
-            self._wait_logins(1)
+            self._check_logins()
             self._check_log_out(client)
         with self._open() as client:
             middle = self._cores[1]
@@ -324,32 +324,49 @@ class _Faults(_LinkedCores):
             s.scope is not None and ", through " in s.scope.name for s in sessions
         )
 
-    def _wait_logins(self, count: int) -> None:
-        """Waits until the person has count sessions on each Core of the way."""
+    def _check_logins(self) -> None:
+        """Fails unless the person has one session on each Core of the way."""
         counts: list[int] = []
 
         def right() -> bool | None:
             counts[:] = [self._logins(*guest) for guest in self._guests]
-            return counts == [count, count] or None
+            return counts == [1, 1] or None
 
         if not sy.poll(right, timeout=CONNECT_TIMEOUT, interval=0.1):
-            self.fail(f"The person has {counts} sessions in place of {count} on each")
+            self.fail(f"The person has {counts} sessions in place of 1 on each")
 
     def _check_log_out(self, client: sy.Synnax) -> None:
-        """Ends the session of the person at Core C. Fails unless that ends what they
-        stream from Core A, and their session on each Core of the way."""
-        # Not in a with statement: the close of a stream that was cut raises.
-        streamer = client.open_streamer(VALVE)
+        """Ends the session of the person at Core C. Fails unless that takes from them
+        the valve that they control at Core A."""
+        # Not in a with statement: the close of a writer that was cut raises.
+        writer = client.open_writer(sy.Timestamp.now(), VALVE)
+        if self._is_valve_free():
+            self.fail("The person does not control the valve")
         own = self.c.auth.session
         assert own is not None
         sessions = self.c.auth.sessions.retrieve([own.subject])
         self.c.auth.sessions.delete(*[s.key for s in sessions if s.key != own.key])
+        if not sy.poll(
+            lambda: self._is_valve_free() or None,
+            timeout=CONNECT_TIMEOUT,
+            interval=0.05,
+        ):
+            self.fail("The person controls the valve after their logout")
         try:
-            streamer.read(timeout=CONNECT_TIMEOUT)
+            writer.close()
         except ConnectionClosedError:
-            self._wait_logins(0)
             return
-        self.fail("A stream went on after the person logged out")
+        self.fail("The writer of the person went on after their logout")
+
+    def _is_valve_free(self) -> bool:
+        """Returns True when no writer controls the valve at Core A."""
+        try:
+            with self.a.open_writer(
+                sy.Timestamp.now(), VALVE, err_on_unauthorized=True
+            ):
+                return True
+        except sy.UnauthorizedError:
+            return False
 
 
 class LinkedCoresDial(_Faults):
