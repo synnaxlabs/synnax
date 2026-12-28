@@ -48,7 +48,8 @@ func (o *logFirst) exec(f func()) {
 			<-o.ended
 			f()
 		}()
-	case strings.Contains(name, "(*Engine).orphanPass."):
+	// The orphan pass is the first job that the engine waits for.
+	case strings.Contains(name, "(*Engine).ExecWait."):
 		go func() {
 			<-o.stepped
 			f()

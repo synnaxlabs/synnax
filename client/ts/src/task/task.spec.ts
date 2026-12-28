@@ -65,6 +65,19 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
   return held.key;
 };
 
+/** @returns a success status of the task that says it is stopped on the rack. */
+const createStoppedStatus = (t: task.Task, rackKey: rack.Key): task.Status => ({
+  key: statusKeyOf(task.resourceID(t.key)),
+  owner: task.resourceID(t.key),
+  name: "test",
+  variant: "success",
+  labels: [],
+  details: { running: false, cmd: "", configHash: "", rack: rackKey, data: undefined },
+  message: "test",
+  description: "",
+  time: TimeStamp.now(),
+});
+
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
   (
@@ -713,23 +726,7 @@ describe("Task", async () => {
           config: { routingKey: ROUTING_KEY },
           type: "pagerduty_alert",
         });
-        const communicatedStatus: task.Status = {
-          key: statusKeyOf(task.resourceID(t.key)),
-          owner: task.resourceID(t.key),
-          name: "test",
-          variant: "success",
-          labels: [],
-          details: {
-            running: false,
-            cmd: "",
-            configHash: "",
-            rack: testRack.key,
-            data: undefined,
-          },
-          message: "test",
-          description: "",
-          time: TimeStamp.now(),
-        };
+        const communicatedStatus = createStoppedStatus(t, testRack.key);
         await client.statuses.set(communicatedStatus);
         await expect
           .poll(async () => {
@@ -3063,23 +3060,7 @@ describe("status composition", () => {
       config: { routingKey: ROUTING_KEY },
       type: "pagerduty_alert",
     });
-    const communicatedStatus: task.Status = {
-      key: statusKeyOf(task.resourceID(t.key)),
-      owner: task.resourceID(t.key),
-      name: "test",
-      variant: "success",
-      labels: [],
-      details: {
-        running: false,
-        cmd: "",
-        configHash: "",
-        rack: testRack.key,
-        data: undefined,
-      },
-      message: "test",
-      description: "",
-      time: TimeStamp.now(),
-    };
+    const communicatedStatus = createStoppedStatus(t, testRack.key);
     const spy = vi.spyOn(client.statuses.store, "get");
     onTestFinished(() => spy.mockRestore());
     await client.statuses.set(communicatedStatus);

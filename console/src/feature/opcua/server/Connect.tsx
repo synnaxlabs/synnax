@@ -41,7 +41,7 @@ import { Security } from "@/feature/opcua/server/Security";
 import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
@@ -116,7 +116,7 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps) => {
+}: Device.ConnectProps) => {
   const { capture } = Analytics.use();
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -196,7 +196,7 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
+    <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
@@ -213,7 +213,7 @@ const Connect = ({
                 label="Endpoint"
                 padHelpText={false}
               />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+              <Device.RackField integration={INTEGRATION_KEY} />
               <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
                 {renderAuth}
               </Form.Field>
@@ -247,7 +247,7 @@ const Connect = ({
           </Form.Sections>
         </Form.Form>
       </Modal.Body>
-      <PlatformDevice.ConnectFooter
+      <Device.ConnectFooter
         reason={reason}
         variant={variant}
         message={stat.description}
@@ -255,17 +255,14 @@ const Connect = ({
         onCancel={() => close()}
         onBack={onBack}
       />
-    </PlatformDevice.ConnectFrame>
+    </Device.ConnectFrame>
   );
 };
 
-export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
+export const NETWORK: Device.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 type AuthType = opcua.server.Auth["type"];
 

@@ -27,12 +27,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -182,6 +184,47 @@ var _ = Describe("Read task ICD messages", func() {
 		Eventually(broker.subscriptions).Should(BeNumerically(">", 0))
 		return t
 	}
+
+	It("Should scale a field, and warn of what its channel does not hold",
+		func(ctx SpecContext) {
+			m := jsonMessage("Status", nil,
+				jsonField("temp", "/temp", icd.FloatJSONField{}),
+				jsonField("level", "/level", icd.FloatJSONField{}),
+			)
+			ic := createICD(ctx, m)
+			data := createChannels(ctx, telem.Float64T, telem.Int8T)
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			scaled := func(i int) map[string]any {
+				b := binding(m, i, data[i])
+				b["scale"] = key
+				return b
+			}
+			t := start(ctx, readConfig(ctx, dev, icdEntry(
+				"plant/status", ic, readMessage(m, scaled(0), scaled(1)),
+			)))
+			expectWarning := func(message string) {
+				GinkgoHelper()
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", Equal(message)),
+					HaveField("Description", ContainSubstring(
+						"channel %s (int8)", data[1].Name,
+					)),
+				))
+			}
+			expectWarning("Scaled values lose their fraction")
+			broker.publish("plant/status", `{"temp":0.5,"level":0.5}`, false)
+			Eventually(func() int64 { return stored(ctx, data[1]).Len() }).
+				Should(BeEquivalentTo(1))
+			broker.publish("plant/status", `{"temp":2,"level":2}`, false)
+			Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+				Should(MatchSeriesData(telem.NewSeriesV(62.5, 250)))
+			Eventually(func() telem.Series { return stored(ctx, data[1]) }).
+				Should(MatchSeriesData(telem.NewSeriesV[int8](62, 127)))
+			expectWarning("Scaled values do not fit")
+		},
+	)
 
 	It("Should write the fields of a message with its arrival time",
 		func(ctx SpecContext) {

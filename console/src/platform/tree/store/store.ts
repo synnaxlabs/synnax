@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { resource } from "@synnaxlabs/client";
-import type { Tree as Base } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { array, compare, type destructor, map } from "@synnaxlabs/x";
 
 import type { Source, Window } from "@/platform/tree/children";
@@ -44,7 +44,7 @@ export interface Draft {
 
 /** The search answer a tree shows in place of its top level. */
 export interface Results {
-  nodes: Base.Node<string>[];
+  nodes: Tree.Node<string>[];
   /** The folders that show only the matches below them, not every child. */
   fixed: Set<string>;
   /** The folders to expand when they first show, so the matches inside them show. */
@@ -172,7 +172,7 @@ export class Store {
   private resources = new Map<string, Resource>();
   private children = new Map<string, string[]>();
   private parents = new Map<string, string>();
-  private nodes: Base.Node<string>[] = [];
+  private nodes: Tree.Node<string>[] = [];
   private started = false;
   private refreshing = false;
   private stale = false;
@@ -234,7 +234,7 @@ export class Store {
   }
 
   /** Returns the nodes from the top of the tree. Equal until the tree changes. */
-  readonly getNodes = (): Base.Node<string>[] => this.nodes;
+  readonly getNodes = (): Tree.Node<string>[] => this.nodes;
 
   /** Returns the shown children of an open node, or undefined. */
   getChildren(key: string): string[] | undefined {
@@ -346,7 +346,7 @@ export class Store {
     this.results = results;
     this.resultChildren = new Map();
     if (results == null) return;
-    const index = (key: string, nodes: Base.Node<string>[]) => {
+    const index = (key: string, nodes: Tree.Node<string>[]) => {
       this.resultChildren.set(
         key,
         nodes.map((node) => node.key),
@@ -530,7 +530,7 @@ export class Store {
     return folder.failed || folder.windows.every((w) => w != null);
   }
 
-  private build(key: string): Base.Node<string>[] {
+  private build(key: string): Tree.Node<string>[] {
     return (this.children.get(key) ?? []).map((child) => {
       if (isMoreKey(child) || !this.config.hasChildren(parseKey(child).type))
         return { key: child };

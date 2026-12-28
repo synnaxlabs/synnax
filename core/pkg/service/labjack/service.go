@@ -28,6 +28,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -60,10 +61,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel checks that the channels of each legacy device still exist.
+	// Channel checks that the channels of each legacy device still exist, and names the
+	// record of each scale that an old config held for a channel. A record takes the
+	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -76,6 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -86,6 +97,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -99,8 +111,10 @@ type Service struct {
 	// Write stores labjack_write task configuration records.
 	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores labjack_scan task configuration records.
-	Scan   *config.Service[ScanConfig, *ScanConfig]
-	closer xio.MultiCloser
+	Scan     *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // OpenService opens the LabJack service with the provided configuration. If error is
@@ -111,7 +125,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Devices, err = device.OpenService(ctx, hardware.Config{
@@ -152,7 +166,7 @@ func (s *Service) openTasks(
 	) {
 		return err
 	}
-	if s.Write, err = config.OpenService(ctx, writeServiceConfig(cfg)); !ok(
+	if s.Write, err = config.OpenService(ctx, s.writeServiceConfig(cfg)); !ok(
 		err, s.Write,
 	) {
 		return err
@@ -191,16 +205,27 @@ func (s *Service) readServiceConfig(
 		Migrations: []gorp.Migration{
 			v3.ReadMigration,
 			v3.ReadReconcileMigration,
+			v4.StageScalesMigration,
 			v4.NewReadMigration(func(tx gorp.Tx) v4.Models {
 				return s.models(tx)
 			}),
 			gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 			readSamplesMigration,
 		},
-		SetEntryKey:  (*ReadConfig).SetKey,
-		PatchEntry:   (*ReadConfig).Patch,
-		HashEntry:    (*ReadConfig).HashContent,
-		ResolveEntry: s.resolveRead,
+		SetEntryKey:     (*ReadConfig).SetKey,
+		PatchEntry:      (*ReadConfig).Patch,
+		HashEntry:       (*ReadConfig).HashContent,
+		HashReferences:  s.hashScales(scaledInputs),
+		CheckReferences: s.checkScales(scaledInputs),
+		HashedTables:    scale.HashedTables(),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *ReadConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			return s.resolveRead(ctx, snap, cfg.Instrumentation, name, c)
+		},
 		UpgradeEntry: fitRead,
 		ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
@@ -209,13 +234,20 @@ func (s *Service) readServiceConfig(
 	}
 }
 
-// resolveRead checks the rates and the ranges of c against the model of its device.
+// resolveRead checks the rates and the ranges of c against the model of its device. The
+// function that it returns stores a record for each scale that c still holds inline.
+// name is the name of the task of c.
 func (s *Service) resolveRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	_ string,
-	_, c *ReadConfig,
+	ins alamos.Instrumentation,
+	name string,
+	c *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	create, err := s.liftScales(ctx, snap, ins, name, c)
+	if err != nil {
+		return nil, err
+	}
 	model, _, err := s.modelOf(ctx, snap, c.Device)
 	if err != nil {
 		return nil, err
@@ -233,7 +265,7 @@ func (s *Service) resolveRead(
 			"by 1 when there are none",
 	)
 	v.Exec(func() error { return validateRanges(model, *c) })
-	return nil, v.Error()
+	return create, v.Error()
 }
 
 // reconcileRead fits the channels of c to the model of its device, and logs each change
@@ -280,7 +312,7 @@ func validateRead(c *ReadConfig) error {
 	return v.Error()
 }
 
-func writeServiceConfig(
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
@@ -297,10 +329,13 @@ func writeServiceConfig(
 			v4.WriteMigration,
 			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
 		},
-		SetEntryKey:   (*WriteConfig).SetKey,
-		PatchEntry:    (*WriteConfig).Patch,
-		HashEntry:     (*WriteConfig).HashContent,
-		ValidateEntry: (*WriteConfig).Validate,
+		SetEntryKey:     (*WriteConfig).SetKey,
+		PatchEntry:      (*WriteConfig).Patch,
+		HashEntry:       (*WriteConfig).HashContent,
+		HashReferences:  s.hashScales(scaledOutputs),
+		CheckReferences: s.checkScales(scaledOutputs),
+		HashedTables:    scale.HashedTables(),
+		ValidateEntry:   (*WriteConfig).Validate,
 	}
 }
 

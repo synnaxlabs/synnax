@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { resource } from "@synnaxlabs/client";
-import type { Tree as Base } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { compare, unique } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -44,11 +44,11 @@ const isFailed = (matches: Matches): matches is FailedMatches =>
 // Puts the folders of each level first. With names, it also sorts each level by name,
 // as the tree does.
 const foldersFirst = (
-  nodes: Base.Node<string>[],
+  nodes: Tree.Node<string>[],
   resolveItem: (type: resource.Type) => Item,
   names?: Map<string, string>,
-): Base.Node<string>[] => {
-  const isFolder = ({ key }: Base.Node<string>): boolean =>
+): Tree.Node<string>[] => {
+  const isFolder = ({ key }: Tree.Node<string>): boolean =>
     resolveItem(resource.parseID(key).type).folder;
   const sorted =
     names == null
@@ -86,13 +86,13 @@ const buildResults = ({
   const names = new Map(resources.map(({ key, name }) => [key, name]));
   const ids = matches.map(({ id }) => id);
   const matched = new Set(resource.idToString(ids));
-  const nodes: Base.Node<string>[] = [];
+  const nodes: Tree.Node<string>[] = [];
   const above = new Map<string, resource.ID[]>();
   const ancestors = new Map<string, Set<string>>();
   const groups = new Map<string, string>();
   const fixed = new Set<string>();
   const expanded = new Set<string>();
-  const toNode = (id: resource.ID): Base.Node<string> => ({
+  const toNode = (id: resource.ID): Tree.Node<string> => ({
     key: resource.idToString(id),
     children: resolveItem(id.type).hasChildren ? [] : undefined,
   });

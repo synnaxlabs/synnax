@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
@@ -28,6 +29,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -58,6 +60,18 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *device.Service
+	// Channel names the record of each scale that an old config held for a channel. A
+	// record takes the name of its task when Channel is nil.
+	//
+	// [REQUIRED] when Legacy is set.
+	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -69,6 +83,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -78,6 +94,8 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -93,8 +111,10 @@ type Service struct {
 	// Write stores ethercat_write task configuration records.
 	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores ethercat_scan task configuration records.
-	Scan   *config.Service[ScanConfig, *ScanConfig]
-	closer xio.MultiCloser
+	Scan     *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // ScanTaskType is the type of the task that finds EtherCAT masters and slaves.
@@ -112,7 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Masters, err = master.OpenService(ctx, hardware.Config{
@@ -190,6 +210,7 @@ func (s *Service) readServiceConfig(
 		Migrations: []gorp.Migration{
 			v2.NewReadMigration(legacySlavesOf(slaves)),
 			v3.ReadMigration,
+			v4.StageScalesMigration,
 			v4.ReadMigration,
 			gorp.DanglingMigration(danglingSlaves),
 			readSamplesMigration,
@@ -198,14 +219,17 @@ func (s *Service) readServiceConfig(
 		PatchEntry:     (*ReadConfig).Patch,
 		HashEntry:      (*ReadConfig).HashContent,
 		HashReferences: s.hashRead,
-		HashedTables:   hashedTables(),
+		HashedTables:   append(hashedTables(), scale.HashedTables()...),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			_ string,
+			name string,
 			_, c *ReadConfig,
 		) (func(context.Context, gorp.Tx) error, error) {
-			return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
+			if err := v4.ResolveReadConfig(ctx, snap, slaves, c); err != nil {
+				return nil, err
+			}
+			return s.liftScales(ctx, snap, cfg.Instrumentation, name, c)
 		},
 		UpgradeEntry: fitRead,
 		ValidateEntry: func(c *ReadConfig) error {

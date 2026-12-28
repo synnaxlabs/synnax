@@ -1028,6 +1028,12 @@ public:
         std::lock_guard lock(this->mu);
         return this->units[unit_id].stats;
     }
+
+    /// @returns the number of requests that wait for the turn.
+    std::size_t waiting() {
+        std::lock_guard lock(this->mu);
+        return this->waiting_reads + this->waiting_writes;
+    }
 };
 
 /// @brief one unit on a shared connection. Safe for concurrent use.
@@ -1232,6 +1238,9 @@ public:
 
     /// @returns the request counters of the unit on the shared connection.
     [[nodiscard]] Stats stats() const { return this->conn->stats(this->cfg.unit_id); }
+
+    /// @returns the number of requests on the shared connection that wait for the turn.
+    [[nodiscard]] std::size_t waiting() const { return this->conn->waiting(); }
 
     /// @returns the endpoint and unit of the device.
     [[nodiscard]] const ConnectionConfig &config() const { return this->cfg; }

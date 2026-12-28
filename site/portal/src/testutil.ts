@@ -13,12 +13,7 @@ import type { APIContext, APIRoute } from "astro";
 import { expect } from "vitest";
 
 import type { Portal } from "@/portal";
-import {
-  type Analytics,
-  type Capture,
-  memory as analytics,
-  type Session,
-} from "@/server/analytics";
+import { type Analytics, type Capture, memory, type Session } from "@/server/analytics";
 import { type Audience, type Contact, memory as audience } from "@/server/audience";
 import { schema } from "@/server/db";
 import type { Memory } from "@/server/db/testutil";
@@ -71,7 +66,7 @@ export const createHarness = (
   const mail = mailer();
   const list = audience();
   const notes = slack();
-  const sessions = analytics();
+  const sessions = memory();
   let userID: string | null = null;
   const harness: Harness = {
     store,

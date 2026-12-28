@@ -20,3 +20,13 @@ type Key = v0.Key
 // holds its key, so one scale serves each input that reads the sensor. It also records
 // the calibration of the sensor.
 type Scale = v0.Scale
+
+// Inline is the scale of a channel from before scales were records.
+type Inline = v0.Inline
+
+// InlineList holds the scales of a task config from before scales were records.
+type InlineList = v0.InlineList
+
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+type RawReadings = v0.RawReadings

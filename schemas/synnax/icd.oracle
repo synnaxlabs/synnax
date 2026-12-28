@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
+import "schemas/synnax/scale"
 import "schemas/x/filter"
 import "schemas/x/http"
 import "schemas/x/json"
@@ -793,7 +794,7 @@ Where filter ICD {
 }
 
 ReadBinding struct {
-    field     FieldKey        {
+    field     FieldKey           {
         @doc value "is the key of the message field to read."
     }
     channel   channel.Key = 0 {
@@ -802,13 +803,24 @@ ReadBinding struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    data_type telem.DataType? {
+    data_type telem.DataType?    {
         @doc value """
             is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
             exists.
         """
         @ts type   "string"
+    }
+    scale     scale.Key?         {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    raw       scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 
     @doc value  "writes the value of one message field to a channel."

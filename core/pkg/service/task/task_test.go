@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -373,6 +374,7 @@ var _ = Describe("Task", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		named := MustOpen(
 			config.OpenService(
@@ -2910,6 +2912,7 @@ var _ = Describe("MatchICDs", func() {
 				ctx,
 				enumeration.ServiceConfig{DB: db},
 			)),
+			Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		writes := MustOpen(
 			config.OpenService(

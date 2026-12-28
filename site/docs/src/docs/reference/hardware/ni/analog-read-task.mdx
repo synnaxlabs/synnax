@@ -167,24 +167,20 @@ Tare sets the current value of a channel to zero. The task must be running.
 ### Range
 
 NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
-With a [custom scale](#custom-scaling), the range is in the scaled units. The Console
-checks the range of **Voltage** channels, and of **Current** channels whose shunt is not
-**External**, against the input ranges that the device reports. With a custom scale, it
-first converts the range to the prescaled units. It skips the check for a table scale, a
-polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
-map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
-volts (amps for current).
+The range is in the unit of the reading, such as volts, also when the channel has a
+[scale](#scale). The Console checks the range of **Voltage** channels, and of
+**Current** channels whose shunt is not **External**, against the input ranges that the
+device reports.
 
-A **Voltage** or **Current** channel with no custom scale also shows a menu of the input
-ranges that the device reports, such as **±10 V**, beside **Range**. Select a range to
-set the minimum and the maximum to it. The menu shows **Custom** when the range matches
-none of them. A **Current** channel whose shunt is **External** does not show the menu.
+A **Voltage** or **Current** channel also shows a menu of the input ranges that the
+device reports, such as **±10 V**, beside **Range**. Select a range to set the minimum
+and the maximum to it. The menu shows **Custom** when the range matches none of them. A
+**Current** channel whose shunt is **External** does not show the menu.
 
-The default range in code is `0` to `1`. In the Console, a new **Voltage** channel with
-no custom scale starts at the widest input range of the device, or ±10 V when the device
-reports none. A channel changed to **Current** gets the widest current range of the
-device. A channel changed to a temperature type gets 0 to 100 °C, converted to its
-units.
+The default range in code is `0` to `1`. In the Console, a new **Voltage** channel
+starts at the widest input range of the device, or ±10 V when the device reports none. A
+channel changed to **Current** gets the widest current range of the device. A channel
+changed to a temperature type gets 0 to 100 °C, converted to its units.
 
 ### Terminal configuration
 
@@ -218,8 +214,8 @@ Every channel has a `channel`, the Synnax channel that records the value, a `dev
 the key of the device, and a `port`. The built-in temperature sensor has no port.
 
 The **Notes** column lists the values that code uses, such as `MetersPerSecondSquared`.
-The Console shows the same values as symbols, such as m/s². Every type except the
-temperature types also has a [`custom_scale`](#custom-scaling).
+The Console shows the same values as symbols, such as m/s². Every type also has a
+[`scale`](#scale).
 
 <Channel.Types>
 
@@ -493,7 +489,7 @@ Reads the temperature of the built-in sensor of the device.
 </Channel.Type>
 
 <Channel.Type
-  name="Bridge"
+  name="Bridge (load cell, pressure, torque)"
   type="ai_bridge"
   group="Bridge"
   python="AIBridgeChannel"
@@ -501,8 +497,10 @@ Reads the temperature of the built-in sensor of the device.
 >
   <Icon.Bridge slot="icon" />
 
-Reads a bridge-based sensor as the ratio of its output voltage to the excitation
-voltage.
+Reads a bridge-based sensor, such as a load cell, a pressure sensor, or a torque sensor,
+as the ratio of its output voltage to the excitation voltage. To get a force, a
+pressure, or a torque, give the channel a [scale](#scale) with the numbers from the
+calibration sheet of the sensor.
 
 | Field                       | Default           | Notes                                        |
 | --------------------------- | ----------------- | -------------------------------------------- |
@@ -537,255 +535,6 @@ Reads strain from a strain gauge.
 | `nominal_gage_resistance` | `0`             | In ohms.                                                                                                            |
 | `poisson_ratio`           | `0`             |                                                                                                                     |
 | `lead_wire_resistance`    | `0`             | In ohms.                                                                                                            |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Force bridge polynomial"
-  type="ai_force_bridge_polynomial"
-  group="Force"
-  python="AIForceBridgePolynomialChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga407b87343cc271196c53089ff2f9b383.html" }}
->
-  <Icon.Units.Force slot="icon" />
-
-Reads force from a bridge, such as a load cell. Polynomial coefficients convert the
-electrical value to force.
-
-| Field                       | Default           | Notes                                                       |
-| --------------------------- | ----------------- | ----------------------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                                 |
-| `units`                     | `"Newtons"`       | `Newtons`, `Pounds`, `KilogramForce`.                       |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.                             |
-| `voltage_excit_val`         | `0`               | In volts.                                                   |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                                    |
-| `forward_coeffs`            | `[]`              | Polynomial coefficients from electrical to physical values. |
-| `reverse_coeffs`            | `[]`              | Polynomial coefficients from physical to electrical values. |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                                             |
-| `physical_units`            | `"Newtons"`       |                                                             |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Force bridge table"
-  type="ai_force_bridge_table"
-  group="Force"
-  python="AIForceBridgeTableChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga87df6b93520dde3b4e4cfbf99e3cdb66.html" }}
->
-  <Icon.Units.Force slot="icon" />
-
-Reads force from a bridge, such as a load cell. A table of calibration points converts
-the electrical value to force.
-
-| Field                       | Default           | Notes                                        |
-| --------------------------- | ----------------- | -------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                  |
-| `units`                     | `"Newtons"`       | `Newtons`, `Pounds`, `KilogramForce`.        |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.              |
-| `voltage_excit_val`         | `0`               | In volts.                                    |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                     |
-| `electrical_vals`           | `[]`              | Electrical values for table.                 |
-| `physical_vals`             | `[]`              | Physical values for table.                   |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                              |
-| `physical_units`            | `"Newtons"`       |                                              |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Force bridge two-point linear"
-  type="ai_force_bridge_two_point_lin"
-  group="Force"
-  python="AIForceBridgeTwoPointLinChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga2e610b43e3c00dac59d46de4c609b2ad.html" }}
->
-  <Icon.Units.Force slot="icon" />
-
-Reads force from a bridge, such as a load cell. Two calibration points convert the
-electrical value to force.
-
-| Field                       | Default           | Notes                                        |
-| --------------------------- | ----------------- | -------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                  |
-| `units`                     | `"Newtons"`       | `Newtons`, `Pounds`, `KilogramForce`.        |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.              |
-| `voltage_excit_val`         | `0`               | In volts.                                    |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                     |
-| `first_electrical_val`      | `0`               |                                              |
-| `second_electrical_val`     | `1`               |                                              |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                              |
-| `first_physical_val`        | `0`               |                                              |
-| `second_physical_val`       | `1`               |                                              |
-| `physical_units`            | `"Newtons"`       |                                              |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Pressure bridge polynomial"
-  type="ai_pressure_bridge_polynomial"
-  group="Pressure"
-  python="AIPressureBridgePolynomialChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga96308d972bed1172d1cfec606a7061a5.html" }}
->
-  <Icon.Units.Pressure slot="icon" />
-
-Reads pressure from a bridge-based pressure sensor. Polynomial coefficients convert the
-electrical value to pressure.
-
-| Field                       | Default                 | Notes                                                       |
-| --------------------------- | ----------------------- | ----------------------------------------------------------- |
-| `range`                     | `0` to `1`              | In `units`.                                                 |
-| `units`                     | `"PoundsPerSquareInch"` | `Pascals`, `PoundsPerSquareInch`, `Bar`.                    |
-| `bridge_config`             | `"FullBridge"`          | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
-| `voltage_excit_source`      | `"Internal"`            | `Internal`, `External`, `None`.                             |
-| `voltage_excit_val`         | `0`                     | In volts.                                                   |
-| `nominal_bridge_resistance` | `1`                     | In ohms.                                                    |
-| `forward_coeffs`            | `[]`                    | Polynomial coefficients from electrical to physical values. |
-| `reverse_coeffs`            | `[]`                    | Polynomial coefficients from physical to electrical values. |
-| `electrical_units`          | `"mVoltsPerVolt"`       |                                                             |
-| `physical_units`            | `"PoundsPerSquareInch"` |                                                             |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Pressure bridge table"
-  type="ai_pressure_bridge_table"
-  group="Pressure"
-  python="AIPressureBridgeTableChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gad78a60f9ae005cd7533422aad9621f59.html" }}
->
-  <Icon.Units.Pressure slot="icon" />
-
-Reads pressure from a bridge-based pressure sensor. A table of calibration points
-converts the electrical value to pressure.
-
-| Field                       | Default                 | Notes                                        |
-| --------------------------- | ----------------------- | -------------------------------------------- |
-| `range`                     | `0` to `1`              | In `units`.                                  |
-| `units`                     | `"PoundsPerSquareInch"` | `Pascals`, `PoundsPerSquareInch`, `Bar`.     |
-| `bridge_config`             | `"FullBridge"`          | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
-| `voltage_excit_source`      | `"Internal"`            | `Internal`, `External`, `None`.              |
-| `voltage_excit_val`         | `0`                     | In volts.                                    |
-| `nominal_bridge_resistance` | `1`                     | In ohms.                                     |
-| `electrical_vals`           | `[]`                    | Electrical values for table.                 |
-| `physical_vals`             | `[]`                    | Physical values for table.                   |
-| `electrical_units`          | `"mVoltsPerVolt"`       |                                              |
-| `physical_units`            | `"PoundsPerSquareInch"` |                                              |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Pressure bridge two-point linear"
-  type="ai_pressure_bridge_two_point_lin"
-  group="Pressure"
-  python="AIPressureBridgeTwoPointLinChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga58a8c28527b09fa4182a2fab25fbfe57.html" }}
->
-  <Icon.Units.Pressure slot="icon" />
-
-Reads pressure from a bridge-based pressure sensor. Two calibration points convert the
-electrical value to pressure.
-
-| Field                       | Default                 | Notes                                        |
-| --------------------------- | ----------------------- | -------------------------------------------- |
-| `range`                     | `0` to `1`              | In `units`.                                  |
-| `units`                     | `"PoundsPerSquareInch"` | `Pascals`, `PoundsPerSquareInch`, `Bar`.     |
-| `bridge_config`             | `"FullBridge"`          | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
-| `voltage_excit_source`      | `"Internal"`            | `Internal`, `External`, `None`.              |
-| `voltage_excit_val`         | `0`                     | In volts.                                    |
-| `nominal_bridge_resistance` | `1`                     | In ohms.                                     |
-| `first_electrical_val`      | `0`                     |                                              |
-| `second_electrical_val`     | `1`                     |                                              |
-| `electrical_units`          | `"mVoltsPerVolt"`       |                                              |
-| `first_physical_val`        | `0`                     |                                              |
-| `second_physical_val`       | `1`                     |                                              |
-| `physical_units`            | `"PoundsPerSquareInch"` |                                              |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Torque bridge polynomial"
-  type="ai_torque_bridge_polynomial"
-  group="Torque"
-  python="AITorqueBridgePolynomialChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga533bdb964404f08e0b2895a43a14b7b8.html" }}
->
-  <Icon.Units.Torque slot="icon" />
-
-Reads torque from a bridge-based torque sensor. Polynomial coefficients convert the
-electrical value to torque.
-
-| Field                       | Default           | Notes                                                       |
-| --------------------------- | ----------------- | ----------------------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                                 |
-| `units`                     | `"NewtonMeters"`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`.   |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.                             |
-| `voltage_excit_val`         | `0`               | In volts.                                                   |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                                    |
-| `forward_coeffs`            | `[]`              | Polynomial coefficients from electrical to physical values. |
-| `reverse_coeffs`            | `[]`              | Polynomial coefficients from physical to electrical values. |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                                             |
-| `physical_units`            | `"NewtonMeters"`  |                                                             |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Torque bridge table"
-  type="ai_torque_bridge_table"
-  group="Torque"
-  python="AITorqueBridgeTableChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga2d5889e6a7a4915ae340683b4cd1dc80.html" }}
->
-  <Icon.Units.Torque slot="icon" />
-
-Reads torque from a bridge-based torque sensor. A table of calibration points converts
-the electrical value to torque.
-
-| Field                       | Default           | Notes                                                     |
-| --------------------------- | ----------------- | --------------------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                               |
-| `units`                     | `"NewtonMeters"`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`. |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.              |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.                           |
-| `voltage_excit_val`         | `0`               | In volts.                                                 |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                                  |
-| `electrical_vals`           | `[]`              | Electrical values for table.                              |
-| `physical_vals`             | `[]`              | Physical values for table.                                |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                                           |
-| `physical_units`            | `"NewtonMeters"`  |                                                           |
-
-</Channel.Type>
-
-<Channel.Type
-  name="Torque bridge two-point linear"
-  type="ai_torque_bridge_two_point_lin"
-  group="Torque"
-  python="AITorqueBridgeTwoPointLinChannel"
-  reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gac0648326f7b53707894030813e538950.html" }}
->
-  <Icon.Units.Torque slot="icon" />
-
-Reads torque from a bridge-based torque sensor. Two calibration points convert the
-electrical value to torque.
-
-| Field                       | Default           | Notes                                                     |
-| --------------------------- | ----------------- | --------------------------------------------------------- |
-| `range`                     | `0` to `1`        | In `units`.                                               |
-| `units`                     | `"NewtonMeters"`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`. |
-| `bridge_config`             | `"FullBridge"`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.              |
-| `voltage_excit_source`      | `"Internal"`      | `Internal`, `External`, `None`.                           |
-| `voltage_excit_val`         | `0`               | In volts.                                                 |
-| `nominal_bridge_resistance` | `1`               | In ohms.                                                  |
-| `first_electrical_val`      | `0`               |                                                           |
-| `second_electrical_val`     | `1`               |                                                           |
-| `electrical_units`          | `"mVoltsPerVolt"` |                                                           |
-| `first_physical_val`        | `0`               |                                                           |
-| `second_physical_val`       | `1`               |                                                           |
-| `physical_units`            | `"NewtonMeters"`  |                                                           |
 
 </Channel.Type>
 
@@ -926,24 +675,16 @@ Reads sound pressure from a microphone.
 
 </Channel.Types>
 
-### Custom scaling
+### Scale
 
-A custom scale converts the measured value (pre-scaled, such as volts) to the recorded
-value (scaled, such as psi).
+A [scale](/reference/hardware/scales) turns the reading of a channel into a value, such
+as volts into psi. In the Console, pick it in the **Scaling** section of the channel. In
+code, set `scale` to its key.
 
-In the Console, select the scale in **Custom scaling**, in the **Scale** section of the
-channel. In code, set `custom_scale` to one of these scales:
-
-| Type           | Python class      | Fields                                                                                                                |
-| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `"none"`       | `NoneScale`       | No scaling. This is the default.                                                                                      |
-| `"linear"`     | `LinearScale`     | `slope` (default `1`) and `y_intercept` (default `0`).                                                                |
-| `"map"`        | `MapScale`        | `pre_scaled_min` and `pre_scaled_max` (defaults `0` and `1`) to `scaled_min` and `scaled_max` (defaults `0` and `1`). |
-| `"polynomial"` | `PolynomialScale` | `forward_coeffs` and `reverse_coeffs` (default `[]`), from c0 up.                                                     |
-| `"table"`      | `TableScale`      | `pre_scaled_vals` and `scaled_vals` pairs (default `[]`). In the Console, a CSV file can fill them.                   |
-
-Every scale except `"none"` also has `pre_scaled_units` and `scaled_units`, both with
-the default `"Volts"`.
+Every channel type can have a scale. It takes the reading in the unit of the channel
+type. For example, the scale of a **Voltage** channel takes volts, and the scale of a
+**Thermocouple** channel takes the temperature in its `units`. A channel can also
+[save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 <Divider.Divider x />
 
