@@ -269,9 +269,10 @@ func (w *unitApply) pickRack(l *unitLine) error {
 // needsRack reports whether the apply of the file of c makes a record that stays on a
 // rack and that the file does not name: the task of an Arc, or a file on a rack.
 func needsRack(c *match) (bool, error) {
-	switch c.target.typ {
-	case resource.TypeArc, resource.TypeSecret, resource.TypeCertificate:
-	default:
+	racked := []resource.Type{
+		resource.TypeArc, resource.TypeSecret, resource.TypeCertificate,
+	}
+	if !slices.Contains(racked, c.target.typ) {
 		return false, nil
 	}
 	type body struct {
