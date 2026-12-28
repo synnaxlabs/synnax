@@ -727,7 +727,7 @@ func (s *State) sealDeleted(records []log.Record) {
 				}
 				continue
 			}
-			if (seg.vis.Sealed && !seg.sealDue) || !seg.dur.created ||
+			if (seg.vis.Sealed && seg.seal != sealHeld) || !seg.atDurable() ||
 				(!seg.unused() && !s.core.shrinks(seg)) {
 				continue
 			}
@@ -735,12 +735,8 @@ func (s *State) sealDeleted(records []log.Record) {
 				ch.seal(seg)
 				sealed = true
 			}
-			seg.sealDue = false
-			e.AddDeleteSeal(&log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.dur.length,
-				TailCRC: seg.dur.tailCRC,
-			})
+			seal := seg.logSeal()
+			e.AddDeleteSeal(&seal)
 		}
 		if sealed {
 			ch.publish()

@@ -1677,6 +1677,63 @@ var _ = Describe("Pause moves", func() {
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(time.Minute))
 
+		It("Should make no sample of a moved key durable before those that it left "+
+			"behind", func(ctx SpecContext) {
+			calls := fstestutil.Intercept(disk)
+			fs = calls
+			start(ctx)
+			create()
+			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3)
+			step(ctx, w, d1, d2, d3)
+			// d1 moves twice, first with d3, so it leaves samples in two groups.
+			fr := pause(ctx, w, 64, keys(d1, d3), d2)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			Expect(clockOf(fr, d3)).To(Equal(firstLeased + 1))
+			pause(ctx, w, 63, keys(d1), d2, d3)
+			step(ctx, w, d2, d3)
+			mustCommit(ctx, w)
+			left := all(ctx, d1)
+			moved := clockOf(step(ctx, w, d1, d2, d3), d1)
+			Expect(moved).To(Equal(firstLeased + 2))
+			mustCommit(ctx, w)
+			var (
+				once  sync.Once
+				image *fault.FS
+				begun = make(chan struct{})
+			)
+			// The syncs of the groups that d1 left give that of its last one time to go
+			// first.
+			for _, key := range keys(d2, d3) {
+				calls.Add(
+					syncsIn(key),
+					func(_ *fstestutil.Call, next func() error) error {
+						select {
+						case <-begun:
+						case <-time.After(200 * time.Millisecond):
+						}
+						return next()
+					},
+				)
+			}
+			calls.Add(
+				syncsIn(moved),
+				func(_ *fstestutil.Call, next func() error) error {
+					defer GinkgoRecover()
+					once.Do(func() {
+						image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+						close(begun)
+					})
+					return next()
+				},
+			)
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(image).ToNot(BeNil())
+			fs = image
+			start(ctx)
+			Expect(all(ctx, d1)).To(Equal(left))
+		})
+
 		It("Should lose at open the directory of a move that a crash left before the "+
 			"log named a segment in it", func(ctx SpecContext) {
 			hook := &atomic.Pointer[func()]{}

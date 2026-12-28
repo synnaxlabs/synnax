@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.channel.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
@@ -101,6 +102,9 @@ message GroupKeyList {
 message ProjectKeyList {
   repeated string values = 1;
 }
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // Where is a filter that selects channels.
 message Where {
@@ -139,6 +143,10 @@ message Where {
   optional .x.filter.pb.Bool used = 15;
   // projects matches the channels in any of the given projects.
   ProjectKeyList projects = 16;
+  // devices matches the channels that tasks read or write on any of the given devices.
+  // Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
+  // no channel.
+  ResourceIdList devices = 17;
   // global matches the channels in no project, or the channels in a project when false.
-  optional bool global = 17;
+  optional bool global = 18;
 }

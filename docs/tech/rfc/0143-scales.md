@@ -67,7 +67,8 @@ Scale struct {
 
 // each numeric channel, field, and tag that a task reads, and each output of §3.7
 scale scale.Key?                  // @ref kind use, on_delete restrict
-raw   channel.Key?                // inputs only, §3.5
+raw   scale.RawReadings?          // inputs only, §3.5
+RawReadings struct { channel channel.Key = 0 }
 
 // schemas/synnax/task.oracle
 Task struct { ..., tares Tare[] = [] }                    // §3.6
@@ -152,8 +153,11 @@ channel would cut 2.5 V to 2 before the curve sees it. The cost is one more pass
 the samples of a scaled input. An input with no scale costs nothing new.
 
 In the Core, MQTT uses the Go `ReadTask` (`core/pkg/service/driver/read_task.go`), but
-Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both call one
-function for the raw copy and the curve. They have no tare today and gain none here.
+Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both read each field
+through one ICD reader (`core/pkg/service/icd/read`), which applies the curve. For an
+input that saves its reading, it reads the field a second time with no curve, so the
+Core needs no copy step. A Sparkplug B tag has no ICD, so MQTT decodes its value a
+second time itself. They have no tare today and gain none here.
 
 The Driver reads the records when it configures the task, as it reads ICDs
 (`driver/icd/retrieve.cpp`). A deleted or unreadable scale fails the deploy.
@@ -229,8 +233,14 @@ type, or `float64` when that type is an integer, because volts need the fraction
 repair data after a bad calibration, a user makes a calculation from the raw channel.
 The recorded value stays as it was.
 
+`raw` is a struct and not a bare key, because a link of zero cannot say "on, with no
+channel yet". An absent `raw` is off, and a zero in it is a channel that the next deploy
+from the Console makes. A start with a zero fails.
+
 Open: SY-8070 decides the name and the folder of the channels that a deploy creates. The
-default is the name of the input's channel with `_raw`, in the same folder.
+default is the name of the input's channel with `_raw`, in the same folder. `_raw`
+replaces a `_scaled` at the end of the name. A deploy never takes over an existing
+channel by its name: a taken name gets a number, such as `_raw_2`.
 
 ### 3.6 Tare
 
@@ -246,18 +256,27 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   starts with none. Every write of a task reads and writes it in one Gorp transaction.
   Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an edit of a scale
   or a name cannot write old entries back.
-- A deploy reads the entries with the task and applies them from the first sample.
+- A task applies the entries from its first sample, also when it starts on its own after
+  a restart of the Driver. When it replaces a live instance, which can store a tare
+  during the build, it reads the task again. If that read fails, the task shows a
+  warning.
+- The Driver refuses a tare while the task is stopped, because no value comes. While it
+  runs, a tare waits two minutes for the values, then fails and names the channels that
+  sent none. The Core gets 20 seconds more to store the tare. The Console waits longer
+  than both, so it always shows the answer of the Driver. When the Core does not answer
+  the Driver, the error says that the change may or may not be saved.
 - `tares` is a list with one entry for each channel, and not a map, because a map key
   cannot carry the link to its channel.
 - `input` is a hash of all that makes the value before the tare: the settings of the
-  input, such as its port, type, and units, the ICD field that it reads, and its curve.
-  The names, the raw channel, and the settings of other inputs are not in it. When a
-  deploy or a restart finds another hash, the offset has no meaning. The new instance
-  does not apply the entry, and removes it once it has replaced the old one
-  (`driver/task/manager.cpp`), so a build that fails removes nothing. The task warns
-  which channels lost their tare. An upgrade that adds a setting to an input can do this
-  too.
-- `clear_tare` removes entries. A second tare replaces the first.
+  input, such as its port, type, and units, the ICD field that it reads, the requests
+  that ask for it, and its curve. The names, the raw channel, the rate of a request, and
+  the settings of other inputs are not in it. When a deploy or a restart finds another
+  hash, the offset has no meaning. The new instance does not apply the entry, and
+  removes it once it is in place (`installed` in `driver/task/task.h`), so a build that
+  fails removes nothing. While the task runs, it warns which channels lost their tare.
+  An upgrade that adds a setting to an input can do this too.
+- `clear_tare` removes entries, also while the task is stopped. A second tare replaces
+  the first.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A
   schematic does not show it.
 - A deleted channel drops its entry (`on_delete detach`). A deploy drops the entry of a
@@ -357,4 +376,4 @@ scale would not clear a tare.
 | 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
 | 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
 | 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                                              | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `pluto/src/task`, `driver`, `console/src/platform`, `console/src/feature`, `docs/agents`, `site/docs`                                                  | 3          |

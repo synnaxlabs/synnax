@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
@@ -482,6 +483,13 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Projects != nil {
 		pb.Projects = &ProjectKeyList{Values: lo.Map(r.Projects, func(u project.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
+	}
 	if r.Global != nil {
 		pb.Global = r.Global
 	}
@@ -623,6 +631,13 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Projects = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
 	}
 	if pb.Global != nil {
 		r.Global = pb.Global

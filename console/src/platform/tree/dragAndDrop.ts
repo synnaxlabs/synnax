@@ -145,14 +145,15 @@ export const useDragAndDrop = ({
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = selectedRef.current.includes(key)
-      ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
-      : [key];
+    const dragged = Store.parseKeys(
+      selectedRef.current.includes(key) ? selectedRef.current : [key],
+    );
     const items = getResource(dragged).flatMap((res) => [
       Tree.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
-    if (tier !== undefined) items.push(createHaulItem(tier, resolveMoved(dragged)));
+    if (tier !== undefined)
+      items.push(createHaulItem(tier, resolveMoved(resource.idToString(dragged))));
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,

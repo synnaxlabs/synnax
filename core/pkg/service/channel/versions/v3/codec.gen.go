@@ -15,6 +15,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -227,6 +228,17 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(wv.Projects)))
 		for j := range wv.Projects {
 			w.Write(wv.Projects[j][:])
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Devices != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Devices)))
+		for j := range wv.Devices {
+			if err := wv.Devices[j].EncodeOrc(w); err != nil {
+				return err
+			}
 		}
 	} else {
 		w.Bool(false)
@@ -474,6 +486,24 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 			wv.Projects = make([]uuid.UUID, n)
 			for j := range wv.Projects {
 				if _, err := r.Read(wv.Projects[j][:]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Devices = make([]resource.ID, n)
+			for j := range wv.Devices {
+				if err = wv.Devices[j].DecodeOrc(r); err != nil {
 					return err
 				}
 			}

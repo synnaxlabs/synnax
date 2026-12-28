@@ -21,6 +21,7 @@ import {
 import { group } from "@/group";
 import { node } from "@/node";
 import { project } from "@/project";
+import { resource } from "@/resource";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
@@ -39,6 +40,7 @@ export type Lines = filter.Lines<
   | "calculated"
   | "used"
   | "projects"
+  | "devices"
   | "global"
 >;
 
@@ -108,6 +110,12 @@ const inputsShape = {
   /** projects matches the channels in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
   /**
+   * devices matches the channels that tasks read or write on any of the given devices.
+   * Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
+   * no channel.
+   */
+  devices: filter.listInputZ(resource.idZ).exactOptional(),
+  /**
    * global matches the channels in no project, or the channels in a project when false.
    */
   global: z.boolean().exactOptional(),
@@ -160,6 +168,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "calculated",
         "used",
         "projects",
+        "devices",
         "global",
       ]),
     );

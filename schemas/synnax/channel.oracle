@@ -432,6 +432,14 @@ Where filter Channel {
         @cpp omit
         @doc value "matches the channels in any of the given projects."
     }
+    devices     resource.ID[]        {
+        @cpp omit
+        @doc value """
+            matches the channels that tasks read or write on any of the given devices.
+            Tasks the caller cannot retrieve count. A device the caller cannot retrieve
+            matches no channel.
+        """
+    }
     global      bool                 {
         @cpp omit
         @doc value """

@@ -28,9 +28,8 @@ var _ = Describe("Signals", func() {
 		l := layer.Start(ctx, node)
 		e := &env{
 			db: node.DB, git: l.Git, remote: l.GitRemote, commit: l.Commit,
-			projects: l.Project,
+			projects: l.Project, secrets: l.Secret,
 		}
-		e.storeToken(ctx, l.Secret)
 		e.follow(ctx, "")
 		head := e.push(ctx, "main", "", files{stand + "/a.json": "1"})
 		p := e.project(ctx)

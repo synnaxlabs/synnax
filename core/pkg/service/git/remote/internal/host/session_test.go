@@ -193,7 +193,10 @@ var _ = Describe("Session", func() {
 			if err == nil {
 				_, err = io.ReadAll(r)
 			}
-			Expect(err).To(MatchError(ContainSubstring("not our ref")))
+			Expect(err).To(SatisfyAll(
+				MatchError(host.ErrCommit),
+				MatchError(ContainSubstring("not our ref "+missing)),
+			))
 		})
 	},
 		Entry("over HTTPS", overHTTPS),
@@ -453,12 +456,13 @@ var _ = Describe("Session", func() {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 			private, public := testutil.NewKeyPair()
 			closed := make(chan struct{})
-			s := repository.ServeSSH(public, func(c ssh.Channel) {
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
 				defer GinkgoRecover()
 				defer close(closed)
 				MustSucceed(io.WriteString(c, "004b"+hash+
 					" refs/heads/main\x00side-band-64k\n0000"))
 				Expect(io.Copy(io.Discard, c)).To(BeZero())
+				return true
 			})
 			var wait silence
 			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
@@ -472,11 +476,12 @@ var _ = Describe("Session", func() {
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 			private, public := testutil.NewKeyPair()
-			s := repository.ServeSSH(public, func(c ssh.Channel) {
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
 				defer GinkgoRecover()
 				MustSucceed(io.WriteString(c, "004b"+hash+
 					" refs/heads/main\x00side-band-64k\n0000"+
 					"0008NAK\n00ff\x01PACK"))
+				return true
 			})
 			var wait silence
 			session := MustOpen(host.OpenSSH(ctx, s.Repository(),

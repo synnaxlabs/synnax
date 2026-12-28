@@ -35,11 +35,14 @@ export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   path: null,
   within: null,
   used: null,
+  devices: null,
 });
 
-export const checksUsed = (where?: Where): boolean =>
+/** @returns true if where has a line that depends on the records that use a channel. */
+export const checksUses = (where?: Where): boolean =>
   where != null &&
   (where.used != null ||
-    where.and?.some(checksUsed) === true ||
-    where.or?.some(checksUsed) === true ||
-    checksUsed(where.not));
+    where.devices != null ||
+    where.and?.some(checksUses) === true ||
+    where.or?.some(checksUses) === true ||
+    checksUses(where.not));

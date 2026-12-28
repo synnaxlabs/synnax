@@ -102,6 +102,7 @@ export type Where = {
   calculated?: boolean;
   used?: filter.Bool;
   projects?: project.Key[];
+  devices?: resource.ID[];
   global?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -147,6 +148,12 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     used: filter.boolZ.optional(),
     /** projects matches the channels in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
+    /**
+     * devices matches the channels that tasks read or write on any of the given
+     * devices. Tasks the caller cannot retrieve count. A device the caller cannot
+     * retrieve matches no channel.
+     */
+    devices: zod.nullToUndefined(resource.idZ.array()),
     /**
      * global matches the channels in no project, or the channels in a project when
      * false.
