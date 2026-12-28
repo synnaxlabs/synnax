@@ -113,7 +113,10 @@ var _ = Describe("Invalid keys", func() {
 		})
 		Expect(grpcarc.NewArcCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcarc.CreateRequest{Arcs: []*arcpb.Arc{{Key: "bad"}}},
+			&grpcarc.CreateRequest{Arcs: []*arcpb.Arc{{
+				Base:    &arcpb.Base{Key: "bad"},
+				Variant: &arcpb.Arc_Module{Module: &arcpb.ArcModulePayload{}},
+			}}},
 		)).Error().To(MatchError(ContainSubstring(`"path":["arcs"`)))
 	})
 })
