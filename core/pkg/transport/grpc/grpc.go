@@ -61,6 +61,7 @@ import (
 	apiserialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
+	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"

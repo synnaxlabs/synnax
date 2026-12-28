@@ -316,7 +316,7 @@ var _ = Describe("Provision", func() {
 		allow(
 			ctx,
 			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
-			resource.TypeRack, resource.TypeLabJackDevice,
+			resource.TypeRack, resource.TypeLabjackDevice,
 		)
 		res := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
 			Task: newTask(),
@@ -339,7 +339,7 @@ var _ = Describe("Provision", func() {
 		allow(
 			ctx,
 			resource.TypeTask, resource.TypeStatus, resource.TypeRack,
-			resource.TypeLabJackDevice,
+			resource.TypeLabjackDevice,
 		)
 		Expect(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
 			Task: newTask(),
