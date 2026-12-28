@@ -21,6 +21,7 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -151,6 +152,9 @@ type SparkplugReadEntry struct {
 	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of the channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}

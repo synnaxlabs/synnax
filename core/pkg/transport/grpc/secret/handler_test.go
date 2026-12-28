@@ -75,9 +75,14 @@ var _ = Describe("Resolve", func() {
 		}))
 		Expect(received).To(Equal(secret.ResolveRequest{Secrets: []secret.Key{k}}))
 	})
-	It("Should reject a secret key that is not a UUID", func(ctx SpecContext) {
-		Expect(client.Exec(ctx, &grpcsecret.ResolveRequest{
-			Secrets: []string{"nope"},
-		})).Error().To(MatchError(ContainSubstring("invalid uuid")))
-	})
+	DescribeTable("Should reject a key that is not a UUID",
+		func(ctx SpecContext, req *grpcsecret.ResolveRequest, path string) {
+			Expect(client.Exec(ctx, req)).Error().
+				To(MatchError(ContainSubstring(`"path":["` + path + `"]`)))
+		},
+		Entry("a secret",
+			&grpcsecret.ResolveRequest{Secrets: []string{"nope"}}, "secrets"),
+		Entry("the grant", &grpcsecret.ResolveRequest{Grant: "nope"}, "grant"),
+		Entry("the task", &grpcsecret.ResolveRequest{Task: "nope"}, "task"),
+	)
 })

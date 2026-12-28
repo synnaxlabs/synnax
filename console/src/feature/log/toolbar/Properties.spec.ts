@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { log, Synnax as Client } from "@synnaxlabs/client";
+import type { log, Synnax } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -17,7 +17,7 @@ import { client, renderLog } from "@/feature/log/toolbar/testutil";
 
 const roles = new RoleClients(client);
 
-const renderProperties = async (overrides: Partial<log.New> = {}, as?: Client) => {
+const renderProperties = async (overrides: Partial<log.New> = {}, as?: Synnax) => {
   const { key, result } = await renderLog(Toolbar, { log: overrides, as });
   fireEvent.click(await screen.findByText("Properties"));
   const checkboxes = () =>

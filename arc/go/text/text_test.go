@@ -7389,6 +7389,43 @@ time.wait(duration=500ms) -> output`
 					Expect(back.Target.Variant).To(Equal(ir.StepTarget{Key: keys[0]}))
 				},
 			)
+
+			It(
+				"Should give a step with no name a key apart from a step variable's copy",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence first() {
+				    stage s {
+				        1 -> input
+				    }
+				}
+				sequence main() {
+				    input == 1 => next
+				    stage step_0 {
+				        input == 2 => next
+				    }
+				    step := first()
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					Expect(main.Transitions).To(ContainElement(HaveField(
+						"Target.Variant",
+						Equal(ir.StepTarget{Key: keys[2]}),
+					)))
+				},
+			)
 		})
 
 		Context("Cross-scope Transitions", func() {
