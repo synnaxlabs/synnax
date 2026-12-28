@@ -12,6 +12,7 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -27,7 +28,7 @@ export type StatusDetailsZodObject<Data extends z.ZodType = z.ZodNever> = z.ZodO
   running: z.ZodBoolean;
   cmd: z.ZodDefault<z.ZodString>;
   configHash: z.ZodDefault<z.ZodString>;
-  rack: z.ZodDefault<typeof rack.keyZ>;
+  rack: z.ZodOptional<typeof rack.keyZ>;
   data: [Data] extends [z.ZodNever] ? z.ZodOptional<z.ZodUnknown> : z.ZodOptional<Data>;
 }>;
 
@@ -43,14 +44,14 @@ export const statusDetailsZ: StatusDetailsZFunction = <Data extends z.ZodType>(
     running: z.boolean(),
     cmd: z.string().default(""),
     configHash: z.string().default(""),
-    rack: rack.keyZ.default(0),
+    rack: rack.keyZ.min(1).optional(),
     data: (data ?? z.unknown()).optional(),
   });
 export type StatusDetails<Data extends z.ZodType = z.ZodNever> = {
   running: boolean;
   cmd: string;
   configHash: string;
-  rack: rack.Key;
+  rack?: rack.Key;
 } & ([Data] extends [z.ZodNever] ? {} : { data?: z.infer<Data> });
 const keyedConfigZSchema = z.object({
   /** key is the unique identifier for the stored configuration record. */
@@ -70,118 +71,6 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-const linearScaleZSchema = z.object({
-  type: z.literal("linear"),
-  /** slope is the multiplier applied to the raw value. */
-  slope: z.number().default(1),
-  /** offset is the offset added after scaling. */
-  offset: z.number().default(0),
-});
-type LinearScaleZSchema = typeof linearScaleZSchema;
-export interface LinearScaleZ extends LinearScaleZSchema {}
-/** LinearScale maps raw values to engineering units with a slope and offset. */
-export const linearScaleZ: LinearScaleZ = linearScaleZSchema;
-export interface LinearScale extends z.infer<typeof linearScaleZ> {}
-
-const mapScaleZSchema = z.object({
-  type: z.literal("map"),
-  /** preScaledMin is the lower bound of the raw input range. */
-  preScaledMin: z.number().default(0),
-  /** preScaledMax is the upper bound of the raw input range. */
-  preScaledMax: z.number().default(1),
-  /** scaledMin is the lower bound of the scaled output range. */
-  scaledMin: z.number().default(0),
-  /** scaledMax is the upper bound of the scaled output range. */
-  scaledMax: z.number().default(1),
-});
-type MapScaleZSchema = typeof mapScaleZSchema;
-export interface MapScaleZ extends MapScaleZSchema {}
-/** MapScale maps a raw range linearly onto a scaled range. */
-export const mapScaleZ: MapScaleZ = mapScaleZSchema;
-export interface MapScale extends z.infer<typeof mapScaleZ> {}
-
-const polynomialScaleZSchema = z.object({
-  type: z.literal("polynomial"),
-  /**
-   * coeffs are the coefficients from the constant term up, so that index i holds the
-   * coefficient of x^i.
-   */
-  coeffs: z
-    .number()
-    .array()
-    .default(() => []),
-});
-type PolynomialScaleZSchema = typeof polynomialScaleZSchema;
-export interface PolynomialScaleZ extends PolynomialScaleZSchema {}
-/** PolynomialScale maps raw values to engineering units with a polynomial. */
-export const polynomialScaleZ: PolynomialScaleZ = polynomialScaleZSchema;
-export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
-
-const tableScaleZSchema = z.object({
-  type: z.literal("table"),
-  /** preScaledVals are the raw breakpoints, in increasing order. */
-  preScaledVals: z
-    .number()
-    .array()
-    .default(() => []),
-  /** scaledVals are the engineering-unit values at each breakpoint. */
-  scaledVals: z
-    .number()
-    .array()
-    .default(() => []),
-});
-type TableScaleZSchema = typeof tableScaleZSchema;
-export interface TableScaleZ extends TableScaleZSchema {}
-/**
- * TableScale maps raw values to engineering units by linear interpolation between the
- * breakpoints, and clips raw values outside the table to its first or last scaled
- * value.
- */
-export const tableScaleZ: TableScaleZ = tableScaleZSchema;
-export interface TableScale extends z.infer<typeof tableScaleZ> {}
-
-const noneScaleZSchema = z.object({
-  type: z.literal("none"),
-});
-type NoneScaleZSchema = typeof noneScaleZSchema;
-export interface NoneScaleZ extends NoneScaleZSchema {}
-/** NoneScale applies no scaling; the raw value is used directly. */
-export const noneScaleZ: NoneScaleZ = noneScaleZSchema;
-export interface NoneScale extends z.infer<typeof noneScaleZ> {}
-
-export const SCALE_TYPES = ["linear", "map", "polynomial", "table", "none"] as const;
-const scaleTypeZSchema = z.enum(SCALE_TYPES);
-type ScaleTypeZSchema = typeof scaleTypeZSchema;
-export interface ScaleTypeZ extends ScaleTypeZSchema {}
-export const scaleTypeZ: ScaleTypeZ = scaleTypeZSchema;
-export type ScaleType = z.infer<typeof scaleTypeZ>;
-
-const scaleZSchema = z.discriminatedUnion("type", [
-  linearScaleZ,
-  mapScaleZ,
-  polynomialScaleZ,
-  tableScaleZ,
-  noneScaleZ,
-]);
-type ScaleZSchema = typeof scaleZSchema;
-export interface ScaleZ extends ScaleZSchema {}
-/**
- * Scale determines how the raw values of a hardware read channel are transformed to
- * engineering units.
- */
-export const scaleZ: ScaleZ = scaleZSchema;
-export type Scale = LinearScale | MapScale | PolynomialScale | TableScale | NoneScale;
-
-export const SCALE_SCHEMAS: {
-  [K in ScaleType]: z.ZodType<Extract<Scale, { type: K }>>;
-} = {
-  linear: linearScaleZ,
-  map: mapScaleZ,
-  polynomial: polynomialScaleZ,
-  table: tableScaleZ,
-  none: noneScaleZ,
-};
 
 export const statusZ = <Data extends z.ZodType = z.ZodNever>(data?: Data) =>
   status.statusZ({ details: statusDetailsZ(data) });
@@ -215,9 +104,11 @@ export type Where = {
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  onRack?: boolean;
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -229,12 +120,16 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     type: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
+    onRack: z.boolean().optional(),
     /** internal selects by internal. */
     internal: filter.boolZ.optional(),
     /** arcs matches the tasks that run any of the Arcs with the given keys. */
     arcs: zod.nullToUndefined(z.uuid().array()),
     /** icds matches the tasks that use any of the ICDs with the given keys. */
     icds: zod.nullToUndefined(z.uuid().array()),
+    /** projects matches the tasks in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -297,23 +192,25 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
-    rack: rack.keyZ.default(0),
+    rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),
     configHash: z.string().default(""),
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
+    project: zod.nullToUndefined(project.keyZ),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
-  rack: rack.Key;
+  rack?: rack.Key;
   name: string;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
   internal: boolean;
   status?: Status<S["statusData"]>;
+  project?: project.Key;
 }
 
 const persistConfigZSchema = startConfigZ.extend({
@@ -340,7 +237,7 @@ export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "rack" | "configHash" | "internal"
+  "key" | "configHash" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };

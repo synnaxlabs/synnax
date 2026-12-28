@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Log } from "@/log";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
@@ -33,7 +34,10 @@ describe("log/Base", () => {
   describe("channel colors", () => {
     it("should send Aether a named channel color and its changes", async () => {
       const client = createTestClient();
-      const SynnaxWrapper = await createAsyncSynnaxWrapper({ client });
+      const SynnaxWrapper = await createAsyncSynnaxWrapper({
+        client,
+        renderContext: canvasTest.record(),
+      });
       const created = await client.colors.create({
         name: `log-${id.create()}`,
         light: "#123456",

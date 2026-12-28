@@ -12,6 +12,13 @@ from synnax.framer.deleter import Deleter
 from synnax.framer.frame import CrudeFrame, Frame
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.streamer import AsyncStreamer, Streamer
+from synnax.framer.usage import (
+    ChannelUsage,
+    DeletePreview,
+    DiskUsage,
+    RangeLoss,
+    Usage,
+)
 from synnax.framer.writer import (
     AsyncWriter,
     CommitResult,
@@ -25,13 +32,18 @@ __all__ = [
     "AsyncIterator",
     "AsyncStreamer",
     "AsyncWriter",
+    "ChannelUsage",
     "Client",
     "CommitResult",
     "CrudeFrame",
+    "DeletePreview",
     "Deleter",
+    "DiskUsage",
     "Frame",
     "Iterator",
+    "RangeLoss",
     "Streamer",
+    "Usage",
     "Writer",
     "WriterClosed",
     "WriterMode",

@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/modbus/server/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -40,10 +41,10 @@ struct RegisterValue {
     /// @brief data_type is the data type the register contents are interpreted as.
     ::x::telem::DataType data_type = ::x::telem::DataType("uint16");
     /// @brief bytes_swapped is true when the byte order within each 16-bit word is
-    /// swapped. When absent, the device's byte order applies.
+    /// swapped. When absent, the bytes_swapped of the server connection applies.
     std::optional<bool> bytes_swapped;
     /// @brief words_swapped is true when the word order of multi-register values is
-    /// swapped. When absent, the device's word order applies.
+    /// swapped. When absent, the words_swapped of the server connection applies.
     std::optional<bool> words_swapped;
 
     static RegisterValue parse(x::json::Parser parser);
@@ -106,7 +107,7 @@ struct RegisterString {
     /// @brief length is the number of characters, two to each register.
     std::uint16_t length = 0;
     /// @brief bytes_swapped is true when the two characters of each register are
-    /// swapped. When absent, the device's byte order applies.
+    /// swapped. When absent, the bytes_swapped of the server connection applies.
     std::optional<bool> bytes_swapped;
 
     static RegisterString parse(x::json::Parser parser);
@@ -176,6 +177,9 @@ struct DiscreteInputReadChannel : public BaseReadChannel {
 /// registers.
 struct HoldingRegisterReadChannel : public BaseReadChannel, public RegisterValue {
     std::string type = "holding_register";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     static HoldingRegisterReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -185,6 +189,9 @@ struct HoldingRegisterReadChannel : public BaseReadChannel, public RegisterValue
 /// registers.
 struct InputRegisterReadChannel : public BaseReadChannel, public RegisterValue {
     std::string type = "input_register";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     static InputRegisterReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

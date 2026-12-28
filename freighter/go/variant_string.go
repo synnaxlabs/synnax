@@ -26,9 +26,9 @@ const _Variant_name = "VariantUnaryVariantStream"
 var _Variant_index = [...]uint8{0, 12, 25}
 
 func (i Variant) String() string {
-	idx := int(i) - 1
-	if i < 1 || idx >= len(_Variant_index)-1 {
+	if i < 1 || i > 2 {
 		return "Variant(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 1
 	return _Variant_name[_Variant_index[idx]:_Variant_index[idx+1]]
 }

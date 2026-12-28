@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,6 +92,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	configs := MustSucceed(config.NewRegistry(slices.Concat(
 		pd.Stores(),
@@ -148,7 +150,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should export a task's config flat with version, type, and name",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Exported Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -184,7 +186,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should export only the version, type, and name of a task with no config",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Untyped Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -196,7 +198,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
 						return err
 					}
-					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+					return MustBeOK(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
 				})).To(Succeed())
 
 				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
@@ -226,7 +228,9 @@ var _ = Describe("ImEx", Ordered, func() {
 			Expect(json.Unmarshal(raw, &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					RenameIfTaken: true,
+				})
 				return err
 			})).To(Succeed())
 			var imported task.Task
@@ -241,7 +245,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should round-trip an exported task through import",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Round Trip Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -260,8 +264,8 @@ var _ = Describe("ImEx", Ordered, func() {
 				imported := reimport(ctx, MustSucceed(json.Marshal(env)))
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
-				Expect(imported.Rack).To(Equal(rack.Key(0)))
-				Expect(imported.Name).To(Equal("Round Trip Task"))
+				Expect(imported.Rack).To(BeNil())
+				Expect(imported.Name).To(Equal("Round Trip Task (1)"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(imported.Config).To(HaveKeyWithValue("auto_start", true))
@@ -405,7 +409,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should name each refused field by its path in the file",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Refused Rate",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{
@@ -442,7 +446,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			func(ctx SpecContext) {
 				Expect(svc.RequiresLinks()).To(BeTrue())
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Empty Slot",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{
@@ -538,7 +542,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 		It("Should refuse to export a task of an excluded type", func(ctx SpecContext) {
 			t := &task.Task{
-				Rack:   excluded.rack.Key,
+				Rack:   new(excluded.rack.Key),
 				Name:   "Excluded Task",
 				Type:   pagerduty.AlertTaskType,
 				Config: msgpack.EncodedJSON{"routing_key": routingKey1},

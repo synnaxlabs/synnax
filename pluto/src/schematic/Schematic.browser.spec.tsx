@@ -11,29 +11,31 @@ import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  type Mock,
-  onTestFinished,
-  vi,
-} from "vitest";
+  type CSSProperties,
+  type FC,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
+import { describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
@@ -46,19 +48,6 @@ import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
-const RECT = mockBoundingClientRect(0, 0, 1000, 500)();
-
-// Notifies at once, so the schematic measures the fixed box below. Nodes stay
-// unmeasured.
-class ImmediateResizeObserver {
-  constructor(private readonly notify: (entries: ResizeObserverEntry[]) => void) {}
-  observe(el: Element): void {
-    if (!el.classList.contains("react-flow__node")) this.notify([]);
-  }
-  unobserve(): void {}
-  disconnect(): void {}
-}
-
 const PUMP: schematic.New["nodes"] = [
   {
     key: "n1",
@@ -70,24 +59,32 @@ const PUMP: schematic.New["nodes"] = [
 
 interface RenderOptions {
   editable?: boolean;
+  lens?: Lens.Key;
   registry?: aether.ComponentRegistry;
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
   /** Whether the schematic has a canvas menu. */
   menu?: boolean;
+  /** Gives the schematic its theme. */
+  Themed?: FC<PropsWithChildren>;
   children?: ReactNode;
 }
+
+// The schematic fills its parent, and React Flow shows no symbol without a size.
+const SIZE: CSSProperties = { width: 400, height: 300 };
 
 const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
   {
     editable = true,
+    lens,
     registry = {},
     edges,
     selected = [],
     onSelectionChange = () => {},
     menu = true,
+    Themed = Fragment,
     children,
   }: RenderOptions = {},
 ): Promise<{
@@ -106,6 +103,7 @@ const renderSchematic = async (
     additionalRegistry: { ...diagram.REGISTRY, ...registry },
     renderContext: canvasTest.record(),
     telemFactories: [],
+    controlled: true,
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
@@ -115,16 +113,15 @@ const renderSchematic = async (
           <Schematic.Suspended schematicKey={key}>
             <Schematic.Schematic
               editable={editable}
+              lens={lens}
               visible
-              viewport={{ position: xy.ZERO, zoom: 1 }}
-              onViewportChange={() => {}}
               onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={selected}
               onSelectionChange={onSelectionChange}
+              snap={{ disabled: true, mode: "partner" }}
+              onSnapChange={() => {}}
               menu={menu ? <PartsMenu /> : undefined}
             >
               {children}
@@ -136,7 +133,14 @@ const renderSchematic = async (
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
-    utils = render(<View />, { wrapper });
+    utils = render(
+      <Themed>
+        <div style={SIZE}>
+          <View />
+        </div>
+      </Themed>,
+      { wrapper },
+    );
   });
   return { key, utils };
 };
@@ -152,38 +156,137 @@ class StubLatestSample extends aether.Leaf<typeof looseZ> {
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  ...controlTest.createRegistry(),
   [StubLatestSample.TYPE]: StubLatestSample,
 };
 
 describe("Schematic", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
+  describe("lens", () => {
+    // Returns the CSS filter of the pump, which the tank variant draws.
+    const filterOf = (utils: ReturnType<typeof render>): string => {
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      return getComputedStyle(el).filter;
+    };
 
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(RECT.width);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(RECT.height);
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
-  });
+    it("should fade a symbol that its lens does not keep", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+    });
 
-  afterAll(() => {
-    canvas.remove();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
+    it.each<[string, Pick<RenderOptions, "editable" | "lens">]>([
+      ["with the lens that shows everything", { editable: false, lens: "all" }],
+      ["while it is edited", { editable: true, lens: "active" }],
+    ])("should fade nothing %s", async (_, options) => {
+      const { utils } = await renderSchematic(PUMP, options);
+      await utils.findByText("Pump");
+      expect(filterOf(utils)).toBe("none");
+    });
+
+    it("should ease a symbol to one color matrix and back", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const id = /#([^")]+)/.exec(filterOf(utils))?.[1];
+      assertDefined(id);
+      expect(document.getElementById(id)?.querySelectorAll("*")).toHaveLength(1);
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      // Every frame of the ease draws a partial fade, with no jump to either end.
+      const strengths = async (move: () => void, end: RegExp): Promise<number[]> => {
+        const seen: number[] = [];
+        move();
+        await waitFor(
+          () => {
+            const filter = filterOf(utils);
+            const strength = /brightness\(([\d.]+)\)/.exec(filter)?.[1];
+            if (strength != null) seen.push(Number(strength));
+            expect(filter).toMatch(end);
+          },
+          { interval: 8 },
+        );
+        return seen;
+      };
+      const back = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerEnter(el), /^none$/),
+      );
+      expect(back.length).toBeGreaterThan(0);
+      expect(back).toEqual([...back].sort((a, b) => a - b));
+      const out = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerLeave(el), /url/),
+      );
+      expect(out.length).toBeGreaterThan(0);
+      expect(out).toEqual([...out].sort((a, b) => b - a));
+    });
+
+    it("should fade to the ground of a new theme", async () => {
+      let setDark = (_: boolean): void => {};
+      const Themed = ({ children }: PropsWithChildren): ReactElement => {
+        const [dark, set] = useState(false);
+        setDark = set;
+        return (
+          <Theming.Provider
+            el={null}
+            theme={dark ? Theming.SYNNAX_DARK : Theming.SYNNAX_LIGHT}
+          >
+            {children}
+          </Theming.Provider>
+        );
+      };
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+        Themed,
+      });
+      await utils.findByText("Pump");
+      const matrixOf = (filter: string): string | null | undefined => {
+        const id = /#([^")]+)/.exec(filter)?.[1];
+        assertDefined(id);
+        return document
+          .getElementById(id)
+          ?.querySelector("feColorMatrix")
+          ?.getAttribute("values");
+      };
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const light = filterOf(utils);
+      const lightMatrix = matrixOf(light);
+      assertDefined(lightMatrix);
+      act(() => setDark(true));
+      // WebKit draws the symbol again only when its filter names another element.
+      await waitFor(() => expect(filterOf(utils)).not.toBe(light));
+      const darkMatrix = matrixOf(filterOf(utils));
+      assertDefined(darkMatrix);
+      expect(darkMatrix).not.toBe(lightMatrix);
+    });
+
+    it("should show a faded symbol at full strength under the pointer", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      fireEvent.pointerEnter(el);
+      await waitFor(() => expect(filterOf(utils)).toBe("none"));
+      fireEvent.pointerLeave(el);
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+    });
   });
 
   it("should send a label edit on the canvas as a path action", async () => {
     const { key, utils } = await renderSchematic();
     const label = await utils.findByText("Pump");
     const send = spyOnSend(client);
-    // React Flow hides the nodes the stub leaves unmeasured, and a hidden element
-    // reads no innerText.
-    label
-      .closest<HTMLElement>(".react-flow__node")
-      ?.style.setProperty("visibility", "visible");
+    // React Flow hides a node until it has a size, and a hidden element reads no
+    // innerText.
+    await waitFor(() => expect(label).toBeVisible());
     fireEvent.dblClick(label);
     label.innerText = "Valve";
     fireEvent.keyDown(label, { key: "Enter" });
@@ -660,12 +763,51 @@ describe("Schematic", () => {
         parent: "g1",
       },
     ]);
-    // Nodes stay unmeasured, so the far corner is the position of n2.
+    // The box ends 20 px past the far corner of n2.
     await waitFor(() => {
       const box = utils.container.querySelector<HTMLElement>(".pluto-group-box");
-      expect(box?.style.width).toBe("140px");
-      expect(box?.style.height).toBe("120px");
+      const n2 = utils.container.querySelector<HTMLElement>(
+        ".react-flow__node[data-id='n2']",
+      );
+      assertDefined(n2);
+      expect(n2.offsetWidth).toBeGreaterThan(0);
+      expect(box?.style.width).toBe(`${20 + 100 + n2.offsetWidth + 20}px`);
+      expect(box?.style.height).toBe(`${40 + 60 + n2.offsetHeight + 20}px`);
     });
+  });
+
+  describe("menu", () => {
+    const TANKS: schematic.New["nodes"] = [
+      ...PUMP,
+      { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+    ];
+    const GROUP: schematic.New["nodes"] = [
+      { key: "g1", position: xy.ZERO, config: { variant: "group_box" } },
+      ...TANKS.map((n) => ({ ...n, parent: "g1" })),
+    ];
+    const ALL = ["g1", "n1", "n2"];
+
+    it.each([
+      ["Duplicate", "CtrlD", TANKS, ["n1", "n2"], 4],
+      ["Group", "CtrlG", TANKS, ["n1", "n2"], 3],
+      ["Ungroup", "CtrlShiftG", GROUP, ALL, 2],
+    ])(
+      "should show the keys of %s and edit the schematic",
+      async (name, keys, nodes, selected, count) => {
+        const { key, utils } = await renderSchematic(nodes, { selected });
+        await utils.findByText("Pump");
+        const node = utils.container.querySelector(".react-flow__node[data-id='n1']");
+        assertDefined(node);
+        fireEvent.contextMenu(node);
+        const item = (await utils.findByText(name)).closest("button");
+        assertDefined(item);
+        expect(within(item).getByLabelText("shortcut").textContent).toBe(keys);
+        fireEvent.click(item);
+        await waitFor(async () =>
+          expect((await client.schematics.retrieve({ key })).nodes).toHaveLength(count),
+        );
+      },
+    );
   });
 
   describe("group lock", () => {
@@ -1160,7 +1302,7 @@ describe("Schematic", () => {
     expect(await utils.findByText("Heater")).toBeDefined();
   });
 
-  it("should keep the tooltip over the stale badge and close it over the chip", async () => {
+  it("should close the tooltip of a symbol over its control icon", async () => {
     const [command, state] = await client.channels.create(
       [id.create(), id.create()].map((name) => ({
         name,
@@ -1180,19 +1322,18 @@ describe("Schematic", () => {
           },
         },
       ],
-      { editable: false, registry: STALE_REGISTRY },
+      { editable: false, lens: "controls", registry: STALE_REGISTRY },
     );
-    // React Flow hides unmeasured nodes, so role queries cannot see the badge.
-    const badge = await waitFor(() => {
-      const el = utils.container.querySelector<HTMLElement>(".pluto-stale-badge");
-      if (el == null) throw new Error("no stale badge yet");
+    const symbol = await waitFor(() => {
+      const el = utils.container.querySelector<HTMLElement>(".pluto-setpoint");
+      if (el == null) throw new Error("no symbol yet");
       return el;
     });
-    fireEvent.mouseMove(badge);
+    await userEvent.hover(symbol);
     await utils.findByText(command.name, undefined, { timeout: 3000 });
-    const slot = badge.closest<HTMLElement>(".pluto-control-state");
-    if (slot == null) throw new Error("the badge is not in the control slot");
-    fireEvent.mouseMove(within(slot).getAllByRole("button", { hidden: true })[0]);
+    const icon = utils.container.querySelector<HTMLElement>(".pluto-control-icon");
+    if (icon == null) throw new Error("no control icon");
+    await userEvent.hover(icon);
     await waitFor(() => expect(utils.queryByText(command.name)).toBeNull());
   });
 
@@ -1203,7 +1344,7 @@ describe("Schematic", () => {
     "should give a part with a click pointer events %s edit mode",
     async (_, editable, pointerEvents) => {
       const symbol = await client.schematics.symbols.create({
-        name: "Lamp",
+        name: `Lamp ${id.create()}`,
         data: {
           drawing: {
             type: "svg",
@@ -1247,9 +1388,9 @@ describe("Schematic", () => {
     },
   );
 
-  // Renders a valve whose state matches no command, hovers it until the tooltip shows,
-  // and clicks it to open its command menu.
-  const openValveMenu = async () => {
+  // Renders a valve whose state matches no command, in view mode. Its tooltip gives the
+  // stale timeout.
+  const renderValve = async () => {
     const { utils } = await renderSchematic(
       [
         {
@@ -1270,13 +1411,21 @@ describe("Schematic", () => {
       ],
       { editable: false, registry: symbolNode.REGISTRY },
     );
-    // React Flow hides unmeasured nodes, so role queries cannot see the button.
-    const button = await waitFor(() => {
-      const el = utils.container.querySelector<HTMLElement>(".react-flow__node button");
-      if (el == null) throw new Error("no symbol button yet");
-      return el;
-    });
+    return { utils, button: await utils.findByRole("button") };
+  };
+
+  // A pointer that rests on a symbol while the schematic leaves edit mode moves with no
+  // enter before it.
+  it("should show the tooltip for a pointer that already rests on a symbol", async () => {
+    const { utils, button } = await renderValve();
     fireEvent.mouseMove(button);
+    await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
+  });
+
+  // Hovers the valve until its tooltip shows, and clicks it to open its command menu.
+  const openValveMenu = async () => {
+    const { utils, button } = await renderValve();
+    await userEvent.hover(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
     fireEvent.click(button);
     const close = await utils.findByRole("menuitem", { name: "Close", hidden: true });
@@ -1292,11 +1441,9 @@ describe("Schematic", () => {
 
   it("should keep the tooltip hidden after a pick off the node", async () => {
     const { utils, button, close } = await openValveMenu();
-    fireEvent.mouseMove(close);
-    fireEvent.click(close);
-    await act(async () => {});
+    await userEvent.click(close);
     expect(utils.queryByText("Stale timeout")).toBeNull();
-    fireEvent.mouseMove(button);
+    await userEvent.hover(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
   });
 });

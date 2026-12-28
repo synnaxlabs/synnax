@@ -111,6 +111,15 @@ func validateWrites(v *validate.Validator, writes []Write) {
 				w.Topic,
 			)
 			plain.Add(k)
+		case MessageWrite:
+			k := plainKey{topic: w.Topic}
+			v.Ternaryf(
+				path,
+				plain.Contains(k),
+				"duplicates the whole message of topic %s",
+				w.Topic,
+			)
+			plain.Add(k)
 		case SparkplugWrite:
 			k := sparkplugTag{w.Group, w.EdgeNode, w.Device, w.Tag}
 			v.Ternaryf(path, tags.Contains(k), "duplicates the write to tag %s", w.Tag)

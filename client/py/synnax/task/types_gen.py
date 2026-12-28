@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import rack as rack_, status as status_
+from synnax import project as project_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -37,14 +37,15 @@ class StatusDetails(BaseModel):
         cmd: Is the last command executed on this task.
         config_hash: Is the hash of the config the running task instance was built from.
             Empty when no instance exists.
-        rack: Is the key of the rack running the task instance.
+        rack: Is the key of the rack running the task instance. Absent when no rack runs
+            it.
         data: Contains task-specific status data.
     """
 
     running: bool
     cmd: str = ""
     config_hash: str = ""
-    rack: rack_.Key = Field(default=rack_.Key(0), ge=0, le=4294967295)
+    rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
     data: dict[str, JsonValue] | None = None
 
 
@@ -74,56 +75,6 @@ class Order(BaseModel):
     descending: bool = False
 
 
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and offset."""
-
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    offset: float = 0
-
-
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
-
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-
-
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
-
-    type: Literal["polynomial"] = "polynomial"
-    coeffs: list[float] = Field(default_factory=list)
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units by linear interpolation between the
-    breakpoints, and clips raw values outside the table to its first or last scaled
-    value.
-    """
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-
-
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
-
-
-# Determines how the raw values of a hardware read channel are transformed to
-# engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | PolynomialScale | TableScale | NoneScale,
-    Field(discriminator="type"),
-]
-
-
 class Where(BaseModel):
     """Is a filter that selects tasks.
 
@@ -135,9 +86,11 @@ class Where(BaseModel):
         name: Selects by name.
         type: Selects by type.
         rack: Selects by rack.
+        on_rack: Matches the tasks on a rack, or the drafts on no rack when false.
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
+        projects: Matches the tasks in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -149,11 +102,13 @@ class Where(BaseModel):
     name: filter.String | None = None
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    on_rack: bool | None = None
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("arcs", "icds", mode="before")
+    @field_validator("arcs", "icds", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -171,9 +126,11 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "on_rack": bool,
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -278,8 +235,8 @@ class Payload(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this task.
-        rack: Is the key of the rack this task deploys to. Zero for a draft that has not
-            been assigned a rack; required to start.
+        rack: Is the key of the rack this task deploys to. Absent for a draft that has
+            not been assigned a rack; required to start.
         name: Is a human-readable name for the task.
         type: Is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
@@ -290,16 +247,18 @@ class Payload(BaseModel):
             detect drift.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
+        project: Is the project that holds the task. Absent when the task is global.
     """
 
     key: Key = Field(default_factory=uuid4)
-    rack: rack_.Key = Field(default=rack_.Key(0), ge=0, le=4294967295)
+    rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
     name: str = Field(min_length=1)
     type: str
     config: dict[str, JsonValue] = Field(default_factory=dict)
     config_hash: str = ""
     internal: bool = False
     status: Status | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

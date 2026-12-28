@@ -11,51 +11,40 @@ package channel_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
-	"github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// BenchmarkRetrieveUses measures the retrieve route for a page of 100 channels by key,
-// with and without their uses. Each channel sits in three schematics, and the subject
-// can retrieve channels and schematics.
+// BenchmarkRetrieveUses measures the retrieve route for a page of channels by key, with
+// and without their uses. Each channel of a "page" sits in three schematics, and each
+// channel of a "task_page" is a coil of a Modbus read task. The subject can retrieve
+// the channels and the records that use them.
 func BenchmarkRetrieveUses(b *testing.B) {
-	gomega.RegisterTestingT(b)
-	node := disttestutil.OpenNode(b.Context())
-	layer, err := svclayer.Open(b.Context(), node)
-	if err != nil {
-		b.Fatalf("failed to open the layer: %v", err)
-	}
-	defer func() {
-		if err := layer.Close(b.Context()); err != nil {
-			b.Errorf("failed to close the layer: %v", err)
-		}
-		if err := node.Close(); err != nil {
-			b.Errorf("failed to close the node: %v", err)
-		}
-	}()
-	retrieve := benchRetrieve(b, node.DB, layer)
-	subject := benchSubject(b, node.DB, layer)
-	keys := createUsedChannels(b, node.DB, layer)
-	run := func(b *testing.B, uses bool) {
+	db, layer := openBenchLayer(b)
+	retrieve := benchRetrieve(b, db, layer)
+	subject := benchSubject(b, db, layer)
+	keys := createUsedChannels(b, db, layer)
+	run := func(b *testing.B, keys channel.Keys, uses bool) {
 		b.Helper()
 		b.ReportAllocs()
 		for range b.N {
@@ -71,8 +60,14 @@ func BenchmarkRetrieveUses(b *testing.B) {
 			}
 		}
 	}
-	b.Run("page", func(b *testing.B) { run(b, false) })
-	b.Run("page_uses", func(b *testing.B) { run(b, true) })
+	b.Run("page", func(b *testing.B) { run(b, keys, false) })
+	b.Run("page_uses", func(b *testing.B) { run(b, keys, true) })
+	read := createReadChannels(b, db, layer)
+	for _, count := range []int{1, len(read)} {
+		name := fmt.Sprintf("task_page_%d", count)
+		b.Run(name, func(b *testing.B) { run(b, read[:count], false) })
+		b.Run(name+"_uses", func(b *testing.B) { run(b, read[:count], true) })
+	}
 	for _, tc := range []struct {
 		name  string
 		where channel.Where
@@ -109,18 +104,7 @@ func benchRetrieve(
 	layer *service.Layer,
 ) freighter.UnaryHandler[apichannel.RetrieveRequest, apichannel.RetrieveResponse] {
 	b.Helper()
-	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		DB:          db,
-		RBAC:        layer.RBAC,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		Holders:     layer.TaskHolders,
-		Impact:      layer.Impact,
-		Tree:        layer.Tree,
-	})
-	if err != nil {
-		b.Fatalf("failed to open the API service: %v", err)
-	}
+	svc := openBenchService(b, db, layer)
 	binder, err := bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
 		Holders:           layer.TaskHolders,
@@ -134,7 +118,8 @@ func benchRetrieve(
 	return bind.Read(binder, svc.Retrieve)
 }
 
-// benchSubject returns a context whose subject can retrieve channels and schematics.
+// benchSubject returns a context whose subject can retrieve channels, schematics,
+// tasks, and Modbus servers.
 func benchSubject(b *testing.B, db *gorp.DB, layer *service.Layer) freighter.Context {
 	b.Helper()
 	u, err := rbactestutil.CreateUser(
@@ -152,6 +137,8 @@ func benchSubject(b *testing.B, db *gorp.DB, layer *service.Layer) freighter.Con
 		[]access.Action{access.ActionRetrieve},
 		resource.ID{Type: resource.TypeChannel},
 		resource.ID{Type: resource.TypeSchematic},
+		resource.ID{Type: resource.TypeTask},
+		resource.ID{Type: resource.TypeModbusServer},
 	); err != nil {
 		b.Fatalf("failed to grant retrieve: %v", err)
 	}
@@ -196,6 +183,40 @@ func createUsedChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel
 			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
 		}); err != nil {
 			b.Fatalf("failed to create a schematic: %v", err)
+		}
+	}
+	return keys
+}
+
+// createReadChannels creates 300 channels and 10 Modbus read tasks of 30 coils each,
+// every task on a server of its own, so one task holds each channel. It returns the
+// keys of the channels.
+func createReadChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel.Keys {
+	b.Helper()
+	ctx := b.Context()
+	const tasks, coils = 10, 30
+	keys, err := channeltestutil.CreateVirtual(ctx, db, layer.Channel, tasks*coils)
+	if err != nil {
+		b.Fatalf("failed to create the channels: %v", err)
+	}
+	for held := range slices.Chunk(keys, coils) {
+		srv := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		tsk := modbustestutil.NewReadTask(srv.Key, held[0])
+		tsk.Config["channels"] = lo.Map(held, func(key channel.Key, i int) any {
+			return map[string]any{
+				"type":    "coil",
+				"key":     fmt.Sprintf("coil_%d", i),
+				"address": i,
+				"channel": key,
+			}
+		})
+		if err = db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &srv); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		}); err != nil {
+			b.Fatalf("failed to create a task: %v", err)
 		}
 	}
 	return keys

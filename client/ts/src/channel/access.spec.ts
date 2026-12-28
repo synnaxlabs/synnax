@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { policy } from "@/access/policy";
@@ -127,11 +128,11 @@ describe("channel", () => {
       const rack = await client.racks.create({ name: "test" });
       const device = await client.modbus.servers.create({
         rack: rack.key,
-        name: "plc",
+        name: uniqueName("plc"),
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "modbus_read",
         config: {
           device: device.key,
@@ -194,7 +195,7 @@ describe("channel", () => {
       // Lets the caller open the change stream and retrieve every channel.
       const grant = async () =>
         await client.access.policies.create({
-          name: "stream",
+          name: `stream ${id.create()}`,
           role: r.key,
           objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
           actions: ["retrieve"],

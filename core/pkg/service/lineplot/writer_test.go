@@ -88,6 +88,7 @@ func lineKeysOf(lines []lineplot.Line) []string {
 }
 
 func fixed(hex string) *color.Ref {
+	GinkgoHelper()
 	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
 }
 
@@ -402,7 +403,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the line plot into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			dest := project.Project{Name: "destination"}
+			dest := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &dest)).To(Succeed())
 			v := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "moved"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
@@ -1879,7 +1880,7 @@ var _ = Describe("Range compare", func() {
 				// The dark value is the light value of the third series color, which
 				// no theme shows next to it.
 				custom := color.Named{
-					Name:  "Custom",
+					Name:  "Dark gray",
 					Light: xcolor.Color{R: 0x40, G: 0x40, B: 0x40, A: 255},
 					Dark:  &xcolor.Color{R: 0x45, G: 0xA7, B: 0x3A, A: 255},
 				}
@@ -2052,6 +2053,7 @@ var _ = Describe("Range compare", func() {
 
 	Describe("T0", func() {
 		keyRef := func(r ranger.Ref) ranger.KeyRef {
+			GinkgoHelper()
 			k, ok := r.Variant.(ranger.KeyRef)
 			Expect(ok).To(BeTrue())
 			return k

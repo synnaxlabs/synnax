@@ -125,13 +125,13 @@ var _ = Describe("MustCommit", func() {
 	})
 })
 
-var _ = Describe("MustBeOk", func() {
+var _ = Describe("MustBeOK", func() {
 	It("should return the value when ok is true", func() {
-		Expect(MustBeOk(42, true)).To(Equal(42))
+		Expect(MustBeOK(42, true)).To(Equal(42))
 	})
 
 	It("should fail the assertion when ok is false", func() {
-		failures := InterceptGomegaFailures(func() { MustBeOk(42, false) })
+		failures := InterceptGomegaFailures(func() { MustBeOK(42, false) })
 		Expect(failures).To(ConsistOf(ContainSubstring("to be true")))
 	})
 })

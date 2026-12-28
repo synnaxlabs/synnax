@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -51,7 +52,7 @@ func createKept(ctx SpecContext) string {
 	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -115,6 +116,7 @@ func createClocked(ctx SpecContext) string {
 		ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 			return []cesium.ChannelKey{endedClock}, nil
 		},
+		LogFileSize: LogFileSize,
 	}))
 	stop := StartRun(l.Run)
 	// No channel records, so no key is a recorded index.
@@ -148,7 +150,7 @@ func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 		Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{key}}).
@@ -162,15 +164,13 @@ func recordIndex(ctx SpecContext, dir string, key channel.Key) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 		Entry(&channel.Channel{
-			Name:        "index",
-			Leaseholder: key.Lease(),
-			LocalKey:    key.LocalKey(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
+			Name:     "index",
+			RawKey:   key,
+			DataType: telem.TimestampT,
 		}).
 		Exec(ctx, l.Gorp)).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -244,7 +244,11 @@ var _ = Describe("Purge", func() {
 		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 		l := MustSucceed(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		stop := StartRun(l.Run)
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -487,6 +491,44 @@ var _ = Describe("Purge", func() {
 		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
+
+	It("Should remove nothing when storage cannot read which keys an index times",
+		func(ctx SpecContext) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				Skip("only a user other than root on Unix cannot read a file with no " +
+					"read access")
+			}
+			l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
+				PartSize:    telem.Byte,
+			}))
+			stop := StartRun(l.Run)
+			var parts []string
+			Eventually(func(g Gomega) {
+				parts = MustSucceed(
+					filepath.Glob(filepath.Join(dir, "cesium", "*.part")),
+				)
+				g.Expect(parts).ToNot(BeEmpty())
+			}).Should(Succeed())
+			stop()
+			Expect(l.Close(ctx)).To(Succeed())
+			for _, part := range parts {
+				Expect(os.Chmod(part, 0)).To(Succeed())
+			}
+			out, err := run("12")
+			Expect(err).To(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				MatchError(ContainSubstring("so the purge removes nothing")),
+			))
+			Expect(out).ToNot(ContainSubstring("Removed"))
+			for _, part := range parts {
+				Expect(os.Chmod(part, 0o600)).To(Succeed())
+			}
+			Expect(MustSucceed(run("12"))).
+				To(Equal("Removed the data of channel 12.\n"))
+		})
 
 	It("Should name a key given twice once", func() {
 		Expect(MustSucceed(run("12", "12"))).

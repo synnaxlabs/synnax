@@ -277,6 +277,17 @@ export const slide = (
 };
 
 /**
+ * slidTo returns the middle of part i after {@link slide} moves it by `by`. A part
+ * beside it at a slant, or a new part at an end, shortens it on one side.
+ */
+export const slidTo = (points: xy.XY[], i: number, by: number, stub: number): xy.XY => {
+  const next = slide(points, i, by, stub);
+  // The step out of the first handle adds two points before the part.
+  const start = i === 0 ? 2 : i;
+  return xy.scale(xy.translate(next[start], next[start + 1]), 0.5);
+};
+
+/**
  * close snaps a slide of part i, `by` along its normal, onto the slide that closes a
  * part beside it, when the two are within pull. The slid part then runs through the
  * corner past the closed part, and clean merges the two parts there when they run along
@@ -394,4 +405,121 @@ export const toggleCorner = (
   if (cutPoints != null) return { points: cutPoints, cut: true };
   const squared = square(points, i);
   return squared == null ? null : { points: squared, cut: false };
+};
+
+export interface StraightenOptions {
+  /** reach is the widest step to remove. */
+  reach: number;
+  /** stub is the shortest part to leave at a handle. */
+  stub: number;
+  /** accept returns whether a path may lose a step and run through these points. */
+  accept?: (points: xy.XY[]) => boolean;
+}
+
+/** turnsBack reports whether a path runs back over itself at any corner. */
+const turnsBack = (points: xy.XY[]): boolean => {
+  const steps = points.slice(1).flatMap((p, i) => unit(points[i], p) ?? []);
+  return steps.some((s, i) => i > 0 && xy.dot(steps[i - 1], s) < EPS - 1);
+};
+
+/**
+ * fits reports whether a change of the path from to next still draws as a line: next
+ * never runs back over itself, and it leaves each handle the way from does, a stub long
+ * unless from is shorter there.
+ */
+const fits = (next: xy.XY[], from: xy.XY[], stub: number): boolean => {
+  if (next.length < 2 || turnsBack(next)) return false;
+  const leaves = (a: xy.XY[], b: xy.XY[]): boolean => {
+    const out = unit(b[0], b[1]);
+    if (out == null) return false;
+    const length = Math.min(stub, xy.distance(b[0], b[1]));
+    return xy.dot(xy.sub(a[1], a[0]), out) >= length - EPS;
+  };
+  return leaves(next, from) && leaves(next.toReversed(), from.toReversed());
+};
+
+export interface NudgeParams {
+  /** index is the part from points[index], or the corner at points[index]. */
+  index: number;
+  corner: boolean;
+  /** by is how far the part or the corner moves from where points has it. */
+  by: xy.XY;
+  stub: number;
+}
+
+/**
+ * nudge moves a part of a path sideways, or a corner, by a set distance, as the arrow
+ * keys do. A part within half a pixel of the slide that closes a part beside it closes
+ * it. It returns null when the path has no room for the move: a part at a handle keeps
+ * a stub there.
+ */
+export const nudge = (
+  points: xy.XY[],
+  { index, corner: atCorner, by, stub }: NudgeParams,
+): xy.XY[] | null => {
+  const across = (i: number): number =>
+    xy.dot(by, xy.normal(xy.sub(points[i + 1], points[i])));
+  const moved = (atCorner ? [index - 1, index] : [index]).filter(
+    (i) => Math.abs(across(i)) > EPS,
+  );
+  if (moved.length === 0) return points;
+  const hasRoom = moved.every((i) => {
+    const stubs = [i === 0, i === points.length - 2].filter(Boolean).length;
+    return xy.distance(points[i], points[i + 1]) > stubs * stub;
+  });
+  if (!hasRoom) return null;
+  const next = atCorner
+    ? corner(points, index, by, stub)
+    : slide(points, index, close(points, index, across(index), 0.5), stub);
+  return fits(next, points, stub) ? clean(next) : null;
+};
+
+/**
+ * withoutStep returns the paths that slide a part beside part i onto the line of the
+ * part on its other side, the slide of the shorter part first. It returns none when
+ * part i is not a step.
+ */
+const withoutStep = (
+  points: xy.XY[],
+  i: number,
+  { reach, stub }: StraightenOptions,
+): xy.XY[][] => {
+  const [a, b, c, d] = points.slice(i - 1, i + 3);
+  const u = unit(a, b);
+  const w = unit(c, d);
+  if (u == null || w == null || xy.dot(u, w) < 1 - EPS) return [];
+  const across = xy.normal(u);
+  const width = xy.dot(xy.sub(c, b), across);
+  if (Math.abs(width) > reach) return [];
+  const last = points.length - 2;
+  const slides = [
+    { part: i - 1, by: width, length: xy.distance(a, b) },
+    { part: i + 1, by: -width, length: xy.distance(c, d) },
+  ].filter(({ part }) => part > 0 && part < last);
+  slides.sort((s, t) => s.length - t.length);
+  return slides.flatMap(({ part, by }) => {
+    const next = slide(points, part, by, stub);
+    return fits(next, points, stub) ? [clean(next)] : [];
+  });
+};
+
+/**
+ * straighten removes the small steps of a path: each part that moves it sideways by no
+ * more than reach between two parts that run the same way. The shorter of those two
+ * parts slides onto the line of the other. A part at a handle never slides, so a step
+ * between two handles stays.
+ */
+export const straighten = (points: xy.XY[], options: StraightenOptions): xy.XY[] => {
+  const { accept = () => true } = options;
+  let path = clean(points);
+  let i = 1;
+  while (i < path.length - 2) {
+    const next = withoutStep(path, i, options).find(accept);
+    if (next == null) i++;
+    else {
+      path = next;
+      i = 1;
+    }
+  }
+  return path;
 };

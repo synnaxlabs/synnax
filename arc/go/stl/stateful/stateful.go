@@ -104,16 +104,16 @@ func NewHost(
 		return h, nil
 	}
 	builder := rt.NewHostModuleBuilder(Name)
-	bindScalarI32[uint8](builder, h, h.stateU8, "u8")
-	bindScalarI32[uint16](builder, h, h.stateU16, "u16")
-	bindScalarI32[uint32](builder, h, h.stateU32, "u32")
-	bindScalarI32[int8](builder, h, h.stateI8, "i8")
-	bindScalarI32[int16](builder, h, h.stateI16, "i16")
-	bindScalarI32[int32](builder, h, h.stateI32, "i32")
-	bindScalarI64[uint64](builder, h, h.stateU64, "u64")
-	bindScalarI64[int64](builder, h, h.stateI64, "i64")
-	bindScalarF32(builder, h)
-	bindScalarF64(builder, h)
+	bindScalar[uint8, uint32](builder, h, h.stateU8, "u8")
+	bindScalar[uint16, uint32](builder, h, h.stateU16, "u16")
+	bindScalar[uint32, uint32](builder, h, h.stateU32, "u32")
+	bindScalar[int8, uint32](builder, h, h.stateI8, "i8")
+	bindScalar[int16, uint32](builder, h, h.stateI16, "i16")
+	bindScalar[int32, uint32](builder, h, h.stateI32, "i32")
+	bindScalar[uint64, uint64](builder, h, h.stateU64, "u64")
+	bindScalar[int64, uint64](builder, h, h.stateI64, "i64")
+	bindScalar[float32, float32](builder, h, h.stateF32, "f32")
+	bindScalar[float64, float64](builder, h, h.stateF64, "f64")
 	bindScalarBool(builder, h)
 	bindStr(builder, h)
 	bindSeries(builder, h, "u8", setSample[uint8, uint32])
@@ -191,87 +191,42 @@ func NewSymbols() []*symbol.Symbol {
 
 func (*Host) Create(node.Config) (node.Node, error) { return nil, query.ErrNotFound }
 
-type i32Compatible interface {
-	uint8 | uint16 | uint32 | int8 | int16 | int32
+// nodeState returns the state in store of the node that runs now, and makes it when the
+// node has none.
+func nodeState[T any](h *Host, store map[string]map[uint32]T) map[uint32]T {
+	inner, ok := store[h.currentNodeKey]
+	if !ok {
+		inner = make(map[uint32]T)
+		store[h.currentNodeKey] = inner
+	}
+	return inner
 }
 
-func bindScalarI32[T i32Compatible](
+func bindScalar[T sample, W wasmValue](
 	builder wazero.HostModuleBuilder,
 	h *Host,
 	store map[string]map[uint32]T,
 	suffix string,
 ) {
 	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID, initValue uint32) uint32 {
-			key := h.currentNodeKey
-			inner, ok := store[key]
-			if !ok {
-				inner = make(map[uint32]T)
-				store[key] = inner
-			}
+		WithFunc(func(_ context.Context, varID uint32, initValue W) W {
+			inner := nodeState(h, store)
 			if value, ok := inner[varID]; ok {
-				return uint32(value)
+				return W(value)
 			}
 			inner[varID] = T(initValue)
 			return initValue
 		}).Export("load_" + suffix)
 	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID, value uint32) {
-			key := h.currentNodeKey
-			inner, ok := store[key]
-			if !ok {
-				inner = make(map[uint32]T)
-				store[key] = inner
-			}
-			inner[varID] = T(value)
-		}).Export("store_" + suffix)
-}
-
-type i64Compatible interface {
-	uint64 | int64
-}
-
-func bindScalarI64[T i64Compatible](
-	builder wazero.HostModuleBuilder,
-	h *Host,
-	store map[string]map[uint32]T,
-	suffix string,
-) {
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, initValue uint64) uint64 {
-			key := h.currentNodeKey
-			inner, ok := store[key]
-			if !ok {
-				inner = make(map[uint32]T)
-				store[key] = inner
-			}
-			if value, ok := inner[varID]; ok {
-				return uint64(value)
-			}
-			inner[varID] = T(initValue)
-			return initValue
-		}).Export("load_" + suffix)
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, value uint64) {
-			key := h.currentNodeKey
-			inner, ok := store[key]
-			if !ok {
-				inner = make(map[uint32]T)
-				store[key] = inner
-			}
-			inner[varID] = T(value)
+		WithFunc(func(_ context.Context, varID uint32, value W) {
+			nodeState(h, store)[varID] = T(value)
 		}).Export("store_" + suffix)
 }
 
 func bindScalarBool(builder wazero.HostModuleBuilder, h *Host) {
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, initValue uint32) uint32 {
-			key := h.currentNodeKey
-			inner, ok := h.stateBool[key]
-			if !ok {
-				inner = make(map[uint32]uint8)
-				h.stateBool[key] = inner
-			}
+			inner := nodeState(h, h.stateBool)
 			if value, ok := inner[varID]; ok {
 				return uint32(value)
 			}
@@ -280,13 +235,7 @@ func bindScalarBool(builder wazero.HostModuleBuilder, h *Host) {
 		}).Export("load_bool")
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, value uint32) {
-			key := h.currentNodeKey
-			inner, ok := h.stateBool[key]
-			if !ok {
-				inner = make(map[uint32]uint8)
-				h.stateBool[key] = inner
-			}
-			inner[varID] = toBool(value)
+			nodeState(h, h.stateBool)[varID] = toBool(value)
 		}).Export("store_bool")
 }
 
@@ -297,69 +246,10 @@ func toBool(v uint32) uint8 {
 	return 0
 }
 
-func bindScalarF32(builder wazero.HostModuleBuilder, h *Host) {
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, initValue float32) float32 {
-			key := h.currentNodeKey
-			inner, ok := h.stateF32[key]
-			if !ok {
-				inner = make(map[uint32]float32)
-				h.stateF32[key] = inner
-			}
-			if value, ok := inner[varID]; ok {
-				return value
-			}
-			inner[varID] = initValue
-			return initValue
-		}).Export("load_f32")
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, value float32) {
-			key := h.currentNodeKey
-			inner, ok := h.stateF32[key]
-			if !ok {
-				inner = make(map[uint32]float32)
-				h.stateF32[key] = inner
-			}
-			inner[varID] = value
-		}).Export("store_f32")
-}
-
-func bindScalarF64(builder wazero.HostModuleBuilder, h *Host) {
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, initValue float64) float64 {
-			key := h.currentNodeKey
-			inner, ok := h.stateF64[key]
-			if !ok {
-				inner = make(map[uint32]float64)
-				h.stateF64[key] = inner
-			}
-			if value, ok := inner[varID]; ok {
-				return value
-			}
-			inner[varID] = initValue
-			return initValue
-		}).Export("load_f64")
-	builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, varID uint32, value float64) {
-			key := h.currentNodeKey
-			inner, ok := h.stateF64[key]
-			if !ok {
-				inner = make(map[uint32]float64)
-				h.stateF64[key] = inner
-			}
-			inner[varID] = value
-		}).Export("store_f64")
-}
-
 func bindStr(builder wazero.HostModuleBuilder, h *Host) {
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, initHandle uint32) uint32 {
-			key := h.currentNodeKey
-			inner, ok := h.stateString[key]
-			if !ok {
-				inner = make(map[uint32]string)
-				h.stateString[key] = inner
-			}
+			inner := nodeState(h, h.stateString)
 			if str, ok := inner[varID]; ok {
 				return h.strings.CreateView(str)
 			}
@@ -374,13 +264,7 @@ func bindStr(builder wazero.HostModuleBuilder, h *Host) {
 			if !ok {
 				return
 			}
-			key := h.currentNodeKey
-			inner, ok := h.stateString[key]
-			if !ok {
-				inner = make(map[uint32]string)
-				h.stateString[key] = inner
-			}
-			inner[varID] = str
+			nodeState(h, h.stateString)[varID] = str
 		}).Export("store_str")
 }
 
@@ -400,6 +284,12 @@ func setSample[T sample, W wasmValue](s telem.Series, i int, v W) {
 // setBool writes v to sample i of the bool series s.
 func setBool(s telem.Series, i int, v uint32) { s.SetValueAt(i, v != 0) }
 
+// sharesData returns true when a and b start at the same sample in memory, as a view of
+// a stateful series does.
+func sharesData(a, b telem.Series) bool {
+	return len(a.Data) > 0 && len(b.Data) > 0 && &a.Data[0] == &b.Data[0]
+}
+
 func bindSeries[W wasmValue](
 	builder wazero.HostModuleBuilder,
 	h *Host,
@@ -408,12 +298,7 @@ func bindSeries[W wasmValue](
 ) {
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, initHandle uint32) uint32 {
-			key := h.currentNodeKey
-			inner, ok := h.stateSeries[key]
-			if !ok {
-				inner = make(map[uint32]telem.Series)
-				h.stateSeries[key] = inner
-			}
+			inner := nodeState(h, h.stateSeries)
 			if s, ok := inner[varID]; ok {
 				return h.series.StoreView(s)
 			}
@@ -424,23 +309,21 @@ func bindSeries[W wasmValue](
 		}).Export("load_series_" + suffix)
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, handle uint32) {
-			key := h.currentNodeKey
-			inner, ok := h.stateSeries[key]
-			if !ok {
-				inner = make(map[uint32]telem.Series)
-				h.stateSeries[key] = inner
-			}
+			inner := nodeState(h, h.stateSeries)
 			if s, ok := h.series.Get(handle); ok {
 				inner[varID] = s.DeepCopy()
 			}
 		}).Export("store_series_" + suffix)
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, handle, index uint32, value W) uint32 {
-			if s, ok := h.series.Get(handle); ok {
+			state, hasState := h.stateSeries[h.currentNodeKey][varID]
+			s, ok := h.series.Get(handle)
+			if ok && (!hasState || !sharesData(s, state)) {
+				s, _ = h.series.Mutable(handle)
 				set(s, series.MustIndex(s, index), value)
 			}
-			if s, ok := h.stateSeries[h.currentNodeKey][varID]; ok {
-				set(s, series.MustIndex(s, index), value)
+			if hasState {
+				set(state, series.MustIndex(state, index), value)
 			}
 			return handle
 		}).Export("set_series_element_" + suffix)

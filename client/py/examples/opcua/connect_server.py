@@ -143,14 +143,16 @@ if response in ("", "y", "yes"):
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} server certificate",
                     pem=read_pem("server-certificate.der"),
-                )
+                ),
+                rename_if_taken=True,
             ).key
             client_certificate = client.certificates.create(
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} client certificate",
                     pem=read_pem("client-certificate.der"),
                     private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
-                )
+                ),
+                rename_if_taken=True,
             ).key
             connection.security = sy.opcua.server.SignAndEncryptSecurity(
                 policy=sy.opcua.server.SECURITY_POLICY_BASIC256_SHA256,
@@ -163,7 +165,9 @@ if response in ("", "y", "yes"):
             connection.auth = sy.opcua.server.UsernameAuth(
                 username=TLS_AUTH_USERNAME,
                 password=client.secrets.create(
-                    name=f"{DEVICE_NAME} password", value=TLS_AUTH_PASSWORD
+                    name=f"{DEVICE_NAME} password",
+                    value=TLS_AUTH_PASSWORD,
+                    rename_if_taken=True,
                 ).key,
             )
         created = client.opcua.servers.create(
@@ -197,14 +201,13 @@ if response in ("n", "no") or response not in ("", "y", "yes"):
     print()
     print("To connect manually:")
     print("1. Open the Synnax Console")
-    print("2. Add a new OPC UA device:")
+    print("2. Run the 'Connect OPC UA server' command:")
     print(f"   - Name: {DEVICE_NAME}")
     print(f"   - Endpoint: {ENDPOINT}")
-    print("   - Make: opc")
     if args.tls:
-        print("   - Security Mode: SignAndEncrypt")
-        print("   - Security Policy: Basic256Sha256")
-        print("   - Client Certificate: Driver certificate")
+        print("   - Mode: Sign and encrypt")
+        print("   - Policy: Basic 256-bit with SHA-256")
+        print("   - Client certificate: Driver certificate")
         print("   - Click Connect, check the thumbprint, then click Trust")
     print("=" * 70)
     sys.exit(1)

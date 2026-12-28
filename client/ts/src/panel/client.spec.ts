@@ -64,6 +64,15 @@ describe("Panel Client", () => {
     });
   });
 
+  describe("setProjectRequest", () => {
+    it("should move a panel into another project", async () => {
+      const p = await createPanel();
+      const dest = await createPanelProject(client);
+      await client.batch.send(client.panels.setProjectRequest(p.key, dest));
+      expect((await client.panels.retrieve(p.key)).project).toEqual(dest);
+    });
+  });
+
   describe("drafts", () => {
     const createOwner = async (): Promise<user.Key> => {
       const role = await createEmptyRole(client);
@@ -246,9 +255,9 @@ describe("Panel Client", () => {
       await created;
       expect(await dispatched).toBe(true);
       const cached = expectLive(delayed.panels.watch(key).getCached());
-      expect(panel.findTab(cached.root, tab.key)).toBeDefined();
+      expect(panel.findTab(cached.root, tab.key)).toEqual(tab);
       const stored = await createTestClient().panels.retrieve(key);
-      expect(panel.findTab(stored.root, tab.key)).toBeDefined();
+      expect(panel.findTab(stored.root, tab.key)).toEqual(tab);
     });
   });
 

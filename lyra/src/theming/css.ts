@@ -19,8 +19,8 @@ const OPACITIES: readonly number[] = [
 export const toCSSVars = (
   theme: theme.Theme,
   addPrefix: string = "",
-): Record<string, number | string | undefined> =>
-  Object.entries({
+): Record<string, number | string | undefined> => {
+  const vars = {
     "theme-name": theme.name,
     "theme-key": theme.key,
     "primary-m1": color.hex(theme.colors.primary.m1),
@@ -160,10 +160,8 @@ export const toCSSVars = (
     "tiny-size": CSS.unitProperty(theme.typography.tiny.size, "rem", true),
     "tiny-weight": theme.typography.tiny.weight,
     "tiny-line-height": CSS.unitProperty(theme.typography.tiny.lineHeight, "rem", true),
-  }).reduce<Record<string, number | string | undefined>>(
-    (acc, [key, value]) => ({
-      ...acc,
-      [CSS.variable(addPrefix + key)]: value,
-    }),
-    {},
+  };
+  return Object.fromEntries(
+    Object.entries(vars).map(([key, value]) => [CSS.variable(addPrefix + key), value]),
   );
+};

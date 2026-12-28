@@ -10,12 +10,12 @@
 import { bounds, type color, type xy } from "@synnaxlabs/x";
 import { type KeyboardEvent, type ReactElement, useRef } from "react";
 
-import { keyStep, useNormalizedDrag } from "@/color/drag";
-import { THUMB_VAR } from "@/color/Slider";
 import { CSS } from "@/css";
+import { Cursor } from "@/cursor";
 
 const PERCENT = bounds.construct(0, 100);
 const HUE_VAR = CSS.variable("color-picker", "hue");
+const THUMB_VAR = CSS.variable("color-picker", "thumb");
 
 export interface PlaneProps {
   /** The plane shows the hue and puts the thumb at the saturation and value. */
@@ -33,9 +33,9 @@ export interface PlaneProps {
 export const Plane = ({ value, onChange, thumb }: PlaneProps): ReactElement => {
   const [hue, saturation, brightness] = value;
   const ref = useRef<HTMLDivElement>(null);
-  useNormalizedDrag(ref, (p: xy.XY) => onChange(p.x * 100, (1 - p.y) * 100));
+  Cursor.useNormalizedDrag(ref, (p: xy.XY) => onChange(p.x * 100, (1 - p.y) * 100));
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const step = keyStep(e);
+    const step = Cursor.keyStep(e);
     if (step == null) return;
     e.preventDefault();
     const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";

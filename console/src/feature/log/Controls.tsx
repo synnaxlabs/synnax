@@ -14,7 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Log as Base } from "@synnaxlabs/pluto";
+import { Log } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -23,9 +23,9 @@ import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 export const Controls = (): ReactElement => {
-  const key = Base.useKey();
+  const key = Log.useKey();
   const hold = Session.Log.useSelectHold();
-  const unseen = Base.useUnseen();
+  const unseen = Log.useUnseen();
   const dispatch = Session.useDispatch();
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
@@ -47,7 +47,7 @@ export const Controls = (): ReactElement => {
           tooltip={
             <Text.Text level="small" color={11}>
               {`${hold ? "Resume" : "Pause"} scrolling`}
-              <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+              <Shortcut.Text command={Log.HOLD_COMMAND} level="small" />
             </Text.Text>
           }
         >

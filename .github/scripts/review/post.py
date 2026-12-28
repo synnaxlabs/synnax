@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
@@ -358,7 +358,7 @@ def threads(t: Target, gh: GH) -> list[Thread]:
         if not node["comments"]:
             continue
         first, *replies = node["comments"]
-        if (first["author"] or {}).get("login") != t.bot:
+        if not by_bot(t, first):
             continue
         if title := render.title(first["body"]):
             found.append(
@@ -480,9 +480,19 @@ def _record(body: str) -> dict[str, Any]:
     return data
 
 
+def _is_bot(author: dict[str, Any] | None, logins: Set[str]) -> bool:
+    # GraphQL gives a bot's login without its [bot] suffix, so a person can have the
+    # same login.
+    return (
+        author is not None
+        and author["__typename"] == "Bot"
+        and author["login"] in logins
+    )
+
+
 def by_bot(t: Target, comment: dict[str, Any]) -> bool:
     """Reports whether the bot wrote a comment in the shape that GraphQL serves."""
-    return (comment["author"] or {}).get("login") == t.bot
+    return _is_bot(comment["author"], {t.bot})
 
 
 def pending(t: Target, th: Thread) -> list[dict[str, Any]]:
@@ -518,7 +528,7 @@ def ruling(t: Target, comment: dict[str, Any]) -> bool:
 def trusted(comment: dict[str, Any], can: Authority) -> bool:
     """Reports whether someone with write access or an agent wrote a comment, so the
     bot judges it as a rebuttal."""
-    return can(comment) or (comment["author"] or {}).get("login") in AGENTS
+    return can(comment) or _is_bot(comment["author"], AGENTS)
 
 
 def blob(t: Target, gh: GH, commit: str, path: str) -> str | None:
@@ -635,7 +645,7 @@ def summaries(t: Target, gh: GH) -> list[str]:
     blocks: list[str] = []
     for e in json_lines(out):
         block = _SUMMARY.search(e["diff"] or "")
-        if (e["editor"] or {}).get("login") == t.bot and block is not None:
+        if _is_bot(e["editor"], {t.bot}) and block is not None:
             blocks.append(block[0])
     return blocks
 

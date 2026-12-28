@@ -84,6 +84,7 @@ Credentials struct {
     }
     password string {
         @doc value         "is the plaintext password. It is never stored."
+        @ts sensitive
         @validate required
     }
 
@@ -94,6 +95,7 @@ Credentials struct {
 APIKeyCredentials struct {
     key string {
         @doc value         "is the full API key, as it was shown at creation."
+        @ts sensitive
         @validate required
     }
 
@@ -108,10 +110,12 @@ OIDCCredentials struct {
     }
     code         string {
         @doc value         "is the authorization code the provider returned."
+        @ts sensitive
         @validate required
     }
     verifier     string {
         @doc value         "is the PKCE code verifier that matches the login request."
+        @ts sensitive
         @validate required
     }
     redirect_uri string {

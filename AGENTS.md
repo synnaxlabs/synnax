@@ -88,8 +88,8 @@ See RFC 0058 and RFC 0111.
 
 Synnax is an observability and control platform for hardware telemetry. Monorepo:
 
-- **TypeScript** (pnpm + Turbo): Console (Tauri), Pluto (viz), Client, Drift
-  (multi-window state), Freighter, X
+- **TypeScript** (pnpm + Turbo): Console (Tauri), the Core management tool in
+  `/manager/` (Tauri), Pluto (viz), Client, Drift (multi-window state), Freighter, X
 - **Go** (per-module, sibling `replace` directives): Core server, Cesium (time-series
   DB), Gorp (typed KV tables), Arc compiler, Oracle
 - **Python** (uv workspace): client, integration test conductor
@@ -114,10 +114,10 @@ package or needing broader context:
 - `docs/agents/domain-model.md`: where facts live in the Core's data model (auto-loads
   in `core` and `schemas`)
 - `docs/agents/ux/`: `principles.md` holds principle 12, the UI principles, and a
-  keyword index (auto-loads in `console`, `pluto`, `lyra`, and `site`); one file per
-  component group, opened on demand
+  keyword index (auto-loads in `console`, `manager`, `pluto`, `lyra`, and `site`); one
+  file per component group, opened on demand
 - `docs/agents/status.md`: the name, message, and description of a status (auto-loads in
-  `core`, `driver`, `client`, `console`, `pluto`, `arc`, and `site`)
+  `core`, `driver`, `client`, `console`, `manager`, `pluto`, `arc`, and `site`)
 - `docs/agents/testing.md`: cross-language testing and the integration conductor (tc)
 - `docs/agents/integration-test.md`: writing integration tests (Arc gotchas)
 - `docs/agents/toolchains/{typescript,go,python,cpp,css}.md`: language rules
@@ -125,8 +125,9 @@ package or needing broader context:
   versioning (also auto-loads)
 - `docs/tech/rfc/AGENTS.md`: RFC filenames, front matter, headings, definition lists,
   and citations (also auto-loads)
-- `core/AGENTS.md`, `console/AGENTS.md`, `driver/AGENTS.md`, `pluto/AGENTS.md`,
-  `arc/AGENTS.md`, `oracle/AGENTS.md`: component deep dives (also auto-load)
+- `core/AGENTS.md`, `console/AGENTS.md`, `manager/AGENTS.md`, `driver/AGENTS.md`,
+  `pluto/AGENTS.md`, `arc/AGENTS.md`, `oracle/AGENTS.md`: component deep dives (also
+  auto-load)
 - `site/AGENTS.md`: the docs site and the website, with the voice for public copy (also
   auto-loads)
 

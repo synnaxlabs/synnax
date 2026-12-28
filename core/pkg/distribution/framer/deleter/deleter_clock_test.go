@@ -32,11 +32,8 @@ var _ = Describe("The end of a clock", func() {
 	var (
 		node testutil.Node
 		a, b channel.Key
-		// records holds the records of the channels that the spec creates.
-		records map[channel.Key]channel.Channel
 	)
-	// The storage writer takes clock for each group with no index, since no channel has
-	// no index yet.
+	// The storage writer takes clock for its group.
 	BeforeEach(func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
@@ -46,18 +43,13 @@ var _ = Describe("The end of a clock", func() {
 				},
 			},
 		))
+		store.TS.SetRecordedClocks(nil)
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
-		index := MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
-			Name:     "index",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
 		data := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
-			{Name: "a", LocalIndex: index.LocalKey, DataType: telem.Float64T},
-			{Name: "b", LocalIndex: index.LocalKey, DataType: telem.Float64T},
+			{Name: "a", DataType: telem.Float64T},
+			{Name: "b", DataType: telem.Float64T},
 		}))
 		a, b = data[0].Key(), data[1].Key()
-		records = map[channel.Key]channel.Channel{a: data[0], b: data[1]}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(a), uint32(b)}}},
 			Start:  telem.SecondTS,
@@ -83,13 +75,6 @@ var _ = Describe("The end of a clock", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 	})
-	// resolve makes the deleter look up records in records, and fail the lookup of
-	// clock with err when err is not nil.
-	resolve := func(err error) {
-		node.Framer.SetChannelResolver(
-			resolver{records: records, clock: clock, err: err},
-		)
-	}
 	// clockSize returns the size of the stamps of clock. It does not look at the users
 	// of clock, which go some time after the delete of their samples.
 	clockSize := func() telem.Size {
@@ -125,17 +110,41 @@ var _ = Describe("The end of a clock", func() {
 		Eventually(stored).ShouldNot(ContainElement(uint32(clock)))
 	})
 
-	It(
-		"Should pass no clock with a record, and keep its stamps",
-		func(ctx SpecContext) {
-			records[clock] = channel.Channel{
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
-				Name:        "clock",
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
+	It("Should delete each of several time ranges with its stamps, and nothing with "+
+		"none", func(ctx SpecContext) {
+		values := func(key channel.Key) []float64 {
+			GinkgoHelper()
+			series := MustSucceed(node.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				uint32(key),
+			)).Get(uint32(key)).Series
+			out := make([]float64, 0, len(series))
+			for _, s := range series {
+				out = append(out, s.Unmarshal[float64]()...)
 			}
-			resolve(nil)
+			return out
+		}
+		before := clockSize()
+		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a, b})).To(Succeed())
+		Expect(values(a)).To(Equal([]float64{1, 2, 3}))
+		Expect(node.Framer.DeleteTimeRange(
+			ctx,
+			channel.Keys{a, b},
+			telem.NewRangeSeconds(0, 1),
+			telem.NewRangeSeconds(1, 2),
+			telem.NewRangeSeconds(3, 4),
+			telem.NewRangeSeconds(8, 9),
+		)).To(Succeed())
+		Expect(values(a)).To(Equal([]float64{2}))
+		Expect(values(b)).To(Equal([]float64{2}))
+		Expect(clockSize()).To(Equal(before / 3))
+	})
+
+	It(
+		"Should keep the stamps of a clock that something holds",
+		func(ctx SpecContext) {
+			node.Framer.SetClocks(clocks{})
 			before := clockSize()
 			Expect(
 				node.Framer.DeleteTimeRange(ctx, channel.Keys{a}, telem.TimeRangeMax),
@@ -149,9 +158,64 @@ var _ = Describe("The end of a clock", func() {
 		},
 	)
 
+	It("Should preview the stamps that the delete takes with its samples", func(
+		ctx SpecContext,
+	) {
+		preview := func(keys ...channel.Key) telem.Size {
+			GinkgoHelper()
+			return MustSucceed(node.Framer.PreviewDelete(
+				ctx, keys, []telem.TimeRange{telem.TimeRangeMax}, nil,
+			)).Size
+		}
+		one := preview(a)
+		Expect(one).To(BeNumerically(">=", 3*telem.Float64T.Density()))
+		Expect(preview(a, b)).To(Equal(3 * one))
+		node.Framer.SetClocks(clocks{})
+		Expect(preview(a, b)).To(Equal(2 * one))
+	})
+
+	It("Should preview each time range alone, and its part inside others", func(
+		ctx SpecContext,
+	) {
+		node.Framer.SetClocks(clocks{})
+		all := []telem.TimeRange{telem.TimeRangeMax}
+		whole := MustSucceed(node.Framer.PreviewDelete(ctx, channel.Keys{a}, all, all))
+		Expect(whole.Inside).To(Equal([]telem.Size{whole.Size}))
+		ends := MustSucceed(node.Framer.PreviewDelete(
+			ctx,
+			channel.Keys{a},
+			[]telem.TimeRange{telem.NewRangeSeconds(1, 2), telem.NewRangeSeconds(3, 4)},
+			[]telem.TimeRange{telem.NewRangeSeconds(3, 9), telem.NewRangeSeconds(2, 3)},
+		))
+		Expect(ends.Size).To(BeNumerically("~", 2*whole.Size/3, 2))
+		Expect(ends.Inside[0]).To(BeNumerically("~", whole.Size/3, 2))
+		Expect(ends.Inside[1]).To(BeZero())
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{a}, nil, all)).
+			To(Equal(cesium.DeletePreview{Inside: []telem.Size{0}}))
+	})
+
+	It("Should not preview a delete that cannot find its clocks or channels", func(
+		ctx SpecContext,
+	) {
+		all := []telem.TimeRange{telem.TimeRangeMax}
+		missing := channel.NewKey(1, 999_999)
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{missing}, all, nil)).
+			Error().To(MatchError(cesium.ErrChannelNotFound))
+		errLookup := errors.New("lookup failed")
+		node.Framer.SetClocks(clocks{err: errLookup})
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{a}, all, nil)).
+			Error().To(MatchError(errLookup))
+	})
+
+	It("Should refuse a delete with no clocks configured", func(ctx SpecContext) {
+		node.Framer.SetClocks(nil)
+		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a}, telem.TimeRangeMax)).
+			To(MatchError("cannot delete a time range: SetClocks was not called"))
+	})
+
 	It("Should delete nothing when the lookup of a clock fails", func(ctx SpecContext) {
 		errLookup := errors.New("lookup failed")
-		resolve(errLookup)
+		node.Framer.SetClocks(clocks{err: errLookup})
 		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a}, telem.TimeRangeMax)).
 			To(MatchError(errLookup))
 		Expect(MustSucceed(node.Storage.TS.Read(
@@ -162,26 +226,12 @@ var _ = Describe("The end of a clock", func() {
 	})
 })
 
-// resolver gives the records of records, and fails a lookup of clock with err when err
-// is not nil.
-type resolver struct {
-	records map[channel.Key]channel.Channel
-	clock   channel.Key
-	err     error
-}
+// clocks holds every clock, and fails each lookup with err when err is not nil.
+type clocks struct{ err error }
 
-func (r resolver) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	found := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if k == r.clock && r.err != nil {
-			return nil, r.err
-		}
-		if ch, ok := r.records[k]; ok {
-			found[k] = ch
-		}
-	}
-	return found, nil
+func (c clocks) Unheld(
+	context.Context,
+	[]cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return nil, c.err
 }

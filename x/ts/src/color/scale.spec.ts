@@ -16,6 +16,7 @@ const band = (key: string, threshold: number, c: color.Color): color.Band => ({
   threshold,
   color: c,
   flashing: false,
+  normal: false,
 });
 
 const LOW = band("low", 0, [0, 0, 0, 255]);

@@ -92,7 +92,7 @@ type PlainReadEntry = versions.PlainReadEntry
 type SparkplugReadEntry = versions.SparkplugReadEntry
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig = versions.ReadConfig
 
 // BaseWriteTarget carries the fields every write target shares.

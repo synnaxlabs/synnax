@@ -141,7 +141,7 @@ uv run python examples/opcua/read_task.py --tls-auth
 
 This example:
 
-- Creates channels for timestamps and two float variables (my_float_0, my_float_1)
+- Creates channels for two float variables (my_float_0, my_float_1)
 - Configures a read task sampling at 10 Hz, streaming at 10 Hz
 - Displays live values from the OPC UA nodes
 - Press Ctrl+C to stop

@@ -25,6 +25,7 @@ describe("video reducer", () => {
   it.each([
     { field: "name", before: "Test Stand", after: "Pad" },
     { field: "channel", before: 1, after: 2 },
+    { field: "range", before: G1, after: G2 },
     { field: "group", before: G1, after: G2 },
     { field: "project", before: G1, after: G2 },
   ] as const)("should set the $field and undo it", ({ field, before, after }) => {
@@ -39,6 +40,7 @@ describe("video reducer", () => {
 
   it.each([
     { field: "channel", value: 1 },
+    { field: "range", value: G1 },
     { field: "group", value: G1 },
     { field: "project", value: G1 },
   ] as const)("should clear the $field and undo it", ({ field, value }) => {

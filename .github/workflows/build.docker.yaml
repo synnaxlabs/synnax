@@ -90,23 +90,11 @@ jobs:
       - name: Use a private Docker config
         run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
 
-      # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          for attempt in 1 2 3 4 5; do
-            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
-              <<< "$TOKEN"; then
-              break
-            fi
-            if [ "$attempt" = 5 ]; then
-              echo "Could not log in to ghcr.io after 5 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 10))
-          done
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # The Dockerfile pins each base image by digest, so two commits with the same
       # sources share an image.
@@ -231,28 +219,60 @@ jobs:
         if: steps.check.outputs.found != 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Build and push image
-        id: build
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the image
         if: steps.check.outputs.found != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: ./${{ steps.tag.outputs.dockerfile }}
           platforms: linux/amd64
-          push: ${{ env.FORK != 'true' }}
           outputs:
             ${{ env.FORK == 'true' && format('type=docker,dest={0}/image.tar',
-            runner.temp) || '' }}
+            runner.temp) || 'type=cacheonly' }}
           tags: ${{ steps.tag.outputs.image }}
           build-contexts:
-            ${{ inputs.prebuilt && format('binary={0}/binary', runner.temp) || '' }}
+            &contexts ${{ inputs.prebuilt && format('binary={0}/binary', runner.temp) ||
+            '' }}
           # A prebuilt binary leaves no layer worth a cache.
           cache-from:
-            ${{ !inputs.prebuilt && format('type=gha,scope=synnax-docker-{0}',
+            &cache ${{ !inputs.prebuilt && format('type=gha,scope=synnax-docker-{0}',
             inputs.module) || '' }}
           cache-to:
             ${{ !inputs.prebuilt && format('type=gha,mode=max,scope=synnax-docker-{0}',
             inputs.module) || '' }}
+
+      # GitHub Container Registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        if: env.FORK != 'true' && steps.check.outputs.found != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
+          context: .
+          file: ./${{ steps.tag.outputs.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tag.outputs.image }}
+          build-contexts: *contexts
+          cache-from: *cache
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
       - name: Name the artifact of the image
         id: artifact
@@ -270,14 +290,17 @@ jobs:
           retention-days: 30
 
       # A fork's image has no digest, since it never reached a registry. A pushed image
-      # takes the digest from the build, since GHCR can lag behind a push. Only an image
-      # that existed before this run needs the registry.
+      # takes the digest from the push, since GHCR can lag behind a push. Each push gives
+      # the image another digest, so the last one counts. Only an image that existed
+      # before this run needs the registry.
       - name: Resolve the digest
         id: digest
         shell: bash
         env:
           IMAGE: ${{ steps.tag.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST:
+            ${{ steps.push-last.outputs.digest || steps.push-again.outputs.digest ||
+            steps.push.outputs.digest }}
         run: |
           if [ "$FORK" = true ]; then
             echo "image=$IMAGE" >> "$GITHUB_OUTPUT"

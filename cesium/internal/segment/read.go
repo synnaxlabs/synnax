@@ -191,7 +191,7 @@ func (rd *Reader) fill(
 		rd.cached = nil
 	}
 	if rd.buf == nil {
-		rd.buf = make([]byte, BlockSize+variableTrailer)
+		rd.buf = make([]byte, BlockSize+maxTrailer)
 	}
 	if err := rd.readChecked(r, s, start, rd.buf[:size]); err != nil {
 		return err
@@ -304,19 +304,11 @@ func (rd *Reader) readBlock(r io.ReaderAt, s Committed, start int64, b []byte) e
 		at, want = s.barePlace(fileOff), s.Checks.Sums[start/BlockSize-s.Checks.From]
 	case len(b) > BlockSize:
 		data = b[:BlockSize]
-		want = binary.LittleEndian.Uint32(b[BlockSize+crcOffset(s.Variable):])
+		want = binary.LittleEndian.Uint32(b[BlockSize+s.crcOffset():])
 	}
 	if at.Sum(data) != want {
 		return errors.Wrapf(place.ErrCorrupt, "block at file offset %d fails its check",
 			fileOff)
 	}
 	return nil
-}
-
-// crcOffset returns the offset of the crc field in a trailer.
-func crcOffset(variable bool) int {
-	if variable {
-		return 8
-	}
-	return 0
 }

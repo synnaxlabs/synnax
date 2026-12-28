@@ -10,22 +10,13 @@
 import type { channel, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import {
-  bounds,
-  DataType,
-  deep,
-  type payload,
-  primitive,
-  TimeSpan,
-  TimeStamp,
-  uuid,
-} from "@synnaxlabs/x";
+import { ICD } from "@synnaxlabs/pluto";
+import { DataType, deep, type payload, primitive } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -39,7 +30,6 @@ import {
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
-import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
@@ -47,6 +37,7 @@ import { hasWords } from "@/platform/icd/words";
 import {
   channeled,
   channelField,
+  initialValue,
   select,
   unselected,
 } from "@/platform/icd/write/write";
@@ -54,46 +45,6 @@ import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
 type Mode = icd.WriteBindingType | "default";
-
-/** @returns the number in b nearest zero, or zero when b holds none. */
-const nearZero = (b: bounds.Bounds): number =>
-  b.lower > b.upper ? 0 : bounds.clamp(b, 0);
-
-/** @returns the whole numbers of b, at or above floor. */
-const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bounds => ({
-  lower: Math.max(Math.ceil(lower), floor),
-  upper: Math.floor(upper),
-});
-
-/**
- * The fixed value that a field starts with: start, the value of the first entry of a
- * field with words, or else one the Core accepts when one fits.
- */
-const INITIAL_VALUES: {
-  [K in payload.Kind]: (
-    field: Field,
-    start?: number,
-  ) => Extract<icd.WriteValue, { type: K }>;
-} = {
-  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
-  integer: (f, start) => ({
-    type: "integer",
-    value: String(start ?? nearZero(whole(rawBounds(f)))),
-  }),
-  unsigned: (f, start) => ({
-    type: "unsigned",
-    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
-  }),
-  string: () => ({ type: "string", value: "" }),
-  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
-  timestamp: () => ({
-    type: "timestamp",
-    value: TimeStamp.now().truncate(TimeSpan.SECOND),
-  }),
-  json: () => ({ type: "json", value: "null" }),
-  uuid: () => ({ type: "uuid", value: uuid.create() }),
-  bytes: () => ({ type: "bytes", value: "" }),
-};
 
 const hiddenDataTypes = (field: Field): DataType[] =>
   DataType.ALL.filter((dt) => !encodes(field, dt.toString()));
@@ -224,15 +175,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   autoFocus = false,
   created = false,
 }) => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
   const format = formatOf(formats, icdKey);
-  const payloadPath = PICD.formPath.messages[message].payload;
-  const field = PForm.useFieldValue(fieldsPath(message)[key], { ctx: format });
+  const payloadPath = ICD.formPath.messages[message].payload;
+  const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
   const json = "pointer" in field ? field : null;
   const start = useStartValue(json);
-  const bindings = PForm.useFieldValue(path);
+  const bindings = Form.useFieldValue(path);
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
   const bound = binding != null;
@@ -245,7 +196,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;
-  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const payload = Form.useFieldValue(payloadPath, { ctx: format });
   const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
@@ -280,19 +231,14 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const put = (next: icd.WriteBinding) =>
     setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
   const handleMode = (mode: Mode) => {
-    const others = bindings.filter((b) => b.field !== key);
     if (mode === "default") {
-      setBindings(others);
+      setBindings(bindings.filter((b) => b.field !== key));
       return;
     }
     put(
       mode === "channel"
         ? { type: "channel", field: key, channel: 0 }
-        : {
-            type: "value",
-            field: key,
-            value: INITIAL_VALUES[valueKind(field)](field, start),
-          },
+        : { type: "value", field: key, value: initialValue(field, start) },
     );
   };
   const rename = (renamed: icd.JSONField, name: string) => {
@@ -327,8 +273,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Form<typeof PICD.formSchema> {...format}>
+      <Form.Sections>
+        <Form.Form<typeof ICD.formSchema> {...format}>
           {FIELD_SECTIONS[payload.format]({
             payload: payloadPath,
             field: key,
@@ -340,8 +286,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
             ),
           })}
-        </PForm.Form>
-        <PForm.Section
+        </Form.Form>
+        <Form.Section
           title="Source"
           actions={
             unsent
@@ -444,8 +390,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 .
               </Text.Text>
             ))}
-        </PForm.Section>
-      </PForm.Sections>
+        </Form.Section>
+      </Form.Sections>
     </Flex.Box>
   );
 };
@@ -466,9 +412,9 @@ export const ChannelError = ({
   path,
   message,
 }: ChannelErrorProps): ReactElement | null => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const bindings = PForm.useFieldValue(path);
+  const bindings = Form.useFieldValue(path);
   if (message == null || channeled(message, bindings)) return null;
   const first = channelField(message, bindings);
   if (first == null) return null;
