@@ -58,6 +58,7 @@ var _ = Describe("Migration", func() {
 			Expect(got.TimeRange).To(Equal(old.TimeRange))
 			Expect(got.Labels).To(Equal(old.Labels))
 			Expect(got.Parent).To(Equal(old.Parent))
+			Expect(got.Configuration).To(BeNil())
 			Expect(got.Color).To(Equal(&servicecolor.Ref{
 				Variant: servicecolor.FixedRef{
 					Value: color.Color{R: 1, G: 2, B: 3, A: 128},

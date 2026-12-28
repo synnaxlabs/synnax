@@ -40,6 +40,7 @@ import {
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -229,6 +230,7 @@ const TaskForm: FC = createForm<ReadChannel>({
   convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
+  getScalePath: (channel) => channel.scale,
   children: timeItem,
   resolve,
   timed: true,
@@ -329,7 +331,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const channels = await create(
       toCreate.map((c) => ({
         name: plan.creates.get(c.key) ?? channelName(c),
-        dataType: c.dataType,
+        dataType: Scale.newChannelDataType(c),
       })),
     );
     channels.forEach(({ key }, i) => {
@@ -344,6 +346,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, target.rack];
 };
 
+const useRedeployTooltip = (): string =>
+  Task.redeployTooltip(
+    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(path.config.channels))),
+  );
+
 export const Read = Task.wrapForm({
   type: "opc_read",
   Properties,
@@ -351,4 +358,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  useRedeployTooltip,
 });

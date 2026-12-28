@@ -16,6 +16,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
 import {
   findButton,
@@ -294,9 +295,7 @@ describe("useDeleteDataModal", () => {
     expect(all.checked).toBe(true);
     // The specs share the Core, so this one leaves only its own channel chosen.
     fireEvent.click(all);
-    fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
-      target: { value: ch.name },
-    });
+    await searchChooser(ch.name);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
     await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");

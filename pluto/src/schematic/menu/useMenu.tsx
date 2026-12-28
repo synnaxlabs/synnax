@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu as Base } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { xy } from "@synnaxlabs/x";
 import { type MouseEvent, type ReactElement, type ReactNode, useState } from "react";
 
@@ -83,13 +83,13 @@ const Body = ({
     unlockAll: lock.unlockAll,
   };
   return (
-    <Base.Menu gap="small">
+    <Menu.Menu gap="small">
       <Context value={value}>
         {over}
-        {over != null && <Base.Divider />}
+        {over != null && <Menu.Divider />}
         {items}
       </Context>
-    </Base.Menu>
+    </Menu.Menu>
   );
 };
 
@@ -133,7 +133,7 @@ export const useMenu = ({
 }: UseMenuParams): UseMenuReturn => {
   const read = useRead();
   const readConfig = useReadConfig();
-  const base = Base.useContextMenu();
+  const base = Menu.useContextMenu();
   const [opened, setOpened] = useState(CANVAS);
   Tooltip.useHidden(base.visible);
 
@@ -201,6 +201,6 @@ export const useMenu = ({
   return {
     open,
     onContextMenu,
-    menu: <Base.ContextMenu {...base} menu={renderMenu} />,
+    menu: <Menu.ContextMenu {...base} menu={renderMenu} />,
   };
 };

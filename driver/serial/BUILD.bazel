@@ -252,6 +252,7 @@ cc_test(
         "//client/cpp/channel",
         "//client/cpp/icd",
         "//client/cpp/rack",
+        "//client/cpp/scale/testutil",
         "//client/cpp/serial",
         "//client/cpp/serial/port",
         "//client/cpp/status",

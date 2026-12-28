@@ -13,6 +13,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
@@ -76,6 +77,25 @@ synnax::channel::Channel create_channel(const synnax::Synnax &client) {
     EXPECT_NIL(client.channels.create(ch));
     return ch;
 }
+}
+
+/// @brief it should give the channel and the scale of each binding, in binding order,
+/// and skip a binding to a channel that it does not hold.
+TEST(Resources, InputsOfBindings) {
+    const Resources resources{
+        .channels = {{1, {.key = 1, .name = "a"}}, {2, {.key = 2, .name = "b"}}}
+    };
+    const auto scale = x::uuid::create();
+    const std::vector<synnax::bus::ReadEntry> entries{
+        {.messages = {{.bindings = {{.channel = 2, .scale = scale}, {.channel = 3}}}}},
+        {.messages = {{.bindings = {{.channel = 1}}}}},
+    };
+    const auto inputs = resources.inputs_of(entries);
+    ASSERT_EQ(inputs.size(), 2);
+    EXPECT_EQ(inputs[0].ch.name, "b");
+    EXPECT_EQ(inputs[0].scale, scale);
+    EXPECT_EQ(inputs[1].ch.name, "a");
+    EXPECT_FALSE(inputs[1].scale.has_value());
 }
 
 /// @brief it should retrieve the ICDs and channels with the given keys.

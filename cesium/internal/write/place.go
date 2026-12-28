@@ -394,7 +394,7 @@ type stampPlan struct {
 // not write its clock, and stores nothing. When one of them has none, it returns an
 // error, and w stays as it was. A source that a delete removes has no samples.
 func (w *groupWriter) place() error {
-	if w.stamps == nil || w.in.n == 0 || w.in.held || w.in.taking {
+	if w.stamps == nil || w.in.n == 0 || w.in.held {
 		return nil
 	}
 	w.plan.after = *w.stamps

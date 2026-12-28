@@ -21,6 +21,7 @@ export * from "@/platform/device/ConnectFooter";
 export * from "@/platform/device/ConnectForm";
 export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
+export * from "@/platform/device/createParentTreeItem";
 export * from "@/platform/device/createSelect";
 export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";

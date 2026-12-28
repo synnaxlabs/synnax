@@ -207,9 +207,6 @@ type Writer struct {
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
-	// pin is the pin of the clock of a writer that took its clock, which keeps the
-	// stamps of its earlier commits until Unpin or Close.
-	pin *claim
 	// stretch is the alignment number of the last stretch that the commits of the
 	// writer entered, or zero before its first commit. from is the first stamp that
 	// they stored in it.
@@ -1892,19 +1889,6 @@ func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error)
 	return claimed, err
 }
 
-// ClockHeld returns the refusal of a TakeClock of w at first by another writer that
-// holds the clock, or nil when none holds it.
-func (w *Writer) ClockHeld(first telem.TimeStamp) (held, err error) {
-	err = w.ask(func() error {
-		if o := w.s.holder(w, w.cfg.Clock); o != nil {
-			start, end := w.claimFrom(first)
-			held = reachError(o, w.cfg.Clock, start, end)
-		}
-		return nil
-	})
-	return held, err
-}
-
 // Unclaimed returns the refusal of a write of key, which another writer claims, or nil
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
@@ -2047,78 +2031,8 @@ func (w *Writer) ClaimFor(
 	return room, nil
 }
 
-// takeClock claims the clock of w from first, after the checks of an open of the clock
-// at first, or returns the released channel of a delete claim that the claim reaches.
-func (s *State) takeClock(
-	w *Writer,
-	first telem.TimeStamp,
-	dataType uint8,
-) (<-chan struct{}, error) {
-	// The pin of w has claimed the clock since the open, so no Drop of it lands first.
-	if err := s.core.liveIntent([]uint32{w.cfg.Clock}); err != nil {
-		return nil, err
-	}
-	start, end := w.claimFrom(first)
-	if released := s.core.deleting(w.cfg.Clock, start, end); released != nil {
-		return released, nil
-	}
-	held, err := s.checkKeyReach(w, w.cfg.Clock, start, end)
-	if err == nil {
-		err = held
-	}
-	if err = s.missingFirst(w, err); err != nil {
-		return nil, err
-	}
-	w.pin = w.claims[w.cfg.Clock]
-	c := &claim{w: w, start: start, end: end, since: start, bounded: w.cfg.Bounded}
-	w.claims[w.cfg.Clock] = c
-	ch := s.core.channel(w.cfg.Clock)
-	ch.claims = append(ch.claims, c)
-	w.types[w.cfg.Clock] = dataType
-	w.cfg.Keys = append(w.cfg.Keys, WriterKey{Key: w.cfg.Clock, DataType: dataType})
-	s.takeOverKey(w, w.cfg.Clock, dataType, first)
-	s.storeKeysIfChanged()
-	return nil, nil
-}
-
-// TakeClock makes w, which writes data against the stored stamps of its clock, a writer
-// of its clock from first, with samples of dataType. It checks and waits as an open of
-// the clock at first does, and returns the errors of that open. It then claims the
-// clock from first, and takes over an open segment of the clock as an open does. w
-// keeps its pin of the clock over its earlier commits until Unpin or Close.
-func (w *Writer) TakeClock(
-	ctx context.Context,
-	first telem.TimeStamp,
-	dataType uint8,
-) error {
-	return w.s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
-		return w.s.takeClock(w, first, dataType)
-	})
-}
-
-// unpin releases the pin of w, when it holds one.
-func (s *State) unpin(w *Writer) {
-	pin := w.pin
-	if pin == nil {
-		return
-	}
-	ch := s.core.channels[w.cfg.Clock]
-	ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == pin })
-	w.pin = nil
-}
-
-// Unpin releases the pin of the clock that w kept at TakeClock. Call it once the
-// commits of w before TakeClock, and their stamps, are durable. A later Unpin, and an
-// Unpin of a writer with no pin, change nothing.
-func (w *Writer) Unpin() error {
-	return w.ask(func() error {
-		w.s.unpin(w)
-		return nil
-	})
-}
-
-// Close releases the claims and the pin of w, and the open segments it holds, which a
-// later writer may take over. Call it once the last entry of w is durable.
+// Close releases the claims of w, and the open segments it holds, which a later writer
+// may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.CloseKeeping(Stretch{}) }
 
 // CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
@@ -2137,7 +2051,6 @@ func (s *State) closeWriter(w *Writer, kept Stretch) {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 	}
-	s.unpin(w)
 	for _, seg := range w.held {
 		seg.holder = nil
 	}

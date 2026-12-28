@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/labjack/device/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/rate.h"
@@ -90,6 +91,9 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
 /// @brief AnalogWriteChannel drives an analog output on a DAC port.
 struct AnalogWriteChannel : public BaseWriteChannel {
     std::string type = "analog";
+    /// @brief scale is the key of the scale that turns the volts of the port into the
+    /// unit of the command, if any. The task uses it backwards.
+    std::optional<::synnax::scale::Key> scale;
 
     AnalogWriteChannel() { this->port = "DAC0"; }
 
@@ -131,10 +135,9 @@ struct AnalogReadChannel : public BaseReadChannel {
     /// @brief neg_chan is the AIN port of the negative input for a differential reading
     /// on T7 devices. When absent, the channel reads against ground.
     std::optional<std::uint16_t> neg_chan;
-    /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::Scale{
-        std::in_place_type<::synnax::task::NoneScale>
-    };
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     AnalogReadChannel() { this->port = "AIN0"; }
 
@@ -171,10 +174,9 @@ struct ThermocoupleReadChannel : public BaseReadChannel {
     double cjc_offset = 0;
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_KELVIN;
-    /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::Scale{
-        std::in_place_type<::synnax::task::NoneScale>
-    };
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     ThermocoupleReadChannel() { this->port = "AIN0"; }
 
