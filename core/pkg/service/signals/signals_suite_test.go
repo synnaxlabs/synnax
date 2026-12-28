@@ -23,15 +23,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -186,43 +182,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	nodeFramer = node.Framer
-	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: node.DB,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: node.DB,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      node.DB,
-		Channel: channelSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groups,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	labelSvc = svcs.Label
+	channelSvc = svcs.Channel
+	framerSvc = svcs.OpenFramer(ctx, node)
+
 	uuidTable = MustOpen(
 		gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{
 			DB:   db,
