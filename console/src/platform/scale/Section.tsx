@@ -115,9 +115,9 @@ export interface SectionProps {
 }
 
 /**
- * How the reading of an input becomes the value of its channel, or how a command becomes
- * the signal of an output. The fields of the scale save to the scale itself. The header
- * shows the newest value while the task runs.
+ * How the reading of an input becomes the value of its channel, or how a command
+ * becomes the signal of an output. The fields of the scale save to the scale itself.
+ * The header shows the newest value while the task runs.
  */
 export const Section = ({
   path,

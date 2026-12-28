@@ -302,7 +302,8 @@ too.
 - **Bridge types**: The calibration becomes the curve. A bridge type can give its value
   in another unit than its calibration, such as lb from N, so that factor goes into the
   curve too. It can also have a custom scale. The two become one curve. This is exact
-  when one of them is a line, and else a table of 1,000 points across the range.
+  when one of them is a line, and else a table of 1,000 points across the points of the
+  calibration, or across the range when the calibration is a polynomial.
 - **Outputs**: DAQmx turns a command into volts with the reverse coefficients of a
   polynomial alone, and nothing checks them against the forward ones. So the curve of an
   output comes from the reverse coefficients: a line when they are one, and else a table

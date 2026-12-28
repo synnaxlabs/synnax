@@ -177,8 +177,8 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
 const selectWriteChannelType = Component.renderProp(SelectWriteChannelType);
 
 /**
- * @returns the channel as one of the type on the port. It keeps each field that the type
- * has, so a digital output drops its scale.
+ * @returns the channel as one of the type on the port. It keeps each field that the
+ * type has, so a digital output drops its scale.
  */
 const moveTo = (c: WriteChannel, type: WriteChannelType, port: string): WriteChannel =>
   ({
@@ -189,7 +189,7 @@ const moveTo = (c: WriteChannel, type: WriteChannelType, port: string): WriteCha
     ),
     type,
     port,
-  }) as WriteChannel;
+  });
 
 /** Creates a channel on the port, of the type the port takes. */
 const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({
