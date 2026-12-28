@@ -158,9 +158,7 @@ var _ = Describe("Refusals", func() {
 			probe.License.Retrieve().Fingerprint,
 			func(f string, _ int) bool { return !strings.Contains(f, ":") },
 		)
-		if len(argon) == 0 {
-			Skip("this computer has no hardware address to bind a license to")
-		}
+		Expect(argon).ToNot(BeEmpty())
 		signer := svctestutil.NewSigner()
 		lic := svctestutil.NewLicense()
 		lic.Fingerprints = argon

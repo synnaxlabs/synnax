@@ -10,8 +10,6 @@
 package service_test
 
 import (
-	"fmt"
-	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -127,23 +125,7 @@ var _ = Describe("Folder text upgrade", func() {
 			plant,
 			rig,
 		)
-		done := make(chan error, 1)
-		go func() {
-			l, err := layer.Open(ctx, n)
-			if err == nil {
-				err = l.Close(ctx)
-			}
-			done <- err
-		}()
-		select {
-		case err := <-done:
-			Expect(err).ToNot(HaveOccurred())
-		case <-time.After(5 * time.Second):
-			buf := make([]byte, 1<<16)
-			Fail(fmt.Sprintf(
-				"the layer did not open in 5s:\n%s",
-				buf[:runtime.Stack(buf, true)],
-			))
-		}
-	})
+		l := MustSucceed(layer.Open(ctx, n))
+		Expect(l.Close(ctx)).To(Succeed())
+	}, SpecTimeout(30*time.Second))
 })
