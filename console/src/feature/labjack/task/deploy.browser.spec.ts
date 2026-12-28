@@ -22,28 +22,41 @@ import {
 
 const client = createTestClient();
 
-const deploy = async (
+const createTask = async (
   type: string,
   model: LabJack.Device.Model,
   config: Record<string, unknown>,
-): Promise<boolean> => {
+): Promise<string> => {
   const { key: device } = await createLabJackDevice(client, { model });
   const { key } = await client.tasks.create({
     name: uniqueName("deploy"),
     type,
     config: { ...config, device },
   });
+  return key;
+};
+
+const deployTask = async (type: string, key: string): Promise<boolean> => {
   const form = await LabJack.Task.FORMS[type].load();
   return await form.deploy({ client, key, signal: new AbortController().signal });
 };
 
+const deploy = async (...args: Parameters<typeof createTask>): Promise<boolean> =>
+  await deployTask(args[0], await createTask(...args));
+
 describe("deploy with the form closed", () => {
   it("should start a task whose client left fields to their defaults", async () => {
-    expect(
-      await deploy(LabJack.Task.READ_TYPE, LabJack.Device.T4_MODEL, {
-        channels: [{ type: "analog", port: "AIN0" }],
-      }),
-    ).toBe(true);
+    const type = LabJack.Task.READ_TYPE;
+    const key = await createTask(type, LabJack.Device.T4_MODEL, {
+      channels: [{ type: "analog", port: "AIN0" }],
+    });
+    expect(await deployTask(type, key)).toBe(true);
+    const { config } = await client.tasks.retrieve({
+      key,
+      schemas: LabJack.Task.READ_SCHEMAS,
+    });
+    expect(config.channels).toHaveLength(1);
+    expect(config.channels[0].channel).toBeGreaterThan(0);
   });
 
   it("should refuse a read task with two channels on one terminal", async () => {

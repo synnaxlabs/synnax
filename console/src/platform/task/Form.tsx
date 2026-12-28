@@ -30,7 +30,7 @@ import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
 import type { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
-import { assertPasses, parseConfig } from "@/platform/task/check";
+import { assertPasses, checkConfig } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
 import { isFailureCurrent, useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
@@ -412,7 +412,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         config: stored,
         configHash: checkedHash,
       } = await client.tasks.retrieve({ key });
-      const config = parseConfig<S["config"]>(schemas.config, stored);
+      const config = checkConfig<S["config"]>(schemas.config, stored);
       assertPasses(deployConfigZ, config);
       const [newConfig, newRack] = await onConfigure(
         client,

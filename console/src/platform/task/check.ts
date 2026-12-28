@@ -57,17 +57,22 @@ export const assertPasses = (schema: z.ZodType, config: unknown): void => {
     throw new ConfigFieldError(issue.path.join(deep.SEPARATOR), issue.message);
 };
 
+const accepts = <Z extends z.ZodType>(
+  schema: Z,
+  config: unknown,
+): config is z.infer<Z> => schema.safeParse(config).success;
+
 /**
- * Parses a stored config with the schema of its task type.
- * @returns the typed config, with the default of each field that it leaves out.
+ * Checks a stored config with the schema of its task type.
+ * @returns the config as it is stored, so a field that it leaves out stays out. A parsed
+ * copy would get a new key for each channel without one, and no stored channel has it.
  * @throws {ConfigFieldError} with the first issue.
  */
-export const parseConfig = <Z extends z.ZodType>(
+export const checkConfig = <Z extends z.ZodType>(
   schema: Z,
   config: unknown,
 ): z.infer<Z> => {
-  const res = schema.safeParse(config);
-  if (res.success) return res.data;
-  const issue = firstError(res.error.issues) ?? res.error.issues[0];
-  throw new ConfigFieldError(issue.path.join(deep.SEPARATOR), issue.message);
+  if (accepts(schema, config)) return config;
+  assertPasses(schema, config);
+  throw new Error("The config of the task is not valid");
 };
