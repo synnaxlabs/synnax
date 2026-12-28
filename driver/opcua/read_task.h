@@ -184,7 +184,16 @@ private:
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
-            this->inputs.push_back({.scale = parsed.scale, .raw = parsed.raw});
+            auto entry = cp.get_json();
+            entry.erase("node_name");
+            this->inputs.push_back({
+                .scale = parsed.scale,
+                .raw = parsed.raw,
+                .settings = common::reading_settings(
+                    std::move(entry),
+                    this->device_key
+                ),
+            });
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"

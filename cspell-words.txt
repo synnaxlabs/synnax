@@ -26,7 +26,6 @@ apibus
 apicalculation
 apicertificate
 apichannel
-apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -54,6 +53,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -170,7 +170,6 @@ ches
 choco
 cigps
 ckpt
-cleanupruntime
 clks
 closability
 closables
@@ -179,6 +178,7 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
@@ -193,6 +193,7 @@ configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -652,6 +653,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -787,6 +789,7 @@ respan
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -847,6 +850,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
@@ -906,12 +910,12 @@ suspendable
 svcarc
 svcauth
 svcchannel
-svccleanup
 svccontroller
 svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
@@ -990,6 +994,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb

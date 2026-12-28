@@ -14,7 +14,10 @@ from synnax.bus.types_gen import ReadEntry, WriteTarget
 
 
 class ReadTask[C: BaseModel, K](
-    task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[C],
+    task.Protocol,
 ):
     """The base of a task that reads the ICD messages of a bus device. A subclass sets
     ``TYPE`` and ``_config_t``, its config type, and documents the parameters.
