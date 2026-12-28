@@ -27,11 +27,13 @@ var _ = Describe("NewExportedFiles", func() {
 		const at = "projects/stand/panels/operations.json"
 		view, fill := panel.ResourceID(uuid.New()), ranger.ResourceID(uuid.New())
 		field := []string{"root", "tabs", "0", "resource"}
+		env := imex.Envelope{Version: 1, Type: "panel", Name: "Operations"}
+		Expect(env.Encode(map[string]any{})).To(Succeed())
 		res := MustSucceed(apiimex.NewExportedFiles([]session.TreeFile{
 			{Path: "arc/interlock.arc", Text: new("x := 1\n")},
 			{
 				Path:     at,
-				Envelope: imex.Envelope{Version: 1, Type: "panel", Name: "Operations"},
+				Envelope: env,
 				Unnamed: []session.Unnamed{
 					{Record: view, Path: field, Target: fill, Name: "Fill 1"},
 					{Record: view, Path: field, Target: fill},
