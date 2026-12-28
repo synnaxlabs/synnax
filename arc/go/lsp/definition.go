@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"strings"
 
 	"go.lsp.dev/protocol"
 )
@@ -33,5 +34,9 @@ func (s *Server) Definition(
 		return nil, nil
 	}
 	locations := doc.toDocLocations([]protocol.Location{*location})
+	lines := strings.Split(doc.Content, "\n")
+	for i := range locations {
+		locations[i].Range = utf16Range(lines, locations[i].Range)
+	}
 	return protocol.LocationSlice(locations), nil
 }
