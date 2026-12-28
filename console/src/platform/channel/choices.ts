@@ -60,7 +60,15 @@ export const projectIDs = (
   return project.resourceID([...keys]);
 };
 
-/** Puts the channels in the tree of their folders, in order of name. */
+/** Drops the folders that hold no channel. */
+const prune = (branch: Branch): void => {
+  branch.branches.forEach(prune);
+  branch.branches = branch.branches.filter(
+    ({ branches, leaves }) => branches.length > 0 || leaves.length > 0,
+  );
+};
+
+/** Puts the channels in the tree of the folders that hold them, in order of name. */
 export const build = (
   channels: readonly channel.Channel[],
   folders: readonly group.Group[],
@@ -73,21 +81,12 @@ export const build = (
       { key: branchKey(key), name, path: name, branches: [], leaves: [] },
     ]),
   );
-  const top = new Map<
-    string,
-    { items: Named[]; holders: (resource.ID | undefined)[] }
-  >();
-  const addTop = (item: Named, holder?: resource.ID): void => {
-    const same = top.get(item.name) ?? { items: [], holders: [] };
-    same.items.push(item);
-    same.holders.push(holder);
-    top.set(item.name, same);
-  };
+  const owners = new Map<Named, resource.ID>();
   folders.forEach(({ key, parent }) => {
     const branch = all.get(key)!;
     const holder = parent?.type === "group" ? all.get(parent.key) : undefined;
     (holder ?? root).branches.push(branch);
-    if (holder == null) addTop(branch, parent?.type === "project" ? parent : undefined);
+    if (parent?.type === "project") owners.set(branch, parent);
   });
   channels.forEach((ch) => {
     const leaf: Leaf = {
@@ -98,15 +97,17 @@ export const build = (
     };
     const holder = ch.group == null ? undefined : all.get(ch.group);
     (holder ?? root).leaves.push(leaf);
-    if (holder == null)
-      addTop(leaf, ch.project == null ? undefined : project.resourceID(ch.project));
+    if (ch.project != null) owners.set(leaf, project.resourceID(ch.project));
   });
-  top.forEach(({ items, holders }) => {
-    if (items.length === 1) return;
-    items.forEach((item, i) => {
-      const id = holders[i];
-      if (id != null) item.project = projects.get(resource.idToString(id));
-    });
+  prune(root);
+  // Two projects can each hold a folder or a channel with the same name.
+  const top: Named[] = [...root.branches, ...root.leaves];
+  const counts = new Map<string, number>();
+  top.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  top.forEach((item) => {
+    const id = owners.get(item);
+    if (id != null && counts.get(item.name)! > 1)
+      item.project = projects.get(resource.idToString(id));
   });
   const finish = (branch: Branch, prefix: string): void => {
     branch.branches.sort(NAME_ORDER);
