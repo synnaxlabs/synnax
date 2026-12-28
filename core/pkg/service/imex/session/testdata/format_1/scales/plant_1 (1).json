@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_1 (1)",
+  "input_unit": "V",
+  "output_unit": "psi-custom",
+  "curve": {
+    "type": "linear",
+    "slope": 2.5,
+    "offset": 0.75
+  },
+  "serial_number": ""
+}

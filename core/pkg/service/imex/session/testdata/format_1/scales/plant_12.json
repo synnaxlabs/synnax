@@ -1,0 +1,25 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_12",
+  "input_unit": "mV/V",
+  "output_unit": "bar",
+  "curve": {
+    "type": "table",
+    "breakpoints": [
+      {
+        "pre_scaled": -0.5,
+        "scaled": -0.3792116511242599
+      },
+      {
+        "pre_scaled": 1.5,
+        "scaled": 1.0686873804410961
+      },
+      {
+        "pre_scaled": 3.5,
+        "scaled": 2.4476388390747683
+      }
+    ]
+  },
+  "serial_number": ""
+}

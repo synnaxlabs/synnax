@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_1 (3)",
+  "input_unit": "Hz",
+  "output_unit": "rpm-custom",
+  "curve": {
+    "type": "linear",
+    "slope": 3.25,
+    "offset": -1.5
+  },
+  "serial_number": ""
+}

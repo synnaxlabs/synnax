@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_3 (1)",
+  "input_unit": "s",
+  "output_unit": "ms-custom",
+  "curve": {
+    "type": "map",
+    "pre_scaled": {
+      "lower": 0.0005,
+      "upper": 0.75
+    },
+    "scaled": {
+      "lower": 0.5,
+      "upper": 750.5
+    }
+  },
+  "serial_number": ""
+}

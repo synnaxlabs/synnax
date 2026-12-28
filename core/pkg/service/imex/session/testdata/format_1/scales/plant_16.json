@@ -1,0 +1,25 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_16",
+  "input_unit": "V/V",
+  "output_unit": "in·oz",
+  "curve": {
+    "type": "table",
+    "breakpoints": [
+      {
+        "pre_scaled": -2.5,
+        "scaled": -8736
+      },
+      {
+        "pre_scaled": 0.25,
+        "scaled": 864
+      },
+      {
+        "pre_scaled": 2.75,
+        "scaled": 9696
+      }
+    ]
+  },
+  "serial_number": ""
+}

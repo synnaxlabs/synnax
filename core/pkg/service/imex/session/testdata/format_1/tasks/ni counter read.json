@@ -9,23 +9,17 @@
   "channels": [
     {
       "type": "ci_frequency",
+      "scale": "plant_1 (3)",
       "key": "ch-ci-frequency",
       "name": "fixture_ci_frequency",
       "disabled": false,
       "channel": "plant_1",
       "port": 0,
-      "custom_scale": {
-        "type": "linear",
-        "slope": 3.25,
-        "y_intercept": -1.5,
-        "pre_scaled_units": "Hz",
-        "scaled_units": "rpm-custom"
-      },
       "range": {
-        "lower": 5.5,
-        "upper": 1250.5
+        "lower": 2.153846154,
+        "upper": 385.230769231
       },
-      "units": "Ticks",
+      "units": "Hz",
       "edge": "Falling",
       "meas_method": "HighFreq2Ctr",
       "meas_time": "12500000",
@@ -46,25 +40,17 @@
     },
     {
       "type": "ci_period",
+      "scale": "plant_3 (1)",
       "key": "ch-ci-period",
       "name": "fixture_ci_period",
       "disabled": true,
       "channel": "plant_3",
       "port": 2,
-      "custom_scale": {
-        "type": "map",
-        "pre_scaled_min": 0.0005,
-        "pre_scaled_max": 0.75,
-        "scaled_min": 0.5,
-        "scaled_max": 750.5,
-        "pre_scaled_units": "Seconds",
-        "scaled_units": "ms-custom"
-      },
       "range": {
-        "lower": 0.0005,
-        "upper": 0.75
+        "lower": 8.33e-7,
+        "upper": 0.00074983333333
       },
-      "units": "Ticks",
+      "units": "Seconds",
       "starting_edge": "Falling",
       "meas_method": "LargeRng2Ctr",
       "meas_time": "25000000",
@@ -78,9 +64,6 @@
       "disabled": false,
       "channel": "plant_4",
       "port": 3,
-      "custom_scale": {
-        "type": "none"
-      },
       "range": {
         "lower": 0.0002,
         "upper": 0.55
@@ -96,9 +79,6 @@
       "disabled": false,
       "channel": "plant_5",
       "port": 4,
-      "custom_scale": {
-        "type": "none"
-      },
       "range": {
         "lower": 0.0004,
         "upper": 0.65
@@ -108,23 +88,17 @@
     },
     {
       "type": "ci_two_edge_sep",
+      "scale": "plant_6 (1)",
       "key": "ch-ci-two-edge-sep",
       "name": "fixture_ci_two_edge_sep",
       "disabled": false,
       "channel": "plant_6",
       "port": 5,
-      "custom_scale": {
-        "type": "linear",
-        "slope": 1000.5,
-        "y_intercept": 0.125,
-        "pre_scaled_units": "Seconds",
-        "scaled_units": "sep-custom"
-      },
       "range": {
-        "lower": 0.0003,
-        "upper": 0.85
+        "lower": -0.00012463768116,
+        "upper": 0.00072463768116
       },
-      "units": "Ticks",
+      "units": "Seconds",
       "first_edge": "Falling",
       "second_edge": "Rising",
       "first_terminal": "",
@@ -137,9 +111,6 @@
       "disabled": false,
       "channel": "plant_7",
       "port": 6,
-      "custom_scale": {
-        "type": "none"
-      },
       "range": {
         "lower": -10.5,
         "upper": 10.5
@@ -157,9 +128,6 @@
       "disabled": true,
       "channel": "plant_8",
       "port": 7,
-      "custom_scale": {
-        "type": "none"
-      },
       "range": {
         "lower": -720.5,
         "upper": 720.5
@@ -177,9 +145,6 @@
       "disabled": false,
       "channel": "plant_9",
       "port": 8,
-      "custom_scale": {
-        "type": "none"
-      },
       "z_index_enabled": true,
       "z_index_val": 0.5,
       "z_index_phase": "ALowBHigh",
@@ -198,9 +163,6 @@
       "disabled": false,
       "channel": "plant_10",
       "port": 9,
-      "custom_scale": {
-        "type": "none"
-      },
       "z_index_enabled": true,
       "z_index_val": 1.5,
       "z_index_phase": "AHighBLow",
@@ -219,9 +181,6 @@
       "disabled": false,
       "channel": "plant_11",
       "port": 10,
-      "custom_scale": {
-        "type": "none"
-      },
       "range": {
         "lower": 4.5,
         "upper": 9999.5

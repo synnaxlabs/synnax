@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_3",
+  "input_unit": "A",
+  "output_unit": "percent-open",
+  "curve": {
+    "type": "map",
+    "pre_scaled": {
+      "lower": 0.004,
+      "upper": 0.02
+    },
+    "scaled": {
+      "lower": 0.5,
+      "upper": 100.5
+    }
+  },
+  "serial_number": ""
+}

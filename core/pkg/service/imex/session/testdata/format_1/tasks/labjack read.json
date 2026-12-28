@@ -16,11 +16,7 @@
       "port": "AIN2",
       "range": 10,
       "neg_chan": 3,
-      "scale": {
-        "type": "linear",
-        "slope": 2.25,
-        "offset": -1.125
-      }
+      "scale": "plant_1"
     },
     {
       "type": "digital",
@@ -42,10 +38,7 @@
       "cjc_source": "TEMPERATURE_AIR_K",
       "cjc_slope": 1.125,
       "cjc_offset": -0.25,
-      "units": "F",
-      "scale": {
-        "type": "none"
-      }
+      "units": "F"
     }
   ]
 }

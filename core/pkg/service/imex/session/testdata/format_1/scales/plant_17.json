@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_17",
+  "input_unit": "mV/V",
+  "output_unit": "N·m",
+  "curve": {
+    "type": "map",
+    "pre_scaled": {
+      "lower": -0.75,
+      "upper": 1.75
+    },
+    "scaled": {
+      "lower": -0.7626475959364127,
+      "upper": 1.779511057184963
+    }
+  },
+  "serial_number": ""
+}

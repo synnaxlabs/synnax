@@ -381,7 +381,7 @@ Driver writes two fields of an OPC UA server:
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "Mod1", "port": 0,
   "range": { "lower": 0, "upper": 10 },
-  "custom_scale": { "type": "linear", "slope": 50 } }
+  "scale": "PT-104" }
 ```
 
 - **Wiring lives on the device**: The device maps each port, or each Modbus location, to
