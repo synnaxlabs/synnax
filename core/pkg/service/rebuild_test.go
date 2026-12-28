@@ -190,6 +190,23 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		})
 	})
 
+	It("Should keep the tasks off after a first start that ended early", func(
+		ctx SpecContext,
+	) {
+		var key task.Key
+		inLayer(ctx, func(l *service.Layer) {
+			key = create(ctx, stores(l)["modbus_read"])
+		})
+		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
+		for range 2 {
+			inLayer(ctx, func(l *service.Layer) {
+				Expect(stores(l)["modbus_read"].Read(ctx, node.DB, key)).
+					To(HaveKeyWithValue("auto_start", false))
+				Expect(reports(ctx, l)).To(HaveLen(1))
+			})
+		}
+	})
+
 	It("Should leave the auto start that a person turns on again", func(
 		ctx SpecContext,
 	) {

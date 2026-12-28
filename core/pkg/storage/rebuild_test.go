@@ -616,6 +616,45 @@ var _ = Describe("Rebuild", func() {
 		)
 
 		It(
+			"Should return true again after the undo of a first start that committed",
+			func(ctx SpecContext) {
+				Expect(rebuild(ctx, backUpOf(ctx, "0.62.0"))).To(BeTrue())
+				l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					Dirname:     dir,
+					Version:     version,
+					LogFileSize: LogFileSize,
+				}))
+				Expect(take(ctx, l, true)).To(BeTrue())
+				Expect(l.Update.Commit()).To(Succeed())
+				Expect(l.Close(ctx)).To(Succeed())
+				l = openLayer(ctx, dir, version)
+				Expect(take(ctx, l, true)).To(BeFalse())
+				Expect(l.Close(ctx)).To(Succeed())
+				MustSucceed(newBackups(dir).Undo())
+				l = DeferCloseContext(openLayer(ctx, dir, "0.62.0"))
+				Expect(take(ctx, l, true)).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should leave the mark to the first start when a command opens the data",
+			func(ctx SpecContext) {
+				Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
+				l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					Dirname:        dir,
+					Version:        version,
+					LogFileSize:    LogFileSize,
+					UpdateDisabled: new(true),
+				}))
+				Expect(take(ctx, l, true)).To(BeFalse())
+				Expect(l.Close(ctx)).To(Succeed())
+				Expect(filepath.Join(dir, "REBUILT")).To(BeAnExistingFile())
+				l = DeferCloseContext(openLayer(ctx, dir, version))
+				Expect(take(ctx, l, true)).To(BeTrue())
+			},
+		)
+
+		It(
 			"Should return false for a backup made after the first start",
 			func(ctx SpecContext) {
 				Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
