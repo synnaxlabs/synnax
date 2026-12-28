@@ -14,9 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// IsInUse reports whether err comes from an open of a file that another program does
-// not share. Windows shares no file or folder while a rename moves or replaces it, for
-// some milliseconds. It is always false on other systems.
-func IsInUse(err error) bool {
+func isInUse(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }

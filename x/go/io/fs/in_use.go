@@ -16,6 +16,11 @@ const (
 	inUseInterval = 20 * time.Millisecond
 )
 
+// IsInUse reports whether err comes from an open of a file that another program does
+// not share. Windows shares no file or folder while a rename moves or replaces it, for
+// some milliseconds. It is always false on other systems.
+func IsInUse(err error) bool { return isInUse(err) }
+
 // RetryInUse calls open until it returns an error for which IsInUse is false, or none.
 // After about one second it returns the last error. So a reader waits for a program
 // that has the file only for a moment, such as one that renames it or its folder.

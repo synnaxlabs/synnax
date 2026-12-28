@@ -11,6 +11,4 @@
 
 package fs
 
-// IsInUse reports whether err comes from an open of a file that another program does
-// not share. It is always false here, because only Windows refuses such an open.
-func IsInUse(error) bool { return false }
+func isInUse(error) bool { return false }
