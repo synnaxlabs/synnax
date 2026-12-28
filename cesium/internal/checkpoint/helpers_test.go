@@ -171,8 +171,8 @@ func scanParts(
 	return held, nil
 }
 
-// failSync makes the sync number n of each file whose name match accepts fail with
-// errSync.
+// failSync makes the sync number n of each file whose name match accepts, counted over
+// all its opens, fail with errSync.
 func failSync(fs *Interceptor, match func(name string) bool, n int) {
 	GinkgoHelper()
 	var (
@@ -194,7 +194,7 @@ func failSync(fs *Interceptor, match func(name string) bool, n int) {
 	)
 }
 
-// named returns a function that accepts name alone.
-func named(name string) func(string) bool {
+// isFile returns a function that accepts name alone.
+func isFile(name string) func(string) bool {
 	return func(other string) bool { return other == name }
 }

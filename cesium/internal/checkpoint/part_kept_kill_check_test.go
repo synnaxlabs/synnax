@@ -281,14 +281,14 @@ func readKeptHead(fs xfs.FS, generation uint64) (keptHead, error) {
 // im takes.
 type keptRun struct {
 	disk *fault.FS
-	// fs is the disk as the owner sees it. The open for a read of each part that fails
-	// names fails.
-	fs    *Interceptor
-	fails atomic.Pointer[set.Set[string]]
-	rng   *rand.Rand
-	state *keptState
-	owner *checkpoint.Owner
-	cfg   checkpoint.Config
+	// fs is the disk as the owner sees it. It fails each open for a read of a file in
+	// refused.
+	fs      *Interceptor
+	refused atomic.Pointer[set.Set[string]]
+	rng     *rand.Rand
+	state   *keptState
+	owner   *checkpoint.Owner
+	cfg     checkpoint.Config
 	// parted gets each call of OnParted.
 	parted chan keptParted
 	stop   func()
@@ -330,7 +330,7 @@ func newKeptRun(runKey uint64, model *cutModel) (*keptRun, *cutImages) {
 	}
 	r.fs.After(Changes, im.take)
 	r.fs.Add(On(OpOpen), func(c *Call, next func() error) error {
-		names := r.fails.Load()
+		names := r.refused.Load()
 		if names != nil && c.Flag&os.O_CREATE == 0 && names.Contains(c.Path) {
 			return errKeptRead
 		}
@@ -406,7 +406,7 @@ func (r *keptRun) next(generation uint64, unread set.Set[string]) (keptHead, cut
 	GinkgoHelper()
 	s, view := r.state.snap(generation)
 	r.unread[generation] = unread
-	r.fails.Store(&unread)
+	r.refused.Store(&unread)
 	r.owner.Head(generation, s)
 	var p keptParted
 	Eventually(r.parted).Should(Receive(&p))
