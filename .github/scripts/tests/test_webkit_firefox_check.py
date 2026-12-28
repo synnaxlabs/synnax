@@ -164,6 +164,7 @@ class Harness:
             RUNNER_TEMP=str(path),
             DIRECTORY=str(path),
             PACKAGE="client",
+            PAGE_FILES="0",
             SHARD="1",
             SHARDS="1",
             SPECS="",
@@ -240,6 +241,44 @@ def test_runs_webkit_once_a_shard_in_no_more_shards_than_files(
         assert result.returncode == 0, result.stdout + result.stderr
         assert harness.calls()[made:] == expected
     assert sorted(harness.ran()) == sorted(listed)
+
+
+def test_splits_webkit_by_the_files_of_a_page(tmp_path: Path) -> None:
+    """Should start enough WebKit runs on each shard that a page runs about as many
+    files as the limit, and run each file once"""
+    harness = Harness(tmp_path)
+    listed = files("webkit", 90)
+    for shard in (1, 2):
+        result = harness.run(listed, SHARDS="2", SHARD=str(shard), PAGE_FILES="20")
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert harness.calls() == [
+        "WEBKIT --shard=1/4",
+        "WEBKIT --shard=2/4",
+        "WEBKIT --shard=3/4",
+        "WEBKIT --shard=4/4",
+    ]
+    assert sorted(harness.ran()) == sorted(listed)
+
+
+def test_splits_webkit_into_no_more_runs_than_files(tmp_path: Path) -> None:
+    """Should make no WebKit run without a file, and fail when any run fails"""
+    harness = Harness(tmp_path)
+    listed = files("webkit", 3)
+    for shard, status in ((1, 1), (2, 0)):
+        result = harness.run(
+            listed,
+            SHARDS="2",
+            SHARD=str(shard),
+            CPUS="2",
+            PAGE_FILES="1",
+            WEBKIT_STATUS=str(status),
+        )
+        assert result.returncode == status, result.stdout + result.stderr
+    assert harness.calls() == [
+        "WEBKIT --shard=1/3",
+        "WEBKIT --shard=2/3",
+        "WEBKIT --shard=3/3",
+    ]
 
 
 def test_runs_each_project_name_form(tmp_path: Path) -> None:
