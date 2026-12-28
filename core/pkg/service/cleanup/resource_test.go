@@ -82,7 +82,7 @@ var _ = Describe("Resources", func() {
 		Entry("a key with braces", "{9a1f4c52-3a4e-4d0e-8f0b-0d6a1f1b7c11}"),
 	)
 
-	It("Should leave rules out of each search and list", func(ctx SpecContext) {
+	It("Should leave rules out of each search, list, and tree", func(ctx SpecContext) {
 		folder := createFolder(ctx, tx, channeltestutil.UniqueChannelName())
 		Expect(svc.NewWriter(tx).Create(ctx, &cleanup.Rule{
 			Target: new(group.ResourceID(folder.Key)),
@@ -93,5 +93,6 @@ var _ = Describe("Resources", func() {
 			search.Query[resource.ID]{Term: folder.Name},
 		)).Keys).To(BeEmpty())
 		Expect(svc.Resources().List(ctx, tx, 100, nil)).To(BeEmpty())
+		Expect(svc.Resources().Placed(ctx, tx)).To(BeEmpty())
 	})
 })
