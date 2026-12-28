@@ -18,6 +18,10 @@ import (
 
 const overlapType = "sy.validation.overlap"
 
+// ErrWriteConflict is the refusal of a write or a writer that overlaps stored data. An
+// error that ErrorProvider decoded matches it too.
+var ErrWriteConflict = state.ErrWriteConflict
+
 // overlapError is a decoded write conflict. It keeps the message of the encoded
 // error.
 type overlapError struct{ msg string }
@@ -25,7 +29,7 @@ type overlapError struct{ msg string }
 func (e overlapError) Error() string { return e.msg }
 
 func (overlapError) Is(target error) bool {
-	return target == state.ErrWriteConflict || target == validate.ErrValidation
+	return target == ErrWriteConflict || target == validate.ErrValidation
 }
 
 // LateError is the refusal, by a writer with WriterConfig.SkipsLate, of a write whose
@@ -33,7 +37,7 @@ func (overlapError) Is(target error) bool {
 type LateError = write.LateError
 
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	if !errors.CheapIs(err, state.ErrWriteConflict) {
+	if !errors.CheapIs(err, ErrWriteConflict) {
 		return errors.Payload{}, false
 	}
 	return errors.Payload{
