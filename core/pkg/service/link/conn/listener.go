@@ -148,6 +148,16 @@ type stream struct {
 	carrier *Conn
 }
 
+// Read implements net.Conn. It fails when the connection that carries s ended, so what
+// came before never looks like a whole answer.
+func (s stream) Read(p []byte) (int, error) {
+	n, err := s.Conn.Read(p)
+	if errors.Is(err, io.EOF) && s.carrier.hasEnded() {
+		return n, io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
 // NetConn returns the connection that carries s.
 func (s stream) NetConn() net.Conn { return s.carrier }
 

@@ -148,6 +148,8 @@ type runningCore struct {
 	// api answers the calls of a guest. Set it before the first call.
 	api    http.HandlerFunc
 	guests guestSessions
+	// half is the part of an answer that the route /half sends.
+	half atomic.Pointer[string]
 }
 
 // openCore opens a Core with the given name. Its routes run until the spec ends.
@@ -222,6 +224,14 @@ func (c *runningCore) routes(name string) http.Handler {
 		case <-c.hold:
 		case <-r.Context().Done():
 		}
+	})
+	mux.HandleFunc("GET /half", func(w http.ResponseWriter, _ *http.Request) {
+		defer GinkgoRecover()
+		conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+		defer func() { Expect(conn.Close()).To(Succeed()) }()
+		MustSucceed(io.WriteString(conn, *c.half.Load()))
+		// Only the end of the link ends the answer.
+		Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.ErrUnexpectedEOF))
 	})
 	return mux
 }
@@ -422,19 +432,37 @@ func (c *runningCore) get(
 	key link.Key,
 	path string,
 ) (string, error) {
+	var body strings.Builder
+	err := c.copyFrom(ctx, key, path, &body)
+	return body.String(), err
+}
+
+// copyFrom copies what the other Core of the link answers at path to dst.
+func (c *runningCore) copyFrom(
+	ctx context.Context,
+	key link.Key,
+	path string,
+	dst io.Writer,
+) error {
 	req, err := http.NewRequestWithContext(
 		ctx, http.MethodGet, "http://core"+path, http.NoBody,
 	)
 	if err != nil {
-		return "", err
+		return err
 	}
 	res, err := c.link.Transport(key).RoundTrip(req)
 	if err != nil {
-		return "", err
+		return err
 	}
-	body, err := io.ReadAll(res.Body)
-	return string(body), errors.Combine(err, res.Body.Close())
+	_, err = io.Copy(dst, res.Body)
+	return errors.Combine(err, res.Body.Close())
 }
+
+// writerFunc is an io.Writer that calls itself.
+type writerFunc func(p []byte) (int, error)
+
+// Write implements io.Writer.
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func beConnected() OmegaMatcher {
 	return SatisfyAll(
@@ -957,6 +985,28 @@ var _ = Describe("Connections", func() {
 						"may have acted on it"),
 				)))
 			})
+
+		DescribeTable("Should fail when the end of the link cuts an answer",
+			func(ctx SpecContext, header, half string) {
+				a.half.Store(new(
+					"HTTP/1.1 200 OK\r\n" + header + "\r\n\r\n" + half,
+				))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				var got strings.Builder
+				Expect(b.copyFrom(ctx, key, "/half", writerFunc(
+					func(p []byte) (int, error) {
+						a.line.cut()
+						return got.Write(p)
+					},
+				))).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(got.String()).To(Equal("done"))
+			},
+			Entry("with a length", "Content-Length: 8", "done"),
+			Entry("in chunks", "Transfer-Encoding: chunked", "4\r\ndone\r\n"),
+			Entry("that lasts until the server closes", "Connection: close", "done"),
+		)
 	})
 
 	Describe("Listener", func() {
