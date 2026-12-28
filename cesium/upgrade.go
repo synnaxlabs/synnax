@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/cesium/internal/upgrade"
+	"github.com/synnaxlabs/cesium/internal/write"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
@@ -28,7 +29,7 @@ func (db *DB) UnusedStamps(
 	clocks []ChannelKey,
 ) (map[ChannelKey]int64, error) {
 	db.guard.Check()
-	return upgrade.UnusedStamps(ctx, db.engine, clocks)
+	return write.UnusedStamps(ctx, db.engine, clocks)
 }
 
 // CopyUnusedStamps writes each stamp of clock that UnusedStamps counts to the key to,
@@ -50,7 +51,7 @@ func (db *DB) CopyUnusedStamps(
 	clock, to ChannelKey,
 ) (int64, error) {
 	db.guard.Check()
-	return upgrade.CopyUnusedStamps(ctx, db.writers, clock, to)
+	return write.CopyUnusedStamps(ctx, db.writers, clock, to)
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the

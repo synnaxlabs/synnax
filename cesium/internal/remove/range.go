@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
-	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -75,7 +74,7 @@ func deleteNewest(
 	keys, clocks []channel.Key,
 	times []telem.TimeRange,
 ) (deleted []store.HistoryChange, older []telem.TimeRange, _ error) {
-	if err := WaitForRange(ctx, e, telem.TimeRange{}); err != nil {
+	if err := e.WaitForRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, nil, err
 	}
 	var whole telem.TimeRange
@@ -125,7 +124,7 @@ func ClocksOfDelete(
 	keys []channel.Key,
 	tr telem.TimeRange,
 ) ([]channel.Key, error) {
-	if err := WaitForRange(ctx, e, tr); err != nil {
+	if err := e.WaitForRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	if !tr.IsZero() && tr.Start == tr.End {
@@ -135,15 +134,15 @@ func ClocksOfDelete(
 	count := e.Register()
 	defer e.Unregister(count)
 	e.Keys.RLock()
-	maybe := mayHideClocks(e, keys)
+	maybe := e.Keys.MayHideAmong(e.State.Keys(), keys)
 	e.Keys.RUnlock()
 	if len(maybe) == 0 {
 		return nil, nil
 	}
-	// write.IsClock can read a part, so it runs only on the clocks that keys use.
+	// read.IsClock can read a part, so it runs only on the clocks that keys use.
 	clocks := lo.Filter(
 		clocksOf(e, keys, tr, set.New(maybe...)),
-		func(key channel.Key, _ int) bool { return write.IsClock(e, key) },
+		func(key channel.Key, _ int) bool { return read.IsClock(e, key) },
 	)
 	if len(clocks) == 0 || !tr.IsZero() {
 		return clocks, nil
@@ -155,36 +154,6 @@ func ClocksOfDelete(
 	gone := set.New(keys...)
 	gone.Add(snap.Intents...)
 	return unusedClocks(e, snap, clocks, gone), nil
-}
-
-// WaitForRange waits until e can change what tr holds. It returns the errors of
-// CheckRange, and the cause while the recovery entry of Open is pending.
-func WaitForRange(ctx context.Context, e *store.Engine, tr telem.TimeRange) error {
-	if err := e.CheckRange(ctx, tr); err != nil {
-		return err
-	}
-	if err := e.WriteError(); err != nil {
-		return err
-	}
-	select {
-	case <-e.Ready:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	return e.CheckRange(ctx, tr)
-}
-
-// mayHideClocks returns each stored key that is not one of keys and for which
-// MayHideClock reports true. The caller holds the lock of the keys.
-func mayHideClocks(e *store.Engine, keys []channel.Key) []channel.Key {
-	asked := set.New(keys...)
-	var maybe []channel.Key
-	for key := range e.State.Keys() {
-		if !asked.Contains(key) && e.Keys.MayHideClock(key) {
-			maybe = append(maybe, key)
-		}
-	}
-	return maybe
 }
 
 // unusedClocks returns each of clocks that no key outside gone uses in snap or in the
@@ -271,7 +240,7 @@ func clocksOf(
 
 // readRangeDelete returns each key of keys once, the hidden clocks among clocks, and
 // the count of Drops that the state applied when it read the keys. A hidden clock with
-// a part that it cannot read counts as a clock (see write.IsClock). It returns the
+// a part that it cannot read counts as a clock (see read.IsClock). It returns the
 // error of a key whose delete has not finished or whose directory Open skipped, and
 // ErrDBClosed after Close. For an empty tr, it returns no hidden clock and reads no
 // part.
@@ -288,9 +257,9 @@ func readRangeDelete(
 	if tr.Start == tr.End {
 		return keys, nil, drops, nil
 	}
-	// write.IsClock can read a part, so it runs after the lock of the keys is free.
+	// read.IsClock can read a part, so it runs after the lock of the keys is free.
 	hidden = lo.Filter(maybe, func(k channel.Key, _ int) bool {
-		return write.IsClock(e, k)
+		return read.IsClock(e, k)
 	})
 	return keys, hidden, drops, nil
 }
@@ -370,9 +339,7 @@ func readRangeKeys(
 			return nil, 0, err
 		}
 	}
-	maybe = lo.Filter(lo.Uniq(clocks), func(k channel.Key, _ int) bool {
-		return !slices.Contains(keys, k) && e.Keys.MayHideClock(k)
-	})
+	maybe = e.Keys.MayHideAmong(slices.Values(lo.Uniq(clocks)), keys)
 	return maybe, e.State.Drops(), nil
 }
 
@@ -655,48 +622,6 @@ func (c *cutter) search(
 	}
 	c.found[key] = found
 	return found, nil
-}
-
-// WaitForRanges returns the errors of WaitForRange for each of trs, and waits once.
-func WaitForRanges(ctx context.Context, e *store.Engine, trs []telem.TimeRange) error {
-	for _, tr := range trs {
-		if err := e.CheckRange(ctx, tr); err != nil {
-			return err
-		}
-	}
-	return WaitForRange(ctx, e, telem.TimeRange{})
-}
-
-// RecordedAmong returns each of keys whose samples the records tell of, and apart from
-// them each one whose directory Open skipped or found torn. It leaves out a key that a
-// delete removes, whose records stay until Run drops them.
-func RecordedAmong(
-	e *store.Engine,
-	keys []channel.Key,
-) (recorded, others []channel.Key) {
-	e.Keys.RLock()
-	defer e.Keys.RUnlock()
-	for _, key := range keys {
-		switch {
-		case e.DeleteRunning(key):
-		case e.Keys.Skipped.Contains(key) || e.Keys.Torn.Contains(key):
-			others = append(others, key)
-		default:
-			recorded = append(recorded, key)
-		}
-	}
-	return recorded, others
-}
-
-// HiddenAmong returns each of clocks, the clocks of samples, that has no channel and
-// that keys, which rise, do not hold.
-func HiddenAmong(e *store.Engine, clocks, keys []channel.Key) []channel.Key {
-	e.Keys.RLock()
-	defer e.Keys.RUnlock()
-	return lo.Filter(clocks, func(clock channel.Key, _ int) bool {
-		_, asked := slices.BinarySearch(keys, clock)
-		return !asked && e.Keys.MayHideClock(clock)
-	})
 }
 
 // clockInUse returns the refusal of a delete of tr from clock while dependent, a

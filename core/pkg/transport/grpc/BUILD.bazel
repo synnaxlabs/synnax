@@ -395,6 +395,19 @@ cpp_grpc_library(
 )
 
 proto_library(
+    name = "scale_proto",
+    srcs = ["scale/scale.proto"],
+    deps = ["//core/pkg/api/scale:scale_proto"],
+)
+
+cpp_grpc_library(
+    name = "scale_grpc",
+    output_mode = "NO_PREFIX",
+    protos = [":scale_proto"],
+    deps = ["//core/pkg/api/scale:scale_grpc"],
+)
+
+proto_library(
     name = "secret_proto",
     srcs = ["secret/secret.proto"],
     deps = [
@@ -553,6 +566,7 @@ cc_library(
         ":opcua_server_grpc",
         ":rack_grpc",
         ":ranger_grpc",
+        ":scale_grpc",
         ":secret_grpc",
         ":serial_port_grpc",
         ":status_grpc",

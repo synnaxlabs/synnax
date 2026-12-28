@@ -66,6 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -98,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -320,7 +322,7 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
-	// Core stores the name of the Core.
+	// Core names the Core and backs it up.
 	Core *core.Service
 	// Avatar makes and stores the pictures of users.
 	Avatar *avatar.Service
@@ -344,6 +346,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -367,7 +371,9 @@ type Layer struct {
 	Color *color.Service
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
-	Rack        *rack.Service
+	// Scale stores the scales of sensors.
+	Scale *scale.Service
+	Rack  *rack.Service
 	// RackUpdate holds the updates of the standalone Drivers.
 	RackUpdate *update.Service
 	Task       *task.Service
@@ -498,6 +504,12 @@ func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
 	tasksLife := s.Go(serviceLife, "driver tasks", l.Driver.RunTasks, nil)
 	s.Go(tasksLife, "driver", l.Driver.Run, l.Driver.StopTasks)
 	return serviceLife
+}
+
+// AwaitReady waits until the services that Start runs on s can take clients. It returns
+// false when ctx ends or a lifetime of s fails first.
+func (l *Layer) AwaitReady(ctx context.Context, s *lifetime.Stack) bool {
+	return s.Await(ctx, l.Driver.Ready(), l.Signals.Ready())
 }
 
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
@@ -693,6 +705,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("enumeration"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Enumeration) {
+		return nil, err
+	}
+	if l.Scale, err = scale.OpenService(ctx, scale.ServiceConfig{
+		Instrumentation: cfg.Child("scale"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Scale) {
 		return nil, err
 	}
 	if l.Status, err = status.OpenService(
@@ -950,6 +968,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
+		signals.TableConfig[scale.Key, *scale.Scale]{
+			SetName:    "sy_scale_set",
+			DeleteName: "sy_scale_delete",
+			Changes:    l.Scale.Changes,
+			Resource:   scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[scale.Key, scale.Action]{
+			Name:     "sy_scale_action_set",
+			Actions:  l.Scale.Actions(),
+			Resource: scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
 		signals.TableConfig[status.Key, *status.Status[any]]{
 			Changes:  l.Status.Changes,
 			Resource: status.ResourceID,
@@ -1050,6 +1089,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Core, err = core.OpenService(ctx, core.ServiceConfig{
 		Instrumentation: cfg.Child("core"),
 		DB:              cfg.Distribution.DB,
+		Storage:         cfg.Storage,
 		Key:             cfg.Distribution.Identity.Key,
 	}); !ok(err, l.Core) {
 		return nil, err
@@ -1271,6 +1311,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("commit"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Commit) {
+		return nil, err
+	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1752,6 +1798,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeRack:            l.Rack.Resources(),
 			resource.TypeRange:           l.Ranger.Resources(),
 			resource.TypeRole:            l.RBAC.Role.Resources(),
+			resource.TypeScale:           l.Scale.Resources(),
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
