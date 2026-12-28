@@ -146,7 +146,7 @@ export const useClipboard = ({
   const write = (e: ClipboardEvent<HTMLDivElement>): string[] | null => {
     const s = read();
     if (s == null || (window.getSelection()?.toString() ?? "") !== "") return null;
-    const items = take(s, selected.current ?? [], "selected");
+    const items = take(s, selected.current, "selected");
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
@@ -160,15 +160,12 @@ export const useClipboard = ({
     return [...nodes, ...edges].map(({ key }) => key);
   };
 
-  const remove = (keys: string[]) => {
-    edit((s) => Group.removeActions(s, keys));
-    const removed = new Set(keys);
-    onSelect((selected.current ?? []).filter((k) => !removed.has(k)));
-  };
-
   const onCut: Diagram.ClipboardHandler = (e) => {
     const keys = write(e);
-    if (keys != null) remove(keys);
+    if (keys == null) return;
+    edit((s) => Group.removeActions(s, keys));
+    const removed = new Set(keys);
+    onSelect(selected.current.filter((k) => !removed.has(k)));
   };
 
   // The browser fires a cut only in text, so the cut of a menu arrives as a copy.

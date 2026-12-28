@@ -161,7 +161,7 @@ func (p *sshProtocol) start(
 	}
 	session, err := ssh.NewClient(sc, channels, requests).NewSession()
 	if err != nil {
-		return err
+		return p.conn.cause(err)
 	}
 	if p.stdin, err = session.StdinPipe(); err != nil {
 		return err
@@ -174,11 +174,13 @@ func (p *sshProtocol) start(
 	if p.stderr, err = session.StderrPipe(); err != nil {
 		return err
 	}
-	return session.Start(command)
+	if err := session.Start(command); err != nil {
+		return p.conn.cause(err)
+	}
+	return nil
 }
 
-// output is what the command prints. The SSH library ends it with an EOF when the
-// connection fails, so output gives the error of the connection instead.
+// output is what the command prints. It ends with the cause of a failed connection.
 type output struct {
 	io.Reader
 	conn *conn
@@ -189,10 +191,7 @@ func (o output) Read(b []byte) (int, error) {
 	if err == nil {
 		return n, nil
 	}
-	if failure := o.conn.failure(); failure != nil {
-		return n, failure
-	}
-	return n, err
+	return n, o.conn.cause(err)
 }
 
 // hostKeyAlgorithms returns the algorithms that sign with key, so a host with several
@@ -246,17 +245,8 @@ func (p *sshProtocol) UploadPack(
 	_ context.Context,
 	req *packp.UploadPackRequest,
 ) (*packp.UploadPackResponse, error) {
-	if err := req.UploadRequest.Encode(p.stdin); err != nil {
-		return nil, err
-	}
-	if err := req.UploadHaves.Encode(p.stdin, false); err != nil {
-		return nil, err
-	}
-	if err := pktline.NewEncoder(p.stdin).EncodeString("done\n"); err != nil {
-		return nil, err
-	}
-	if err := p.stdin.Close(); err != nil {
-		return nil, err
+	if err := p.request(req); err != nil {
+		return nil, p.conn.cause(err)
 	}
 	res := packp.NewUploadPackResponse(req)
 	if err := res.Decode(io.NopCloser(p.stdout)); err != nil {
@@ -271,9 +261,23 @@ func (p *sshProtocol) receivePack(
 	read func(io.Reader) error,
 ) error {
 	if err := errors.Combine(write(p.stdin), p.stdin.Close()); err != nil {
-		return err
+		return p.conn.cause(err)
 	}
 	return read(io.LimitReader(p.stdout, maxAnswer))
+}
+
+// request sends req to the command. The errors of go-git hold no cause.
+func (p *sshProtocol) request(req *packp.UploadPackRequest) error {
+	if err := req.UploadRequest.Encode(p.stdin); err != nil {
+		return err
+	}
+	if err := req.UploadHaves.Encode(p.stdin, false); err != nil {
+		return err
+	}
+	if err := pktline.NewEncoder(p.stdin).EncodeString("done\n"); err != nil {
+		return err
+	}
+	return p.stdin.Close()
 }
 
 // end closes the connection once. The SSH library closes one that fails by itself.

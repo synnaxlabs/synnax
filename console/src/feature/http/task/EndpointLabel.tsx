@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { deep, http } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
@@ -68,7 +68,7 @@ export const EndpointItem = ({
   children,
   ...props
 }: EndpointItemProps) => {
-  const disabled = PForm.useFieldValue(path.disabled, { optional: true });
+  const disabled = Form.useFieldValue(path.disabled, { optional: true });
   if (disabled == null) return null;
   return (
     <Task.Views.TreeGroupItem

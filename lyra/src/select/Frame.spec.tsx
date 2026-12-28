@@ -103,19 +103,21 @@ interface OrderedProps extends Pick<
   selectedFirst?: boolean;
   visible?: boolean;
   value?: string[];
+  data?: string[];
 }
 
 const Ordered = ({
   selectedFirst,
   visible = true,
   value = ["b", "none"],
+  data = ["a", "b"],
   getItem,
   subscribe,
 }: OrderedProps): ReactElement => (
   <Dialog.Frame visible={visible} onVisibleChange={vi.fn()}>
     <Select.Frame
       multiple
-      data={["a", "b"]}
+      data={data}
       value={value}
       onChange={vi.fn()}
       getItem={getItem}
@@ -182,7 +184,11 @@ const createLoader = (...loaded: string[]) => {
     ready.add(key);
     act(() => listeners.get(key)?.());
   };
-  return { getItem, subscribe, load, listeners, subscribed };
+  const remove = (key: string): void => {
+    ready.delete(key);
+    act(() => listeners.get(key)?.());
+  };
+  return { getItem, subscribe, load, remove, listeners, subscribed };
 };
 
 describe("Select.Frame selectedFirst", () => {
@@ -226,11 +232,12 @@ describe("Select.Frame selectedFirst", () => {
     expect([...listeners.keys()]).toEqual(["b"]);
     load("b");
     expect(options(c)).toEqual(["None", "b", "a"]);
+    c.unmount();
     expect(listeners.size).toBe(0);
   });
 
   it("should subscribe once to each entry that loads after the dialog opens", () => {
-    const { getItem, subscribe, load, listeners, subscribed } = createLoader();
+    const { getItem, subscribe, load, subscribed } = createLoader();
     const c = render(
       <Ordered
         selectedFirst
@@ -243,7 +250,6 @@ describe("Select.Frame selectedFirst", () => {
     load("a");
     expect(options(c)).toEqual(["None", "b", "a"]);
     expect(subscribed).toEqual(["b", "a"]);
-    expect(listeners.size).toBe(0);
   });
 
   it.each([
@@ -271,6 +277,38 @@ describe("Select.Frame selectedFirst", () => {
     input(c);
     expect(listeners.size).toBe(0);
     load("b");
+    expect(options(c)).toEqual(["None", "a", "b"]);
+  });
+
+  it("should drop a first entry that leaves its data while the dialog is open", () => {
+    const c = render(<Ordered selectedFirst />);
+    expect(options(c)).toEqual(["None", "b", "a"]);
+    c.rerender(<Ordered selectedFirst data={["a"]} />);
+    expect(options(c)).toEqual(["None", "a"]);
+  });
+
+  it("should drop a first entry outside its data that is deleted", () => {
+    const { getItem, subscribe, remove } = createLoader("a", "b", "c");
+    const c = render(
+      <Ordered
+        selectedFirst
+        value={["c", "b"]}
+        getItem={getItem}
+        subscribe={subscribe}
+      />,
+    );
+    expect(options(c)).toEqual(["None", "c", "b", "a"]);
+    remove("c");
+    expect(options(c)).toEqual(["None", "b", "a"]);
+  });
+
+  it("should drop a deleted entry after the user's first input", () => {
+    const { getItem, subscribe, remove } = createLoader("a", "b", "c");
+    const c = render(
+      <OrderedSingle value="c" getItem={getItem} subscribe={subscribe} />,
+    );
+    window.dispatchEvent(new WheelEvent("wheel"));
+    remove("c");
     expect(options(c)).toEqual(["None", "a", "b"]);
   });
 

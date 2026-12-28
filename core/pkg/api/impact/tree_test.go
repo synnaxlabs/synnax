@@ -10,6 +10,7 @@
 package impact_test
 
 import (
+	"fmt"
 	"slices"
 	"uuid"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -28,7 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -47,7 +51,7 @@ var _ = Describe("ExportTree", func() {
 			ctx SpecContext,
 			u user.User,
 			req apiimpact.TreeExportRequest,
-		) (apiimpact.TreeExportResponse, error)
+		) (apiimex.ExportedFiles, error)
 		proj    project.Project
 		events  log.Log
 		program arc.Arc
@@ -62,7 +66,7 @@ var _ = Describe("ExportTree", func() {
 			ctx SpecContext,
 			u user.User,
 			req apiimpact.TreeExportRequest,
-		) (apiimpact.TreeExportResponse, error) {
+		) (apiimex.ExportedFiles, error) {
 			return read(AuthedCtx(ctx, u), req)
 		}
 		proj = project.Project{Name: "Stand"}
@@ -107,12 +111,13 @@ var _ = Describe("ExportTree", func() {
 		u := reader(
 			ctx, proj.ResourceID(), events.ResourceID(), program.ResourceID(),
 		)
-		files := MustSucceed(export(ctx, u, apiimpact.TreeExportRequest{
+		res := MustSucceed(export(ctx, u, apiimpact.TreeExportRequest{
 			Projects: []project.Key{proj.Key},
 		}))
+		files := res.Files
 		Expect(files).To(HaveLen(5))
-		Expect(string(files["projects/stand/arc/interlock.arc"])).To(Equal(source))
-		Expect(string(files["projects/stand/logs/events.json"])).To(SatisfyAll(
+		Expect(files["projects/stand/arc/interlock.arc"]).To(Equal(source))
+		Expect(files["projects/stand/logs/events.json"]).To(SatisfyAll(
 			HavePrefix("{\n  \"version\": "),
 			HaveSuffix("\n}\n"),
 			ContainSubstring("\n  \"type\": \"log\",\n"),
@@ -124,7 +129,62 @@ var _ = Describe("ExportTree", func() {
 			HaveKey("projects/stand/project.json"),
 			HaveKey("projects/stand/arc/interlock.json"),
 		))
+		Expect(res.Unnamed).To(BeEmpty())
 	})
+
+	It("Should list each left-out link with a name that the subject can read", func(
+		ctx SpecContext,
+	) {
+		fills := make([]ranger.Range, 2)
+		view := panel.Panel{Name: "Operations", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			tabs := make([]panel.Tab, len(fills))
+			for i := range fills {
+				fills[i] = ranger.Range{
+					Name:      fmt.Sprintf("Fill %d", i+1),
+					TimeRange: telem.NewRangeSeconds(1, 2),
+				}
+				err := layer.Ranger.NewWriter(tx).Create(ctx, &fills[i])
+				if err != nil {
+					return err
+				}
+				tabs[i] = panel.Tab{Variant: panel.ResourceTab{
+					Key: uuid.New(), Resource: fills[i].ResourceID(),
+				}}
+			}
+			view.Root = panel.Node{Variant: panel.LeafNode{Tabs: tabs}}
+			return layer.Panel.NewWriter(tx).Create(ctx, &view)
+		})).To(Succeed())
+		u := reader(
+			ctx,
+			proj.ResourceID(),
+			events.ResourceID(),
+			program.ResourceID(),
+			panel.ResourceID(view.Key),
+			fills[0].ResourceID(),
+		)
+		const at = "projects/stand/panels/operations.json"
+		res := MustSucceed(export(ctx, u, apiimpact.TreeExportRequest{
+			Projects: []project.Key{proj.Key},
+		}))
+		Expect(res.Files).To(HaveKey(at))
+		Expect(res.Unnamed).To(ConsistOf(
+			apiimex.UnnamedLink{
+				Path:   at,
+				Record: panel.ResourceID(view.Key),
+				Field:  "root.tabs.0.resource",
+				Target: fills[0].ResourceID(),
+				Name:   new("Fill 1"),
+			},
+			apiimex.UnnamedLink{
+				Path:   at,
+				Record: panel.ResourceID(view.Key),
+				Field:  "root.tabs.1.resource",
+				Target: fills[1].ResourceID(),
+			},
+		))
+	},
+	)
 
 	It("Should refuse a tree with a record that the subject cannot read", func(
 		ctx SpecContext,
@@ -173,7 +233,7 @@ var _ = Describe("ExportTree", func() {
 			Not(MatchError(ContainSubstring(hidden.Name))),
 		))
 		all := append(slices.Clone(shown), channel.ResourceID(hidden.Key()))
-		Expect(export(ctx, reader(ctx, all...), req)).
+		Expect(MustSucceed(export(ctx, reader(ctx, all...), req)).Files).
 			To(HaveKey("projects/stand/channels/channels.json"))
 	})
 

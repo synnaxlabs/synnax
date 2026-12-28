@@ -292,10 +292,13 @@ Each message of a record has these settings:
 | `bindings` | `[]`    | The fields to read. A field with no binding is not read.                                    |
 
 A binding has a `field`, the key of a field of the message, and a `channel`, the channel
-that records the value. The field itself is part of the ICD. A JSON field has these
-settings, and [text fields](/reference/hardware/icds/reference#text-field-properties)
-and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
-their own:
+that records the value. A binding of a number field can also have a `scale`, the key of
+a [scale](/reference/hardware/scales), and a `raw`, which
+[saves the raw readings](/reference/hardware/scales#save-raw-readings). The field itself
+is part of the ICD. A JSON field has these settings, and
+[text fields](/reference/hardware/icds/reference#text-field-properties) and
+[binary fields](/reference/hardware/icds/reference#binary-field-properties) have their
+own:
 
 | Field         | Default | Notes                                                                                                                                                                                                                                            |
 | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

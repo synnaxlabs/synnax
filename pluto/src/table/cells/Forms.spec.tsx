@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { color as xcolor, deep } from "@synnaxlabs/x";
+import { color, deep } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -285,7 +285,7 @@ describe("TextForm", () => {
     );
   };
 
-  const renderTextForm = (fill?: xcolor.Color) => {
+  const renderTextForm = (fill?: color.Color) => {
     const { container } = render(
       <TextWrapper>
         <Cell.TextForm
@@ -309,7 +309,7 @@ describe("TextForm", () => {
   it("should show the automatic text color that suits the fill", () => {
     const { swatch } = renderTextForm();
     expect(swatch.className).toContain("lyra--auto");
-    const { swatch: onDark } = renderTextForm(xcolor.construct("#101010"));
+    const { swatch: onDark } = renderTextForm(color.construct("#101010"));
     expect(onDark.className).toContain("lyra--auto");
     expect(onDark.outerHTML).not.toBe(swatch.outerHTML);
   });

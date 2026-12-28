@@ -124,7 +124,7 @@ func (c *counter) take(ctx context.Context, n int) ([]int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	spare := min(n, len(c.spare))
-	values := slices.Clone(c.spare[:spare])
+	values := append(make([]int64, 0, n), c.spare[:spare]...)
 	if added := int64(n - spare); added > 0 {
 		last, err := c.addLocked(ctx, added)
 		if err != nil {

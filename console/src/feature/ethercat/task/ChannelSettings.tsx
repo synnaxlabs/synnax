@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ethercat } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, id, strings } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
@@ -47,8 +47,8 @@ export interface ChannelSettingsProps {
 export const ChannelSettings = ({
   path,
 }: ChannelSettingsProps): ReactElement | null => {
-  const ch = PForm.useFieldValue(path);
-  const { value: held, onChange } = PForm.useField(PARAMETERS_PATH);
+  const ch = Form.useFieldValue(path);
+  const { value: held, onChange } = Form.useField(PARAMETERS_PATH);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const [moved, setMoved] = useState<{
     device: string;
@@ -66,7 +66,7 @@ export const ChannelSettings = ({
   const problems = reader == null ? Device.Settings.check(input, values) : [];
   const notes = [...filled.notes, ...(moved?.device === device ? moved.notes : [])];
   return (
-    <PForm.Section title="Settings">
+    <Form.Section title="Settings">
       {reader != null && (
         <Text.Text level="small" color={9}>
           {strings.capitalize(reader)} sets these values. Synnax does not change them.
@@ -89,6 +89,6 @@ export const ChannelSettings = ({
           disabled={reader != null}
         />
       ))}
-    </PForm.Section>
+    </Form.Section>
   );
 };

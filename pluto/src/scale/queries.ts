@@ -49,10 +49,12 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.scales.watch(query)),
 });
 
+/** Creates a scale. The Core numbers a name that another scale has. */
 export const { useUpdate: useCreate } = Flux.createUpdate<scale.New, scale.Scale>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.scales.create(data),
+  update: async ({ client, data }) =>
+    await client.scales.create(data, { renameIfTaken: true }),
 });
 
 export const formSchema = scale.scaleZ.pick({

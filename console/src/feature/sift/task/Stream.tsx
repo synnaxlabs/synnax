@@ -9,19 +9,19 @@
 
 import "@/feature/sift/task/Stream.css";
 
-import type { channel, Synnax as Client } from "@synnaxlabs/client";
+import type { Synnax as Client } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Status as PStatus } from "@synnaxlabs/pluto";
-import { DataType, deep } from "@synnaxlabs/x";
+import { Status as PStatus } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
 import {
   deployStreamConfigZ,
   PROGRESS_KEY_PREFIX,
@@ -43,19 +43,6 @@ const Properties = () => (
   />
 );
 
-// Sift stores only persisted channels, and no video.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: {
-    not: { dataType: { eq: DataType.VIDEO } },
-    virtual: false,
-    builtin: { eq: false },
-  },
-};
-
-const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to send",
-};
-
 const Progress = () => {
   const key = PForm.useFieldValue(path.key);
   const progress = PStatus.useResult({ key: `${PROGRESS_KEY_PREFIX}${key}` }).data;
@@ -76,39 +63,28 @@ const Progress = () => {
 };
 
 const Form: FC = () => (
-  <PForm.Sections className={CSS.B("sift-stream")}>
-    <PForm.Section title="Data">
-      <PForm.Field path={path.config.channels} label="Channels" required>
-        {({ value, onChange, preview }) => (
-          <Channel.SelectMultiple
-            value={value}
-            onChange={onChange}
-            preview={preview}
-            query={CHANNEL_QUERY}
-            triggerProps={CHANNEL_TRIGGER_PROPS}
-            full="x"
-          />
-        )}
-      </PForm.Field>
-    </PForm.Section>
-    <PForm.Section title="Runs">
-      <PForm.Field
-        path={path.config.labels}
-        label="Labels"
-        helpText="A range with one of these labels becomes a Sift run."
-      >
-        {({ value, onChange, preview }) => (
-          <Label.SelectMultiple
-            value={value}
-            onChange={onChange}
-            preview={preview}
-            full="x"
-          />
-        )}
-      </PForm.Field>
-    </PForm.Section>
-    <Progress />
-  </PForm.Sections>
+  <div className={CSS.B("sift-stream")}>
+    <Channels.Field path={path.config.channels} />
+    <PForm.Sections className={CSS.BE("sift-stream", "details")}>
+      <PForm.Section title="Runs">
+        <PForm.Field
+          path={path.config.labels}
+          label="Labels"
+          helpText="A range with one of these labels becomes a Sift run."
+        >
+          {({ value, onChange, preview }) => (
+            <Label.SelectMultiple
+              value={value}
+              onChange={onChange}
+              preview={preview}
+              full="x"
+            />
+          )}
+        </PForm.Field>
+      </PForm.Section>
+      <Progress />
+    </PForm.Sections>
+  </div>
 );
 
 const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (

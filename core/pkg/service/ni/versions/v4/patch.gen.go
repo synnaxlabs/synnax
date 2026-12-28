@@ -35,6 +35,16 @@ func (arc *AnalogReadConfig) Patch(c patch.Cursor) error {
 		})
 	case "channels":
 		return patch.List(&arc.Channels, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || arc.Inline == nil {
+			return patch.OptionalValue(&arc.Inline, c)
+		}
+		next := *arc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		arc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -49,6 +59,12 @@ func (arc *AnalogReadConfig) HashContent(h *content.Hash) {
 	h.Len(len(arc.Channels))
 	for i0 := range arc.Channels {
 		arc.Channels[i0].HashContent(h)
+	}
+	if arc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		arc.Inline.HashContent(h)
 	}
 }
 
@@ -69,6 +85,16 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&awc.WriteConfig.ExecutionRate, c.Next())
 	case "channels":
 		return patch.List(&awc.Channels, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || awc.Inline == nil {
+			return patch.OptionalValue(&awc.Inline, c)
+		}
+		next := *awc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		awc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -83,6 +109,12 @@ func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
 		awc.Channels[i0].HashContent(h)
+	}
+	if awc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		awc.Inline.HashContent(h)
 	}
 }
 
@@ -105,6 +137,16 @@ func (crc *CounterReadConfig) Patch(c patch.Cursor) error {
 		})
 	case "channels":
 		return patch.List(&crc.Channels, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || crc.Inline == nil {
+			return patch.OptionalValue(&crc.Inline, c)
+		}
+		next := *crc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		crc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -119,6 +161,12 @@ func (crc *CounterReadConfig) HashContent(h *content.Hash) {
 	h.Len(len(crc.Channels))
 	for i0 := range crc.Channels {
 		crc.Channels[i0].HashContent(h)
+	}
+	if crc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		crc.Inline.HashContent(h)
 	}
 }
 
@@ -333,32 +381,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AIForceBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIForceBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_two_point_lin")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIForceIEPEChannel:
 		c, ok := c.Guard("type", "ai_force_iepe")
 		if !ok {
@@ -374,32 +396,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		return nil
 	case AIMicrophoneChannel:
 		c, ok := c.Guard("type", "ai_microphone")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_two_point_lin")
 		if !ok {
 			return nil
 		}
@@ -476,32 +472,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AITorqueBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AITorqueBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_two_point_lin")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIVelocityIEPEChannel:
 		c, ok := c.Guard("type", "ai_velocity_iepe")
 		if !ok {
@@ -567,34 +537,8 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AIForceBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_polynomial")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIFreqVoltageChannel:
 		c, ok := c.Guard("type", "ai_freq_voltage")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_polynomial")
 		if !ok {
 			return nil
 		}
@@ -621,19 +565,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		return nil
 	case AIThermistorVExChannel:
 		c, ok := c.Guard("type", "ai_thermistor_vex")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AITorqueBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_polynomial")
 		if !ok {
 			return nil
 		}
@@ -687,17 +618,9 @@ func (aic *AIChannel) PatchKey() string {
 		return v.BaseAIChannel.Key
 	case AICurrentChannel:
 		return v.BaseAIChannel.Key
-	case AIForceBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AIForceBridgeTwoPointLinChannel:
-		return v.BaseAIChannel.Key
 	case AIForceIEPEChannel:
 		return v.BaseAIChannel.Key
 	case AIMicrophoneChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgeTwoPointLinChannel:
 		return v.BaseAIChannel.Key
 	case AIResistanceChannel:
 		return v.BaseAIChannel.Key
@@ -709,10 +632,6 @@ func (aic *AIChannel) PatchKey() string {
 		return v.Key
 	case AIThermocoupleChannel:
 		return v.BaseAIChannel.Key
-	case AITorqueBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AITorqueBridgeTwoPointLinChannel:
-		return v.BaseAIChannel.Key
 	case AIVelocityIEPEChannel:
 		return v.BaseAIChannel.Key
 	case AIAccel4WireDCVoltageChannel:
@@ -723,17 +642,11 @@ func (aic *AIChannel) PatchKey() string {
 		return v.BaseAIChannel.Key
 	case AICurrentRMSChannel:
 		return v.BaseAIChannel.Key
-	case AIForceBridgePolynomialChannel:
-		return v.BaseAIChannel.Key
 	case AIFreqVoltageChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgePolynomialChannel:
 		return v.BaseAIChannel.Key
 	case AIThermistorIExChannel:
 		return v.BaseAIChannel.Key
 	case AIThermistorVExChannel:
-		return v.BaseAIChannel.Key
-	case AITorqueBridgePolynomialChannel:
 		return v.BaseAIChannel.Key
 	case AIVoltageRMSChannel:
 		return v.BaseAIChannel.Key
@@ -758,23 +671,11 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AICurrentChannel:
 		h.String("ai_current")
 		v.HashContent(h)
-	case AIForceBridgeTableChannel:
-		h.String("ai_force_bridge_table")
-		v.HashContent(h)
-	case AIForceBridgeTwoPointLinChannel:
-		h.String("ai_force_bridge_two_point_lin")
-		v.HashContent(h)
 	case AIForceIEPEChannel:
 		h.String("ai_force_iepe")
 		v.HashContent(h)
 	case AIMicrophoneChannel:
 		h.String("ai_microphone")
-		v.HashContent(h)
-	case AIPressureBridgeTableChannel:
-		h.String("ai_pressure_bridge_table")
-		v.HashContent(h)
-	case AIPressureBridgeTwoPointLinChannel:
-		h.String("ai_pressure_bridge_two_point_lin")
 		v.HashContent(h)
 	case AIResistanceChannel:
 		h.String("ai_resistance")
@@ -791,12 +692,6 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AIThermocoupleChannel:
 		h.String("ai_thermocouple")
 		v.HashContent(h)
-	case AITorqueBridgeTableChannel:
-		h.String("ai_torque_bridge_table")
-		v.HashContent(h)
-	case AITorqueBridgeTwoPointLinChannel:
-		h.String("ai_torque_bridge_two_point_lin")
-		v.HashContent(h)
 	case AIVelocityIEPEChannel:
 		h.String("ai_velocity_iepe")
 		v.HashContent(h)
@@ -812,23 +707,14 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AICurrentRMSChannel:
 		h.String("ai_current_rms")
 		v.HashContent(h)
-	case AIForceBridgePolynomialChannel:
-		h.String("ai_force_bridge_polynomial")
-		v.HashContent(h)
 	case AIFreqVoltageChannel:
 		h.String("ai_freq_voltage")
-		v.HashContent(h)
-	case AIPressureBridgePolynomialChannel:
-		h.String("ai_pressure_bridge_polynomial")
 		v.HashContent(h)
 	case AIThermistorIExChannel:
 		h.String("ai_thermistor_iex")
 		v.HashContent(h)
 	case AIThermistorVExChannel:
 		h.String("ai_thermistor_vex")
-		v.HashContent(h)
-	case AITorqueBridgePolynomialChannel:
-		h.String("ai_torque_bridge_polynomial")
 		v.HashContent(h)
 	case AIVoltageRMSChannel:
 		h.String("ai_voltage_rms")
@@ -844,6 +730,18 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aivc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -867,13 +765,6 @@ func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&aivc.Terminal.TerminalConfig, c.Next(), func(def *AIVoltageChannel) {
 			aivc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
 		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aivc.CustomScale.CustomScale, c, func(def *AIVoltageChannel) {
-				aivc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aivc.CustomScale.CustomScale.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -881,6 +772,18 @@ func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivc *AIVoltageChannel) HashContent(h *content.Hash) {
+	if aivc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aivc.BaseAIChannel.Name)
 	h.Bool(aivc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivc.BaseAIChannel.Channel))
@@ -893,12 +796,23 @@ func (aivc *AIVoltageChannel) HashContent(h *content.Hash) {
 	}
 	aivc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aivc.Terminal.TerminalConfig))
-	aivc.CustomScale.CustomScale.HashContent(h)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aiac.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiac.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiac.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiac.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiac.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiac.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -930,13 +844,6 @@ func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 		})
 	case "current_excit_val":
 		return patch.Value(&aiac.CurrentExcitation.CurrentExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aiac.CustomScale.CustomScale, c, func(def *AIAccelChannel) {
-				aiac.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aiac.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aiac.Units, c.Next(), func(def *AIAccelChannel) {
 			aiac.Units = def.Units
@@ -952,6 +859,18 @@ func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
+	if aiac.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiac.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiac.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiac.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aiac.BaseAIChannel.Name)
 	h.Bool(aiac.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiac.BaseAIChannel.Channel))
@@ -967,7 +886,6 @@ func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
 	h.Float(aiac.Sensitivity.Sensitivity)
 	h.String(string(aiac.CurrentExcitation.CurrentExcitSource))
 	h.Float(aiac.CurrentExcitation.CurrentExcitVal)
-	aiac.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aiac.Units))
 	h.String(string(aiac.SensitivityUnits))
 }
@@ -975,6 +893,18 @@ func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aibc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aibc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aibc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aibc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aibc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aibc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1008,13 +938,6 @@ func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 		})
 	case "voltage_excit_val":
 		return patch.Value(&aibc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aibc.CustomScale.CustomScale, c, func(def *AIBridgeChannel) {
-				aibc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aibc.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aibc.Units, c.Next(), func(def *AIBridgeChannel) {
 			aibc.Units = def.Units
@@ -1026,6 +949,18 @@ func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aibc *AIBridgeChannel) HashContent(h *content.Hash) {
+	if aibc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aibc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aibc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aibc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aibc.BaseAIChannel.Name)
 	h.Bool(aibc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aibc.BaseAIChannel.Channel))
@@ -1041,13 +976,24 @@ func (aibc *AIBridgeChannel) HashContent(h *content.Hash) {
 	h.Float(aibc.Bridge.NominalBridgeResistance)
 	h.String(string(aibc.VoltageExcitation.VoltageExcitSource))
 	h.Float(aibc.VoltageExcitation.VoltageExcitVal)
-	aibc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aibc.Units))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1071,13 +1017,6 @@ func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&aicc.Terminal.TerminalConfig, c.Next(), func(def *AICurrentChannel) {
 			aicc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
 		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aicc.CustomScale.CustomScale, c, func(def *AICurrentChannel) {
-				aicc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aicc.CustomScale.CustomScale.Patch(c)
 	case "shunt_resistor_loc":
 		return patch.Defaulted(&aicc.ShuntResistorLoc, c.Next(), func(def *AICurrentChannel) {
 			aicc.ShuntResistorLoc = def.ShuntResistorLoc
@@ -1093,6 +1032,18 @@ func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
+	if aicc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aicc.BaseAIChannel.Name)
 	h.Bool(aicc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicc.BaseAIChannel.Channel))
@@ -1105,208 +1056,25 @@ func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
 	}
 	aicc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicc.Terminal.TerminalConfig))
-	aicc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aicc.ShuntResistorLoc))
 	h.Float(aicc.ExtShuntResistorVal)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aifbtc *AIForceBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aifbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtc.MinMaxVal.Range, c, func(def *AIForceBridgeTableChannel) {
-				aifbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbtc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aifbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aifbtc.Table.ElectricalUnits, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aifbtc.Table.PhysicalVals, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtc.CustomScale.CustomScale, c, func(def *AIForceBridgeTableChannel) {
-				aifbtc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aifbtc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aifbtc.Units, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbtc.PhysicalUnits, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbtc *AIForceBridgeTableChannel) HashContent(h *content.Hash) {
-	h.String(aifbtc.BaseAIChannel.Name)
-	h.Bool(aifbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbtc.BaseAIChannel.Port))
-	if aifbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtc.BaseAIChannel.Device)[:])
-	}
-	aifbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbtc.Bridge.BridgeConfig))
-	h.Float(aifbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aifbtc.Table.ElectricalVals))
-	for i0 := range aifbtc.Table.ElectricalVals {
-		h.Float(aifbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aifbtc.Table.ElectricalUnits))
-	h.Len(len(aifbtc.Table.PhysicalVals))
-	for i0 := range aifbtc.Table.PhysicalVals {
-		h.Float(aifbtc.Table.PhysicalVals[i0])
-	}
-	aifbtc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aifbtc.Units))
-	h.String(string(aifbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aifbtplc *AIForceBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aifbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtplc.MinMaxVal.Range, c, func(def *AIForceBridgeTwoPointLinChannel) {
-				aifbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aifbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aifbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtplc.CustomScale.CustomScale, c, func(def *AIForceBridgeTwoPointLinChannel) {
-				aifbtplc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aifbtplc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aifbtplc.Units, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbtplc.PhysicalUnits, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbtplc *AIForceBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	h.String(aifbtplc.BaseAIChannel.Name)
-	h.Bool(aifbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbtplc.BaseAIChannel.Port))
-	if aifbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtplc.BaseAIChannel.Device)[:])
-	}
-	aifbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbtplc.Bridge.BridgeConfig))
-	h.Float(aifbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aifbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aifbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aifbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aifbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aifbtplc.TwoPointLin.SecondPhysicalVal)
-	aifbtplc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aifbtplc.Units))
-	h.String(string(aifbtplc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aifiepec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aifiepec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aifiepec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aifiepec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aifiepec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1338,13 +1106,6 @@ func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 		})
 	case "current_excit_val":
 		return patch.Value(&aifiepec.CurrentExcitation.CurrentExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifiepec.CustomScale.CustomScale, c, func(def *AIForceIEPEChannel) {
-				aifiepec.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aifiepec.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aifiepec.Units, c.Next(), func(def *AIForceIEPEChannel) {
 			aifiepec.Units = def.Units
@@ -1360,6 +1121,18 @@ func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
+	if aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifiepec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aifiepec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aifiepec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aifiepec.BaseAIChannel.Name)
 	h.Bool(aifiepec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifiepec.BaseAIChannel.Channel))
@@ -1375,7 +1148,6 @@ func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
 	h.Float(aifiepec.Sensitivity.Sensitivity)
 	h.String(string(aifiepec.CurrentExcitation.CurrentExcitSource))
 	h.Float(aifiepec.CurrentExcitation.CurrentExcitVal)
-	aifiepec.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aifiepec.Units))
 	h.String(string(aifiepec.SensitivityUnits))
 }
@@ -1383,6 +1155,18 @@ func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aimc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aimc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aimc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aimc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aimc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aimc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1405,13 +1189,6 @@ func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 		})
 	case "current_excit_val":
 		return patch.Value(&aimc.CurrentExcitation.CurrentExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aimc.CustomScale.CustomScale, c, func(def *AIMicrophoneChannel) {
-				aimc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aimc.CustomScale.CustomScale.Patch(c)
 	case "mic_sensitivity":
 		return patch.Value(&aimc.MicSensitivity, c.Next())
 	case "max_snd_press_level":
@@ -1423,6 +1200,18 @@ func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
+	if aimc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aimc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aimc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aimc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aimc.BaseAIChannel.Name)
 	h.Bool(aimc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aimc.BaseAIChannel.Channel))
@@ -1436,208 +1225,25 @@ func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
 	h.String(string(aimc.Terminal.TerminalConfig))
 	h.String(string(aimc.CurrentExcitation.CurrentExcitSource))
 	h.Float(aimc.CurrentExcitation.CurrentExcitVal)
-	aimc.CustomScale.CustomScale.HashContent(h)
 	h.Float(aimc.MicSensitivity)
 	h.Float(aimc.MaxSndPressLevel)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aipbtc *AIPressureBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aipbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtc.MinMaxVal.Range, c, func(def *AIPressureBridgeTableChannel) {
-				aipbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbtc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aipbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aipbtc.Table.ElectricalUnits, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aipbtc.Table.PhysicalVals, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtc.CustomScale.CustomScale, c, func(def *AIPressureBridgeTableChannel) {
-				aipbtc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aipbtc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aipbtc.Units, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbtc.PhysicalUnits, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbtc *AIPressureBridgeTableChannel) HashContent(h *content.Hash) {
-	h.String(aipbtc.BaseAIChannel.Name)
-	h.Bool(aipbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbtc.BaseAIChannel.Port))
-	if aipbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtc.BaseAIChannel.Device)[:])
-	}
-	aipbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbtc.Bridge.BridgeConfig))
-	h.Float(aipbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aipbtc.Table.ElectricalVals))
-	for i0 := range aipbtc.Table.ElectricalVals {
-		h.Float(aipbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aipbtc.Table.ElectricalUnits))
-	h.Len(len(aipbtc.Table.PhysicalVals))
-	for i0 := range aipbtc.Table.PhysicalVals {
-		h.Float(aipbtc.Table.PhysicalVals[i0])
-	}
-	aipbtc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aipbtc.Units))
-	h.String(string(aipbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aipbtplc *AIPressureBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aipbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtplc.MinMaxVal.Range, c, func(def *AIPressureBridgeTwoPointLinChannel) {
-				aipbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aipbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aipbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtplc.CustomScale.CustomScale, c, func(def *AIPressureBridgeTwoPointLinChannel) {
-				aipbtplc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aipbtplc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aipbtplc.Units, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbtplc.PhysicalUnits, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbtplc *AIPressureBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	h.String(aipbtplc.BaseAIChannel.Name)
-	h.Bool(aipbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbtplc.BaseAIChannel.Port))
-	if aipbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtplc.BaseAIChannel.Device)[:])
-	}
-	aipbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbtplc.Bridge.BridgeConfig))
-	h.Float(aipbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aipbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aipbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aipbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aipbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aipbtplc.TwoPointLin.SecondPhysicalVal)
-	aipbtplc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aipbtplc.Units))
-	h.String(string(aipbtplc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&airc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || airc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&airc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *airc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		airc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&airc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1667,13 +1273,6 @@ func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 		})
 	case "current_excit_val":
 		return patch.Value(&airc.CurrentExcitation.CurrentExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&airc.CustomScale.CustomScale, c, func(def *AIResistanceChannel) {
-				airc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return airc.CustomScale.CustomScale.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -1681,6 +1280,18 @@ func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (airc *AIResistanceChannel) HashContent(h *content.Hash) {
+	if airc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*airc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if airc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		airc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(airc.BaseAIChannel.Name)
 	h.Bool(airc.BaseAIChannel.Disabled)
 	h.Uint(uint64(airc.BaseAIChannel.Channel))
@@ -1695,12 +1306,23 @@ func (airc *AIResistanceChannel) HashContent(h *content.Hash) {
 	h.String(string(airc.Resistance.ResistanceConfig))
 	h.String(string(airc.CurrentExcitation.CurrentExcitSource))
 	h.Float(airc.CurrentExcitation.CurrentExcitVal)
-	airc.CustomScale.CustomScale.HashContent(h)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&airtdc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || airtdc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&airtdc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *airtdc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		airtdc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&airtdc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1747,6 +1369,18 @@ func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (airtdc *AIRTDChannel) HashContent(h *content.Hash) {
+	if airtdc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*airtdc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if airtdc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		airtdc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(airtdc.BaseAIChannel.Name)
 	h.Bool(airtdc.BaseAIChannel.Disabled)
 	h.Uint(uint64(airtdc.BaseAIChannel.Channel))
@@ -1769,6 +1403,18 @@ func (airtdc *AIRTDChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aisgc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aisgc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aisgc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aisgc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aisgc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aisgc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1794,13 +1440,6 @@ func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 		})
 	case "voltage_excit_val":
 		return patch.Value(&aisgc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aisgc.CustomScale.CustomScale, c, func(def *AIStrainGaugeChannel) {
-				aisgc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aisgc.CustomScale.CustomScale.Patch(c)
 	case "strain_config":
 		return patch.Defaulted(&aisgc.StrainConfig, c.Next(), func(def *AIStrainGaugeChannel) {
 			aisgc.StrainConfig = def.StrainConfig
@@ -1822,6 +1461,18 @@ func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aisgc *AIStrainGaugeChannel) HashContent(h *content.Hash) {
+	if aisgc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aisgc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aisgc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aisgc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aisgc.BaseAIChannel.Name)
 	h.Bool(aisgc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aisgc.BaseAIChannel.Channel))
@@ -1835,7 +1486,6 @@ func (aisgc *AIStrainGaugeChannel) HashContent(h *content.Hash) {
 	aisgc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aisgc.VoltageExcitation.VoltageExcitSource))
 	h.Float(aisgc.VoltageExcitation.VoltageExcitVal)
-	aisgc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aisgc.StrainConfig))
 	h.Float(aisgc.GageFactor)
 	h.Float(aisgc.InitialBridgeVoltage)
@@ -1847,6 +1497,18 @@ func (aisgc *AIStrainGaugeChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aitbc *AITempBuiltinChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aitbc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitbc.Raw == nil {
+			return patch.OptionalValue(&aitbc.Raw, c)
+		}
+		next := *aitbc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitbc.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitbc.Key, c.Next())
 	case "name":
@@ -1868,6 +1530,18 @@ func (aitbc *AITempBuiltinChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitbc *AITempBuiltinChannel) HashContent(h *content.Hash) {
+	if aitbc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitbc.Scale)[:])
+	}
+	if aitbc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitbc.Raw.HashContent(h)
+	}
 	h.String(aitbc.Name)
 	h.Bool(aitbc.Disabled)
 	h.Uint(uint64(aitbc.Channel))
@@ -1883,6 +1557,18 @@ func (aitbc *AITempBuiltinChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aitc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -1924,6 +1610,18 @@ func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
+	if aitc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aitc.BaseAIChannel.Name)
 	h.Bool(aitc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitc.BaseAIChannel.Channel))
@@ -1941,202 +1639,20 @@ func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aitbtc *AITorqueBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aitbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtc.MinMaxVal.Range, c, func(def *AITorqueBridgeTableChannel) {
-				aitbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbtc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aitbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aitbtc.Table.ElectricalUnits, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aitbtc.Table.PhysicalVals, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtc.CustomScale.CustomScale, c, func(def *AITorqueBridgeTableChannel) {
-				aitbtc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aitbtc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aitbtc.Units, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbtc.PhysicalUnits, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbtc *AITorqueBridgeTableChannel) HashContent(h *content.Hash) {
-	h.String(aitbtc.BaseAIChannel.Name)
-	h.Bool(aitbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbtc.BaseAIChannel.Port))
-	if aitbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtc.BaseAIChannel.Device)[:])
-	}
-	aitbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbtc.Bridge.BridgeConfig))
-	h.Float(aitbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aitbtc.Table.ElectricalVals))
-	for i0 := range aitbtc.Table.ElectricalVals {
-		h.Float(aitbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aitbtc.Table.ElectricalUnits))
-	h.Len(len(aitbtc.Table.PhysicalVals))
-	for i0 := range aitbtc.Table.PhysicalVals {
-		h.Float(aitbtc.Table.PhysicalVals[i0])
-	}
-	aitbtc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aitbtc.Units))
-	h.String(string(aitbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aitbtplc *AITorqueBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aitbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtplc.MinMaxVal.Range, c, func(def *AITorqueBridgeTwoPointLinChannel) {
-				aitbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbtplc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aitbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aitbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtplc.CustomScale.CustomScale, c, func(def *AITorqueBridgeTwoPointLinChannel) {
-				aitbtplc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aitbtplc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aitbtplc.Units, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbtplc.PhysicalUnits, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbtplc *AITorqueBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	h.String(aitbtplc.BaseAIChannel.Name)
-	h.Bool(aitbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbtplc.BaseAIChannel.Port))
-	if aitbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtplc.BaseAIChannel.Device)[:])
-	}
-	aitbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbtplc.Bridge.BridgeConfig))
-	h.Float(aitbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aitbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aitbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aitbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aitbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aitbtplc.TwoPointLin.SecondPhysicalVal)
-	aitbtplc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aitbtplc.Units))
-	h.String(string(aitbtplc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiviepec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiviepec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiviepec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiviepec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiviepec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2168,13 +1684,6 @@ func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 		})
 	case "current_excit_val":
 		return patch.Value(&aiviepec.CurrentExcitation.CurrentExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aiviepec.CustomScale.CustomScale, c, func(def *AIVelocityIEPEChannel) {
-				aiviepec.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aiviepec.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aiviepec.Units, c.Next(), func(def *AIVelocityIEPEChannel) {
 			aiviepec.Units = def.Units
@@ -2190,6 +1699,18 @@ func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
+	if aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiviepec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiviepec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiviepec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aiviepec.BaseAIChannel.Name)
 	h.Bool(aiviepec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiviepec.BaseAIChannel.Channel))
@@ -2205,7 +1726,6 @@ func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
 	h.Float(aiviepec.Sensitivity.Sensitivity)
 	h.String(string(aiviepec.CurrentExcitation.CurrentExcitSource))
 	h.Float(aiviepec.CurrentExcitation.CurrentExcitVal)
-	aiviepec.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aiviepec.Units))
 	h.String(string(aiviepec.SensitivityUnits))
 }
@@ -2213,6 +1733,18 @@ func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiawdcvc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiawdcvc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiawdcvc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiawdcvc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiawdcvc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2244,13 +1776,6 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 		})
 	case "voltage_excit_val":
 		return patch.Value(&aiawdcvc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aiawdcvc.CustomScale.CustomScale, c, func(def *AIAccel4WireDCVoltageChannel) {
-				aiawdcvc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aiawdcvc.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aiawdcvc.Units, c.Next(), func(def *AIAccel4WireDCVoltageChannel) {
 			aiawdcvc.Units = def.Units
@@ -2268,6 +1793,18 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
+	if aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiawdcvc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiawdcvc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiawdcvc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aiawdcvc.BaseAIChannel.Name)
 	h.Bool(aiawdcvc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiawdcvc.BaseAIChannel.Channel))
@@ -2283,7 +1820,6 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
 	h.Float(aiawdcvc.Sensitivity.Sensitivity)
 	h.String(string(aiawdcvc.VoltageExcitation.VoltageExcitSource))
 	h.Float(aiawdcvc.VoltageExcitation.VoltageExcitVal)
-	aiawdcvc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aiawdcvc.Units))
 	h.String(string(aiawdcvc.SensitivityUnits))
 	h.Bool(aiawdcvc.ScaledByExcitation)
@@ -2292,6 +1828,18 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aiacc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aiacc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aiacc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aiacc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aiacc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aiacc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2317,13 +1865,6 @@ func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 		})
 	case "sensitivity":
 		return patch.Value(&aiacc.Sensitivity.Sensitivity, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aiacc.CustomScale.CustomScale, c, func(def *AIAccelChargeChannel) {
-				aiacc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aiacc.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aiacc.Units, c.Next(), func(def *AIAccelChargeChannel) {
 			aiacc.Units = def.Units
@@ -2339,6 +1880,18 @@ func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
+	if aiacc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiacc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aiacc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aiacc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aiacc.BaseAIChannel.Name)
 	h.Bool(aiacc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiacc.BaseAIChannel.Channel))
@@ -2352,7 +1905,6 @@ func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
 	aiacc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aiacc.Terminal.TerminalConfig))
 	h.Float(aiacc.Sensitivity.Sensitivity)
-	aiacc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aiacc.Units))
 	h.String(string(aiacc.SensitivityUnits))
 }
@@ -2360,6 +1912,18 @@ func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2383,13 +1947,6 @@ func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&aicc.Terminal.TerminalConfig, c.Next(), func(def *AIChargeChannel) {
 			aicc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
 		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aicc.CustomScale.CustomScale, c, func(def *AIChargeChannel) {
-				aicc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aicc.CustomScale.CustomScale.Patch(c)
 	case "units":
 		return patch.Defaulted(&aicc.Units, c.Next(), func(def *AIChargeChannel) {
 			aicc.Units = def.Units
@@ -2401,6 +1958,18 @@ func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicc *AIChargeChannel) HashContent(h *content.Hash) {
+	if aicc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aicc.BaseAIChannel.Name)
 	h.Bool(aicc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicc.BaseAIChannel.Channel))
@@ -2413,13 +1982,24 @@ func (aicc *AIChargeChannel) HashContent(h *content.Hash) {
 	}
 	aicc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicc.Terminal.TerminalConfig))
-	aicc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aicc.Units))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aicrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aicrmsc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aicrmsc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aicrmsc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aicrmsc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2443,13 +2023,6 @@ func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&aicrmsc.Terminal.TerminalConfig, c.Next(), func(def *AICurrentRMSChannel) {
 			aicrmsc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
 		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aicrmsc.CustomScale.CustomScale, c, func(def *AICurrentRMSChannel) {
-				aicrmsc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aicrmsc.CustomScale.CustomScale.Patch(c)
 	case "shunt_resistor_loc":
 		return patch.Defaulted(&aicrmsc.ShuntResistorLoc, c.Next(), func(def *AICurrentRMSChannel) {
 			aicrmsc.ShuntResistorLoc = def.ShuntResistorLoc
@@ -2465,6 +2038,18 @@ func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
+	if aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicrmsc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aicrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aicrmsc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aicrmsc.BaseAIChannel.Name)
 	h.Bool(aicrmsc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicrmsc.BaseAIChannel.Channel))
@@ -2477,109 +2062,25 @@ func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
 	}
 	aicrmsc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicrmsc.Terminal.TerminalConfig))
-	aicrmsc.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aicrmsc.ShuntResistorLoc))
 	h.Float(aicrmsc.ExtShuntResistorVal)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aifbpc *AIForceBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aifbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbpc.MinMaxVal.Range, c, func(def *AIForceBridgePolynomialChannel) {
-				aifbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbpc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aifbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aifbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aifbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbpc.CustomScale.CustomScale, c, func(def *AIForceBridgePolynomialChannel) {
-				aifbpc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aifbpc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aifbpc.Units, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbpc.PhysicalUnits, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbpc *AIForceBridgePolynomialChannel) HashContent(h *content.Hash) {
-	h.String(aifbpc.BaseAIChannel.Name)
-	h.Bool(aifbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbpc.BaseAIChannel.Port))
-	if aifbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbpc.BaseAIChannel.Device)[:])
-	}
-	aifbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbpc.Bridge.BridgeConfig))
-	h.Float(aifbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aifbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aifbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aifbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aifbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aifbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aifbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aifbpc.BridgePolynomial.ElectricalUnits))
-	aifbpc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aifbpc.Units))
-	h.String(string(aifbpc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aifvc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aifvc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aifvc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aifvc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aifvc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aifvc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2599,13 +2100,6 @@ func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aifvc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifvc.CustomScale.CustomScale, c, func(def *AIFreqVoltageChannel) {
-				aifvc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aifvc.CustomScale.CustomScale.Patch(c)
 	case "threshold_level":
 		return patch.Value(&aifvc.ThresholdLevel, c.Next())
 	case "hysteresis":
@@ -2617,6 +2111,18 @@ func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
+	if aifvc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifvc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aifvc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aifvc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aifvc.BaseAIChannel.Name)
 	h.Bool(aifvc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifvc.BaseAIChannel.Channel))
@@ -2628,109 +2134,25 @@ func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aifvc.BaseAIChannel.Device)[:])
 	}
 	aifvc.MinMaxVal.Range.HashContent(h)
-	aifvc.CustomScale.CustomScale.HashContent(h)
 	h.Float(aifvc.ThresholdLevel)
 	h.Float(aifvc.Hysteresis)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aipbpc *AIPressureBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aipbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbpc.MinMaxVal.Range, c, func(def *AIPressureBridgePolynomialChannel) {
-				aipbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbpc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aipbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aipbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aipbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbpc.CustomScale.CustomScale, c, func(def *AIPressureBridgePolynomialChannel) {
-				aipbpc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aipbpc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aipbpc.Units, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbpc.PhysicalUnits, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbpc *AIPressureBridgePolynomialChannel) HashContent(h *content.Hash) {
-	h.String(aipbpc.BaseAIChannel.Name)
-	h.Bool(aipbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbpc.BaseAIChannel.Port))
-	if aipbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbpc.BaseAIChannel.Device)[:])
-	}
-	aipbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbpc.Bridge.BridgeConfig))
-	h.Float(aipbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aipbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aipbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aipbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aipbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aipbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aipbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aipbpc.BridgePolynomial.ElectricalUnits))
-	aipbpc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aipbpc.Units))
-	h.String(string(aipbpc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aitiec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitiec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitiec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitiec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitiec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitiec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2777,6 +2199,18 @@ func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitiec *AIThermistorIExChannel) HashContent(h *content.Hash) {
+	if aitiec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitiec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitiec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitiec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aitiec.BaseAIChannel.Name)
 	h.Bool(aitiec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitiec.BaseAIChannel.Channel))
@@ -2800,6 +2234,18 @@ func (aitiec *AIThermistorIExChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aitvec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aitvec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aitvec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aitvec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aitvec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aitvec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2848,6 +2294,18 @@ func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
+	if aitvec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitvec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aitvec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aitvec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aitvec.BaseAIChannel.Name)
 	h.Bool(aitvec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitvec.BaseAIChannel.Channel))
@@ -2870,103 +2328,20 @@ func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aitbpc *AITorqueBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&aitbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbpc.MinMaxVal.Range, c, func(def *AITorqueBridgePolynomialChannel) {
-				aitbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbpc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aitbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aitbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aitbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbpc.CustomScale.CustomScale, c, func(def *AITorqueBridgePolynomialChannel) {
-				aitbpc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aitbpc.CustomScale.CustomScale.Patch(c)
-	case "units":
-		return patch.Defaulted(&aitbpc.Units, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbpc.PhysicalUnits, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbpc *AITorqueBridgePolynomialChannel) HashContent(h *content.Hash) {
-	h.String(aitbpc.BaseAIChannel.Name)
-	h.Bool(aitbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbpc.BaseAIChannel.Port))
-	if aitbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbpc.BaseAIChannel.Device)[:])
-	}
-	aitbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbpc.Bridge.BridgeConfig))
-	h.Float(aitbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aitbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aitbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aitbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aitbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aitbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aitbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aitbpc.BridgePolynomial.ElectricalUnits))
-	aitbpc.CustomScale.CustomScale.HashContent(h)
-	h.String(string(aitbpc.Units))
-	h.String(string(aitbpc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivrmsc.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivrmsc.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivrmsc.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivrmsc.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -2990,13 +2365,6 @@ func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&aivrmsc.Terminal.TerminalConfig, c.Next(), func(def *AIVoltageRMSChannel) {
 			aivrmsc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
 		})
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aivrmsc.CustomScale.CustomScale, c, func(def *AIVoltageRMSChannel) {
-				aivrmsc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aivrmsc.CustomScale.CustomScale.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -3004,6 +2372,18 @@ func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivrmsc *AIVoltageRMSChannel) HashContent(h *content.Hash) {
+	if aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivrmsc.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivrmsc.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivrmsc.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aivrmsc.BaseAIChannel.Name)
 	h.Bool(aivrmsc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivrmsc.BaseAIChannel.Channel))
@@ -3016,12 +2396,23 @@ func (aivrmsc *AIVoltageRMSChannel) HashContent(h *content.Hash) {
 	}
 	aivrmsc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aivrmsc.Terminal.TerminalConfig))
-	aivrmsc.CustomScale.CustomScale.HashContent(h)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&aivwec.BaseAIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || aivwec.BaseAIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&aivwec.BaseAIChannel.ScaledInput.Raw, c)
+		}
+		next := *aivwec.BaseAIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		aivwec.BaseAIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&aivwec.BaseAIChannel.Key, c.Next())
 	case "name":
@@ -3051,13 +2442,6 @@ func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 		})
 	case "voltage_excit_val":
 		return patch.Value(&aivwec.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aivwec.CustomScale.CustomScale, c, func(def *AIVoltageWithExcitChannel) {
-				aivwec.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aivwec.CustomScale.CustomScale.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aivwec.BridgeConfig, c.Next(), func(def *AIVoltageWithExcitChannel) {
 			aivwec.BridgeConfig = def.BridgeConfig
@@ -3071,6 +2455,18 @@ func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (aivwec *AIVoltageWithExcitChannel) HashContent(h *content.Hash) {
+	if aivwec.BaseAIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivwec.BaseAIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if aivwec.BaseAIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		aivwec.BaseAIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(aivwec.BaseAIChannel.Name)
 	h.Bool(aivwec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivwec.BaseAIChannel.Channel))
@@ -3085,7 +2481,6 @@ func (aivwec *AIVoltageWithExcitChannel) HashContent(h *content.Hash) {
 	h.String(string(aivwec.Terminal.TerminalConfig))
 	h.String(string(aivwec.VoltageExcitation.VoltageExcitSource))
 	h.Float(aivwec.VoltageExcitation.VoltageExcitVal)
-	aivwec.CustomScale.CustomScale.HashContent(h)
 	h.String(string(aivwec.BridgeConfig))
 	h.Bool(aivwec.ScaledByExcitation)
 }
@@ -3185,13 +2580,8 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aocc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aocc.CustomScale.CustomScale, c, func(def *AOCurrentChannel) {
-				aocc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aocc.CustomScale.CustomScale.Patch(c)
+	case "scale":
+		return patch.OptionalValue(&aocc.CommandedAOChannel.Scaled.Scale, c.Next())
 	case "cmd_channel":
 		return patch.Value(&aocc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -3216,7 +2606,12 @@ func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aocc.BaseAOChannel.Device)[:])
 	}
 	aocc.MinMaxVal.Range.HashContent(h)
-	aocc.CustomScale.CustomScale.HashContent(h)
+	if aocc.CommandedAOChannel.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aocc.CommandedAOChannel.Scaled.Scale)[:])
+	}
 	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aocc.CommandedAOChannel.StateChannel))
 	h.String(aocc.CommandedAOChannel.CmdChannelName)
@@ -3283,13 +2678,8 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aovc.MinMaxVal.Range.Patch(c)
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aovc.CustomScale.CustomScale, c, func(def *AOVoltageChannel) {
-				aovc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return aovc.CustomScale.CustomScale.Patch(c)
+	case "scale":
+		return patch.OptionalValue(&aovc.CommandedAOChannel.Scaled.Scale, c.Next())
 	case "cmd_channel":
 		return patch.Value(&aovc.CommandedAOChannel.CmdChannel, c.Next())
 	case "state_channel":
@@ -3314,7 +2704,12 @@ func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 		h.Bytes((*aovc.BaseAOChannel.Device)[:])
 	}
 	aovc.MinMaxVal.Range.HashContent(h)
-	aovc.CustomScale.CustomScale.HashContent(h)
+	if aovc.CommandedAOChannel.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aovc.CommandedAOChannel.Scaled.Scale)[:])
+	}
 	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
 	h.Uint(uint64(aovc.CommandedAOChannel.StateChannel))
 	h.String(aovc.CommandedAOChannel.CmdChannelName)
@@ -3545,6 +2940,18 @@ func (cic *CIChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cifc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cifc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cifc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cifc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cifc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cifc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3557,13 +2964,6 @@ func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cifc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cifc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cifc.CustomScale.CustomScale, c, func(def *CIFrequencyChannel) {
-				cifc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cifc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cifc.MinMaxVal.Range, c, func(def *CIFrequencyChannel) {
@@ -3600,6 +3000,18 @@ func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
+	if cifc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cifc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cifc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cifc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cifc.BaseCIChannel.Name)
 	h.Bool(cifc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cifc.BaseCIChannel.Channel))
@@ -3610,7 +3022,6 @@ func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cifc.BaseCIChannel.Device)[:])
 	}
-	cifc.CustomScale.CustomScale.HashContent(h)
 	cifc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cifc.Units))
 	h.String(string(cifc.Edge))
@@ -3623,6 +3034,18 @@ func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (ciecc *CIEdgeCountChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&ciecc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || ciecc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&ciecc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *ciecc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		ciecc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&ciecc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3654,6 +3077,18 @@ func (ciecc *CIEdgeCountChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (ciecc *CIEdgeCountChannel) HashContent(h *content.Hash) {
+	if ciecc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ciecc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if ciecc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		ciecc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(ciecc.BaseCIChannel.Name)
 	h.Bool(ciecc.BaseCIChannel.Disabled)
 	h.Uint(uint64(ciecc.BaseCIChannel.Channel))
@@ -3673,6 +3108,18 @@ func (ciecc *CIEdgeCountChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cipc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3685,13 +3132,6 @@ func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cipc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cipc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cipc.CustomScale.CustomScale, c, func(def *CIPeriodChannel) {
-				cipc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cipc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cipc.MinMaxVal.Range, c, func(def *CIPeriodChannel) {
@@ -3728,6 +3168,18 @@ func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
+	if cipc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cipc.BaseCIChannel.Name)
 	h.Bool(cipc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipc.BaseCIChannel.Channel))
@@ -3738,7 +3190,6 @@ func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cipc.BaseCIChannel.Device)[:])
 	}
-	cipc.CustomScale.CustomScale.HashContent(h)
 	cipc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cipc.Units))
 	h.String(string(cipc.StartingEdge))
@@ -3751,6 +3202,18 @@ func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cipwc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipwc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipwc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipwc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipwc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipwc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3763,13 +3226,6 @@ func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cipwc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cipwc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cipwc.CustomScale.CustomScale, c, func(def *CIPulseWidthChannel) {
-				cipwc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cipwc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cipwc.MinMaxVal.Range, c, func(def *CIPulseWidthChannel) {
@@ -3794,6 +3250,18 @@ func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
+	if cipwc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipwc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipwc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipwc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cipwc.BaseCIChannel.Name)
 	h.Bool(cipwc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipwc.BaseCIChannel.Channel))
@@ -3804,7 +3272,6 @@ func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cipwc.BaseCIChannel.Device)[:])
 	}
-	cipwc.CustomScale.CustomScale.HashContent(h)
 	cipwc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cipwc.Units))
 	h.String(string(cipwc.StartingEdge))
@@ -3814,6 +3281,18 @@ func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cispc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cispc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cispc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cispc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cispc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cispc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3826,13 +3305,6 @@ func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cispc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cispc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cispc.CustomScale.CustomScale, c, func(def *CISemiPeriodChannel) {
-				cispc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cispc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cispc.MinMaxVal.Range, c, func(def *CISemiPeriodChannel) {
@@ -3853,6 +3325,18 @@ func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
+	if cispc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cispc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cispc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cispc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cispc.BaseCIChannel.Name)
 	h.Bool(cispc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cispc.BaseCIChannel.Channel))
@@ -3863,7 +3347,6 @@ func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cispc.BaseCIChannel.Device)[:])
 	}
-	cispc.CustomScale.CustomScale.HashContent(h)
 	cispc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cispc.Units))
 	h.String(cispc.Terminal)
@@ -3872,6 +3355,18 @@ func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&citesc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || citesc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&citesc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *citesc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		citesc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&citesc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3884,13 +3379,6 @@ func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&citesc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&citesc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&citesc.CustomScale.CustomScale, c, func(def *CITwoEdgeSepChannel) {
-				citesc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return citesc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&citesc.MinMaxVal.Range, c, func(def *CITwoEdgeSepChannel) {
@@ -3921,6 +3409,18 @@ func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
+	if citesc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*citesc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if citesc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		citesc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(citesc.BaseCIChannel.Name)
 	h.Bool(citesc.BaseCIChannel.Disabled)
 	h.Uint(uint64(citesc.BaseCIChannel.Channel))
@@ -3931,7 +3431,6 @@ func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*citesc.BaseCIChannel.Device)[:])
 	}
-	citesc.CustomScale.CustomScale.HashContent(h)
 	citesc.MinMaxVal.Range.HashContent(h)
 	h.String(string(citesc.Units))
 	h.String(string(citesc.FirstEdge))
@@ -3943,6 +3442,18 @@ func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&civlc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || civlc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&civlc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *civlc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		civlc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&civlc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -3955,13 +3466,6 @@ func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&civlc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&civlc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&civlc.CustomScale.CustomScale, c, func(def *CIVelocityLinearChannel) {
-				civlc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return civlc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&civlc.MinMaxVal.Range, c, func(def *CIVelocityLinearChannel) {
@@ -3992,6 +3496,18 @@ func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
+	if civlc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*civlc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if civlc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		civlc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(civlc.BaseCIChannel.Name)
 	h.Bool(civlc.BaseCIChannel.Disabled)
 	h.Uint(uint64(civlc.BaseCIChannel.Channel))
@@ -4002,7 +3518,6 @@ func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*civlc.BaseCIChannel.Device)[:])
 	}
-	civlc.CustomScale.CustomScale.HashContent(h)
 	civlc.MinMaxVal.Range.HashContent(h)
 	h.String(string(civlc.Units))
 	h.String(string(civlc.DecodingType))
@@ -4014,6 +3529,18 @@ func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&civac.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || civac.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&civac.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *civac.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		civac.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&civac.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -4026,13 +3553,6 @@ func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&civac.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&civac.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&civac.CustomScale.CustomScale, c, func(def *CIVelocityAngularChannel) {
-				civac.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return civac.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&civac.MinMaxVal.Range, c, func(def *CIVelocityAngularChannel) {
@@ -4063,6 +3583,18 @@ func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
+	if civac.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*civac.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if civac.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		civac.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(civac.BaseCIChannel.Name)
 	h.Bool(civac.BaseCIChannel.Disabled)
 	h.Uint(uint64(civac.BaseCIChannel.Channel))
@@ -4073,7 +3605,6 @@ func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*civac.BaseCIChannel.Device)[:])
 	}
-	civac.CustomScale.CustomScale.HashContent(h)
 	civac.MinMaxVal.Range.HashContent(h)
 	h.String(string(civac.Units))
 	h.String(string(civac.DecodingType))
@@ -4085,6 +3616,18 @@ func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&ciplc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || ciplc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&ciplc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *ciplc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		ciplc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&ciplc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -4097,13 +3640,6 @@ func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&ciplc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&ciplc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&ciplc.CustomScale.CustomScale, c, func(def *CIPositionLinearChannel) {
-				ciplc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return ciplc.CustomScale.CustomScale.Patch(c)
 	case "z_index_enabled":
 		return patch.Value(&ciplc.ZIndex.ZIndexEnabled, c.Next())
 	case "z_index_val":
@@ -4139,6 +3675,18 @@ func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
+	if ciplc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ciplc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if ciplc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		ciplc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(ciplc.BaseCIChannel.Name)
 	h.Bool(ciplc.BaseCIChannel.Disabled)
 	h.Uint(uint64(ciplc.BaseCIChannel.Channel))
@@ -4149,7 +3697,6 @@ func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*ciplc.BaseCIChannel.Device)[:])
 	}
-	ciplc.CustomScale.CustomScale.HashContent(h)
 	h.Bool(ciplc.ZIndex.ZIndexEnabled)
 	h.Float(ciplc.ZIndex.ZIndexVal)
 	h.String(string(ciplc.ZIndex.ZIndexPhase))
@@ -4165,6 +3712,18 @@ func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cipac.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cipac.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cipac.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cipac.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cipac.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cipac.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -4177,13 +3736,6 @@ func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cipac.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cipac.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cipac.CustomScale.CustomScale, c, func(def *CIPositionAngularChannel) {
-				cipac.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cipac.CustomScale.CustomScale.Patch(c)
 	case "z_index_enabled":
 		return patch.Value(&cipac.ZIndex.ZIndexEnabled, c.Next())
 	case "z_index_val":
@@ -4219,6 +3771,18 @@ func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
+	if cipac.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipac.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cipac.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cipac.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cipac.BaseCIChannel.Name)
 	h.Bool(cipac.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipac.BaseCIChannel.Channel))
@@ -4229,7 +3793,6 @@ func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cipac.BaseCIChannel.Device)[:])
 	}
-	cipac.CustomScale.CustomScale.HashContent(h)
 	h.Bool(cipac.ZIndex.ZIndexEnabled)
 	h.Float(cipac.ZIndex.ZIndexVal)
 	h.String(string(cipac.ZIndex.ZIndexPhase))
@@ -4245,6 +3808,18 @@ func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "scale":
+		return patch.OptionalValue(&cidcc.BaseCIChannel.ScaledInput.Scaled.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || cidcc.BaseCIChannel.ScaledInput.Raw == nil {
+			return patch.OptionalValue(&cidcc.BaseCIChannel.ScaledInput.Raw, c)
+		}
+		next := *cidcc.BaseCIChannel.ScaledInput.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cidcc.BaseCIChannel.ScaledInput.Raw = &next
+		return nil
 	case "key":
 		return patch.Value(&cidcc.BaseCIChannel.Key, c.Next())
 	case "name":
@@ -4257,13 +3832,6 @@ func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&cidcc.BaseCIChannel.Port, c.Next())
 	case "device":
 		return patch.OptionalValue(&cidcc.BaseCIChannel.Device, c.Next())
-	case "custom_scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&cidcc.CustomScale.CustomScale, c, func(def *CIDutyCycleChannel) {
-				cidcc.CustomScale.CustomScale = def.CustomScale.CustomScale
-			})
-		}
-		return cidcc.CustomScale.CustomScale.Patch(c)
 	case "range":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cidcc.MinMaxVal.Range, c, func(def *CIDutyCycleChannel) {
@@ -4284,6 +3852,18 @@ func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
+	if cidcc.BaseCIChannel.ScaledInput.Scaled.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cidcc.BaseCIChannel.ScaledInput.Scaled.Scale)[:])
+	}
+	if cidcc.BaseCIChannel.ScaledInput.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		cidcc.BaseCIChannel.ScaledInput.Raw.HashContent(h)
+	}
 	h.String(cidcc.BaseCIChannel.Name)
 	h.Bool(cidcc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cidcc.BaseCIChannel.Channel))
@@ -4294,7 +3874,6 @@ func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*cidcc.BaseCIChannel.Device)[:])
 	}
-	cidcc.CustomScale.CustomScale.HashContent(h)
 	cidcc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cidcc.ActiveEdge))
 	h.String(cidcc.Terminal)

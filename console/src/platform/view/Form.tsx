@@ -10,7 +10,7 @@
 import { UnexpectedError, type view } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type Flux, View as PView } from "@synnaxlabs/pluto";
+import { type Flux, View } from "@synnaxlabs/pluto";
 import { deep, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
@@ -82,7 +82,7 @@ export const Form = <
   }, [term]);
   const isStatic = staticViews.includes(selected);
   const initialView = getInitialView();
-  const { form } = PView.useForm({
+  const { form } = View.useForm({
     query: isStatic ? null : { key: selected },
     initialValues: initialView,
     // A static view is not stored.
@@ -90,7 +90,7 @@ export const Form = <
   });
   // The chips show the filter of the form, so the list reads it from the form too. The
   // two agree while a save waits, and when the Core refuses it.
-  const where = PForm.useFieldValue<view.View["where"]>(PView.formPath.where, {
+  const where = PForm.useFieldValue<view.View["where"]>(View.formPath.where, {
     ctx: form,
     optional: true,
   });
@@ -112,7 +112,7 @@ export const Form = <
     );
   const contextValue = { answered, deselect };
   return (
-    <PForm.Form<typeof PView.formSchema> {...form}>
+    <PForm.Form<typeof View.formSchema> {...form}>
       <Select.Frame
         multiple
         data={data}

@@ -430,7 +430,10 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 			tool.Dir,
 			tool.Staging,
 		),
-		errors.Combine(os.RemoveAll(installation.StateDir()), listVersion(v)),
+		errors.Combine(
+			xfs.Remove(xfs.Default, installation.StateDir()),
+			listVersion(v),
+		),
 	)
 }
 

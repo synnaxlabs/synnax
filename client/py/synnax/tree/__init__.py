@@ -7,15 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.imex import UnnamedLink
 from synnax.impact import UnitLine as Line, UnitPick as Pick
-from synnax.tree.client import Client, Plan
+from synnax.tree.client import Client, Export, Plan
 from synnax.tree.errors import GitError, UnknownProjectError
 
 __all__ = [
     "Client",
+    "Export",
     "GitError",
     "Line",
     "Pick",
     "Plan",
     "UnknownProjectError",
+    "UnnamedLink",
 ]

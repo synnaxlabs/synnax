@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.ethercat import slave
 from x import telem
 
@@ -106,7 +106,8 @@ class EntryReadChannel(BaseReadChannel):
     sub_index: int = Field(ge=0, le=255)
     data_type: telem.DataType | None = Field(default=None, min_length=1)
     calibrated: bool = False
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class UnresolvedReadChannel(BaseReadChannel):

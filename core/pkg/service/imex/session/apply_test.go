@@ -452,6 +452,49 @@ var _ = Describe("Applier", func() {
 			))
 		})
 
+		It("Should not take a file for another one whose name differs after a #", func(
+			ctx SpecContext,
+		) {
+			const was, is = "lineplots/pump #1.json", "lineplots/pump #3.json"
+			p := c.createProject(ctx, "Stand 3")
+			createPlot(ctx, "Pump #1", p, nil)
+			unit := applied(ctx, p)
+			unit.Files[standFolder+"/"+is] = strings.Replace(
+				unit.Files[standFolder+"/"+was], "Pump #1", "Pump #3", 1,
+			)
+			delete(unit.Files, standFolder+"/"+was)
+			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(ConsistOf(was, is))
+			Expect(line(res, was).Change).To(Equal(impact.UnitChangeDelete))
+			Expect(line(res, is).Change).To(Equal(impact.UnitChangeCreate))
+			Expect(line(res, is).Fits).To(Equal([]string{was}))
+		})
+
+		It("Should plan the new name of a folder with a # in its name", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			rigs := make([]group.Group, 2)
+			for i, name := range []string{"Rig #1", "Rig #2"} {
+				rigs[i] = c.createGroup(ctx, group.Group{
+					Name: name, Parent: new(p.ResourceID()),
+				})
+				createPlot(ctx, "Pressure", p, &rigs[i].Key)
+			}
+			unit := applied(ctx, p)
+			for at, content := range maps.Clone(unit.Files) {
+				if to := strings.Replace(at, "/rig #1", "/rig #3", 1); to != at {
+					delete(unit.Files, at)
+					unit.Files[to] = strings.Replace(content, "Rig #1", "Rig #3", 1)
+				}
+			}
+			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{"lineplots/rig #3"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
+			Expect(res.Lines[0].From).To(HaveValue(Equal("lineplots/rig #1")))
+			Expect(res.Lines[0].Record).To(HaveValue(Equal(rigs[0].ResourceID())))
+		})
+
 		It("Should name each rack that a new Arc automation fits", func(
 			ctx SpecContext,
 		) {
@@ -1549,6 +1592,21 @@ var _ = Describe("Applier", func() {
 			Expect(calculations(ctx)).To(HaveKeyWithValue(
 				sum.Key(), "return feed.pt_01 + feed.pt_20",
 			))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		It("Should tell apart entries whose names differ after a #", func(
+			ctx SpecContext,
+		) {
+			first := c.createChannel(ctx, "Pump #1", telem.Float32T, feed, &p.Key, nil)
+			c.createChannel(ctx, "Pump #3", telem.Float32T, feed, &p.Key, nil)
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"Pump #1"`, `"Pump #2"`)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "Pump #2"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
+			Expect(res.Lines[0].From).To(HaveValue(Equal(entry + "Pump #1")))
+			Expect(res.Lines[0].Record).To(HaveValue(Equal(first.ResourceID())))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 

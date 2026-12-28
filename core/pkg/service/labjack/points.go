@@ -12,23 +12,31 @@ package labjack
 import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 // readPoints returns the port that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, device.ResourceID)
-	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (config.Point, bool) {
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
 		if ch.Variant == nil {
-			return config.Point{}, false
+			return nil
+		}
+		var raw *scale.RawReadings
+		switch v := ch.Variant.(type) {
+		case AnalogReadChannel:
+			raw = v.Raw
+		case ThermocoupleReadChannel:
+			raw = v.Raw
+		case DigitalReadChannel:
 		}
 		base := ch.Base()
-		return config.Point{
-			Channel:  base.Channel,
+		return config.InputPoints(base.Channel, raw, config.Point{
 			Device:   dev,
 			Address:  base.Port,
 			Disabled: base.Disabled,
-		}, true
+		})
 	})
 }
 

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { border } from "@/border";
 
@@ -99,17 +100,17 @@ describe("border", () => {
     it("should reject inputs missing required corners", () => {
       expect(() =>
         border.crudeRadiusZ.parse({ topLeft: 1, topRight: 2, bottomLeft: 3 }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     });
 
     it("should reject string inputs", () => {
-      expect(() => border.crudeRadiusZ.parse("8px")).toThrow();
+      expect(() => border.crudeRadiusZ.parse("8px")).toThrow(z.ZodError);
     });
   });
 
   describe("radiusZ", () => {
     it("should reject the shorthand forms crudeZ accepts", () => {
-      expect(() => border.radiusZ.parse(5)).toThrow();
+      expect(() => border.radiusZ.parse(5)).toThrow(z.ZodError);
       expect(() =>
         border.radiusZ.parse({
           topLeft: 1,
@@ -117,7 +118,7 @@ describe("border", () => {
           bottomLeft: 3,
           bottomRight: 4,
         }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     });
   });
 });

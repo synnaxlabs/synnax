@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ethercat/slave/json.gen.h"
 #include "client/cpp/ethercat/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -240,11 +241,8 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
     result.sub_index = parser.field<std::uint8_t>("sub_index");
     result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
     result.calibrated = parser.field<bool>("calibrated", false);
-    result.scale = parser.has("scale")
-                     ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{
-                           std::in_place_type<::synnax::task::NoneScale>
-                       };
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
         result.data_type->name().empty())
@@ -260,7 +258,8 @@ inline x::json::json EntryReadChannel::to_json() const {
     j["sub_index"] = this->sub_index;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     j["calibrated"] = this->calibrated;
-    j["scale"] = ::synnax::task::to_json(this->scale);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }

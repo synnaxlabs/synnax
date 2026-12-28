@@ -58,21 +58,11 @@ func (s *Server) pathHover(
 	}
 	name := p.prefixAt(pos)
 	if member := copyMember(ctx, scope, name); member != nil {
-		return &protocol.Hover{
-			Contents: &protocol.MarkupContent{
-				Kind:  protocol.MarkupKindMarkdown,
-				Value: s.symbolHover(member, name.String()),
-			},
-		}, true
+		return markdownHover(s.symbolHover(member, name.String())), true
 	}
 	// Only a call knows the member, so each segment hovers the parameter.
 	if param := scope.BodyInput(p.name); param != nil {
-		return &protocol.Hover{
-			Contents: &protocol.MarkupContent{
-				Kind:  protocol.MarkupKindMarkdown,
-				Value: s.symbolHover(param, ""),
-			},
-		}, true
+		return markdownHover(s.symbolHover(param, "")), true
 	}
 	return nil, p.name.Quoted || !importsModule(ctx, scope, p.name.Head)
 }
@@ -91,7 +81,6 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
-	displayContent := d.displayContent()
 	at := d.toRunes(params.Position)
 	if p, ok := d.pathAt(at); ok {
 		scope, err := s.hoverScope(ctx, d, at)
@@ -103,9 +92,9 @@ func (s *Server) Hover(
 		}
 	}
 
-	operator := s.getOperatorAtPosition(displayContent, params.Position)
+	operator := s.getOperatorAtPosition(d.Content, params.Position)
 	if operator != "" {
-		contents := s.getOperatorHoverContents(operator)
+		contents := operatorDocs[operator]
 		if contents != "" {
 			return markdownHover(contents), nil
 		}
@@ -128,7 +117,7 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
-	contents, err := s.wordHover(ctx, d, params.Position, displayContent, word)
+	contents, err := s.wordHover(ctx, d, params.Position, word)
 	if err != nil || contents == "" {
 		return nil, err
 	}
@@ -145,25 +134,25 @@ func markdownHover(contents string) *protocol.Hover {
 	}
 }
 
-// wordHover returns the hover contents of word, the word at position of d in content,
-// or "" when it names nothing known.
+// wordHover returns the hover contents of word, the word at position of d, or "" when
+// it names nothing known.
 func (s *Server) wordHover(
 	ctx context.Context,
 	d *document,
 	position protocol.Position,
-	content, word string,
+	word string,
 ) (string, error) {
 	qualifiedWord := lsp.GetQualifiedPrefixWordAtPosition(
-		content,
+		d.Content,
 		position,
 		d.wordChars,
 	)
 	var contents string
 	if qualifiedWord != word {
-		contents = s.getHoverContents(qualifiedWord)
+		contents = keywordDocs[qualifiedWord]
 	}
 	if contents == "" {
-		contents = s.getHoverContents(word)
+		contents = keywordDocs[word]
 	}
 	if contents == "" {
 		at := d.toRunes(position)
@@ -473,14 +462,6 @@ func (s *Server) getOperatorAtPosition(content string, pos protocol.Position) st
 	return ""
 }
 
-func (s *Server) getOperatorHoverContents(op string) string {
-	return operatorDocs[op]
-}
-
-func (s *Server) getHoverContents(word string) string {
-	return keywordDocs[word]
-}
-
 // extractDocComment returns the comments directly above the definition of sym, read
 // from the text sym is defined in.
 func (s *Server) extractDocComment(sym *symbol.Symbol) string {
@@ -652,12 +633,7 @@ func (s *Server) channelHover(
 	if err != nil || sym.Kind != symbol.KindChannel {
 		return nil
 	}
-	return &protocol.Hover{
-		Contents: &protocol.MarkupContent{
-			Kind:  protocol.MarkupKindMarkdown,
-			Value: s.symbolHover(sym, n.String()),
-		},
-	}
+	return markdownHover(s.symbolHover(sym, n.String()))
 }
 
 func (s *Server) getUserSymbolHover(

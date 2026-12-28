@@ -429,8 +429,8 @@ done`
 			theirs := repository.Commit(map[string]string{"channels.json": "[2]"})
 			commit(ctx, map[string]string{"projects/rig/a.json": "1"})
 			onPushed(func() {
-				e.tick()
-				e.tick()
+				e.tick(ctx)
+				e.tick(ctx)
 				Expect(followed(ctx)).To(Equal(onHost("main")))
 				Expect(own(ctx)).To(Equal(onHost("main")))
 			})

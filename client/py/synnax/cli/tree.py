@@ -201,20 +201,31 @@ def _with_client(run: _Command) -> Callable[[argparse.Namespace], bool]:
 
 def _run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     """Writes the records of the Core to the files at args.root."""
-    gone = client.tree.export(
+    export = client.tree.export(
         args.root,
         projects=args.project,
         global_=args.global_,
         prune=args.prune,
     )
     prompt.info(f"Wrote the records to {args.root}.")
-    if len(gone) > 0:
+    if len(export.not_written) > 0:
         done = "Deleted" if args.prune else "Kept"
         prompt.info(f"{done} these files, which the export did not write:")
-        for path in gone:
+        for path in export.not_written:
             prompt.info(f"  {path}")
         if not args.prune:
             prompt.info("To delete them, export again with --prune.")
+    if len(export.unnamed) > 0:
+        prompt.error(
+            "Warning: the files leave out these links, because no path in a tree names "
+            "the record of each:"
+        )
+        for link in export.unnamed:
+            name = "a record that you cannot read, or that is gone"
+            if link.name is not None:
+                name = f'"{link.name}"'
+            prompt.error(f"  {link.path}  {link.field}  {link.target.type} {name}")
+        prompt.error("An apply to this Core keeps them. Another Core gets none.")
     return True
 
 
