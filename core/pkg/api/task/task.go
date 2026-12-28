@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -53,6 +54,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Stopper *task.Stopper
+	// Provision makes the channels that the config of a task leaves out.
+	//
+	// [REQUIRED]
+	Provision *provision.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -64,6 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Provision = override.Nil(c.Provision, other.Provision)
 	return c
 }
 
@@ -75,15 +81,17 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("stopper", c.Stopper)
+	v.NotNil("provision", c.Provision)
 	return v.Error()
 }
 
 type Service struct {
-	db      *gorp.DB
-	access  *rbac.Service
-	task    *task.Service
-	status  *status.Service
-	stopper *task.Stopper
+	db        *gorp.DB
+	access    *rbac.Service
+	task      *task.Service
+	status    *status.Service
+	stopper   *task.Stopper
+	provision *provision.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -92,11 +100,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		db:      cfg.DB,
-		task:    cfg.Task,
-		status:  cfg.Status,
-		access:  cfg.RBAC,
-		stopper: cfg.Stopper,
+		db:        cfg.DB,
+		task:      cfg.Task,
+		status:    cfg.Status,
+		access:    cfg.RBAC,
+		stopper:   cfg.Stopper,
+		provision: cfg.Provision,
 	}, nil
 }
 
@@ -216,6 +225,57 @@ func (s *Service) Dispatch(
 	return DispatchResponse{Actions: computed}, nil
 }
 
+// ProvisionRequest deploys the config of one task. It holds either Task or Key.
+type ProvisionRequest struct {
+	// Task is a task to create.
+	Task *task.Task `json:"task"`
+	// Key is the key of a stored task.
+	Key task.Key `json:"key"`
+	// Actions are edits to apply to the stored task first.
+	Actions []task.Action `json:"actions"`
+	// DispatchKey is stamped onto the broadcasts so the sender skips its echo.
+	DispatchKey string `json:"dispatch_key"`
+}
+
+// ProvisionResponse holds the task as it is stored.
+type ProvisionResponse struct {
+	Task task.Task `json:"task"`
+}
+
+var _ bind.Returns = ProvisionResponse{}
+
+// Returned implements bind.Returns.
+func (r ProvisionResponse) Returned() []resource.ID {
+	return []resource.ID{task.ResourceID(r.Task.Key)}
+}
+
+// Provision creates or edits a task and makes the channels that its config leaves out,
+// all in tx.
+func (s *Service) Provision(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ProvisionRequest,
+) (res ProvisionResponse, err error) {
+	w := s.provision.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	hasKey := req.Key != (task.Key{})
+	switch {
+	case hasKey == (req.Task != nil):
+		return res, errors.Wrap(
+			validate.ErrValidation, "a provision needs either a task or a key",
+		)
+	case hasKey:
+		res.Task, err = w.Apply(ctx, req.Key, req.Actions...)
+	case len(req.Actions) > 0:
+		return res, validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "a new task takes no actions",
+		), "actions")
+	default:
+		res.Task = *req.Task
+		err = w.Create(ctx, &res.Task)
+	}
+	return res, err
+}
+
 // TareRequest changes the tares of a single task.
 type TareRequest struct {
 	// Key is the key of the task.
@@ -272,6 +332,16 @@ func (s *Service) Retrieve(
 		}
 		for i, st := range statuses {
 			res.Tasks[i].Status = st
+		}
+	}
+	if req.IncludeChannelSlots {
+		for i, t := range res.Tasks {
+			slots, err := s.provision.Plan(ctx, snap, t)
+			// A draft that cannot deploy yet has no slots to show.
+			if errors.Skip(err, validate.ErrValidation) != nil {
+				return RetrieveResponse{}, err
+			}
+			res.Tasks[i].ChannelSlots = slots
 		}
 	}
 	return res, nil

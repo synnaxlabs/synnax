@@ -1,0 +1,153 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package labjack
+
+import (
+	"cmp"
+	"context"
+	"strconv"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var (
+	digitalTypes = []telem.DataType{telem.Uint8T}
+	// A uint8 channel comes from a port that was digital, so an analog port changes it.
+	analogTypes = []telem.DataType{
+		telem.Float32T, telem.Float64T,
+		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
+		telem.Uint16T, telem.Uint32T, telem.Uint64T,
+	}
+)
+
+// typed returns s with the data types of a digital or an analog port.
+func typed(s config.Slot, digital bool) config.Slot {
+	s.DataType, s.Accepts = telem.Float32T, analogTypes
+	if digital {
+		s.DataType, s.Accepts = telem.Uint8T, digitalTypes
+	}
+	return s
+}
+
+// identifierOf returns the prefix of the channel names of the device with key. It
+// returns a path error on the device when key is nil or the device has no identifier.
+func (s *Service) identifierOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key *device.Key,
+) (string, error) {
+	if key == nil {
+		return "", validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
+		)
+	}
+	var dev device.Device
+	if err := s.Devices.NewRetrieve().
+		Where(device.MatchKeys(*key)).
+		Entry(&dev).
+		Exec(ctx, snap); err != nil {
+		return "", err
+	}
+	if dev.Identifier == "" {
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation, "configure device %q first", dev.Name,
+		), "device")
+	}
+	return dev.Identifier, nil
+}
+
+// readSlots returns the channel of each input of c, and after it the channel of its raw
+// readings when the input saves them.
+func (s *Service) readSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *ReadConfig,
+) ([]config.Slot, error) {
+	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	if err != nil {
+		return nil, err
+	}
+	slots := make([]config.Slot, 0, len(c.Channels))
+	for i, ch := range c.Channels {
+		if ch.Variant == nil {
+			continue
+		}
+		var (
+			raw     *scale.RawReadings
+			digital bool
+		)
+		switch v := ch.Variant.(type) {
+		case AnalogReadChannel:
+			raw = v.Raw
+		case ThermocoupleReadChannel:
+			raw = v.Raw
+		case DigitalReadChannel:
+			digital = true
+		}
+		base := ch.Base()
+		slots = append(slots, typed(config.Slot{
+			Path:     []string{"channels", base.Key, "channel"},
+			Position: []string{"channels", strconv.Itoa(i), "channel"},
+			Channel:  base.Channel,
+			Name:     cmp.Or(base.Name, identifier+"_"+base.Port),
+			Disabled: base.Disabled,
+		}, digital))
+		if raw != nil {
+			slots = append(slots, config.Slot{
+				Path:     []string{"channels", base.Key, "raw", "channel"},
+				Position: []string{"channels", strconv.Itoa(i), "raw", "channel"},
+				Channel:  raw.Channel,
+				Disabled: base.Disabled,
+				RawOf:    true,
+			})
+		}
+	}
+	return slots, nil
+}
+
+// writeSlots returns the command channel and the state channel of each output of c.
+func (s *Service) writeSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *WriteConfig,
+) ([]config.Slot, error) {
+	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	if err != nil {
+		return nil, err
+	}
+	slots := make([]config.Slot, 0, 2*len(c.Channels))
+	for i, ch := range c.Channels {
+		if ch.Variant == nil {
+			continue
+		}
+		_, digital := ch.Variant.(DigitalWriteChannel)
+		base := ch.Base()
+		slot := func(field, name, suffix string) config.Slot {
+			return typed(config.Slot{
+				Path:     []string{"channels", base.Key, field},
+				Position: []string{"channels", strconv.Itoa(i), field},
+				Name:     cmp.Or(name, identifier+"_"+base.Port+suffix),
+				Disabled: base.Disabled,
+			}, digital)
+		}
+		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
+		command.Channel, command.Command = base.CmdChannel, true
+		state := slot("state_channel", base.StateChannelName, "_state")
+		state.Channel = base.StateChannel
+		slots = append(slots, command, state)
+	}
+	return slots, nil
+}

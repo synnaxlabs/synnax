@@ -112,6 +112,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -423,6 +424,8 @@ type Layer struct {
 	WebSocket *websocket.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
+	// TaskProvision makes the channels that the configs of tasks leave out.
+	TaskProvision *provision.Service
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
 	// Setup finds whether the first setup is left.
@@ -1803,6 +1806,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Task:   l.Task,
 		Status: l.Status,
 		Framer: l.Framer,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.TaskProvision, err = provision.NewService(provision.ServiceConfig{
+		Task:    l.Task,
+		Channel: l.Channel,
+		Configs: taskConfigs,
 	}); !ok(err, nil) {
 		return nil, err
 	}

@@ -1,0 +1,72 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package config
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Slot is a place in a config that holds the key of a channel, with what a deploy needs
+// to make that channel.
+type Slot struct {
+	// Name is the name of a channel made for the slot, before a number is added to a
+	// name that is taken.
+	Name string
+	// DataType is the data type of a channel made for the slot.
+	DataType telem.DataType
+	// Path is the path of the key in the config, in the form of the path of a set
+	// action: a segment into a list names the key of the entry.
+	Path []string
+	// Position is Path with the position of each list entry in place of its key, as the
+	// path of a validation error has it.
+	Position []string
+	// Accepts holds the data types that a channel of the slot may have. A deploy sets
+	// the data type of a channel with another one to DataType.
+	Accepts []telem.DataType
+	// Channel is the key in the slot, or zero when it holds none yet.
+	Channel channel.Key
+	// Virtual is whether the samples of the slot are streamed and not stored.
+	Virtual bool
+	// Disabled is whether the task skips the slot.
+	Disabled bool
+	// Command is whether the task reads commands from the channel. The slots of a task
+	// may share a command channel, but not a channel that the task writes.
+	Command bool
+	// RawOf is whether the slot saves the readings of the slot before it in the list,
+	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
+	// Virtual from the channel of that slot, and leaves out the slot when that channel
+	// holds no numbers.
+	RawOf bool
+}
+
+// SlotsFunc returns the slots of e in deploy order. snap reads the records that e
+// references, such as the device that names the channels. It writes nothing.
+type SlotsFunc[E any] func(ctx context.Context, snap gorp.Snapshot, e E) ([]Slot, error)
+
+// Slots implements Store.
+func (s *Service[T, E]) Slots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) ([]Slot, error) {
+	if s.cfg.Slots == nil {
+		return nil, nil
+	}
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return s.cfg.Slots(ctx, snap, e)
+}

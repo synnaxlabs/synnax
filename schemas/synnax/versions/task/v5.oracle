@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
@@ -70,6 +71,27 @@ Tare struct {
     @go marshal
 }
 
+ChannelSlot struct {
+    path       string[]        {
+        @doc value """
+            is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry. The path of a
+            validation error names the position of the entry instead.
+        """
+    }
+    name       string = "" {
+        @doc value """
+            is the name of the channel that the next deploy creates for the slot. Empty
+            when the slot keeps its channel, or when the task skips it.
+        """
+    }
+    data_types telem.DataType[] {
+        @doc value "are the data types that a channel of the slot may have."
+    }
+
+    @doc value "is a place in the config of a task that holds the key of a channel."
+}
+
 Task struct<
     Type extends string = string,
     Config extends record = record,
@@ -125,6 +147,21 @@ Task struct<
         @doc value """
             is the project that holds the task. Absent when the task is global.
         """
+    }
+    channel_group group.Key?        {
+        @doc value """
+            is the group that takes the channels a deploy creates for the task. Without
+            one, they go to the top of the channel tree. An exported task file does not
+            carry it, and a task that creates no channels, such as an Arc or a scan
+            task, does not read it.
+        """
+    }
+    channel_slots ChannelSlot[]?    {
+        @doc value  """
+            are the places in the config that hold a channel, in deploy order. Only a
+            retrieve that asks for them fills them.
+        """
+        @go marshal omit
     }
 
     @doc value     """

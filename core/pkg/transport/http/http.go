@@ -792,6 +792,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathTaskDispatch,
 		),
+		TaskProvision: unary[task.ProvisionRequest, task.ProvisionResponse](
+			router,
+			"/api/v1/task/provision",
+		),
 		// The Driver alone stores tares, through gRPC.
 		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
 

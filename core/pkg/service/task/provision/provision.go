@@ -1,0 +1,229 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package provision deploys the config of a task: it makes the channels that the config
+// leaves out, and stores their keys in the config in the same transaction.
+package provision
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// ServiceConfig is the configuration for a Service.
+type ServiceConfig struct {
+	// Task stores the tasks.
+	//
+	// [REQUIRED]
+	Task *task.Service
+	// Channel stores the channels.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// Configs holds the config store of each task type, which names the slots of a
+	// config.
+	//
+	// [REQUIRED]
+	Configs config.Registry
+}
+
+var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements xconfig.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.Task = override.Nil(c.Task, other.Task)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	if !other.Configs.IsZero() {
+		c.Configs = other.Configs
+	}
+	return c
+}
+
+// Validate implements xconfig.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New()
+	v.NotNil("task", c.Task)
+	v.NotNil("channel", c.Channel)
+	v.Ternary("configs", c.Configs.IsZero(), "must be set")
+	return v.Error()
+}
+
+// Service makes the channels of tasks.
+type Service struct{ cfg ServiceConfig }
+
+// NewService returns a Service with the given configuration.
+func NewService(cfgs ...ServiceConfig) (*Service, error) {
+	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{cfg: cfg}, nil
+}
+
+// NewWriter returns a Writer that works in tx. Nothing that it does stays when tx does
+// not commit.
+func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
+
+// Writer deploys the configs of tasks in one transaction.
+type Writer struct {
+	svc         *Service
+	tx          gorp.Tx
+	dispatchKey string
+}
+
+// WithDispatchKey returns a Writer that stamps dispatchKey onto each broadcast of the
+// task, so that the sender skips its echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatchKey = dispatchKey
+	return w
+}
+
+// Create creates t as task.Writer.Create does, then makes the channels that its config
+// leaves out. It sets t to the stored task.
+func (w Writer) Create(ctx context.Context, t *task.Task) error {
+	if err := w.svc.cfg.Task.NewWriter(w.tx).
+		WithDispatchKey(w.dispatchKey).
+		Create(ctx, t); err != nil {
+		return err
+	}
+	status := t.Status
+	stored, err := w.Apply(ctx, t.Key)
+	if err != nil {
+		return err
+	}
+	stored.Status = status
+	*t = stored
+	return nil
+}
+
+// Apply applies acts to the task with key as task.Writer.Apply does, then makes the
+// channels that its config leaves out. It returns the stored task, with no status.
+//
+// A slot keeps its channel, whose data type changes when the slot does not accept it.
+// An enabled slot with no channel gets a new one in the channel folder of the task, or
+// at the top level when the task names none. Apply returns an error wrapping
+// validate.ErrValidation, with the path of the slot in the task, when two enabled slots
+// write one channel or a new channel is not valid.
+func (w Writer) Apply(
+	ctx context.Context,
+	key task.Key,
+	acts ...task.Action,
+) (task.Task, error) {
+	tasks := w.svc.cfg.Task.NewWriter(w.tx).WithDispatchKey(w.dispatchKey)
+	if len(acts) > 0 {
+		if _, err := tasks.Apply(ctx, key, acts...); err != nil {
+			return task.Task{}, err
+		}
+	}
+	t, err := w.retrieve(ctx, key)
+	if err != nil {
+		return task.Task{}, err
+	}
+	steps, err := w.svc.plan(ctx, w.tx, t)
+	if err != nil {
+		return task.Task{}, err
+	}
+	sets, err := w.makeChannels(ctx, steps)
+	if err != nil || len(sets) == 0 {
+		return t, err
+	}
+	if _, err = tasks.Apply(ctx, key, sets...); err != nil {
+		return task.Task{}, err
+	}
+	return w.retrieve(ctx, key)
+}
+
+func (w Writer) retrieve(ctx context.Context, key task.Key) (t task.Task, err error) {
+	err = w.svc.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(key)).
+		Entry(&t).
+		Exec(ctx, w.tx)
+	return t, err
+}
+
+// makeChannels creates and changes the channels that steps name. It returns the actions
+// that put the key of each new channel in its slot.
+func (w Writer) makeChannels(
+	ctx context.Context,
+	steps []step,
+) ([]task.Action, error) {
+	writer := w.svc.cfg.Channel.NewWriter(w.tx)
+	var (
+		created []channel.Channel
+		slots   []config.Slot
+	)
+	for _, s := range steps {
+		switch s.change {
+		case changeNone:
+		case changeCreate:
+			created, slots = append(created, s.channel), append(slots, s.slot)
+		case changeType:
+			if _, err := writer.Apply(
+				ctx,
+				s.channel.Key(),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"data_type"},
+					Value: s.channel.DataType,
+				}),
+			); err != nil {
+				return nil, slotError(err, s.slot)
+			}
+		}
+	}
+	if len(created) == 0 {
+		return nil, nil
+	}
+	if err := writer.CreateMany(ctx, &created); err != nil {
+		return nil, createError(err, slots)
+	}
+	sets := make([]task.Action, len(created))
+	for i, ch := range created {
+		sets[i] = task.NewSetAction(task.SetPayload{
+			Path:  slices.Concat([]string{"config"}, slots[i].Path),
+			Value: ch.Key(),
+		})
+	}
+	return sets, nil
+}
+
+// createError puts the path of a slot on err, the error of a create of one channel for
+// each of slots.
+func createError(err error, slots []config.Slot) error {
+	pathed, ok := errors.AsType[validate.PathError](err)
+	if !ok || len(pathed.Path) == 0 {
+		return err
+	}
+	i, atoiErr := strconv.Atoi(pathed.Path[0])
+	if atoiErr != nil || i < 0 || i >= len(slots) {
+		return err
+	}
+	return slotError(pathed.Err, slots[i])
+}
+
+func slotError(err error, s config.Slot) error {
+	if pathed, ok := errors.AsType[validate.PathError](err); ok {
+		err = pathed.Err
+	}
+	return validate.PathedError(err, slices.Concat([]string{"config"}, s.Position)...)
+}
+
+func sameProject(a, b *uuid.UUID) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}

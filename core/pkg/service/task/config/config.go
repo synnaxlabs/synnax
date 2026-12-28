@@ -112,6 +112,10 @@ type Store interface {
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
 	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
+	// Slots returns the slots of the record stored under key that hold a channel, in
+	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Slots.
+	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -345,6 +349,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Slots returns the slots of an entry that hold a channel, so that a deploy can
+	// make the channels that the entry leaves out.
+	//
+	// [OPTIONAL] - nil when a deploy makes no channel for the entry.
+	Slots SlotsFunc[E]
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -376,6 +385,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
