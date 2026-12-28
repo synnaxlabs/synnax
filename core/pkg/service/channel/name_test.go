@@ -311,6 +311,12 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 	})
 
 	Describe("Rename", func() {
+		It("Should refuse a channel that does not exist", func(ctx SpecContext) {
+			gone := x.createIn(ctx, UniqueChannelName(), nil)
+			Expect(x.rename(ctx, gone.Key()+1000, UniqueChannelName())).
+				To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should swap two names through a free name in one transaction", func(
 			ctx SpecContext,
 		) {

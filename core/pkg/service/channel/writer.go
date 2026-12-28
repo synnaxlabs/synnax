@@ -709,9 +709,10 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 	return nil
 }
 
-// allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. When the transaction commits, it records them in the
-// external non-virtual set, and gives storage the keys of new channels of timestamps.
+// allocateAndWrite enforces the channel limit, allocates keys for the new channels,
+// writes them to the table, and returns their keys. When the transaction commits, it
+// records them in the external non-virtual set, and gives storage the keys of new
+// channels of timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
