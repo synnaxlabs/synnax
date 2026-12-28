@@ -83,8 +83,9 @@ struct Config {
     x::telem::TimeSpan interval = x::telem::SECOND * 5;
     /// @brief how long a check waits for the Core.
     x::telem::TimeSpan timeout = x::telem::SECOND * 10;
-    /// @brief how long connect waits for a release of the same minor. The Core can need
-    /// long to get it, and the tasks work without it.
+    /// @brief how long connect waits for a release of the same minor to be ready. The
+    /// Core can need long to get it, and the tasks work without it. The time of the
+    /// install comes on top.
     x::telem::TimeSpan patience = x::telem::SECOND * 30;
 };
 

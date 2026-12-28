@@ -432,6 +432,19 @@ TEST_F(UpdaterConnectTest, LimitsChecks) {
     }));
 }
 
+/// @brief it should let the tasks start when the install fails.
+TEST_F(UpdaterConnectTest, InstallFails) {
+    this->install_err = x::errors::Error("test", "the disk is full");
+    Updater updater(this->connect_config());
+    EXPECT_EQ(
+        updater.connect(this->breaker).value().message,
+        "Could not install version 0.63.1"
+    );
+    EXPECT_TRUE(this->breaker.running());
+    const std::vector<std::string> want = {"prepare 0.63.1", "install new"};
+    EXPECT_EQ(this->get_calls(), want);
+}
+
 /// @brief it should let the tasks reach the Core while it does a person's request.
 TEST_F(UpdaterConnectTest, RequestInProgress) {
     this->request = Request{.key = x::uuid::create(), .version = "0.64.0"};

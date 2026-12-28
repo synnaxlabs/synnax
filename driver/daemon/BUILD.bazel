@@ -112,7 +112,8 @@ cc_test(
     ],
 )
 
-# Stands in for the Driver in .github/scripts/test_driver_service.sh, which needs root and a systemd to itself.
+# Stands in for the Driver in .github/scripts/test_driver_service.sh, which needs root and
+# a systemd to itself.
 cc_binary(
     name = "service_test_driver",
     testonly = True,
