@@ -351,14 +351,15 @@ describe("useDownloadModal", () => {
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 
-    it("lists stored and calculated channels, and no other virtual channel", async () => {
+    it("lists stored and calculated channels, and no video or other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
-      const [data] = await client.channels.create([
+      const [data, video] = await client.channels.create([
         {
           name: `${prefix}_data`,
           dataType: DataType.FLOAT64,
         },
+        { name: `${prefix}_video`, dataType: DataType.VIDEO },
       ]);
       const plain = await client.channels.create({
         name: `${prefix}_plain`,
@@ -374,13 +375,14 @@ describe("useDownloadModal", () => {
         { timeRanges: [TIME_RANGE], channels: [], name: "export" },
         { client },
       );
-      fireEvent.click(await screen.findByText("Select channels to download"));
       fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
         target: { value: prefix },
       });
-      expect(await screen.findByText(data.name)).toBeTruthy();
-      expect(await screen.findByText(calculated.name)).toBeTruthy();
-      expect(screen.queryByText(plain.name)).toBeNull();
+      const check = (name: string) => ({ name: `Select ${name}` });
+      expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+      expect(screen.getByRole("checkbox", check(calculated.name))).toBeTruthy();
+      expect(screen.queryByRole("checkbox", check(plain.name))).toBeNull();
+      expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
     });
   });
 });

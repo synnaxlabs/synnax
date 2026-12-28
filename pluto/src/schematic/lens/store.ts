@@ -20,7 +20,10 @@ export interface Facts {
   control?: boolean;
   /** Whether the part shows a measured value. */
   reading?: boolean;
-  /** Whether that value is in a band with a color that is not normal. */
+  /**
+   * Whether that value is in a band with a color that is not normal, or names an entry
+   * that is marked abnormal.
+   */
   offNominal?: boolean;
   /** Whether the data of the part is stale, missing, or on a deleted channel. */
   lost?: boolean;

@@ -33,7 +33,8 @@ return.
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
   first. You can set the description when you create the channel. To change it later in
-  the Console, right-click the channel and select **Edit channel**.
+  the Console, right-click the channel, select **Open**, and click the text below the
+  name.
 </Field.Item>
 
 <Field.Item
@@ -176,9 +177,9 @@ the values of one calculated channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
-| `video`     | Variable | None     | One H.264 or H.265 video frame. Only for virtual channels.          |
+| `video`     | Variable | None     | One H.264 or H.265 video frame.                                     |
 
-All data types can be virtual, and all but `video` can be stored.
+A channel of any data type can store its samples or be virtual.
 
 <Divider.Divider x />
 
@@ -191,6 +192,8 @@ All data types can be virtual, and all but `video` can be stored.
 - Each name is unique in its group. Two channels in different groups can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
+- A name at the top level of a project cannot be at the top level of Global. Two
+  projects can have the same name at their top levels.
 
 The Core stores each name in Unicode Normalization Form C (NFC), so two names that
 differ only in their Unicode form are the same name.
@@ -219,6 +222,23 @@ such as `next`. For example, `'PT-01'`.
   <Problem.Cause>
     Another channel or a group in the same group has this name. The top level counts as
     one group.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel or the group in another group.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "a channel named <name> already exists in Global",
+    "a channel named <name> already exists in the project <project>",
+    "a group named <name> already exists in Global",
+    "a group named <name> already exists in the project <project>",
+  ]}
+>
+  <Problem.Cause>
+    A project and Global cannot have the same name at their top levels. The error says
+    which one has the name.
   </Problem.Cause>
   <Problem.Fix>
     Select a different name, or put the channel or the group in another group.
@@ -271,8 +291,10 @@ such as `next`. For example, `'PT-01'`.
 </Problem.Item>
 
 <Problem.Item message={"there are <n> unclosed writers/iterators accessing it"}>
-  <Problem.Cause>A task or a script has the channel open.</Problem.Cause>
-  <Problem.Fix>Stop the task or the script, then delete the channel.</Problem.Fix>
+  <Problem.Cause>A task or a script writes to the channel.</Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script that writes to the channel, then delete the channel.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

@@ -139,6 +139,18 @@ Type enum {
     video            = "video" {
         @doc value "identifies a video view."
     }
+    logix_controller = "logix_controller" {
+        @doc value "identifies a Logix controller."
+    }
+    commit           = "commit" {
+        @doc value "identifies the commit that a unit last applied."
+    }
+    scale            = "scale" {
+        @doc value "identifies a scale."
+    }
+    git_remote       = "git_remote" {
+        @doc value "identifies the Git repository that the Core reads."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers

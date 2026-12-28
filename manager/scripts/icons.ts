@@ -59,6 +59,9 @@ const FRAMES: Frame[] = [
     badge: `<path d="M${X - 2.2},${TOP + 2.9} a2.2,2.2 0 1 1 3.3,1.9 q-1.1,0.6 -1.1,1.6 M${X},${TOP + 8.2} v0.1" class="line"/>`,
     mark: 0.45,
   },
+  {
+    badge: `<path d="M${X},${TOP + 0.9} v6.6 m-2.9,-2.9 l2.9,2.9 l2.9,-2.9" class="line"/>`,
+  },
 ];
 
 const draw = ({ badge = "", mark = 1, error }: Frame, i: number, tinted: boolean) =>
@@ -87,7 +90,7 @@ for (const { name, size, color, tinted } of SHEETS) {
       body { margin: 0; color: ${color}; }
       svg { display: block; }
       .faint { opacity: 0.25; }
-      .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+      .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
       .cut * { fill: black; stroke: black; stroke-width: ${2 * GAP}; opacity: 1; }
       .cut .line { fill: none; stroke-width: ${1.8 + 2 * GAP}; }
     </style>

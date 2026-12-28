@@ -17,14 +17,11 @@ import { type color, location, type state, type sticky } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
-import { describe, isLocked } from "@/schematic/control/describe";
-import { HolderButton } from "@/schematic/control/HolderButton";
-import { useActions, useRead } from "@/schematic/control/Provider";
-import type { Group, Store } from "@/schematic/control/store";
-import { usePointing } from "@/schematic/control/usePointing";
+import { Control } from "@/telem/control";
 import { Legend as Base } from "@/vis/legend";
 
-const focus = (store: Store, parts: string[] | null): void => store.setFocus(parts);
+const focus = (store: Control.Parts.Store, parts: string[] | null): void =>
+  store.setFocus(parts);
 
 const BESIDE = {
   targetCorner: location.CENTER_RIGHT,
@@ -32,23 +29,26 @@ const BESIDE = {
 };
 
 interface EntryProps {
-  group: Group;
+  group: Control.Parts.Group;
   color?: color.Color;
   onColorChange: (color?: color.Color) => void;
   onPickerVisibleChange: state.Setter<boolean>;
 }
 
 /** @returns the sentence about the parts of a line, and what its icon does to them. */
-const describeEntry = ({ holder, items }: Group, idle: boolean): string => {
+const describeEntry = (
+  { holder, items }: Control.Parts.Group,
+  idle: boolean,
+): string => {
   const one = items.length === 1;
   const parts = one ? items[0].name : `${items.length}`;
-  const state = describe(holder);
+  const state = Control.Parts.describe(holder);
   // A symbol can have no name.
   const sentence = parts === "" ? state : `${state.slice(0, -1)} of ${parts}.`;
   if (idle) return sentence;
   const which = one ? "it" : `all ${items.length}`;
   if (holder.mine) return `${sentence} Click to return ${which}.`;
-  if (!isLocked(holder)) return `${sentence} Click to take ${which}.`;
+  if (!Control.Parts.isLocked(holder)) return `${sentence} Click to take ${which}.`;
   const they = one ? "It" : "They";
   if (holder.absolute) return `${sentence} ${they} can\u2019t be taken.`;
   return `${sentence} Only absolute control can take ${one ? "it" : "them"}.`;
@@ -61,12 +61,14 @@ const Entry = ({
   onPickerVisibleChange,
 }: EntryProps): ReactElement => {
   const { holder, items } = group;
-  const { disabled, takeParts, returnParts } = useActions();
+  const { disabled, takeParts, returnParts } = Control.Parts.useActions();
   const parts = items.map(({ key }) => key);
-  const { pointing: _, ...pointer } = usePointing(parts, focus);
-  const pointed = useRead((s) => items.some(({ key }) => s.getPointed() === key));
+  const pointer = Control.Parts.usePointing(parts, focus);
+  const pointed = Control.Parts.useRead((s) =>
+    items.some(({ key }) => s.getPointed() === key),
+  );
   const text = describeEntry(group, disabled);
-  const inert = disabled || isLocked(holder);
+  const inert = disabled || Control.Parts.isLocked(holder);
   return (
     <Flex.Box
       x
@@ -78,7 +80,7 @@ const Entry = ({
       )}
       {...pointer}
     >
-      <HolderButton
+      <Control.Parts.HolderButton
         holder={holder}
         className={CSS.cls(inert && CSS.BEM("control-legend", "icon", "inert"))}
         aria-label={text}
@@ -128,8 +130,6 @@ const Entry = ({
   );
 };
 
-const NO_GROUPS: Group[] = [];
-
 export interface LegendProps extends Omit<
   Base.ContainerProps,
   "value" | "onChange" | "children"
@@ -154,7 +154,7 @@ export const Legend = ({
   className,
   ...rest
 }: LegendProps): ReactElement | null => {
-  const groups = useRead((s) => s.getGroups()) ?? NO_GROUPS;
+  const groups = Control.Parts.useRead((s) => s.getGroups()) ?? [];
   const [pickerVisible, setPickerVisible] = useState(false);
   if (groups.length === 0) return null;
   const handleColorChange = (key: string, picked?: color.Color): void => {

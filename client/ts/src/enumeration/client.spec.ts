@@ -85,7 +85,7 @@ describe("enumeration.Client", () => {
   describe("create", () => {
     it("should create an enumeration with its entries", async () => {
       const created = await client.enumerations.create({
-        name: "Breaker",
+        name: `Breaker ${id.create()}`,
         entries: [
           { key: "open", value: 0, name: "Open" },
           {
@@ -122,7 +122,7 @@ describe("enumeration.Client", () => {
     it("should reject two entries with one value", async () => {
       await expect(
         client.enumerations.create({
-          name: "Breaker",
+          name: `Breaker ${id.create()}`,
           entries: [
             { key: "a", value: 1, name: "A" },
             { key: "b", value: 1, name: "B" },
@@ -187,6 +187,30 @@ describe("enumeration.Client", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should retrieve the enumerations of a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const inProject = await client.enumerations.create({
+        name: "Mode",
+        project: project.key,
+      });
+      await createEnumeration();
+      expect(inProject.project).toEqual(project.key);
+      const retrieved = await remote.enumerations.retrieve({ projects: [project.key] });
+      expect(retrieved.map((e) => e.key)).toEqual([inProject.key]);
+    });
+
+    it("should move a cached enumeration into a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await createEnumeration();
+      await client.enumerations.dispatch(
+        key,
+        enumeration.set({ path: ["project"], value: project.key }),
+      );
+      expect((await client.enumerations.retrieve(key)).project).toEqual(project.key);
+    });
+  });
+
   describe("dispatch", () => {
     it("should insert an entry and store it on the Core", async () => {
       const created = await createEnumeration();
@@ -230,17 +254,33 @@ describe("enumeration.Client", () => {
         entries: [{ key: "open", value: 1, name: "Open" }],
       });
       const [{ key }] = create.payload.enumerations;
-      const icdCreate = client.icds.createRequest({ name: "Valves", messages: [] });
+      const icdName = `Valves ${id.create()}`;
+      const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
       const [{ key: icdKey }] = icdCreate.payload.icds;
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.enumerations.retrieve(key)).name).toEqual(name);
-        expect((await c.icds.retrieve(icdKey)).name).toEqual("Valves");
+        expect((await c.icds.retrieve(icdKey)).name).toEqual(icdName);
       }
     });
 
+    it("should number a taken name with renameIfTaken", async () => {
+      const { name } = await createEnumeration();
+      const create = client.enumerations.createRequest(
+        { name, entries: [] },
+        { renameIfTaken: true },
+      );
+      const [{ key }] = create.payload.enumerations;
+      await client.batch.send([create]);
+      for (const c of [client, createTestClient()])
+        expect((await c.enumerations.retrieve(key)).name).toBe(`${name} (1)`);
+    });
+
     it("should create no enumeration when a later request fails", async () => {
-      const refused = await client.icds.create({ name: "Refused", messages: [] });
+      const refused = await client.icds.create({
+        name: `Refused ${id.create()}`,
+        messages: [],
+      });
       const create = client.enumerations.createRequest({ name: "Discarded" });
       const [{ key }] = create.payload.enumerations;
       const err = await client.batch

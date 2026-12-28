@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, include_image};
 
 use crate::panel::Panel;
 use crate::snapshot::{Condition, Snapshot};
+use crate::watch::Watcher;
 
 const ID: &str = "core";
 
@@ -27,16 +28,22 @@ enum Frame {
     Stopped,
     Problem,
     Unknown,
+    /// An arrow, for a new release of a Core that works.
+    Update,
 }
 
 impl Frame {
-    const COUNT: u32 = 7;
+    const COUNT: u32 = 8;
 
-    /// Returns the frame of the condition at the given step of a motion.
-    fn of(condition: Condition, step: u8) -> Self {
-        match condition {
+    /// Returns the frame of the snapshot at the given step of a motion.
+    fn of(snapshot: &Snapshot, step: u8) -> Self {
+        match snapshot.condition {
+            Condition::Running if snapshot.full_disk().is_some() || snapshot.is_setup_left() => {
+                Self::Problem
+            }
+            Condition::Running if snapshot.offer().is_some() => Self::Update,
             Condition::Running => Self::Plain,
-            Condition::Starting | Condition::Stopping => Self::Busy(step % 3),
+            Condition::Starting | Condition::Stopping | Condition::Updating => Self::Busy(step % 3),
             Condition::Held | Condition::Stopped => Self::Stopped,
             Condition::Crashed | Condition::Failed => Self::Problem,
             Condition::Unknown => Self::Unknown,
@@ -50,6 +57,7 @@ impl Frame {
             Self::Stopped => 4,
             Self::Problem => 5,
             Self::Unknown => 6,
+            Self::Update => 7,
         }
     }
 
@@ -94,10 +102,36 @@ fn title(condition: Condition) -> &'static str {
         Condition::Running => "Running",
         Condition::Starting => "Starting",
         Condition::Stopping => "Stopping",
+        Condition::Updating => "Updating",
         Condition::Held | Condition::Stopped => "Stopped",
         Condition::Crashed => "Stopped by itself",
         Condition::Failed => "Can't start",
         Condition::Unknown => "Can't tell",
+    }
+}
+
+/// Windows shows no more UTF-16 units of a tooltip.
+const MAX_TOOLTIP: usize = 127;
+
+fn tooltip(snapshot: &Snapshot) -> String {
+    if let Some(data) = snapshot.full_disk() {
+        const WORDS: &str = "Synnax Core: Data is not being saved. Free space on the disk";
+        let named = format!("{WORDS} that holds {data}");
+        return if named.encode_utf16().count() <= MAX_TOOLTIP {
+            named
+        } else {
+            format!("{WORDS} of its data")
+        };
+    }
+    let title = title(snapshot.condition);
+    if snapshot.is_setup_left() {
+        return format!("Synnax Core: {title}, and one step of the setup is left");
+    }
+    match snapshot.offer() {
+        Some(version) if snapshot.condition == Condition::Running => {
+            format!("Synnax Core: {title}, and version {version} is out")
+        }
+        _ => format!("Synnax Core: {title}"),
     }
 }
 
@@ -118,6 +152,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
                 if crate::webview::is_missing(app) {
                     return crate::webview::explain(app);
                 }
+                app.state::<Watcher>().check_firewall();
                 app.state::<Panel>().toggle(rect);
             }
         })
@@ -130,16 +165,16 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
 pub struct Icon {
     step: u8,
     /// The pixels, what the tooltip says, and whether the user hid the icon.
-    shown: Option<(Vec<u8>, Condition, bool)>,
+    shown: Option<(Vec<u8>, String, bool)>,
 }
 
 impl Icon {
     /// Makes the icon match the snapshot. Each call moves the dots of a busy icon on.
     pub fn show(&mut self, app: &AppHandle, snapshot: &Snapshot) {
         self.step = (self.step + 1) % 3;
-        let condition = snapshot.condition;
-        let image = Frame::of(condition, self.step).cut(&sheet(app));
-        let next = Some((image.rgba().to_vec(), condition, snapshot.icon_hidden));
+        let tooltip = tooltip(snapshot);
+        let image = Frame::of(snapshot, self.step).cut(&sheet(app));
+        let next = Some((image.rgba().to_vec(), tooltip.clone(), snapshot.icon_hidden));
         if self.shown == next {
             return;
         }
@@ -148,7 +183,7 @@ impl Icon {
         };
         let result = icon
             .set_icon_templated(Some(image))
-            .and_then(|()| icon.set_tooltip(Some(format!("Synnax Core: {}", title(condition)))))
+            .and_then(|()| icon.set_tooltip(Some(tooltip)))
             .and_then(|()| icon.set_visible(!snapshot.icon_hidden));
         match result {
             Ok(()) => self.shown = next,
@@ -179,26 +214,121 @@ pub fn highlight(app: &AppHandle, on: bool) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
     #[test]
     fn cuts_each_frame() {
-        // Two lines of seven frames with one pixel each, which holds its own place.
-        let pixels: Vec<u8> = (0..14).flat_map(|i| [i, i, i, 255]).collect();
-        let sheet = Image::new(&pixels, 7, 2);
+        // Two lines of eight frames with one pixel each, which holds its own place.
+        let pixels: Vec<u8> = (0..16).flat_map(|i| [i, i, i, 255]).collect();
+        let sheet = Image::new(&pixels, 8, 2);
         assert_eq!(
             Frame::Problem.cut(&sheet).rgba(),
-            [5, 5, 5, 255, 12, 12, 12, 255]
+            [5, 5, 5, 255, 13, 13, 13, 255]
         );
         assert_eq!(Frame::Busy(2).cut(&sheet).rgba()[..4], [3, 3, 3, 255]);
     }
 
     #[test]
     fn moves_only_a_busy_icon() {
-        assert_ne!(
-            Frame::of(Condition::Starting, 0),
-            Frame::of(Condition::Starting, 1)
+        for (condition, moves) in [
+            (Condition::Starting, true),
+            (Condition::Updating, true),
+            (Condition::Held, false),
+        ] {
+            let snapshot = Snapshot::new(condition);
+            assert_eq!(Frame::of(&snapshot, 0) != Frame::of(&snapshot, 1), moves);
+        }
+    }
+
+    #[test]
+    fn shows_the_setup_that_is_left_until_it_is_done() {
+        let mut snapshot = Snapshot::new(Condition::Running);
+        snapshot.latest = "0.64.0".parse().ok();
+        snapshot.state = Some(serde_json::json!({ "setup": { "username": "synnax" } }));
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
+        assert_eq!(
+            tooltip(&snapshot),
+            "Synnax Core: Running, and one step of the setup is left"
         );
-        assert_eq!(Frame::of(Condition::Held, 0), Frame::of(Condition::Held, 1));
+        // A Core that does not serve cannot take a password.
+        snapshot.condition = Condition::Held;
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Stopped);
+        assert_eq!(tooltip(&snapshot), "Synnax Core: Stopped");
+        snapshot.condition = Condition::Running;
+        snapshot.state = Some(serde_json::json!({}));
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Update);
+    }
+
+    #[test]
+    fn shows_a_new_release_on_a_core_that_works() {
+        for (condition, frame, words) in [
+            (
+                Condition::Running,
+                Frame::Update,
+                "Synnax Core: Running, and version 0.64.0 is out",
+            ),
+            (Condition::Held, Frame::Stopped, "Synnax Core: Stopped"),
+        ] {
+            let mut snapshot = Snapshot::new(condition);
+            assert_ne!(Frame::of(&snapshot, 0), Frame::Update);
+            snapshot.latest = "0.64.0".parse().ok();
+            assert_eq!(Frame::of(&snapshot, 0), frame);
+            assert_eq!(tooltip(&snapshot), words);
+        }
+    }
+
+    #[test]
+    fn shows_no_release_that_the_core_refuses() {
+        for (refused, latest, frame, words) in [
+            (
+                Some("0.64.0"),
+                "0.64.0",
+                Frame::Plain,
+                "Synnax Core: Running",
+            ),
+            (
+                Some("0.64.0"),
+                "0.65.0",
+                Frame::Update,
+                "Synnax Core: Running, and version 0.65.0 is out",
+            ),
+            (
+                None,
+                "0.64.0",
+                Frame::Update,
+                "Synnax Core: Running, and version 0.64.0 is out",
+            ),
+        ] {
+            let mut snapshot = Snapshot::new(Condition::Running);
+            snapshot.latest = latest.parse().ok();
+            snapshot.refused = refused.and_then(|refused| refused.parse().ok());
+            assert_eq!(Frame::of(&snapshot, 0), frame);
+            assert_eq!(tooltip(&snapshot), words);
+        }
+    }
+
+    #[test]
+    fn says_what_to_do_when_the_disk_is_full() {
+        let long = format!(r"D:\{}\data", "x".repeat(80));
+        for (data, end) in [
+            (
+                r"C:\ProgramData\Synnax\data",
+                r"that holds C:\ProgramData\Synnax\data",
+            ),
+            (long.as_str(), "of its data"),
+        ] {
+            let mut snapshot = Snapshot::new(Condition::Running);
+            snapshot.latest = "0.64.0".parse().ok();
+            for setup in [Value::Null, json!({ "username": "synnax" })] {
+                snapshot.state = Some(json!({ "data": data, "disk_full": true, "setup": setup }));
+                assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
+                let words = tooltip(&snapshot);
+                assert!(words.starts_with("Synnax Core: Data is not being saved. Free space"));
+                assert!(words.ends_with(end), "{words}");
+                assert!(words.encode_utf16().count() <= MAX_TOOLTIP);
+            }
+        }
     }
 }

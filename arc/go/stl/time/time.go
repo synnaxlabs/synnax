@@ -233,7 +233,7 @@ func rejectNonPositiveSpan(param string) symbol.ArgumentsHook {
 			default:
 				continue
 			}
-			if parser.IsNegatedLiteral(arg.Expr) {
+			if _, negated := parser.SoleOperand(arg.Expr); negated {
 				span = -span
 			}
 			if span <= 0 {
@@ -548,5 +548,3 @@ func (n *now) Next(ctx node.Context) {
 	outputTime.SetValueAt(0, ts)
 	n.Emit(ctx, 0)
 }
-
-func (n *now) Reset(ctx node.Context) { n.State.Reset(ctx) }

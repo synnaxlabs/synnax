@@ -9,28 +9,31 @@
 
 import { table } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
+import { color as xcolor, deep } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.valueCellConfigZ>;
+let methods: Form.ContextValue<typeof table.readoutCellConfigZ>;
 
 const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.valueCellConfigZ>({
-    values: table.valueCellConfigZ.parse({ variant: "value" }),
-    schema: table.valueCellConfigZ,
+  methods = Form.use<typeof table.readoutCellConfigZ>({
+    values: table.readoutCellConfigZ.parse({ variant: "readout" }),
+    schema: table.readoutCellConfigZ,
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof table.valueCellConfigZ> {...methods}>{children}</Form.Form>
+      <CreatePromptStub>
+        <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
+      </CreatePromptStub>
     </SynnaxWrapper>
   );
 };
@@ -38,7 +41,7 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
 const renderTab = (tab: string) => {
   const result = render(
     <FormWrapper>
-      <Cell.ValueForm />
+      <Cell.ReadoutForm />
     </FormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
@@ -47,11 +50,11 @@ const renderTab = (tab: string) => {
 
 const renderTelemetryTab = () => renderTab("Telemetry");
 
-describe("ValueForm", () => {
+describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");
@@ -140,12 +143,12 @@ describe("ValueForm", () => {
       const { getByLabelText } = show();
       expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
       fireEvent.click(getByLabelText("Bottom right"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+      expect(methods.get(path.location).value).toEqual({
         x: "right",
         y: "bottom",
       });
       fireEvent.click(getByLabelText("Center"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+      expect(methods.get(path.location).value).toEqual({
         x: "center",
         y: "center",
       });
@@ -272,10 +275,7 @@ describe("ValueForm", () => {
 describe("TextForm", () => {
   const TextWrapper = ({ children }: PropsWithChildren): ReactElement => {
     const textMethods = Form.use<typeof table.textCellConfigZ>({
-      values: table.textCellConfigZ.parse({
-        variant: "text",
-        fillColor: { type: "fixed", value: "#00ff00" },
-      }),
+      values: table.textCellConfigZ.parse({ variant: "text" }),
       schema: table.textCellConfigZ,
     });
     return (
@@ -285,17 +285,32 @@ describe("TextForm", () => {
     );
   };
 
-  it("should edit the text color as auto and show the stored fill", () => {
-    const { getAllByText, container } = render(
+  const renderTextForm = (fill?: xcolor.Color) => {
+    const { container } = render(
       <TextWrapper>
-        <Cell.TextForm />
+        <Cell.TextForm
+          fill={fill}
+          fillField={<p>the fill</p>}
+          bordersSection={<p>the borders</p>}
+        />
       </TextWrapper>,
     );
-    expect(getAllByText("Text")).toHaveLength(3);
-    expect(getAllByText("Fill")).toHaveLength(1);
-    const swatches = container.querySelectorAll<HTMLElement>(".lyra-color-swatch");
-    expect(swatches).toHaveLength(2);
-    expect(swatches[0].className).toContain("lyra--auto");
-    expect(swatches[1].className).not.toContain("lyra--auto");
+    const swatch = container.querySelector<HTMLElement>(".lyra-color-swatch");
+    if (swatch == null) throw new Error("the text color did not render");
+    return { container, swatch };
+  };
+
+  it("should show the fields for the fill and the borders", () => {
+    const { container } = renderTextForm();
+    expect(container.textContent).toContain("the fill");
+    expect(container.textContent).toContain("the borders");
+  });
+
+  it("should show the automatic text color that suits the fill", () => {
+    const { swatch } = renderTextForm();
+    expect(swatch.className).toContain("lyra--auto");
+    const { swatch: onDark } = renderTextForm(xcolor.construct("#101010"));
+    expect(onDark.className).toContain("lyra--auto");
+    expect(onDark.outerHTML).not.toBe(swatch.outerHTML);
   });
 });

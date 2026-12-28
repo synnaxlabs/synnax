@@ -23,15 +23,12 @@ import (
 // asked for, as a click on the icon takes one step above the holder. It drops the side,
 // which MigrateSchematic keeps in the places of the node.
 func MigrateControlStateConfig(
-	ctx context.Context,
+	_ context.Context,
 	old v13.ControlStateConfig,
 ) (ControlStateConfig, error) {
-	cfg, err := autoMigrateControlStateConfig(ctx, old)
-	if err != nil {
-		return ControlStateConfig{}, err
-	}
-	cfg.Hidden = old.Hidden || (old.ChipHidden && old.IndicatorHidden)
-	return cfg, nil
+	return ControlStateConfig{
+		Hidden: old.Hidden || (old.ChipHidden && old.IndicatorHidden),
+	}, nil
 }
 
 // unturned maps the side of the screen that an item sits on to its side before a body

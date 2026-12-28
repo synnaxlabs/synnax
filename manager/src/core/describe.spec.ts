@@ -12,7 +12,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot } from "@/native/testutil";
+import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 const describeCause = (
   cause: installation.Cause | undefined,
@@ -20,12 +20,29 @@ const describeCause = (
 ): Core.Description => Core.describe(pretendSnapshot(condition, { state: { cause } }));
 
 describe("Core.formatAddress", () => {
+  const address = (host: string, loopback: boolean): installation.Address => ({
+    host,
+    port: 9090,
+    secure: true,
+    loopback,
+    plainLoopback: true,
+  });
+
   it.each([
     ["test-cell-2", "test-cell-2:9090"],
     ["10.0.0.4", "10.0.0.4:9090"],
     ["::1", "[::1]:9090"],
-  ])("should join the host %s and its port", (host, address) => {
-    expect(Core.formatAddress({ host, port: 9090, secure: false })).toBe(address);
+  ])("should join the host %s and its port", (host, want) => {
+    expect(Core.formatAddress(address(host, false))).toBe(want);
+  });
+
+  it("should name the computer in place of a host that only its programs can use", () => {
+    const shared = { ...address("localhost", false), networkHost: "test-cell-2" };
+    expect(Core.formatAddress(shared)).toBe("test-cell-2:9090");
+  });
+
+  it("should not name the computer when only its own programs can connect", () => {
+    expect(Core.formatAddress(address("test-cell-2", true))).toBe("localhost:9090");
   });
 });
 
@@ -34,6 +51,7 @@ describe("Core.describe", () => {
     ["running", "success", "Running"],
     ["starting", "loading", "Starting"],
     ["stopping", "loading", "Stopping"],
+    ["updating", "loading", "Updating to 0.64.0"],
     ["held", "warning", "Stopped"],
     ["stopped", "warning", "Stopped"],
     ["crashed", "error", "Stopped by itself"],
@@ -41,6 +59,40 @@ describe("Core.describe", () => {
     ["unknown", "warning", "Can't tell"],
   ])("should show a Core that is %s as %s", (condition, variant, title) => {
     expect(Core.describe(pretendSnapshot(condition))).toMatchObject({ variant, title });
+  });
+
+  it("should say what to do about a full disk while the Core runs", () => {
+    const state = { data: "/data", diskFull: true };
+    const { variant, title, detail } = Core.describe(
+      pretendSnapshot("running", { state }),
+    );
+    expect(variant).toBe("error");
+    expect(title).toBe("Data is not being saved");
+    expect(detail).toContain("The disk that holds `/data` is full.");
+    expect(Core.describe(pretendSnapshot("crashed", { state })).title).toBe(
+      "Stopped by itself",
+    );
+  });
+
+  it("should say which step of the setup is left, and for which user", () => {
+    const snapshot = pretendSnapshot("running", {
+      state: { setup: { username: "ana" } },
+    });
+    expect(Core.describe(snapshot)).toMatchObject({
+      variant: "success",
+      title: "Running",
+      reason: "One step left: finish the setup",
+      detail:
+        "One step left: choose a password for the user `ana`. Then the Console opens in your browser, where you log in and add your license.",
+    });
+  });
+
+  it("should first tell of a full disk when a step of the setup is left", () => {
+    const state = { diskFull: true, setup: { username: "ana" } };
+    expect(Core.describe(pretendSnapshot("running", { state }))).toMatchObject({
+      variant: "error",
+      title: "Data is not being saved",
+    });
   });
 
   it("should never call a Core that does not answer stopped", () => {
@@ -55,6 +107,7 @@ describe("Core.describe", () => {
     ["services", "Loading channels and users"],
     ["port", "Opening its port"],
     ["driver", "Starting the Driver"],
+    ["serve", "Serving clients"],
   ])("should name the step %s of a start", (step, reason) => {
     const snapshot = pretendSnapshot("starting", { state: { step } });
     expect(Core.describe(snapshot).reason).toBe(reason);
@@ -63,6 +116,41 @@ describe("Core.describe", () => {
   it("should say that a start takes a moment before the Core writes its state", () => {
     const snapshot = { ...pretendSnapshot("starting"), state: undefined };
     expect(Core.describe(snapshot).reason).toBe("This can take a moment");
+  });
+
+  it.each<[Partial<installation.Update>, string, string]>([
+    [
+      { step: "download" },
+      "Updating to 0.64.0",
+      "The Core still records until the next step. If a step fails, 0.63.0 comes back by itself.",
+    ],
+    [
+      { step: "stop", to: undefined },
+      "Updating",
+      "Nothing records during the update. If a step fails, 0.63.0 comes back by itself.",
+    ],
+    [
+      { step: "restore" },
+      "Going back to 0.63.0",
+      "The new version does not work. Nothing records until 0.63.0 starts.",
+    ],
+    [
+      { step: "install", undo: true, to: "0.62.1" },
+      "Going back to 0.62.1",
+      "Nothing records until the earlier version starts.",
+    ],
+  ])("should say what the update %o means for a recording", (update, title, detail) => {
+    const snapshot = { update: pretendUpdate(update) };
+    const description = Core.describe(pretendSnapshot("updating", { snapshot }));
+    expect(description).toMatchObject({ title, detail });
+  });
+
+  it("should show an update that it cannot read", () => {
+    const snapshot = pretendSnapshot("updating", { snapshot: { update: undefined } });
+    expect(Core.describe(snapshot)).toMatchObject({
+      title: "Updating",
+      reason: "This can take a moment",
+    });
   });
 
   it("should name the administrator behind a hold, and when", () => {

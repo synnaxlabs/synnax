@@ -20,9 +20,10 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Synnax } from "@synnaxlabs/pluto";
+import { type Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
 import {
   type CrudeTimeRange,
+  DataType,
   deep,
   type StringTimeRange,
   stringTimeRangeZ,
@@ -32,6 +33,7 @@ import {
 import { useState } from "react";
 import * as z from "zod";
 
+import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
@@ -60,12 +62,13 @@ export interface DownloadModalParams {
   icon?: Icon.ReactElement;
 }
 
-// Each channel with data: a stored channel or the output of a calculation.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { or: [{ virtual: false }, { calculated: true }] },
-};
-const CHANNEL_SELECT_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to download",
+// Each channel with data that a file can hold: a stored channel or the output of a
+// calculation, but no video.
+const CHANNEL_QUERY: PChannel.ListQuery = {
+  where: {
+    not: { dataType: { eq: DataType.VIDEO } },
+    or: [{ virtual: false }, { calculated: true }],
+  },
 };
 
 // A range that has not started or still runs has no time set at that end, so the
@@ -126,6 +129,7 @@ const Download = ({
   icon,
   close,
 }: Modals.ContentProps<DownloadModalParams, void>) => {
+  const choices = Channel.useChoices(CHANNEL_QUERY);
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
@@ -159,11 +163,18 @@ const Download = ({
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
-        <Modal.Body gap="huge">
-          <Text.Text level="h3" weight={450}>
-            Download data for {name}
-          </Text.Text>
-          <Flex.Box y full="x" gap="medium">
+        <Modal.Body gap="huge" className={CSS.BE("download", "body")}>
+          <div className={CSS.BE("download", "channels")}>
+            <Form.Field path={path.channels} showLabel={false} padHelpText={false}>
+              {({ value, onChange }) => (
+                <Channel.Chooser value={value} onChange={onChange} choices={choices} />
+              )}
+            </Form.Field>
+          </div>
+          <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
+            <Text.Text level="h3" weight={450}>
+              Download data for {name}
+            </Text.Text>
             <div className={CSS.BE("download", "spans")}>
               {shown.map((_, i) => (
                 <TimeRangeFields
@@ -174,17 +185,6 @@ const Download = ({
                 />
               ))}
             </div>
-            <Form.Field path={path.channels}>
-              {({ value, onChange }) => (
-                <Channel.SelectMultiple
-                  value={value}
-                  onChange={onChange}
-                  query={CHANNEL_QUERY}
-                  triggerProps={CHANNEL_SELECT_TRIGGER_PROPS}
-                  full="x"
-                />
-              )}
-            </Form.Field>
             <Flex.Box x gap="huge">
               <Form.Field path={path.format} label="Format" padHelpText={false}>
                 {({ value, onChange }) => (

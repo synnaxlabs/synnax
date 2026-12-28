@@ -11,9 +11,10 @@ import type { installation } from "@synnaxlabs/client";
 
 export interface Check {
   label: string;
-  /** What the start of the Core found, in one or two words. */
-  result: string;
-  outcome: "passed" | "failed" | "skipped";
+  /** What the step found, in one or two words. */
+  result?: string;
+  /** A step that is `skipped` did not start, and can still come. */
+  outcome: "passed" | "active" | "failed" | "skipped";
 }
 
 interface Step {

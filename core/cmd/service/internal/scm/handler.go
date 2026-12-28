@@ -31,12 +31,8 @@ const (
 // Handler runs the Core in this process, which Windows started as the service. Pass it
 // to svc.Run.
 type Handler struct {
-	// Ready is called once the Core serves. The Handler logs its error.
-	Ready func(context.Context) error
-	// ConfigPath is the path of the config file of the Core.
-	ConfigPath string
-	// StateDir is the state folder.
-	StateDir string
+	// Session is the Core to run. The Handler sets its StopTimeout.
+	Session session.Config
 }
 
 var _ svc.Handler = Handler{}
@@ -59,18 +55,14 @@ func (h Handler) Execute(
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	ready := make(chan struct{})
+	cfg := h.Session
+	cfg.StopTimeout = shutdownTimeout
+	cfg.Ready = func(ctx context.Context) error {
+		close(ready)
+		return h.Session.Ready(ctx)
+	}
 	result := make(chan error, 1)
-	go func() {
-		result <- session.Run(ctx, session.Config{
-			Path:        h.ConfigPath,
-			StateDir:    h.StateDir,
-			StopTimeout: shutdownTimeout,
-			Ready: func(ctx context.Context) error {
-				close(ready)
-				return h.Ready(ctx)
-			},
-		})
-	}()
+	go func() { result <- session.Run(ctx, cfg) }()
 	checkpoints := time.NewTicker(startCheckpointInterval)
 	defer checkpoints.Stop()
 	checkpoint, served := checkpoints.C, (<-chan struct{})(ready)

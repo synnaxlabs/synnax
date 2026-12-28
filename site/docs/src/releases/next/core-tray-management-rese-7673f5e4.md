@@ -16,4 +16,4 @@ section: feature
 - `synnax service stop --hold` keeps the Core stopped, also after a restart of the
   computer, until an administrator starts it.
 - A Windows service now starts again when the Core stops with an error, not only after a
-  crash. After the update, restart the computer once to turn this on.
+  crash.

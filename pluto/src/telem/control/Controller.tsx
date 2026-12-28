@@ -9,7 +9,6 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
@@ -53,25 +52,35 @@ const [Context, useContext] = context.create<ContextValue>({
 });
 export { useContext };
 
+/**
+ * @returns whether a view needs a way to take or return control: something in it sends
+ * commands, or it still has control.
+ */
+export const useNeeded = (): boolean => {
+  const { needsControlOf, status } = useContext();
+  return needsControlOf.length > 0 || status === "acquired";
+};
+
 export const Controller = ({
   children,
   onStatusChange,
   disabled = false,
   ...props
 }: ControllerProps): ReactElement => {
-  const memoProps = useMemoDeepEqual({ ...props, disabled });
-  const [{ path }, { status, needsControlOf }, setState, methods] = Aether.use({
+  const {
+    path,
+    methods,
+    reported: { status, needsControlOf },
+  } = Aether.useControlled({
     type: control.Controller.TYPE,
     schema: control.controllerStateZ,
-    initialState: memoProps,
+    props: { ...props, disabled },
     methods: control.controllerMethodsZ,
+    select: ({ status, needsControlOf }) => ({ status, needsControlOf }),
   });
   useEffect(() => {
-    if (status != null) onStatusChange?.(status);
+    onStatusChange?.(status ?? "released");
   }, [status, onStatusChange]);
-  useEffect(() => {
-    setState((state) => ({ ...state, ...memoProps }));
-  }, [memoProps, setState]);
   useEffect(() => () => onStatusChange?.("released"), []);
   const key = path[path.length - 1];
   const value = {

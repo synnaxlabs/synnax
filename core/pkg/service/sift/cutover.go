@@ -68,13 +68,17 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, d); err != nil {
+				if err := s.move(ctx, tx, ins, d, &renames); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err := s.clearMissingEnvironments(ctx, tx, ins); err != nil {
 				return err
@@ -89,6 +93,7 @@ func (s *Service) move(
 	tx gorp.Tx,
 	ins alamos.Instrumentation,
 	d device.Device,
+	renames *device.Renames,
 ) error {
 	key := device.TypedKey(d.Key)
 	exists, err := s.Environments.NewRetrieve().
@@ -98,9 +103,8 @@ func (s *Service) move(
 		return err
 	}
 	var props legacyProperties
-	if err = d.Properties.Unmarshal(&props); err != nil {
-		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
-		return nil
+	if err = device.Decode(d, &props); err != nil {
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
@@ -108,8 +112,7 @@ func (s *Service) move(
 		return err
 	}
 	if next.Address, err = parseURI(props.URI); err != nil {
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -119,13 +122,15 @@ func (s *Service) move(
 	); err != nil {
 		return err
 	}
-	if err = s.Environments.NewWriter(tx).Create(ctx, &next); err != nil {
+	if err = s.Environments.NewWriter(tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
 	// Create gave an environment with no API key an error status that says to set one.
 	if next.APIKey == nil {
 		return nil
@@ -156,23 +161,27 @@ func (s *Service) keptAPIKey(
 
 // parseURI splits a legacy Sift URI into an address, after it drops an http or https
 // scheme and a trailing slash. A URI with another scheme, a path, a query, or user info
-// is not host:port.
+// is not host:port. Its errors hold no text of uri, which can hold credentials.
 func parseURI(uri string) (xnet.Address, error) {
 	t := target(uri)
 	u, err := url.Parse("//" + t)
 	if err != nil {
-		return xnet.Address{}, errors.Wrapf(err, "uri %q", uri)
+		return xnet.Address{}, errors.New("uri is not valid")
 	}
 	if strings.ContainsAny(t, "/?#") || u.User != nil {
-		return xnet.Address{}, errors.Newf("uri %q is not host:port", uri)
+		return xnet.Address{}, errors.New("uri is not host:port")
 	}
-	addr := xnet.Address{Host: u.Hostname()}
+	host, err := device.NormalHost(u.Hostname())
+	if err != nil {
+		return xnet.Address{}, err
+	}
+	addr := xnet.Address{Host: host}
 	if u.Port() == "" {
 		return addr, nil
 	}
 	p, err := strconv.ParseUint(u.Port(), 10, 16)
 	if err != nil || p == 0 {
-		return xnet.Address{}, errors.Newf("uri %q has a bad port", uri)
+		return xnet.Address{}, errors.New("uri has a bad port")
 	}
 	addr.Port = new(uint16(p))
 	return addr, nil

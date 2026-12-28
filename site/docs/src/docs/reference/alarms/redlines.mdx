@@ -13,7 +13,7 @@ export const components = mdxOverrides;
 A redline shows a color when a value passes a threshold. Use redlines to show an
 operator which values are near or outside their limits.
 
-Redlines are available on [value cells](/reference/visualize/tables#value-cells) in
+Redlines are available on [readout cells](/reference/visualize/tables#readout-cells) in
 tables and on readouts in [schematics](/reference/visualize/schematics). The color shows
 in a bar under the value. The bar has a zone for each band, and it fills to the current
 value in the color of the band that the value is in. A redline notifies no one. To alert
@@ -30,7 +30,8 @@ an operator, use an [Arc alarm](/reference/alarms/arc).
 ## Add a redline
 
 1. Turn on editing for the table or the schematic.
-2. Select the value cell or the readout, then press **V** to open the component toolbar.
+2. Select the readout cell or the readout symbol, then press **V** to open the component
+   toolbar.
 3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
    to **Telemetry**, **Style**, and **Label**.
 4. Under **Bands**, click **Add band**.
@@ -39,7 +40,7 @@ an operator, use an [Arc alarm](/reference/alarms/arc).
 Each new band starts one step above the highest band, in the warning color, then the
 error color.
 
-<Video id="console/redlines/add" label="Add redline bands to a value cell" />
+<Video id="console/redlines/add" label="Add redline bands to a readout cell" />
 
 <Divider.Divider x />
 

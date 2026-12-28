@@ -58,56 +58,56 @@ protected:
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
         // Create command channels for different OPC UA data types
-        this->bool_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("bool_cmd"),
+        this->bool_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT8_T,
-            true
-        ));
-        this->uint16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint16_cmd"),
+            "bool_cmd"
+        );
+        this->uint16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT16_T,
-            true
-        ));
-        this->uint32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint32_cmd"),
+            "uint16_cmd"
+        );
+        this->uint32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT32_T,
-            true
-        ));
-        this->uint64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint64_cmd"),
+            "uint32_cmd"
+        );
+        this->uint64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT64_T,
-            true
-        ));
-        this->int8_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int8_cmd"),
+            "uint64_cmd"
+        );
+        this->int8_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT8_T,
-            true
-        ));
-        this->int16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int16_cmd"),
+            "int8_cmd"
+        );
+        this->int16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT16_T,
-            true
-        ));
-        this->int32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int32_cmd"),
+            "int16_cmd"
+        );
+        this->int32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT32_T,
-            true
-        ));
-        this->int64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int64_cmd"),
+            "int32_cmd"
+        );
+        this->int64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT64_T,
-            true
-        ));
-        this->float_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("float_cmd"),
+            "int64_cmd"
+        );
+        this->float_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT32_T,
-            true
-        ));
-        this->double_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("double_cmd"),
+            "float_cmd"
+        );
+        this->double_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT64_T,
-            true
-        ));
+            "double_cmd"
+        );
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
@@ -373,6 +373,69 @@ protected:
         auto write_cfg = WriteTaskConfig(ctx->client, p);
         EXPECT_NIL(p.error());
         return this->create_sink(std::move(write_cfg));
+    }
+
+    /// @returns a sink that writes cmd_channel to node_id on the server.
+    [[nodiscard]] std::unique_ptr<WriteTaskSink>
+    sink_for(const synnax::channel::Key cmd_channel, const std::string &node_id) const {
+        x::json::json task_cfg = {
+            {"device", this->opc_server.key.to_string()},
+            {"channels",
+             x::json::json::array({
+                 {{"node_id", node_id},
+                  {"cmd_channel", cmd_channel},
+                  {"disabled", false}},
+             })}
+        };
+        auto p = x::json::Parser(task_cfg);
+        auto write_cfg = WriteTaskConfig(ctx->client, p);
+        EXPECT_NIL(p.error());
+        return std::make_unique<WriteTaskSink>(
+            ctx->client,
+            conn_pool,
+            std::make_shared<secret::Reader>(ctx->client, secret::Config{}),
+            std::move(write_cfg)
+        );
+    }
+
+    /// @returns a new virtual float64 command channel.
+    [[nodiscard]] synnax::channel::Channel create_float_cmd() const {
+        return ASSERT_NIL_P(ctx->client->channels.create(
+            make_unique_channel_name("float_cmd"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+    }
+
+    /// @brief writes a float command to node_id, which fails until the server adds a
+    /// UInt32 node named Late in the namespace uri. Then it expects the next write to
+    /// reach the node at read_id on the same Session, converted to its data type.
+    void write_to_late_node(
+        const std::string &node_id,
+        const std::string &uri,
+        const std::string &read_id
+    ) {
+        const auto cmd = this->create_float_cmd();
+        const auto sink = sink_for(cmd.key, node_id);
+        ASSERT_NIL(sink->start("start_cmd", this->cancel));
+        auto fr = x::telem::Frame(1);
+        fr.emplace(cmd.key, x::telem::Series(97.0));
+        ASSERT_NIL(sink->write(fr));
+        EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
+        const auto sessions = server->sessions_created.load();
+        UA_UInt32 initial = 0;
+        UA_Variant value;
+        UA_Variant_setScalar(&value, &initial, &UA_TYPES[UA_TYPES_UINT32]);
+        server->add_namespace(
+            uri,
+            {{0, "Late", &UA_TYPES[UA_TYPES_UINT32], value, "Late"}}
+        );
+        ASSERT_NIL(sink->write(fr));
+        EXPECT_EQ(server->sessions_created.load(), sessions);
+        auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.late] "));
+        const auto result = ASSERT_NIL_P(testutil::simple_read(client, read_id));
+        EXPECT_EQ(result.at<uint32_t>(0), 97);
+        ASSERT_NIL(sink->stop());
     }
 };
 
@@ -689,38 +752,9 @@ TEST_F(TestWriteTask, testRejectedNodeDelaysNoCommand) {
     EXPECT_TRUE(warning->details.running);
 }
 
-/// @returns a sink that writes cmd_channel to node_id on device.
-std::unique_ptr<WriteTaskSink> sink_for(
-    const std::shared_ptr<synnax::Synnax> &client,
-    const std::shared_ptr<connection::Pool> &pool,
-    const std::string &device,
-    const synnax::channel::Key cmd_channel,
-    const std::string &node_id
-) {
-    x::json::json task_cfg = {
-        {"device", device},
-        {"channels",
-         x::json::json::array({
-             {{"node_id", node_id}, {"cmd_channel", cmd_channel}, {"disabled", false}},
-         })}
-    };
-    auto p = x::json::Parser(task_cfg);
-    auto write_cfg = WriteTaskConfig(client, p);
-    EXPECT_NIL(p.error());
-    return std::make_unique<WriteTaskSink>(
-        client,
-        pool,
-        std::make_shared<secret::Reader>(client, secret::Config{}),
-        std::move(write_cfg)
-    );
-}
-
 /// @brief it should write a node by the URI of its namespace.
 TEST_F(TestWriteTask, testWritesNamespaceURINode) {
     const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:open62541.server.application;s=TestUInt32"
     );
@@ -742,9 +776,6 @@ TEST_F(TestWriteTask, testWritesNamespaceURINode) {
 /// @brief it should reject a value for a node in a namespace that the server lacks.
 TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
         this->uint32_cmd_channel.key,
         "nsu=urn:missing;s=TestUInt32"
     );
@@ -764,18 +795,8 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
 
 /// @brief it should convert a command to the data type of its node.
 TEST_F(TestWriteTask, testConvertsCommandToNodeType) {
-    const auto cmd = ASSERT_NIL_P(ctx->client->channels.create(
-        make_unique_channel_name("float_cmd"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
-        cmd.key,
-        "NS=1;S=TestUInt32"
-    );
+    const auto cmd = this->create_float_cmd();
+    const auto sink = sink_for(cmd.key, "NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(77.0));
@@ -790,18 +811,8 @@ TEST_F(TestWriteTask, testConvertsCommandToNodeType) {
 
 /// @brief it should not send a command that the type of its node cannot hold.
 TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
-    const auto cmd = ASSERT_NIL_P(ctx->client->channels.create(
-        make_unique_channel_name("float_cmd"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
-        cmd.key,
-        "NS=1;S=TestUInt32"
-    );
+    const auto cmd = this->create_float_cmd();
+    const auto sink = sink_for(cmd.key, "NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(-1.0));
@@ -816,73 +827,17 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
 /// @brief it should write a node in a namespace that the server adds after the task
 /// starts, on the same Session, converted to the data type of the node.
 TEST_F(TestWriteTask, testNamespaceAddedAfterStart) {
-    const auto cmd = ASSERT_NIL_P(ctx->client->channels.create(
-        make_unique_channel_name("float_cmd"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
-        cmd.key,
-        "nsu=urn:late;s=Late"
-    );
-    ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(cmd.key, x::telem::Series(97.0));
-    ASSERT_NIL(sink->write(fr));
-    EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
-    const auto sessions = server->sessions_created.load();
-    UA_UInt32 initial = 0;
-    UA_Variant value;
-    UA_Variant_setScalar(&value, &initial, &UA_TYPES[UA_TYPES_UINT32]);
-    server->add_namespace(
-        "urn:late",
-        {{0, "Late", &UA_TYPES[UA_TYPES_UINT32], value, "Late"}}
-    );
-    ASSERT_NIL(sink->write(fr));
-    EXPECT_EQ(server->sessions_created.load(), sessions);
-    auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.late] "));
-    const auto result = ASSERT_NIL_P(testutil::simple_read(client, "NS=2;S=Late"));
-    EXPECT_EQ(result.at<uint32_t>(0), 97);
-    ASSERT_NIL(sink->stop());
+    this->write_to_late_node("nsu=urn:late;s=Late", "urn:late", "NS=2;S=Late");
 }
 
 /// @brief it should convert a command to the data type of a node that the server adds
 /// after the task starts, on the same Session.
 TEST_F(TestWriteTask, testNodeAddedAfterStart) {
-    const auto cmd = ASSERT_NIL_P(ctx->client->channels.create(
-        make_unique_channel_name("float_cmd"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    const auto sink = sink_for(
-        ctx->client,
-        conn_pool,
-        this->opc_server.key.to_string(),
-        cmd.key,
+    this->write_to_late_node(
+        "NS=1;S=Late",
+        testutil::SERVER_APPLICATION_URI,
         "NS=1;S=Late"
     );
-    ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(cmd.key, x::telem::Series(97.0));
-    ASSERT_NIL(sink->write(fr));
-    EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
-    const auto sessions = server->sessions_created.load();
-    UA_UInt32 initial = 0;
-    UA_Variant value;
-    UA_Variant_setScalar(&value, &initial, &UA_TYPES[UA_TYPES_UINT32]);
-    server->add_namespace(
-        testutil::SERVER_APPLICATION_URI,
-        {{0, "Late", &UA_TYPES[UA_TYPES_UINT32], value, "Late"}}
-    );
-    ASSERT_NIL(sink->write(fr));
-    EXPECT_EQ(server->sessions_created.load(), sessions);
-    auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.late] "));
-    const auto result = ASSERT_NIL_P(testutil::simple_read(client, "NS=1;S=Late"));
-    EXPECT_EQ(result.at<uint32_t>(0), 97);
-    ASSERT_NIL(sink->stop());
 }
 
 /// @brief it should write more nodes than the server allows in one request.

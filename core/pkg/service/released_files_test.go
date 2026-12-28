@@ -62,7 +62,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		node = testutil.NewNode(ctx)
 		db = node.DB
 		l = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Stand"}
+		proj = project.Project{Name: "Fridge"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
@@ -106,7 +106,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		}
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readAll)
 			write, err := imp.Decode(LoadEnvelope(path), name)
 			if err != nil {
 				return err
@@ -165,7 +165,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			Where(table.MatchKeys(key)).
 			Entry(&tbl).
 			Exec(ctx, db)).To(Succeed())
-		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		return cell.Channel
 	}

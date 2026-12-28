@@ -207,20 +207,27 @@ func (t *Targets) CreateStatus(ctx context.Context, key status.Key) error {
 	})
 }
 
-// Create creates a task with the config data in store. It returns the key of the task,
-// which is the key of its config record.
+// Create creates a task with a name of its own and the config data in store. It returns
+// the key of the task, which is the key of its config record.
 func (t *Tasks) Create(
 	ctx context.Context,
 	store config.Store,
 	data msgpack.EncodedJSON,
 ) (task.Key, error) {
-	tsk := task.Task{Name: store.Type(), Type: store.Type(), Config: data}
+	tsk := task.Task{Name: uuid.New().String(), Type: store.Type(), Config: data}
 	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return t.svc.NewWriter(tx).Create(ctx, &tsk)
 	}); err != nil {
 		return uuid.Nil(), err
 	}
 	return tsk.Key, nil
+}
+
+// Name returns the name of the task with key.
+func (t *Tasks) Name(ctx context.Context, key task.Key) (string, error) {
+	var tsk task.Task
+	err := t.svc.NewRetrieve().Where(task.MatchKeys(key)).Entry(&tsk).Exec(ctx, t.db)
+	return tsk.Name, err
 }
 
 // NewRetrieve opens a query for the tasks.

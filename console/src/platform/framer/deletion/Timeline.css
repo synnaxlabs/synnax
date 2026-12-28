@@ -1,0 +1,284 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-delete-timeline {
+    height: 100%;
+    min-height: 0;
+}
+
+.console-delete-timeline__frame {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 2rem 1.5rem 0.5rem;
+}
+
+.console-delete-timeline__foot {
+    container: delete-timeline-foot / inline-size;
+    flex-shrink: 0;
+    height: 6rem;
+    padding: 0 1.25rem 0 2.5rem;
+    white-space: nowrap;
+}
+
+.console-delete-timeline__hint {
+    @container delete-timeline-foot (width < 130rem) {
+        display: none;
+    }
+}
+
+.console-delete-timeline__surface {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    font-family: var(--pluto-font-family);
+    cursor: crosshair;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+
+    &.console-delete-timeline__surface--resize {
+        cursor: ew-resize;
+    }
+
+    &.console-delete-timeline__surface--pick {
+        cursor: pointer;
+    }
+
+    & > svg {
+        position: absolute;
+        inset: 0;
+        display: block;
+    }
+}
+
+.console-delete-timeline__axis {
+    fill: none;
+    stroke: var(--pluto-gray-l10);
+}
+
+.console-delete-timeline__grid {
+    stroke: var(--pluto-gray-l3);
+}
+
+.console-delete-timeline__label {
+    fill: var(--pluto-gray-l10);
+    font-size: var(--pluto-small-size);
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+}
+
+.console-delete-timeline__label--size {
+    text-anchor: end;
+    dominant-baseline: central;
+}
+
+.console-delete-timeline__bar {
+    fill: var(--pluto-primary-z);
+}
+
+.console-delete-timeline__bar--goes {
+    fill: var(--pluto-error-z);
+}
+
+.console-delete-timeline__taken {
+    fill: var(--pluto-error-z-10);
+}
+
+.console-delete-timeline__band {
+    fill: var(--console-range-color, var(--pluto-gray-l8));
+    opacity: 0.08;
+
+    &.console-delete-timeline__band--hovered {
+        opacity: 0.18;
+    }
+}
+
+.console-delete-timeline__bounds {
+    stroke: var(--console-range-color, var(--pluto-gray-l8));
+    opacity: 0.45;
+
+    &.console-delete-timeline__bounds--hovered {
+        opacity: 0.9;
+    }
+}
+
+.console-delete-timeline__over {
+    fill: var(--pluto-gray-l11);
+    opacity: 0.08;
+}
+
+.console-delete-timeline__handle {
+    & > line {
+        stroke: var(--pluto-error-z);
+        stroke-width: 1.5;
+    }
+
+    & > rect {
+        fill: var(--pluto-error-z);
+        stroke: var(--pluto-gray-l1);
+        stroke-width: 1.5;
+    }
+
+    &.console-delete-timeline__handle--lit > line {
+        stroke-width: 3.5;
+    }
+}
+
+.console-delete-timeline__chip {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius-tiny);
+    background: var(--pluto-gray-l2);
+    color: var(--pluto-gray-l11);
+    font-size: var(--pluto-small-size);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.console-delete-timeline__range {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0 1rem;
+    overflow: hidden;
+    border: 1px solid var(--console-range-stroke);
+    border-radius: var(--pluto-border-radius-tiny);
+    background: linear-gradient(var(--console-range-fill), var(--console-range-fill))
+        var(--pluto-gray-l1);
+    color: var(--console-range-label);
+    font-size: var(--pluto-small-size);
+    line-height: 1;
+
+    &.console-delete-timeline__range--narrow {
+        padding: 0;
+        border-radius: 2px;
+    }
+
+    &.console-delete-timeline__range--thin {
+        border: none;
+        border-radius: 0;
+        background: var(--console-range-solid);
+    }
+
+    &.console-delete-timeline__range--cut-start {
+        border-left: none;
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+        mask-image: linear-gradient(to right, transparent, black 40px);
+    }
+
+    &.console-delete-timeline__range--cut-end {
+        border-right: none;
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
+        mask-image: linear-gradient(to left, transparent, black 40px);
+    }
+
+    &.console-delete-timeline__range--cut-start.console-delete-timeline__range--cut-end {
+        mask-image: linear-gradient(
+            to right,
+            transparent,
+            black 40px,
+            black calc(100% - 40px),
+            transparent
+        );
+    }
+}
+
+.console-delete-timeline--dimmed {
+    opacity: 0.5;
+}
+
+.console-delete-timeline__name {
+    overflow: hidden;
+    white-space: nowrap;
+    mask-image: linear-gradient(to left, transparent, black 13px);
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.5rem 0;
+}
+
+.console-delete-timeline__length {
+    flex: none;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+}
+
+.console-delete-timeline__beside {
+    position: absolute;
+    display: block;
+    color: var(--console-range-label);
+    font-size: var(--pluto-small-size);
+    line-height: 20px;
+    white-space: nowrap;
+    pointer-events: none;
+
+    &.console-delete-timeline__beside--over {
+        z-index: 1;
+        padding: 0 4px;
+        background: var(--pluto-gray-l1);
+    }
+}
+
+.console-delete-timeline__legend {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.35rem;
+    background: var(--pluto-primary-z);
+
+    &.console-delete-timeline__legend--goes {
+        background: var(--pluto-error-z);
+    }
+}
+
+.console-delete-timeline__hover {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.25rem 1.5rem;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius-small);
+    background: var(--pluto-gray-l1);
+    color: var(--pluto-gray-l9);
+    font-size: var(--pluto-small-size);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+
+    & > strong {
+        color: var(--pluto-gray-l11);
+        font-weight: 500;
+    }
+}
+
+.console-delete-timeline__swatch {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    color: var(--pluto-gray-l11);
+
+    &::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: var(--console-range-color, var(--pluto-gray-l8));
+    }
+}

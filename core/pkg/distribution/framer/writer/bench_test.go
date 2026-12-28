@@ -172,7 +172,7 @@ func storedFrame(
 		series[i+1] = telem.NewSeries([]int64{int64(i)})
 	}
 	return frame.NewMulti(
-		append(channel.Keys{w.Clocks[keys[0]]}, keys...),
+		append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
 		series,
 	)
 }
@@ -202,7 +202,7 @@ func benchWriteClocks(b *testing.B, clocks int) {
 	}))
 	keys := make(channel.Keys, 0, 2*clocks)
 	for _, key := range data {
-		keys = append(keys, w.Clocks[key], key)
+		keys = append(keys, w.Clocks()[key], key)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()

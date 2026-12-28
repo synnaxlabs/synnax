@@ -94,8 +94,9 @@ func (s *Committed) CountWithin(
 }
 
 // skipTo returns the stream offset of a sample near stream offset to that starts at or
-// before it, and the count of the samples from x to that sample. x is the first start
-// of its block.
+// before it: x, a sample start at or before to, or the first start of a block from that
+// of x on. When x is the first start of its block, skipTo also returns the count of the
+// samples from x to that sample.
 func (s *Committed) skipTo(
 	r io.ReaderAt,
 	buf []byte,

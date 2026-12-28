@@ -33,6 +33,32 @@ describe("rect", () => {
     ]);
   });
 
+  it("should bound the points of a path, or a stretch of them", () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: -50 },
+    ];
+    expect(rect.bounds(points, 5)).toEqual({
+      left: -5,
+      right: 105,
+      top: -55,
+      bottom: 5,
+    });
+    expect(rect.bounds(points, 0, 1, 3)).toEqual({
+      left: 100,
+      right: 100,
+      top: -50,
+      bottom: 0,
+    });
+  });
+
+  it("should overlap only a rect whose inside meets it", () => {
+    expect(rect.overlaps(at(0, 0, 10, 10), at(9, 9, 10, 10))).toBe(true);
+    expect(rect.overlaps(at(0, 0, 10, 10), at(10, 0, 10, 10))).toBe(false);
+    expect(rect.overlaps(at(0, 0, 10, 10), at(0, 20, 10, 10))).toBe(false);
+  });
+
   describe("Cells", () => {
     it("should count the part of each rect inside the area", () => {
       const cells = new rect.Cells([at(0, 0, 10, 10), at(15, 0, 10, 10)]);

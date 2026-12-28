@@ -80,7 +80,7 @@ struct Harness {
         ASSERT_NIL(this->client->racks.create(rack));
         synnax::ni::device::Device dev;
         dev.rack = rack.key;
-        dev.name = "digital write check device";
+        dev.name = make_unique_name("digital write check device");
         dev.resource_name = "Dev1";
         dev.alias = "Dev1";
         dev.model = "NI 9472";

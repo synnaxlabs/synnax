@@ -86,6 +86,29 @@ const boxAt = ([side, align]: Place, by: rect.Rect, size: number): rect.Rect => 
   return { left, top, right: left + size, bottom: top + size };
 };
 
+/**
+ * scaleIcon returns the box that an icon on a side of its body draws. It keeps the edge
+ * that faces the body in place.
+ * @param icon - The box of the icon at a scale of one.
+ */
+export const scaleIcon = (
+  icon: rect.Rect,
+  side: location.Outer,
+  scale: number,
+): rect.Rect => {
+  const size = SIZE * scale;
+  const grown = size - SIZE;
+  const x = { left: 1, right: 0, top: 0.5, bottom: 0.5 }[side];
+  const y = { left: 0.5, right: 0.5, top: 1, bottom: 0 }[side];
+  const [left, top] = [icon.left - grown * x, icon.top - grown * y];
+  return { left, top, right: left + size, bottom: top + size };
+};
+
+const boxOf = (spot: xy.XY, origin: xy.XY, size: number): rect.Rect => {
+  const [left, top] = [origin.x + spot.x, origin.y + spot.y];
+  return { left, top, right: left + size, bottom: top + size };
+};
+
 const contains = (outer: rect.Rect, inner: rect.Rect): boolean =>
   outer.left <= inner.left &&
   outer.right >= inner.right &&
@@ -107,17 +130,27 @@ const TEXT_COST = 10;
  * place that covers nothing. When every place covers something, it takes the one that
  * covers the least, and text counts the most. The result does not depend on who has
  * control, so an icon holds still when control changes.
+ * @param kept - The spots of the parts whose icons stay. The other icons keep clear of
+ * them.
  */
 export const place = (
   parts: Part[],
   { texts, shapes }: Drawn,
   scale: number,
+  kept: ReadonlyMap<string, xy.XY> = new Map(),
 ): Map<string, xy.XY> => {
   const size = SIZE * scale;
   const textCells = new rect.Cells(texts);
   const shapeCells = new rect.Cells(shapes);
   const spots = new Map<string, xy.XY>();
+  for (const { key, origin } of parts) {
+    const spot = kept.get(key);
+    if (spot == null) continue;
+    spots.set(key, spot);
+    textCells.add(boxOf(spot, origin, size));
+  }
   for (const { key, origin, body, readout } of parts) {
+    if (spots.has(key)) continue;
     const by = readout ?? body;
     const places =
       readout == null

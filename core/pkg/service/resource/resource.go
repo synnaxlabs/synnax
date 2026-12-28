@@ -58,6 +58,38 @@ func ParseUUIDKey(id ID) (uuid.UUID, error) {
 	return key, nil
 }
 
+// nouns holds the words for each type whose own spelling is not its words.
+var nouns = map[Type]string{
+	TypeCANBus:          "CAN bus",
+	TypeEtherCATMaster:  "EtherCAT master",
+	TypeEtherCATSlave:   "EtherCAT slave",
+	TypeGitRemote:       "Git remote",
+	TypeHTTPServer:      "HTTP server",
+	TypeICD:             "ICD",
+	TypeKafkaCluster:    "Kafka cluster",
+	TypeLabjackDevice:   "LabJack device",
+	TypeLineplot:        "line plot",
+	TypeLogixController: "Logix controller",
+	TypeModbusServer:    "Modbus server",
+	TypeMqttBroker:      "MQTT broker",
+	TypeNIChassis:       "NI chassis",
+	TypeNIDevice:        "NI device",
+	TypeOPCUAServer:     "OPC UA server",
+	TypeRTSPCamera:      "RTSP camera",
+	TypeSiftEnvironment: "Sift environment",
+	TypeTCPServer:       "TCP server",
+	TypeUDPSocket:       "UDP socket",
+	TypeWebsocketServer: "WebSocket server",
+}
+
+// Noun returns the words for a record of type t, such as "line plot".
+func Noun(t Type) string {
+	if noun, ok := nouns[t]; ok {
+		return noun
+	}
+	return strings.ReplaceAll(string(t), "_", " ")
+}
+
 // Dependents returns the ID of every record that references the entry of table with
 // key, as seen by snap. It blocks and fails as gorp.Table.Dependents does.
 func Dependents[K gorp.Key, E gorp.Entry[K]](

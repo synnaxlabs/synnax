@@ -272,8 +272,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 	}
 	// holder returns the text by which the warning names the record of type noun named
 	// record, which loses the channel named name that it holds through ref.
-	holder := func(noun resource.Type, record, ref, name string) string {
-		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
+	holder := func(t resource.Type, record, ref, name string) string {
+		return resource.Noun(t) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
 	}
 	const (
 		deletedMessage = "Retired the time channels of calculated channels"
@@ -396,8 +396,22 @@ var _ = Describe("Calculation clock upgrade", func() {
 				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
 			},
 		}
+		var toggle table.SwitchCellConfig
+		toggle.SetDefaults()
+		toggle.StateChannel, toggle.CommandChannel = tempFTime.Key(), tempFTime.Key()
+		tbl := defaults.Fill(table.Table{
+			Name:    "heaters",
+			Project: &proj.Key,
+			Columns: []table.Column{{Key: "col", Size: 72}},
+			Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
+				{Key: "switch", Config: table.CellConfig{Variant: toggle}},
+			}}},
+		})
 		write(ctx, func(tx gorp.Tx) error {
 			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+				return err
+			}
+			if err := old.layer.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
 				return err
 			}
 			for _, a := range []*arc.Arc{&readArc, &writeArc} {
@@ -483,17 +497,34 @@ var _ = Describe("Calculation clock upgrade", func() {
 				HaveField("CommandChannel", tempFTime.Key()),
 			),
 		))
+		var gotTbl table.Table
+		Expect(l.layer.Table.NewRetrieve().
+			Where(table.MatchKeys(tbl.Key)).
+			Entry(&gotTbl).
+			Exec(ctx, l.node.DB)).To(Succeed())
+		Expect(gotTbl.Rows[0].Cells).To(HaveExactElements(
+			HaveField("Config.Variant", And(
+				HaveField("StateChannel", clock),
+				HaveField("CommandChannel", tempFTime.Key()),
+			)),
+		))
 
 		for _, use := range []string{
 			"Arc \"source\" in input \"channel\" of a node of type \"on\"",
 			"Arc \"sink\" in input \"channel\" of a node of type \"write\"",
 			"schematic \"pid\" (nodes.config.command channel)",
+			"table \"heaters\" (rows.cells.config.command channel)",
 			"task \"deployed\" (reads)",
 			"task \"deployed\" (writes)",
 		} {
 			Expect(description).To(ContainSubstring(use))
 		}
-		for _, view := range []string{"lineplot", "log ", "nodes.config.channel"} {
+		for _, view := range []string{
+			"line plot",
+			"log ",
+			"nodes.config.channel",
+			"rows.cells.config.state channel",
+		} {
 			Expect(description).ToNot(ContainSubstring(view))
 		}
 		Expect(description).ToNot(ContainSubstring("Its times can differ"))
@@ -1152,7 +1183,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Description).To(ContainSubstring(
 			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
 				"it. These use it: Arc \"automation\" at line 4, column 1, " +
-				"channel \"shared\" (index), lineplot \"plot\" (channels).",
+				"channel \"shared\" (index), line plot \"plot\" (channels).",
 		))
 	})
 
@@ -1161,15 +1192,21 @@ var _ = Describe("Calculation clock upgrade", func() {
 		func(ctx SpecContext, expression, want string) {
 			virtual(ctx, "live")
 			inputs := map[string]channel.Channel{"empty": stored(ctx, "empty")}
-			for name, span := range map[string]telem.TimeSpan{
-				"slow": telem.Second,
-				"fast": 100 * telem.Millisecond,
+			other := stored(ctx, "other").Key()
+			calculated(ctx, "derived", "return other * 2", &other)
+			for name, spans := range map[string][]telem.TimeSpan{
+				// slow was the fastest one before its newest samples.
+				"slow": {telem.Millisecond, telem.Second},
+				"fast": {100 * telem.Millisecond},
 			} {
 				ch := stored(ctx, name)
 				inputs[name] = ch
-				stamps := make([]telem.TimeStamp, 17)
-				for i := range stamps {
-					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
+				stamps := make([]telem.TimeStamp, 1, 1+17*len(spans))
+				stamps[0] = telem.SecondTS
+				for _, span := range spans {
+					for range 17 {
+						stamps = append(stamps, stamps[len(stamps)-1].Add(span))
+					}
 				}
 				// A v0.62 Core stored the samples on the clock of their index.
 				index, key := uint32(indexOf(old, ctx, ch.Key())), uint32(ch.Key())
@@ -1215,6 +1252,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		},
 		Entry("the fastest one", "return slow + fast", "fast"),
 		Entry("the stored one when none has data", "return live + empty", "empty"),
+		Entry("the stored one when none has data, after a calculated one",
+			"return derived + empty", "empty"),
 	)
 
 	It("Should take the clock of the stored channel at the end of a chain of "+
@@ -1250,17 +1289,17 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Project:  &proj.Key,
 			Channels: []log.ChannelEntry{{Channel: sumTime.Key()}},
 		})
-		tbl := table.Table{
+		tbl := defaults.Fill(table.Table{
 			Name:    "table",
 			Project: &proj.Key,
 			Columns: []table.Column{{Key: "c0", Size: 80}},
 			Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 				Key: "cell",
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ValueCellConfig{Channel: sumTime.Key()},
+					Variant: table.ReadoutCellConfig{Channel: sumTime.Key()},
 				}),
 			}}}},
-		}
+		})
 		sch := schematic.Schematic{
 			Name:    "pid",
 			Project: &proj.Key,

@@ -79,7 +79,8 @@ export const ListItem = ({ onSelect, itemKey, ...rest }: Select.ItemProps<string
 };
 
 const ITEM_HEIGHT = 36;
-const DISPLAY_ITEMS = 10;
+// The results of a list with no pane, which is then as tall as a list with one.
+const DISPLAY_ITEMS = 13;
 
 interface PaneFrameProps {
   pane: Component.RenderProp<PaneProps>;

@@ -14,6 +14,8 @@ package service_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +55,38 @@ var _ = Describe("The status command", func() {
 		cmd.SetArgs([]string{"status"})
 		Expect(cmd.Execute()).To(Succeed())
 		Expect(out.String()).To(ContainSubstring("Configuration:\n"))
+	})
+
+	DescribeTable("Should show each address of the config file",
+		func(listen, want string) {
+			GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+			Expect(os.MkdirAll(service.ConfigDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				service.ConfigPath(),
+				[]byte("data: 'C:\\data'\nlisten:"+listen),
+				0o600,
+			)).To(Succeed())
+			cmd := service.NewCmd()
+			out := new(bytes.Buffer)
+			cmd.SetOut(out)
+			cmd.SetArgs([]string{"status"})
+			Expect(cmd.Execute()).To(Succeed())
+			Expect(out.String()).To(ContainSubstring("  Listen:       " + want + "\n"))
+		},
+		Entry("an address", " localhost:9091\n", "localhost:9091"),
+		Entry("a list", "\n  - address: localhost:9091\n    loopback: true\n"+
+			"  - address: 10.0.0.5:9092\n", "localhost:9091, 10.0.0.5:9092"),
+		Entry("a list with an item that is no map",
+			"\n  - 7\n  - address: localhost:9091\n", "localhost:9091"),
+	)
+})
+
+var _ = Describe("CertsDir", func() {
+	It("Should return no directory when there is no service", func() {
+		if _, installed, err := service.Lookup(); installed || err != nil {
+			Skip("this computer has a Core service")
+		}
+		Expect(service.CertsDir()).To(BeEmpty())
 	})
 })
 
@@ -234,7 +268,8 @@ var _ = Describe("WriteConfig", func() {
 })
 
 var _ = Describe("The answer flag", func() {
-	const id = "00112233445566778899aabbccddeeff"
+	// Each spec has its own pipe, because the specs execute in parallel.
+	var id string
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
@@ -243,6 +278,7 @@ var _ = Describe("The answer flag", func() {
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
+		id = fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
 		Expect(json.Unmarshal(
 			testutil.MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
 			&contract,
@@ -278,15 +314,31 @@ var _ = Describe("The answer flag", func() {
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
 	})
 
+	It("Should refuse a path, which the rights of an administrator would open", func() {
+		cmd := service.NewCmd()
+		cmd.SilenceErrors = true
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd.SetArgs([]string{"support-file", path, "--answer", id})
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(MatchError(ContainSubstring("takes no path")))
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
 	It("Should be on each command of the management tool", func() {
-		Expect(contract.Windows.Commands).ToNot(BeEmpty())
+		checked := 0
 		for _, line := range contract.Windows.Commands {
+			line, ok := strings.CutPrefix(line, "service ")
+			if !ok {
+				continue
+			}
+			checked++
 			args := append(strings.Fields(line), "--answer", id)
 			cmd, rest := testutil.MustSucceed2(service.NewCmd().Find(args))
 			Expect(cmd.Name()).To(Equal(args[0]))
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
+		Expect(checked).To(Equal(13))
 	})
 
 	It("Should not follow the folder that the user set", func() {

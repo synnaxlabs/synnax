@@ -13,15 +13,15 @@ import type { z } from "zod";
 
 import {
   BUILTINS,
-  dropUnusedDimensions,
-  fixedEnds,
-  type Inside,
-  labelInside,
-  NAMES,
-  PARTS,
+  definitionOf,
+  DEFINITIONS,
+  dropUnusedSettings,
+  ownsEnds,
 } from "@/schematic/node/builtins";
-import { withCommand } from "@/schematic/node/command";
+import { Control } from "@/schematic/node/common/control";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Handle } from "@/schematic/node/common/handle";
+import { Label } from "@/schematic/node/common/label";
 import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -33,6 +33,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Command } from "@/vis/command";
 
 export const REGISTRY = {
   ...General.REGISTRY,
@@ -105,7 +106,8 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-const commandChannelsOf = (config: Config): channel.Key[] => {
+/** @returns the channels that the symbol the config draws writes commands to. */
+export const commandChannelsOf = (config: Config): channel.Key[] => {
   if (config.variant !== SYMBOL_VARIANT)
     return "commandChannel" in config ? [config.commandChannel] : [];
   return [
@@ -143,14 +145,17 @@ export const followName = (name: string, from?: string, to?: string): string =>
  * @returns the name that a new node of the built-in symbol takes, or undefined if no
  * built-in has the name.
  */
-export const builtinLabel = (name: string): string | undefined =>
-  NAMES.get(name)?.label;
+export const builtinLabel = (name: string): string | undefined => {
+  const definition = DEFINITIONS.get(name);
+  return definition?.label ?? definition?.name;
+};
 
 /**
  * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
  * no built-in has the name.
  */
-export const builtinName = (name: string): string | undefined => NAMES.get(name)?.name;
+export const builtinName = (name: string): string | undefined =>
+  DEFINITIONS.get(name)?.name;
 
 /** Slot names the channel a node reads its state from, or writes its commands to. */
 export type Slot = "state" | "command";
@@ -244,7 +249,7 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
   if (command == null) return next as C;
-  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+  return Command.withChannel(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**
@@ -268,7 +273,7 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
-  if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
+  if (fields.variant === SYMBOL_VARIANT) dropUnusedSettings(fields);
   // Items keep their side of the screen when only one of the two bodies turns.
   if ("places" in config && "places" in fields)
     fields.places = Places.reframe(
@@ -295,6 +300,13 @@ export const changeConfig = <V extends Variant>(
   ) as ConfigOf<V>;
 };
 
+/** Inside says whether a node starts its label inside its drawing, as an instrument
+ * bubble does, and whether it can hold its label there, as a tank can. */
+interface Inside {
+  starts: boolean;
+  holds: boolean;
+}
+
 /**
  * insideOf returns whether the node that the config draws starts its label inside its
  * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
@@ -305,7 +317,7 @@ export const insideOf = (config: Config): Inside => {
     const holds = resolveSpec(config.variant).labelInside === true;
     return { starts: false, holds };
   }
-  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  const inside = definitionOf(config.spec)?.labelInside === true;
   return { starts: inside, holds: inside };
 };
 
@@ -330,19 +342,27 @@ export const moveLabel = (
 ): schematic.Places =>
   Places.move(config.places, Places.frameOf(config), "label", side, labelStart(config));
 
+/**
+ * @returns the side of the screen that a person placed the control icon of the node on,
+ * or undefined while the icon floats.
+ */
+export const iconSideOf = (config: Config): location.Outer | undefined => {
+  if (!("places" in config)) return undefined;
+  const side = Places.sideOf(config, "control", "center");
+  return side === "center" ? undefined : side;
+};
+
 /** @returns whether the config draws a junction, where lines meet at the center. */
-export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
-  config.variant === SYMBOL_VARIANT &&
-  config.spec.type === "builtin" &&
-  Vessels.JUNCTIONS.has(config.spec.name);
+export const isJunction = (
+  config?: schematic.ElementConfig,
+): config is schematic.SymbolNodeConfig =>
+  config?.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.junction != null;
 
 /** @returns whether the junction that the config draws joins its last two pipes into
  * one when the rest go, as a T, a cross, or an olet tee does. A block tee is a body, so
  * it stays while any pipe meets it. */
 export const heals = (config: Config): boolean =>
-  isJunction(config) &&
-  config.spec.type === "builtin" &&
-  Vessels.TEE_BODIES.get(config.spec.name) !== "block";
+  isJunction(config) && definitionOf(config.spec)?.junction?.body !== "block";
 
 /**
  * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
@@ -351,18 +371,14 @@ export const heals = (config: Config): boolean =>
 export const teeLookOf = (
   config: schematic.SymbolNodeConfig,
   ends: schematic.Ends | undefined,
-): schematic.Ends | Vessels.TeeBody | undefined => {
-  const { spec } = config;
-  const body = spec.type === "builtin" ? Vessels.TEE_BODIES.get(spec.name) : undefined;
-  return body ?? config.ends ?? ends;
-};
+): schematic.Ends | Custom.TeeBody | undefined =>
+  definitionOf(config.spec)?.junction?.body ?? config.ends ?? ends;
 
 /** @returns whether the given port takes the pipe ends style. Without a port, returns
  * whether any pipe connection on the node takes that style. */
 export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
-  (config.variant === SYMBOL_VARIANT &&
-    !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
+  (config.variant === SYMBOL_VARIANT && !ownsEnds(config.spec, port));
 
 /** Reads the spec of a custom symbol. Returns undefined when it is not known. */
 export type SpecOf = (
@@ -418,16 +434,28 @@ const FACES: ReadonlySet<Variant> = new Set([
   "text_box",
 ]);
 
+// These draw their control state before their label. Stored places rely on the order.
+const CONTROL_FIRST: ReadonlySet<Variant> = new Set(["input", "select", "setpoint"]);
+
+/** What the items of a node depend on besides its config. */
+export interface ItemsContext {
+  specOf: SpecOf;
+  /** name is the name of the node. */
+  name: string;
+  /** deleted holds the keys of the channels that the Core deleted. */
+  deleted: ReadonlySet<channel.Key>;
+}
+
 /**
  * @returns the items that the node draws around its symbol, in their start order. An
- * item that hides, or that has no channel to show, is left out.
+ * item that hides, or that has nothing to show, is left out.
  */
 export const itemsOf = (
   config: LabeledNodeConfig,
-  specOf: SpecOf,
+  { specOf, name, deleted }: ItemsContext,
 ): Places.Placeable[] => {
   const items: Places.Placeable[] = [];
-  if (!FACES.has(config.variant) && !config.label.hidden)
+  if (!FACES.has(config.variant) && Label.drawnText(config.label, name) !== "")
     items.push({ itemKey: "label", location: labelStart(config) });
   if (
     config.variant === SYMBOL_VARIANT &&
@@ -438,13 +466,15 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
-  if (
-    "control" in config &&
-    config.control != null &&
-    !config.control.hidden &&
-    commandChannelsOf(config).some((key) => key !== 0)
-  )
-    items.push({ itemKey: "control", location: "bottom", floating: true });
+  const commands = commandChannelsOf(config);
+  const disabled = "disabled" in config && config.disabled;
+  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
+  const hidden = "control" in config && config.control?.hidden === true;
+  if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
+    const control = { itemKey: "control", location: "bottom", floating: true } as const;
+    if (CONTROL_FIRST.has(config.variant)) items.unshift(control);
+    else items.push(control);
+  }
   return items;
 };
 
@@ -462,16 +492,12 @@ export const withReadoutShown = (
   return { ...config, readout: showReadout(state, config.readout, shown) };
 };
 
-/** isPart returns true when the config draws a line part, which takes its pipe to its
- * center. */
-const isPart = (config: Config): boolean =>
-  config.variant === SYMBOL_VARIANT &&
-  config.spec.type === "builtin" &&
-  PARTS.has(config.spec.name);
-
 /** @returns how lines treat the symbol that the config draws. */
 export const routingOf = (config: Config): Routing => {
-  if (isJunction(config)) return "center";
-  if (isPart(config)) return "under";
+  if (config.variant === SYMBOL_VARIANT) {
+    const definition = definitionOf(config.spec);
+    if (definition?.junction != null) return "center";
+    if (definition?.linePart === true) return "under";
+  }
   return resolveSpec(config.variant).routing ?? "around";
 };

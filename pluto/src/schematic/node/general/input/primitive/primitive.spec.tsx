@@ -76,7 +76,7 @@ describe("input symbol", () => {
   describe("draft", () => {
     const isDirty = (container: HTMLElement): boolean =>
       container
-        .querySelector(".pluto-input-symbol")
+        .querySelector(".pluto-command-field")
         ?.classList.contains("pluto--dirty") ?? false;
 
     it("should mark the field dirty while an edit differs from the target", () => {

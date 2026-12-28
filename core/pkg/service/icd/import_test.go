@@ -227,6 +227,34 @@ var _ = Describe("Import", func() {
 		Entry("multiplexor references", "extended_multiplexed"),
 	)
 
+	It("Should keep the field identifier on its field when a file is imported again",
+		func(ctx SpecContext) {
+			data := xtceDoc(xtceTypes + `
+<ParameterSet><Parameter name="APID" parameterTypeRef="U8"/></ParameterSet>
+<ContainerSet>
+  <SequenceContainer name="Header" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="APID"/></EntryList>
+  </SequenceContainer>
+  <SequenceContainer name="Leaf">
+    <EntryList/>
+    <BaseContainer containerRef="Header">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="5"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+</ContainerSet>`)
+			first := MustSucceed(
+				importICD(ctx, ic.Key, icd.ImportFormatXTCE, string(data)),
+			)
+			second := MustSucceed(
+				importICD(ctx, ic.Key, icd.ImportFormatXTCE, string(data)),
+			)
+			name, value := identifierOf(messageNamed(second.Messages, "Leaf"))
+			Expect(name).To(Equal("APID"))
+			Expect(value).To(Equal(unsignedRaw(5)))
+			Expect(second).To(Equal(first))
+		},
+	)
+
 	It("Should keep a key for each field that repeats a name", func(
 		ctx SpecContext,
 	) {

@@ -137,7 +137,8 @@ controls the valve at each step.
   <Fragment slot="console">
 
 Each schematic writes at one authority, 1 by default. To change it, see
-[set the schematic authority](/reference/control/manual#set-the-schematic-authority).
+[set the schematic authority](/reference/control/manual#set-the-schematic-authority). A
+table always writes at 1.
 
   </Fragment>
 
@@ -276,11 +277,12 @@ do not list stay at 255, and an operator cannot take them from the automation. S
 ## See which writer controls a channel
 
 On a schematic, the [control icons](/reference/control/manual#control-icons) and the
-control legend show which writer controls each channel. In code:
+control legend show which writer controls each channel. On a table, the control icons
+show it. In code:
 
 <Client.Tabs
   unavailable={{
-    console: "On a schematic, the control icons and the control legend show this.",
+    console: "On a schematic or a table, the control icons show this.",
   }}
 >
 
@@ -321,6 +323,7 @@ channel.
 | Schematic                                                                             | 1                                                                                              | [Schematic authority](/reference/control/manual#set-the-schematic-authority). Each Console keeps its own value. The schematic does not save it. |
 | Schematic, after a click on a [control icon](/reference/control/manual#control-icons) | One above the writer that has control, or the schematic authority if that is higher, up to 254 | Cannot change                                                                                                                                   |
 | Schematic, after **Take absolute control**                                            | 255                                                                                            | Cannot change                                                                                                                                   |
+| Table                                                                                 | 1, and the same as a schematic after a click on a control icon                                 | Cannot change                                                                                                                                   |
 | Arc automation                                                                        | 255                                                                                            | [`authority` line](#set-authority)                                                                                                              |
 | Python or TypeScript writer                                                           | 255                                                                                            | [`authorities` parameter](#set-authority)                                                                                                       |
 | Python or TypeScript `client.write`                                                   | None                                                                                           | Cannot change. It [never takes control](#how-authority-works).                                                                                  |

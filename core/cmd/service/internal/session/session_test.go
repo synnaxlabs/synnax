@@ -10,11 +10,15 @@
 package session_test
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/v2"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,10 +26,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/start/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -72,10 +79,31 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Minute,
+			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },
+			GoBack: func(
+				_ context.Context,
+				data string,
+			) (*installation.GoBack, error) {
+				return &installation.GoBack{Version: "of " + data}, nil
+			},
+			Resume: func(context.Context) error { return nil },
 		}
-		if len(cfgs) == 1 {
-			cfg = cfgs[0]
+		for _, other := range cfgs {
+			cfg.StateDir = cmp.Or(other.StateDir, cfg.StateDir)
+			cfg.StopTimeout = cmp.Or(other.StopTimeout, cfg.StopTimeout)
+			if other.Starting != nil {
+				cfg.Starting = other.Starting
+			}
+			if other.Ready != nil {
+				cfg.Ready = other.Ready
+			}
+			if other.Restart != nil {
+				cfg.Restart = other.Restart
+			}
+			if other.Updater != nil {
+				cfg.Updater = other.Updater
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -97,6 +125,8 @@ var _ = Describe("Run", func() {
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		Expect(read().Version).To(Equal(version.Get()))
 		Expect(read().Data).To(BeEmpty())
+		// A Core that keeps its data in memory has no update to undo.
+		Expect(read().GoBack).To(BeNil())
 		stop()
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
@@ -119,6 +149,176 @@ var _ = Describe("Run", func() {
 		Expect(os.Remove(path)).To(Succeed())
 	}, SpecTimeout(2*time.Minute))
 
+	Describe("Requests of an administrator", func() {
+		const secret = "test-password"
+		logIn := func() testutil.Client {
+			GinkgoHelper()
+			address := read().Addresses[0]
+			return testutil.LogIn(
+				net.JoinHostPort(address.Host, strconv.Itoa(int(address.Port))),
+				secret,
+			)
+		}
+
+		It("Should end with an error for a restart, and report no failure", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			errs := run(ctx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			var err error
+			Eventually(errs).WithContext(ctx).Should(Receive(&err))
+			Expect(err).To(MatchError(start.ErrRestart))
+			// The service manager starts the Core again after this code.
+			Expect(exit.Code(err)).To(Equal(exit.Failure))
+			Expect(read().Phase).To(Equal(installation.PhaseStopped))
+			Expect(read().Cause).To(BeNil())
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should leave a restart to the function that does it", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			restarts := make(chan struct{}, 1)
+			errs := run(runCtx, session.Config{
+				Restart: func() error { restarts <- struct{}{}; return nil },
+			})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			Expect(restarts).To(Receive())
+			Consistently(errs).ShouldNot(Receive())
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should follow the setting for updates from the Console", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx, session.Config{Updater: &installation.Updater{
+				Check:  func() error { return nil },
+				Update: func(string, bool) (uint32, error) { return 0, nil },
+				Resume: func() (uint32, error) { return 0, nil },
+				Cancel: func(context.Context) error { return nil },
+			}})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			started, client := read().Started, logIn()
+			blocks := func() []installation.UpdateBlock {
+				GinkgoHelper()
+				var res struct {
+					Installation installation.Info `json:"installation"`
+				}
+				Expect(json.Unmarshal(
+					client.Post("installation/retrieve", struct{}{}),
+					&res,
+				)).To(Succeed())
+				return res.Installation.UpdateBlocks
+			}
+			shown := func() (bool, error) {
+				state, err := installation.ReadState(state)
+				return err == nil && state != nil && state.ConsoleUpdates, err
+			}
+			Expect(shown()).To(BeFalse())
+			// The plain connection of this client counts in each answer.
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockSettingOff,
+				installation.UpdateBlockNotEncrypted,
+			}))
+			write(valid + "console-updates: true\n")
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockNotEncrypted,
+			}))
+			Eventually(shown).WithContext(ctx).Should(BeTrue())
+			status, answer := client.Try(
+				"installation/update",
+				map[string]any{"version": "99.0.0"},
+			)
+			Expect(status).ToNot(Equal(http.StatusOK))
+			Expect(string(answer)).To(ContainSubstring("is not encrypted"))
+			write(valid)
+			Eventually(shown).WithContext(ctx).Should(BeFalse())
+			// None of this restarted the Core.
+			Expect(read().Started).To(Equal(started))
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should send a support file with no secret", func(ctx SpecContext) {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write(valid + "log-file-path: '" + path + "'\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			var files zip.Files
+			Expect(zip.Codec.Decode(
+				logIn().Post("installation/support-file", struct{}{}),
+				&files,
+			)).To(Succeed())
+			Expect(files).To(And(
+				HaveKey("summary.json"),
+				HaveKey("config.yaml"),
+				HaveKey("state/core.json"),
+				HaveKey("logs/synnax.log"),
+			))
+			for _, data := range files {
+				Expect(string(data)).ToNot(ContainSubstring(secret))
+			}
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+	})
+
+	DescribeTable("Should keep a secret out of the log and the state",
+		func(ctx SpecContext, content string) {
+			const secret = "hunter2-secret-value"
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write("listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
+				"verbose: true\nlog-file-path: '" + path + "'\n" +
+				strings.ReplaceAll(content, "SECRET", secret) + "\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Or(
+				Equal(installation.PhaseRunning),
+				Equal(installation.PhaseFailed),
+			))
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(os.ReadFile(filepath.Clean(filepath.Join(state, "core.json")))).
+				ToNot(ContainSubstring(secret))
+			log, err := os.ReadFile(filepath.Clean(path))
+			// The Core has no log yet when it cannot read the config file.
+			Expect(errors.Skip(err, os.ErrNotExist)).To(Succeed())
+			Expect(string(log)).ToNot(ContainSubstring(secret))
+		},
+		Entry("a password", "password: SECRET", SpecTimeout(time.Minute)),
+		Entry("a password that YAML reads as an alias", "password: *SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a password that is a list", "password: [SECRET]",
+			SpecTimeout(time.Minute)),
+		Entry("a license key", "password: test-password\nlicense-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("an encryption key", "password: test-password\nsecrets-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret of a provider with no issuer",
+			"password: test-password\noidc-providers: [{client-secret: SECRET}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret that is a list",
+			"password: test-password\noidc-providers: [{client-secret: [SECRET]}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret where the list has text",
+			"password: test-password\noidc-providers: SECRET",
+			SpecTimeout(time.Minute)),
+	)
+
 	It("Should stop a Core that still starts", func(ctx SpecContext) {
 		write(valid)
 		runCtx, stop := context.WithCancel(ctx)
@@ -137,9 +337,7 @@ var _ = Describe("Run", func() {
 		defer stop()
 		ready := make(chan struct{})
 		errs := run(runCtx, session.Config{
-			Path:        config,
-			StateDir:    filepath.Join(state, "below"),
-			StopTimeout: time.Minute,
+			StateDir: filepath.Join(state, "below"),
 			Ready: func(context.Context) error {
 				close(ready)
 				return errors.New("no rights")
@@ -158,8 +356,6 @@ var _ = Describe("Run", func() {
 		runCtx, stop := context.WithCancel(ctx)
 		defer stop()
 		errs := run(runCtx, session.Config{
-			Path:        config,
-			StateDir:    state,
 			StopTimeout: time.Nanosecond,
 			Ready:       func(context.Context) error { stop(); return nil },
 		})
@@ -203,17 +399,57 @@ var _ = Describe("Run", func() {
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.DataRefusedCause{}))
 			Expect(read().Data).To(Equal(data))
+			Expect(read().GoBack.Version).To(Equal("of " + data))
 		}, SpecTimeout(time.Minute))
 	})
 
-	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+	It("Should report how to undo the last update once the Core serves", func(
+		ctx SpecContext,
+	) {
+		data := filepath.Join(GinkgoT().TempDir(), "data")
+		write(onDisk + "data: '" + data + "'\n")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(func() (*installation.GoBack, error) {
+			state, err := installation.ReadState(state)
+			if err != nil || state == nil {
+				return nil, err
+			}
+			return state.GoBack, nil
+		}).WithContext(ctx).Should(HaveField("Version", "of "+data))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	// holdPort binds a free port until the end of the spec, and returns it.
+	holdPort := func() string {
+		GinkgoHelper()
 		held := DeferClose(MustSucceed(net.ListenTCP("tcp", nil)))
 		_, port := MustSucceed2(net.SplitHostPort(held.Addr().String()))
+		return port
+	}
+
+	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+		port := holdPort()
 		write(strings.Replace(valid, ":0", ":"+port, 1))
 		Eventually(run(ctx)).WithContext(ctx).
 			Should(Receive(MatchError(ContainSubstring("port " + port + " is in use"))))
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should prepare the service also for a Core that never serves", func(
+		ctx SpecContext,
+	) {
+		write(strings.Replace(valid, ":0", ":"+holdPort(), 1))
+		starts := make(chan struct{}, 1)
+		Eventually(run(ctx, session.Config{Starting: func() error {
+			starts <- struct{}{}
+			return errors.New("no rights")
+		}})).WithContext(ctx).
+			Should(Receive(MatchError(ContainSubstring("is in use"))))
+		Expect(starts).To(Receive())
 	}, SpecTimeout(time.Minute))
 })

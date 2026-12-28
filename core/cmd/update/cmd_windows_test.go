@@ -79,12 +79,13 @@ var _ = Describe("A hold", Serial, func() {
 		},
 		Entry("a file", "--file", filepath.Join("missing", "synnax.exe")),
 		Entry("a release", "0.61.0"),
+		Entry("an update that waits", "resume"),
 	)
 
 	It("Should stop an undo, and say how to go on", func() {
 		Expect(execute("undo")).To(MatchError(And(
-			HavePrefix("an undo needs a Core that is stopped without a hold. "),
-			ContainSubstring("then `synnax service stop`, and undo again"),
+			HavePrefix("an undo starts the Core again, which a hold blocks. "),
+			ContainSubstring("Run `synnax service start` as an administrator"),
 			ContainSubstring("Operator stopped the Core on "),
 		)))
 	})

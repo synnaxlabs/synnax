@@ -13,14 +13,18 @@ package scm_test
 
 import (
 	"context"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/windows/svc"
@@ -34,10 +38,23 @@ func bindDefaults() error {
 	return viper.BindPFlags(cmd.Flags())
 }
 
-// TestMain runs the Core when Windows starts the test binary as a service, so a spec
-// can install a real service without a Core binary. The arguments are the name of the
-// service, its config file, and its state folder.
+// envRefuse makes each call of the management tool fail.
+const envRefuse = "SYNNAX_TEST_SCM_REFUSE"
+
+// TestMain acts as the management tool when a Tool starts a copy of the test binary. It
+// runs the Core when Windows starts the test binary as a service, so a spec can install
+// a real service without a Core binary. The arguments are the name of the service, its
+// config file, and its state folder.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && slices.Contains(
+		[]string{"register", "unregister"},
+		os.Args[1],
+	) {
+		if os.Getenv(envRefuse) != "" {
+			log.Fatal("no rights")
+		}
+		os.Exit(0)
+	}
 	isService, err := svc.IsWindowsService()
 	if err != nil || !isService {
 		os.Exit(m.Run())
@@ -50,13 +67,17 @@ func TestMain(m *testing.M) {
 	); err != nil {
 		os.Exit(1)
 	}
-	if err = svc.Run(os.Args[1], scm.Handler{
-		Ready: func(context.Context) error {
-			return scm.Service{Name: os.Args[1]}.Configure()
+	service := scm.Service{Name: os.Args[1]}
+	if err = svc.Run(service.Name, scm.Handler{Session: session.Config{
+		Path:     os.Args[2],
+		StateDir: os.Args[3],
+		Starting: service.RestartAfterError,
+		Ready:    func(context.Context) error { return service.Configure() },
+		GoBack: func(context.Context, string) (*installation.GoBack, error) {
+			return nil, nil
 		},
-		ConfigPath: os.Args[2],
-		StateDir:   os.Args[3],
-	}); err != nil {
+		Resume: func(context.Context) error { return nil },
+	}}); err != nil {
 		os.Exit(1)
 	}
 }

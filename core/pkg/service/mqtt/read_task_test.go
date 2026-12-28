@@ -962,7 +962,7 @@ var _ = Describe("Read task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					other := createBroker(ctx, createRack(ctx), 0)
 					return msgpack.EncodedJSON{"device": other.Key},
-						"device: broker Test Broker is on another rack"
+						"device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no enabled entries",

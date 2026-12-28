@@ -1245,7 +1245,7 @@ describe("LinePlot tracks", () => {
       lanes: 1,
       height: 28,
       count: 0,
-      windows: [],
+      pieces: [],
       delay: undefined,
       held: null,
     }));
@@ -1280,7 +1280,7 @@ describe("LinePlot tracks", () => {
       lanes: height > 0 ? 1 : 0,
       height,
       count: 0,
-      windows: [],
+      pieces: [],
       delay: undefined,
       held: null,
     });

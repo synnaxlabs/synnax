@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -84,9 +83,10 @@ type Config struct {
 	// [OPTIONAL]
 	Authorities []control.Authority
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -431,27 +431,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
-	seg.InFrom(req)
-	seg.OutTo(res)
-	seg.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Writer{
-		Clocks:    picked,
-		cfg:       cfg,
-		requests:  req,
-		responses: res,
-		shutdown:  signal.NewHardShutdown(sCtx, cancel),
-	}, nil
+	return New(ctx, seg, cfg, picked, s.cfg.Instrumentation), nil
 }
 
 // PickedClocks maps each stored channel of a writer to the clock that storage picked
@@ -484,9 +464,6 @@ func (s *Service) NewTimedStream(
 	}
 	virtualKeys := keysOf(virtual)
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
-		return nil, nil, err
-	}
-	if err = checkStoredTypes(cfg, stored); err != nil {
 		return nil, nil, err
 	}
 	p := streamParts{cfg: cfg, virtual: virtual}
@@ -689,25 +666,6 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	a.kept = *p.cfg.Aligned
 	group := p.cfg.ControlSubject.Group
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
-}
-
-// checkStoredTypes checks that storage can open each channel of stored with the type
-// that cfg.DataTypes names for it. Cesium has no segment format for video.
-func checkStoredTypes(cfg Config, stored []channel.Channel) error {
-	for _, ch := range stored {
-		dt, ok := cfg.DataTypes[ch.Key()]
-		if !ok {
-			continue
-		}
-		if dt != telem.VideoT {
-			continue
-		}
-		return validate.PathedError(channelInvalid(
-			ch.Key(),
-			"is not virtual, so the writer cannot write it as video",
-		), "data_types")
-	}
-	return nil
 }
 
 // withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes

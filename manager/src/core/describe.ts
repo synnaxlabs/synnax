@@ -7,22 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { type TimeStamp, url } from "@synnaxlabs/x";
+import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
-import { startSentence, toSentence } from "@/core/sentence";
-import type { Condition, Snapshot } from "@/core/snapshot";
+import {
+  type Condition,
+  isDiskFull,
+  isSetupLeft,
+  type Snapshot,
+} from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port }: installation.Address): string =>
-  url.formatAddress(host, port);
+export const formatAddress = ({
+  host,
+  networkHost,
+  port,
+  loopback,
+}: installation.Address): string =>
+  // Another computer cannot use the address, so it must not look like it can.
+  url.formatAddress(loopback ? "localhost" : (networkHost ?? host), port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
   running: "Running",
   starting: "Starting",
   stopping: "Stopping",
+  updating: "Updating",
   held: "Stopped",
   stopped: "Stopped",
   crashed: "Stopped by itself",
@@ -34,6 +45,7 @@ const VARIANTS: Record<Condition, Status.Variant> = {
   running: "success",
   starting: "loading",
   stopping: "loading",
+  updating: "loading",
   held: "warning",
   stopped: "warning",
   crashed: "error",
@@ -47,6 +59,7 @@ const STEPS: Record<installation.Step, string> = {
   services: "Loading channels and users",
   port: "Opening its port",
   driver: "Starting the Driver",
+  serve: "Serving clients",
 };
 
 interface Reason {
@@ -86,7 +99,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       // The message of this cause already says what to do.
       return {
         reason: "This version can't open its data",
-        detail: toSentence(cause.message),
+        detail: strings.completeSentence(cause.message),
       };
     case "config_invalid":
       return {
@@ -108,25 +121,52 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: startSentence(cause.message),
+        reason: strings.startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };
   }
 };
 
-const formatTime = (time: TimeStamp): string => time.toString("dateTime", "local");
+/** @returns the time as the person reads it. */
+export const formatTime = (time: TimeStamp): string =>
+  time.toString("dateTime", "local");
 
-const describeReason = ({ condition, state, hold }: Snapshot): Reason => {
+const describeUpdate = ({ from, step, undo }: installation.Update): Reason => {
+  // The panel shows the step instead of a reason.
+  const reason = "";
+  if (undo)
+    return { reason, detail: "Nothing records until the earlier version starts." };
+  if (step === "restore")
+    return {
+      reason,
+      detail: `The new version does not work. Nothing records until ${from} starts.`,
+    };
+  const now =
+    step === "download"
+      ? "The Core still records until the next step."
+      : "Nothing records during the update.";
+  return { reason, detail: `${now} If a step fails, ${from} comes back by itself.` };
+};
+
+const describeReason = (snapshot: Snapshot): Reason => {
+  const { condition, state, hold, update } = snapshot;
   switch (condition) {
     case "running":
-      return { reason: "", detail: "" };
+      if (!isSetupLeft(snapshot)) return { reason: "", detail: "" };
+      return {
+        reason: "One step left: finish the setup",
+        detail: `One step left: choose a password for the user \`${state?.setup?.username}\`. Then the Console opens in your browser, where you log in and add your license.`,
+      };
     case "starting": {
       const reason = state == null ? "This can take a moment" : STEPS[state.step];
       return { reason, detail: reason };
     }
     case "stopping":
       return { reason: "Saving what is left", detail: "Saving what is left" };
+    case "updating":
+      if (update != null) return describeUpdate(update);
+      return { reason: "This can take a moment", detail: "This can take a moment" };
     case "held": {
       const who = hold == null ? "An administrator" : `\`${hold.user}\``;
       const when = hold == null ? "" : `, ${formatTime(hold.created)}`;
@@ -141,20 +181,19 @@ const describeReason = ({ condition, state, hold }: Snapshot): Reason => {
         detail: "Nothing records until someone starts the Core.",
       };
     case "crashed": {
-      const { reason, detail, error } =
+      const described =
         state?.cause == null
           ? {
               reason: "No cause was found",
               detail:
                 "Start the Core again. If it stops again, tell your administrator.",
-              error: undefined,
             }
           : describeCause(state.cause, "start the Core");
       const since =
         state == null
           ? ""
           : `Nothing has recorded since ${formatTime(state.updated)}. `;
-      return { reason, detail: `${since}${detail}`, error };
+      return { ...described, detail: `${since}${described.detail}` };
     }
     case "failed":
       if (state?.cause != null) return describeCause(state.cause, "try again");
@@ -177,9 +216,26 @@ export interface Description extends Reason {
   title: string;
 }
 
+const describeTitle = ({ condition, update }: Snapshot): string => {
+  const title = TITLES[condition];
+  if (condition !== "updating" || update == null) return title;
+  const { from, to, step, undo } = update;
+  if (step === "restore") return `Going back to ${from}`;
+  if (to == null) return title;
+  return undo ? `Going back to ${to}` : `${title} to ${to}`;
+};
+
 /** @returns the words that every surface of the tool shows for the snapshot. */
-export const describe = (snapshot: Snapshot): Description => ({
-  variant: VARIANTS[snapshot.condition],
-  title: TITLES[snapshot.condition],
-  ...describeReason(snapshot),
-});
+export const describe = (snapshot: Snapshot): Description => {
+  const { condition, state } = snapshot;
+  if (state != null && isDiskFull(snapshot)) {
+    const { message, detail } = installation.describeDiskFull(state);
+    // The panel shows the detail instead of a reason, because it says what to do.
+    return { variant: "error", title: message, reason: "", detail };
+  }
+  return {
+    variant: VARIANTS[condition],
+    title: describeTitle(snapshot),
+    ...describeReason(snapshot),
+  };
+};

@@ -9,7 +9,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Drawn, type Part, place, scaleOf } from "@/schematic/control/placement";
+import {
+  type Drawn,
+  type Part,
+  place,
+  scaleIcon,
+  scaleOf,
+} from "@/schematic/control/placement";
 import type { rect } from "@/schematic/rect";
 
 const box = (left: number, top: number, width: number, height: number): rect.Rect => ({
@@ -71,6 +77,14 @@ describe("schematic/control/placement", () => {
     expect(spots.get("other")).not.toEqual(spots.get("valve"));
   });
 
+  it("should keep clear of an icon that stays, in any order of the parts", () => {
+    const other: Part = { ...VALVE, key: "other" };
+    const spot = { x: 10, y: 43 };
+    const spots = place([VALVE, other], CLEAR, 1, new Map([["other", spot]]));
+    expect(spots.get("other")).toEqual(spot);
+    expect(spots.get("valve")).toEqual({ x: 10, y: -23 });
+  });
+
   it("should give the same places each time", () => {
     const parts = [VALVE, { ...VALVE, key: "other", readout: READOUT }];
     expect(place(parts, CLEAR, 1)).toEqual(place(parts, CLEAR, 1));
@@ -79,6 +93,15 @@ describe("schematic/control/placement", () => {
   it("should center a larger icon", () => {
     const scale = 1.8;
     expect(placeOne(VALVE, {}, scale)?.x).toBeCloseTo(20 - (20 * scale) / 2);
+  });
+
+  it.each([
+    ["top", box(95, 90, 30, 30)],
+    ["bottom", box(95, 100, 30, 30)],
+    ["left", box(90, 95, 30, 30)],
+    ["right", box(100, 95, 30, 30)],
+  ] as const)("should grow an icon on the %s away from its body", (side, grown) => {
+    expect(scaleIcon(box(100, 100, 20, 20), side, 1.5)).toEqual(grown);
   });
 
   it.each([

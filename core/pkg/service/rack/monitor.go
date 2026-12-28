@@ -343,8 +343,9 @@ func (m *monitor) handleChange(
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
 			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeSiftEnvironment,
+			resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
 			resource.TypeEnumeration,
+			resource.TypeScale,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
@@ -352,6 +353,7 @@ func (m *monitor) handleChange(
 			resource.TypeSerialPort,
 			resource.TypeCANBus,
 			resource.TypeWebsocketServer,
+			resource.TypeLogixController,
 			resource.TypeRTSPCamera,
 			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time

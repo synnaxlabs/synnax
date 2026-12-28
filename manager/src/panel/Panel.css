@@ -9,14 +9,18 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The page is the whole native panel, which clips it to the same corners. */
+/* The page is the whole native panel. */
 .manager-panel {
     padding: 1rem;
     color: var(--pluto-gray-l10);
     background: var(--pluto-gray-l1-l2);
+    outline: none;
+}
+
+/* macOS clips the panel to these corners. Windows draws the border and the corners. */
+.manager-panel--macos {
     border: var(--pluto-border-width) solid var(--pluto-gray-l6);
     border-radius: var(--pluto-border-radius-large);
-    outline: none;
 }
 
 .manager-panel__body {
@@ -44,9 +48,20 @@
 
 .manager-panel__end {
     display: grid;
+    grid-auto-flow: column;
+    gap: 0.25rem;
+    align-items: center;
     margin-left: auto;
 }
 
 .manager-panel__stop > svg {
     color: var(--pluto-error-z);
+}
+
+.manager-panel__update > svg {
+    color: var(--pluto-secondary-z);
+}
+
+.manager-panel__progress {
+    padding: 0.5rem 0;
 }

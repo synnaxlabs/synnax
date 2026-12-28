@@ -349,8 +349,8 @@ export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channe
 /**
  * Runs deploy, which creates channels with create and binds them to a device. When it
  * fails, deletes each of those channels, so that a retry can take their names again. If
- * the bindings landed before the error reached us, the Core refuses the delete, so the
- * next deploy finds the channels.
+ * the bindings landed before the error reached us, the delete takes the channels out of
+ * the device too.
  *
  * @throws the error of deploy.
  */
@@ -398,6 +398,12 @@ export interface CommandChannelSpec {
    * target keeps it.
    */
   former?: channel.Key[];
+  /**
+   * The key in the write properties of a channel that sets the whole message, when it
+   * is free and no other field of the message has a channel. The target takes that
+   * channel, under any name, when it suits, and the entry of the key goes.
+   */
+  wholeKey?: string;
 }
 
 /**
@@ -411,7 +417,14 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  {
+    propertiesKey,
+    channel: current,
+    name,
+    dataTypes,
+    former = [],
+    wholeKey,
+  }: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
   const suits = (ch: channel.Channel) =>
@@ -421,11 +434,14 @@ const planCommandChannel = (
   const formers = former
     .filter((key) => !kept.has(key))
     .map((key) => planner.retrieve(key));
+  const whole = planner.retrieve(wholeKey == null ? 0 : write[wholeKey]);
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
   const reused = formers.find((c) => c?.name === name && suits(c));
   if (reused != null) return { keeps: reused.key };
+  if (whole != null && !kept.has(whole.key) && suits(whole))
+    return { keeps: whole.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -471,6 +487,8 @@ const configure = async (
     planCommandChannel(planner, write, spec, kept),
   );
   if ("keeps" in plan) {
+    const { wholeKey } = spec;
+    if (wholeKey != null && write[wholeKey] === plan.keeps) delete write[wholeKey];
     write[spec.propertiesKey] = plan.keeps;
     return plan.keeps;
   }
@@ -488,9 +506,10 @@ const configure = async (
 
 /**
  * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, the former channel that has the name of a new one, or a new one. A replaced
- * channel that holds the name of the new one moves to a numbered name first. Another
- * channel that holds it gives the new one the first free number, such as `_2`.
+ * its key, the former channel that has the name of a new one, the one that sets the
+ * whole message, or a new one. A replaced channel that holds the name of the new one
+ * moves to a numbered name first. Another channel that holds it gives the new one the
+ * first free number, such as `_2`.
  *
  * @param write - The write properties of the device. Updated in place.
  * @returns the command channel.

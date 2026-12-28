@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -32,35 +33,39 @@ import (
 // that a storage layer raises and clears.
 type spaceFS struct {
 	vfs.FS
-	mu      sync.Mutex
-	free    telem.Size
-	total   telem.Size
-	err     error
+	mu    sync.Mutex
+	free  telem.Size
+	total telem.Size
+	err   error
+	// reads counts the readings for the directory of the telemetry. Pebble reads the
+	// space for its own.
 	reads   int
 	raised  []error
 	cleared []error
 }
 
-func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+func (f *spaceFS) GetDiskUsage(dir string) (vfs.DiskUsage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.reads++
+	if filepath.Base(dir) == "cesium" {
+		f.reads++
+	}
 	return vfs.DiskUsage{
 		AvailBytes: uint64(f.free),
 		TotalBytes: uint64(f.total),
 	}, f.err
 }
 
+func (f *spaceFS) readings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
+}
+
 func (f *spaceFS) set(free telem.Size, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.free, f.err = free, err
-}
-
-func (f *spaceFS) readCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.reads
 }
 
 func (f *spaceFS) raise(err error) {
@@ -114,17 +119,19 @@ var _ = Describe("Free space of the disk", func() {
 		StartRun(l.Run)
 		return l
 	}
-	// read moves the clock by d and waits until the layer applied a reading there.
+	// settle waits until the layer applied its last reading and set the timer of the
+	// next one, so no reading sees a later change of the disk or the clock.
+	settle := func() {
+		GinkgoHelper()
+		Eventually(clock.Deadlines).
+			Should(ContainElement(clock.Now().Add(time.Second)))
+	}
+	// read moves the clock to the first reading after d and waits until it applies.
 	read := func(d time.Duration) {
 		GinkgoHelper()
-		clock.Advance(d)
-		for range 2 {
-			before := disk.readCount()
-			Eventually(func() int {
-				clock.Advance(time.Second)
-				return disk.readCount()
-			}).Should(BeNumerically(">", before))
-		}
+		settle()
+		clock.Advance(d + time.Second)
+		settle()
 	}
 	DescribeTable("Should stop saving at the reserve, and start again at 1.25 times it",
 		func(
@@ -266,6 +273,70 @@ var _ = Describe("Free space of the disk", func() {
 			fill(24, 3*gb)
 			raised, _ = disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
+		})
+
+		It("Should not go back a day when the rate is uneven", func(ctx SpecContext) {
+			open(ctx)
+			fill(23, 3*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{
+				storage.DiskLowError{Days: 6},
+				storage.DiskLowError{Days: 5},
+			}))
+			// An hour with no writes gives 6.2 days.
+			fill(1, 0)
+			fill(1, 6*gb)
+			raised, cleared := disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(BeEmpty())
+		})
+
+		It("Should warn of more days once the disk gains two", func(ctx SpecContext) {
+			open(ctx)
+			fill(1, 10*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 2}}))
+			// 489 GB last 4 days at 5 GB an hour.
+			fill(1, 0)
+			raised, cleared := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 4}}))
+			Expect(cleared).To(BeEmpty())
+		})
+
+		It("Should keep the warning at 7 days, and clear it at 8", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			fill(2, 3*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 6}}))
+			// 491 GB last 7.7 days at 2.7 GB an hour.
+			fill(1, 2*gb)
+			raised, cleared := disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(BeEmpty())
+			// 489 GB last 8.1 days at 2.5 GB an hour.
+			fill(1, 2*gb)
+			raised, cleared = disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+		})
+
+		It("Should warn of 7 days after 5, and clear it at 8", func(ctx SpecContext) {
+			open(ctx)
+			fill(1, 4*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
+			// 491 GB last 7.7 days at 2.7 GB an hour.
+			fill(2, 2*gb)
+			raised, cleared := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 7}}))
+			Expect(cleared).To(BeEmpty())
+			// 489 GB last 8.1 days at 2.5 GB an hour.
+			fill(1, 2*gb)
+			raised, cleared = disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
 		})
 
 		It("Should not warn 7 days ahead or more", func(ctx SpecContext) {

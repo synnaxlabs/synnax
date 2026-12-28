@@ -48,6 +48,9 @@ place a new fact, or review such a design. The principles behind it are in
       structure, never fields on the channel. A named item binds to a channel or to a
       symbol. Units, limits, and a link from a channel to an enumeration wait for a
       design of their own.
+    - A scale turns one reading into one value with a line, two points, a table, or a
+      polynomial. Math that needs more than one input is a calculated channel. The scale
+      is also the calibration sheet of its sensor: units, serial number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers
@@ -62,6 +65,9 @@ place a new fact, or review such a design. The principles behind it are in
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in
       TypeScript and C++.
+    - A setting that means the same on a schematic symbol and in a table cell, such as
+      the channels and the actuation of a button, is written once, in `vis`. Each view
+      extends it with only its own layout and style.
   - Schematic symbols:
     - Writes to several channels, interlocks, and pulses belong in Arc or the Driver,
       never in a schematic.

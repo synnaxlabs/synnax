@@ -19,7 +19,7 @@ export interface PhaseZ extends PhaseZSchema {}
 export const phaseZ: PhaseZ = phaseZSchema;
 export type Phase = z.infer<typeof phaseZ>;
 
-export const STEPS = ["config", "data", "services", "port", "driver"] as const;
+export const STEPS = ["config", "data", "services", "port", "driver", "serve"] as const;
 const stepZSchema = z.enum(STEPS);
 type StepZSchema = typeof stepZSchema;
 export interface StepZ extends StepZSchema {}
@@ -32,6 +32,40 @@ type StartTypeZSchema = typeof startTypeZSchema;
 export interface StartTypeZ extends StartTypeZSchema {}
 export const startTypeZ: StartTypeZ = startTypeZSchema;
 export type StartType = z.infer<typeof startTypeZ>;
+
+export const UPDATE_PHASES = ["waiting", "running", "done", "failed"] as const;
+const updatePhaseZSchema = z.enum(UPDATE_PHASES);
+type UpdatePhaseZSchema = typeof updatePhaseZSchema;
+export interface UpdatePhaseZ extends UpdatePhaseZSchema {}
+export const updatePhaseZ: UpdatePhaseZ = updatePhaseZSchema;
+export type UpdatePhase = z.infer<typeof updatePhaseZ>;
+
+export const UPDATE_STEPS = [
+  "download",
+  "stop",
+  "install",
+  "start",
+  "restore",
+] as const;
+const updateStepZSchema = z.enum(UPDATE_STEPS);
+type UpdateStepZSchema = typeof updateStepZSchema;
+export interface UpdateStepZ extends UpdateStepZSchema {}
+export const updateStepZ: UpdateStepZ = updateStepZSchema;
+export type UpdateStep = z.infer<typeof updateStepZ>;
+
+export const LOG_LEVELS = ["debug", "info", "warn", "error", "fatal"] as const;
+const logLevelZSchema = z.enum(LOG_LEVELS);
+type LogLevelZSchema = typeof logLevelZSchema;
+export interface LogLevelZ extends LogLevelZSchema {}
+export const logLevelZ: LogLevelZ = logLevelZSchema;
+export type LogLevel = z.infer<typeof logLevelZ>;
+
+export const UPDATE_BLOCKS = ["no_service", "setting_off", "not_encrypted"] as const;
+const updateBlockZSchema = z.enum(UPDATE_BLOCKS);
+type UpdateBlockZSchema = typeof updateBlockZSchema;
+export interface UpdateBlockZ extends UpdateBlockZSchema {}
+export const updateBlockZ: UpdateBlockZ = updateBlockZSchema;
+export type UpdateBlock = z.infer<typeof updateBlockZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -58,16 +92,81 @@ export interface BaseActivity extends z.infer<typeof baseActivityZ> {}
 const addressZSchema = z.object({
   /** host is the host that the Core listens on. */
   host: z.string(),
+  /**
+   * networkHost is the name of this computer on its network. It is set when other
+   * computers can connect and host does not name this computer.
+   */
+  networkHost: z.string().optional(),
   /** port is the port that the Core listens on. */
   port: zod.uint16,
   /** secure is whether the address serves TLS. */
   secure: z.boolean(),
+  /** loopback is whether only programs on this computer can connect to the address. */
+  loopback: z.boolean(),
+  /**
+   * plainLoopback is whether the address also serves a program on this computer without
+   * TLS. It does not tell who can connect, as loopback does.
+   */
+  plainLoopback: z.boolean(),
 });
 type AddressZSchema = typeof addressZSchema;
 export interface AddressZ extends AddressZSchema {}
 /** Address is one address that the Core serves. */
 export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
+const authorityZSchema = z.object({
+  /** certificate is the certificate of the authority, in PEM. */
+  certificate: z.string(),
+  /**
+   * fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+   * letters.
+   */
+  fingerprint: z.string(),
+  /**
+   * starts is when the certificate starts. A clock that shows an earlier time is wrong.
+   */
+  starts: telem.timeStampZ,
+  /** expires is when the certificate ends. */
+  expires: telem.timeStampZ,
+});
+type AuthorityZSchema = typeof authorityZSchema;
+export interface AuthorityZ extends AuthorityZSchema {}
+/**
+ * Authority is the certificate authority that signs the certificates of a Core. A
+ * computer that trusts it trusts the Core.
+ */
+export const authorityZ: AuthorityZ = authorityZSchema;
+export interface Authority extends z.infer<typeof authorityZ> {}
+const goBackZSchema = z.object({
+  /** version is the version of the Core before the last update. */
+  version: z.string(),
+  /**
+   * created is when that update backed up the settings, users, and channels. The Core
+   * loses what changed in them since then when it goes back.
+   */
+  created: telem.timeStampZ,
+  /** losesTelemetry is whether the Core also loses the telemetry written since then. */
+  losesTelemetry: z.boolean(),
+  /**
+   * removesTool is whether the undo removes the management tool, because the older
+   * version does not have it.
+   */
+  removesTool: z.boolean(),
+});
+type GoBackZSchema = typeof goBackZSchema;
+export interface GoBackZ extends GoBackZSchema {}
+/** GoBack is the undo of the last update of a Core. */
+export const goBackZ: GoBackZ = goBackZSchema;
+export interface GoBack extends z.infer<typeof goBackZ> {}
+const setupZSchema = z.object({
+  /** username is the username of the user that needs a password. */
+  username: z.string(),
+});
+type SetupZSchema = typeof setupZSchema;
+export interface SetupZ extends SetupZSchema {}
+/** Setup is what a person must still do before the first login. */
+export const setupZ: SetupZ = setupZSchema;
+export interface Setup extends z.infer<typeof setupZ> {}
 const holdZSchema = z.object({
   /** user is the name of the administrator that stopped the Core. */
   user: z.string(),
@@ -81,6 +180,75 @@ export interface HoldZ extends HoldZSchema {}
 /** Hold is a stop by an administrator that also blocks a start. */
 export const holdZ: HoldZ = holdZSchema;
 export interface Hold extends z.infer<typeof holdZ> {}
+const updateZSchema = z.object({
+  /** from is the version of the Core before the update. */
+  from: z.string(),
+  /**
+   * to is the version that the update installs, once the updater knows it. It does not
+   * know the version of a file before it has read and checked the file.
+   */
+  to: z.string().optional(),
+  /** phase is where the update is between its request and its result. */
+  phase: updatePhaseZ,
+  /** step is the last step that the updater reached. */
+  step: updateStepZ,
+  /** whenIdle is whether the update waits until nothing records. */
+  whenIdle: z.boolean(),
+  /** undo is whether the Core goes back to the version before an update. */
+  undo: z.boolean(),
+  /**
+   * refused is whether the update failed after the new Core opened the data. The data
+   * is back as it was, and the Core refuses this version until an administrator of the
+   * computer allows it again.
+   */
+  refused: z.boolean().default(false),
+  /** process is the ID of the process of the updater. */
+  process: z.uint32(),
+  /** started is when that process started. */
+  started: telem.timeStampZ,
+  /** updated is when the updater last wrote this update. */
+  updated: telem.timeStampZ,
+  /** error is why the update failed. */
+  error: z.string().optional(),
+});
+type UpdateZSchema = typeof updateZSchema;
+export interface UpdateZ extends UpdateZSchema {}
+/** Update is the last update or undo of an installed Core, or the update that waits. */
+export const updateZ: UpdateZ = updateZSchema;
+export interface Update extends z.infer<typeof updateZ> {}
+const logEntryZSchema = z.object({
+  /** time is when the Core wrote the entry. */
+  time: telem.timeStampZ,
+  /** level is how serious the entry is. */
+  level: logLevelZ,
+  /** logger is the part of the Core that wrote the entry. */
+  logger: z.string(),
+  /** message is what happened. */
+  message: z.string(),
+  /** error is the text of the error, if there is one. */
+  error: z.string().optional(),
+  /** fields is the rest of the entry, if any, such as `path=/data count=3`. */
+  fields: z.string().optional(),
+});
+type LogEntryZSchema = typeof logEntryZSchema;
+export interface LogEntryZ extends LogEntryZSchema {}
+/** LogEntry is one entry of the log of a Core. */
+export const logEntryZ: LogEntryZ = logEntryZSchema;
+export interface LogEntry extends z.infer<typeof logEntryZ> {}
+const backupZSchema = z.object({
+  /** time is when the Core made the backup, to the second. */
+  time: telem.timeStampZ,
+  /**
+   * version is the version of the Core that last opened the data before the backup, or
+   * `before-0.61.0` when no Core recorded one.
+   */
+  version: z.string(),
+});
+type BackupZSchema = typeof backupZSchema;
+export interface BackupZ extends BackupZSchema {}
+/** Backup is a backup that a Core made of its data before an update. */
+export const backupZ: BackupZ = backupZSchema;
+export interface Backup extends z.infer<typeof backupZ> {}
 
 const portInUseCauseZSchema = baseCauseZ.extend({
   type: z.literal("port_in_use"),
@@ -284,13 +452,67 @@ const stateZSchema = z.object({
   /** activities are the things that a stop of the Core interrupts now. */
   activities: activityZ.array().default(() => []),
   /**
+   * diskFull is whether the disk of the data folder is full, so that the Core saves
+   * nothing.
+   */
+  diskFull: z.boolean().default(false),
+  /**
    * cause is why the last start failed or the Core stopped. A Core that starts again
    * keeps it until it serves.
    */
   cause: zod.nullToUndefined(causeZ),
+  /** goBack is the undo of the last update, when this computer can do it. */
+  goBack: goBackZ.optional(),
+  /**
+   * ca is the certificate authority of the Core, when the Core serves TLS and can read
+   * it.
+   */
+  ca: authorityZ.optional(),
+  /**
+   * setup is the first setup, while the password that the Core made at its first start
+   * still logs in.
+   */
+  setup: setupZ.optional(),
+  /**
+   * consoleUpdates is whether the Core lets an administrator update it from the
+   * Console. The setting in the config file decides, and this only shows it.
+   */
+  consoleUpdates: z.boolean().default(false),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
 /** State is what an installed Core tells the users of its own computer. */
 export const stateZ: StateZ = stateZSchema;
 export interface State extends z.infer<typeof stateZ> {}
+const infoZSchema = z.object({
+  /** state is what the Core reports about itself. */
+  state: stateZ,
+  /** lastBackup is the newest backup. It is absent when there is none. */
+  lastBackup: backupZ.optional(),
+  /**
+   * freeSpace is the free space on the disk that holds the data. It is absent for a
+   * Core that keeps its data in memory.
+   */
+  freeSpace: telem.sizeZ.optional(),
+  /**
+   * update is the update that waits or goes on, or that failed. It is absent once the
+   * Core has the version of the update.
+   */
+  update: updateZ.optional(),
+  /**
+   * updateBlocks are the reasons why this Console cannot update the Core now. It is
+   * empty when it can.
+   */
+  updateBlocks: updateBlockZ.array().default(() => []),
+  /**
+   * refusedVersion is the version whose update failed after it opened the data, so the
+   * Core undid it. The Core refuses that version until someone runs `synnax update
+   * retry` on its computer. It is absent when there is none.
+   */
+  refusedVersion: z.string().optional(),
+});
+type InfoZSchema = typeof infoZSchema;
+export interface InfoZ extends InfoZSchema {}
+/** Info is what an administrator of a Core sees about its service. */
+export const infoZ: InfoZ = infoZSchema;
+export interface Info extends z.infer<typeof infoZ> {}

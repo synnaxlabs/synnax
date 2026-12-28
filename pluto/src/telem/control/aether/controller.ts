@@ -65,6 +65,12 @@ export interface Take extends z.input<typeof takeZ> {}
 /** The highest authority of a take that is not absolute. */
 const MAX_TAKE_AUTHORITY = control.ABSOLUTE_AUTHORITY - 1;
 
+// What a status says when a request fails, in the words of what a person asked for.
+const ACQUIRE_FAILED = "Failed to acquire control";
+const RELEASE_FAILED = "Failed to release control";
+const TAKE_FAILED = "Failed to take control";
+const RETURN_FAILED = "Failed to return control";
+
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
   release: z.function({ input: z.tuple([]), output: z.void() }),
@@ -99,7 +105,8 @@ interface InternalState {
 }
 
 interface AetherControllerTelem extends telem.Telem {
-  needsControlOf: (client: Synnax) => Promise<channel.Key[]>;
+  /** The channel it writes. Zero is no channel. */
+  readonly channel: channel.Key;
 }
 
 /**
@@ -122,7 +129,8 @@ export class Controller
   override schema = controllerStateZ;
   override methods = controllerMethodsZ;
 
-  private readonly registry = new Map<AetherControllerTelem, null>();
+  private readonly registry = new Set<AetherControllerTelem>();
+  private needsScheduled = false;
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
   /**
@@ -145,10 +153,12 @@ export class Controller
   /** Set while the controller holds only the channels it took one by one. */
   private partial = false;
   /**
-   * Orders the takes, returns, and releases, as each one reads the writer and the
-   * wanted authorities and then waits on the Core.
+   * Orders the acquires, takes, returns, and releases, as each one reads the writer and
+   * the wanted authorities and then waits on the Core.
    */
   private readonly requests = sync.createMutex({});
+  /** The commands not sent yet. A release waits for them, as it closes the writer. */
+  private readonly commands = new Set<Promise<void>>();
   /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
   private readonly holdsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
@@ -219,41 +229,51 @@ export class Controller
     const { client } = this.internal;
     if (client == null) return [];
 
-    const keys = new Set<channel.Key>([]);
+    const asked = this.commanded();
+    const chans = await client.channels.retrieve(Array.from(asked));
+    const found = new Set(chans.map(({ key }) => key));
     const missing: Error[] = [];
-    for (const telem of this.registry.keys())
+    for (const key of asked) {
+      if (found.has(key)) continue;
       try {
-        const telemKeys = await telem.needsControlOf(client);
-        telemKeys.forEach((k) => k !== 0 && keys.add(k));
+        await client.channels.retrieve(key);
+        found.add(key);
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
         missing.push(errors.fromUnknown(e));
       }
-    const nextKeys = Array.from(keys);
+    }
+    // Telemetry can come and go during the lookup. A channel that this pass did not ask
+    // for keeps the answer of the pass that did.
+    const known = new Set(this.state.needsControlOf);
+    const nextKeys = Array.from(this.commanded()).filter((key) =>
+      (asked.has(key) ? found : known).has(key),
+    );
     if (!array.equalUnordered(this.state.needsControlOf, nextKeys))
       this.setState((p) => ({ ...p, needsControlOf: nextKeys }));
     return missing;
   }
 
+  /** The channels that the registered telemetry writes, each once. */
+  private commanded(): Set<channel.Key> {
+    const keys = new Set(Array.from(this.registry, (t) => t.channel));
+    keys.delete(0);
+    return keys;
+  }
+
   /** Takes every channel that no writer holds with more authority. */
   acquire(): void {
+    // Holds for a writer that opens now, ahead of this request.
     this.acquireExplicit = true;
-    // A take of some channels can still open the writer, with no authority on the rest.
-    const widens = this.partial && this.acquirePromise != null;
-    this.wantAll();
-    this.internal.runAsync(
-      async () => {
-        await this.doAcquire();
-        if (!widens || this.writer == null) return;
-        await this.setAuthority(this.state.needsControlOf, this.state.authority);
-      },
-      { message: "Failed to acquire control", name: this.state.name },
-    );
+    this.internal.runAsync(() => this.request(() => this.doAcquireAll()), {
+      message: ACQUIRE_FAILED,
+      name: this.state.name,
+    });
   }
 
   release(): void {
     this.internal.runAsync(() => this.request(() => this.doRelease()), {
-      message: "Failed to release control",
+      message: RELEASE_FAILED,
       name: this.state.name,
     });
   }
@@ -265,14 +285,14 @@ export class Controller
   takeChannels(take: Take): void {
     this.internal.runAsync(
       () => this.request(() => this.doTakeChannels(takeZ.parse(take))),
-      { message: "Failed to take control", name: this.state.name },
+      { message: TAKE_FAILED, name: this.state.name },
     );
   }
 
   /** Returns control of some channels, and closes the writer with the last one. */
   returnChannels(channels: channel.Key[]): void {
     this.internal.runAsync(() => this.request(() => this.doReturnChannels(channels)), {
-      message: "Failed to return control",
+      message: RETURN_FAILED,
       name: this.state.name,
     });
   }
@@ -312,6 +332,24 @@ export class Controller
     );
   }
 
+  private async doAcquireAll(): Promise<void> {
+    // A writer that is open, or that opens now, can have less authority.
+    const widens = this.writer != null || this.acquirePromise != null;
+    const before = new Map(this.wanted);
+    const wasPartial = this.partial;
+    this.wantAll();
+    // The end of an earlier request can have cleared it.
+    this.acquireExplicit = this.writer == null;
+    if (this.writer == null) await this.doAcquire();
+    if (!widens || this.writer == null) return;
+    try {
+      await this.setAuthority(this.state.needsControlOf, this.state.authority);
+    } catch (err) {
+      this.restore(before, wasPartial);
+      throw errors.fromUnknown(err);
+    }
+  }
+
   private async doTakeChannels({
     channels,
     absolute,
@@ -347,8 +385,8 @@ export class Controller
     }
     keys.forEach((key) => this.wanted.set(key, authority));
     try {
-      if (opens) await this.doAcquire();
-      else await this.setAuthority(keys, authority);
+      if (opens) await this.doAcquire(TAKE_FAILED);
+      else await this.setAuthority(keys, authority, TAKE_FAILED);
       if (this.writer != null) return;
     } catch (err) {
       this.restore(before, wasPartial);
@@ -368,19 +406,37 @@ export class Controller
     if (this.acquirePromise != null) await this.acquirePromise;
     // With no writer, this controller holds no control.
     if (this.writer == null) return;
+    const before = channels.map((key) => [key, this.authorityOf(key)] as const);
     channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
     const holdsNone = this.state.needsControlOf.every(
       (key) => this.authorityOf(key) === control.ZERO_AUTHORITY,
     );
-    if (holdsNone) return await this.doRelease();
-    await this.setAuthority(channels, control.ZERO_AUTHORITY);
+    if (holdsNone) return await this.doRelease(RETURN_FAILED);
+    try {
+      await this.setAuthority(channels, control.ZERO_AUTHORITY, RETURN_FAILED);
+    } catch (err) {
+      // The Core still gives the channels to the writer.
+      before.forEach(([key, authority]) => this.wanted.set(key, authority));
+      throw errors.fromUnknown(err);
+    }
+  }
+
+  /** Writes values to a channel, and takes the channel back first if it is free. */
+  async command(key: channel.Key, values: CommandValue[]): Promise<void> {
+    const command = this.claim(key).then(async () => await this.set(key, values));
+    this.commands.add(command);
+    try {
+      await command;
+    } finally {
+      this.commands.delete(command);
+    }
   }
 
   /**
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
    */
-  async claim(key: channel.Key): Promise<void> {
+  private async claim(key: channel.Key): Promise<void> {
     const { client } = this.internal;
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
@@ -389,24 +445,31 @@ export class Controller
     await this.setAuthority([key], this.state.authority);
   }
 
+  /** Many symbols mount at once, so their channels are looked up once. */
   private updateNeedsControlOf(): void {
-    void this.doUpdateNeedsControlOf().catch((err: unknown) => {
-      // A closing schematic removes its symbols before the controller, so their lookups
-      // fail after the operator has left it.
-      if (this.deleted) return;
-      this.internal.addStatus({
-        ...cstatus.fromException(err, {
-          message: "Failed to retrieve the channels to control",
-          name: this.state.name,
-        }),
-        key: this.lookupStatusKey,
+    if (this.needsScheduled) return;
+    this.needsScheduled = true;
+    queueMicrotask(() => {
+      this.needsScheduled = false;
+      void this.doUpdateNeedsControlOf().catch((err: unknown) => {
+        // A closing schematic removes its symbols before the controller, so their
+        // lookups fail after the operator has left it.
+        if (this.deleted) return;
+        this.internal.addStatus({
+          ...cstatus.fromException(err, {
+            message: "Failed to retrieve the channels to control",
+            name: this.state.name,
+          }),
+          key: this.lookupStatusKey,
+        });
       });
     });
   }
 
-  private async doAcquire(): Promise<void> {
+  /** Opens a writer. A failure shows a status with the message, and throws nothing. */
+  private async doAcquire(message: string = ACQUIRE_FAILED): Promise<void> {
     if (this.acquirePromise != null) return await this.acquirePromise;
-    this.acquirePromise = this.doAcquireImpl();
+    this.acquirePromise = this.doAcquireImpl(message);
     try {
       await this.acquirePromise;
     } finally {
@@ -416,14 +479,14 @@ export class Controller
     }
   }
 
-  private async doAcquireImpl(): Promise<void> {
+  private async doAcquireImpl(message: string): Promise<void> {
     const { client, addStatus } = this.internal;
     const { name } = this.state;
     if (client == null)
       return addStatus({
         variant: "warning",
         name,
-        message: "Failed to acquire control",
+        message,
         description: "No Core is connected.",
       });
 
@@ -444,7 +507,7 @@ export class Controller
         return addStatus({
           variant: "warning",
           name,
-          message: "Failed to acquire control",
+          message,
           description: "No symbols control any channels.",
         });
 
@@ -469,9 +532,7 @@ export class Controller
       writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
       this.setState((p) => ({ ...p, status: "failed" }));
-      addStatus(
-        cstatus.fromException(err, { message: "Failed to acquire control", name }),
-      );
+      addStatus(cstatus.fromException(err, { message, name }));
     }
   }
 
@@ -494,23 +555,21 @@ export class Controller
     );
   }
 
-  private async doRelease(): Promise<void> {
+  private async doRelease(message?: string): Promise<void> {
+    await Promise.allSettled(this.commands);
     // A writer still opening would otherwise outlive the release.
     if (this.acquirePromise != null) await this.acquirePromise;
-    await this.closeAndRelease();
+    await this.closeAndRelease(message);
   }
 
-  private async closeAndRelease(): Promise<void> {
+  private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
     try {
       await this.writer?.close();
     } catch (err) {
       // The Core frees a writer's control when its session ends.
       if (SessionEndedError.matches(err)) return;
       this.internal.addStatus(
-        cstatus.fromException(err, {
-          message: "Failed to release control",
-          name: this.state.name,
-        }),
+        cstatus.fromException(err, { message, name: this.state.name }),
       );
     } finally {
       this.wantAll();
@@ -533,9 +592,9 @@ export class Controller
     }
   }
 
-  private async withRetry(fn: () => Promise<void>): Promise<void> {
+  private async withRetry(fn: () => Promise<void>, message?: string): Promise<void> {
     if (this.state.disabled) return;
-    if (this.writer == null) await this.doAcquire();
+    if (this.writer == null) await this.doAcquire(message);
     try {
       await fn();
     } catch (e) {
@@ -543,7 +602,7 @@ export class Controller
       if (e === this.lostErr) return;
       if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
       await this.closeWriter();
-      await this.doAcquire();
+      await this.doAcquire(message);
       await fn();
     }
   }
@@ -559,10 +618,19 @@ export class Controller
     await this.withRetry(async () => await this.writer?.write(channelsOrData, series));
   }
 
-  async setAuthority(channels: channel.Key[], value: control.Authority): Promise<void> {
+  /**
+   * Sets the authority of the controller on some channels.
+   * @param message - What the status says when no writer opens for it.
+   */
+  async setAuthority(
+    channels: channel.Key[],
+    value: control.Authority,
+    message?: string,
+  ): Promise<void> {
     await this.withRetry(
       async () =>
         await this.writer?.setAuthority(new Map(channels.map((k) => [k, value]))),
+      message,
     );
   }
 
@@ -573,21 +641,11 @@ export class Controller
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
   create<T>(spec: telem.Spec): T | null {
-    const { internal: i } = this;
-    const f = (): T | null => {
-      switch (spec.type) {
-        case SetChannelValue.TYPE: {
-          const sink = new SetChannelValue(this, i.runAsync, spec.props);
-          this.registry.set(sink, null);
-          return sink as T;
-        }
-        default:
-          return null;
-      }
-    };
-    const t = f();
-    if (t != null) this.updateNeedsControlOf();
-    return t;
+    if (spec.type !== SetChannelValue.TYPE) return null;
+    const sink = new SetChannelValue(this, this.internal.runAsync, spec.props);
+    this.registry.add(sink);
+    this.updateNeedsControlOf();
+    return sink as T;
   }
 }
 
@@ -604,6 +662,8 @@ const existingKeys = async (
   return Array.from(found);
 };
 
+type CommandValue = number | string;
+
 export const setChannelValuePropsZ = z.object({
   channel: z.number(),
 });
@@ -612,7 +672,7 @@ export type SetChannelValueProps = z.infer<typeof setChannelValuePropsZ>;
 
 export class SetChannelValue
   extends telem.AbstractSink<typeof setChannelValuePropsZ>
-  implements telem.NumberSink, AetherControllerTelem
+  implements telem.Sink<CommandValue>, AetherControllerTelem
 {
   static readonly TYPE = "controlled-numeric-telem-sink";
 
@@ -626,32 +686,39 @@ export class SetChannelValue
     this.runAsync = runAsync;
   }
 
-  invalidate(): void {}
+  get channel(): channel.Key {
+    return this.props.channel;
+  }
 
   override cleanup(): void {
     this.controller.deleteTelem(this);
   }
 
-  async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    if (this.props.channel === 0) return [];
-    return [(await client.channels.retrieve(this.props.channel)).key];
-  }
-
-  set(...values: number[]): void {
+  set(...values: CommandValue[]): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) throw new DisconnectedError("No Core connected");
-      if (this.props.channel === 0)
+      if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.claim(this.props.channel);
-      await this.controller.set(this.props.channel, values);
+      await this.controller.command(this.channel, values);
     }, "Failed to command channel");
   }
 }
 
+/** @returns the spec of a sink that commands a channel with numbers. */
 export const setChannelValue = (props: SetChannelValueProps): telem.NumberSinkSpec => ({
   type: SetChannelValue.TYPE,
   props,
   variant: "sink",
   valueType: "number",
+});
+
+/** @returns the spec of a sink that commands a channel with text. */
+export const setChannelStringValue = (
+  props: SetChannelValueProps,
+): telem.StringSinkSpec => ({
+  type: SetChannelValue.TYPE,
+  props,
+  variant: "sink",
+  valueType: "string",
 });

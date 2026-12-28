@@ -215,17 +215,17 @@ var _ = Describe("Dispatch", func() {
 				To(Succeed())
 		})
 
-		It("Should store the edited where and layout", func(ctx SpecContext) {
+		It("Should store the edited where and grouping", func(ctx SpecContext) {
 			where := channel.Where{Name: &filter.String{StartsWith: new("ox_")}}
 			Expect(apply(
 				ctx,
 				set("where", where),
-				set("layout", view.ChannelLayoutList),
+				set("grouping", view.ChannelGroupingDevice),
 			)).To(Succeed())
 			Expect(retrieve(ctx)).To(Equal(view.View{Variant: view.ChannelView{
-				Base:   view.Base{Key: v.GorpKey(), Name: "Channels"},
-				Where:  &where,
-				Layout: view.ChannelLayoutList,
+				Base:     view.Base{Key: v.GorpKey(), Name: "Channels"},
+				Where:    &where,
+				Grouping: view.ChannelGroupingDevice,
 			}}))
 		})
 
@@ -246,14 +246,14 @@ var _ = Describe("Dispatch", func() {
 				Expect(retrieve(ctx)).To(Equal(v))
 			},
 			Entry(
-				"of the layout",
-				set("layout", "grid"),
-				"layout: invalid layout: grid",
+				"of the grouping",
+				set("grouping", "grid"),
+				"grouping: invalid grouping: grid",
 			),
 			Entry(
-				"that removes the layout",
-				view.NewRemoveAction(view.RemovePayload{Key: "layout"}),
-				"[layout]: the document requires a value",
+				"that removes the grouping",
+				view.NewRemoveAction(view.RemovePayload{Key: "grouping"}),
+				"[grouping]: the document requires a value",
 			),
 			Entry(
 				"to a where with no operator",

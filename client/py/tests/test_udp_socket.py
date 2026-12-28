@@ -8,6 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 
+from uuid import uuid4
+
 import pytest
 
 import synnax as sy
@@ -20,11 +22,12 @@ class TestSocketClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.udp.sockets.create(new_socket(rack))
+        name = f"Renamed {uuid4()}"
         client.udp.sockets.dispatch(
             created.key,
             [
-                udp.socket.set(udp.socket.SetPayload(path=["name"], value="R")),
+                udp.socket.set(udp.socket.SetPayload(path=["name"], value=name)),
             ],
         )
         stored = client.udp.sockets.retrieve(created.key)
-        assert stored == created.model_copy(update={"name": "R"})
+        assert stored == created.model_copy(update={"name": name})

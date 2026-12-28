@@ -113,6 +113,7 @@ var _ = Describe("Statement", func() {
 				Entry("i8 type minimum", `x i8 := -128`, int8(-128)),
 				Entry("i16 type minimum", `x i16 := -32768`, int16(-32768)),
 				Entry("i32 type minimum", `x i32 := -2147483648`, int32(-2147483648)),
+				Entry("i64 double negation", `x i64 := --5`, int64(5)),
 			)
 
 			It(

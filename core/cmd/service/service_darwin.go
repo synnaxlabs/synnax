@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -34,6 +34,15 @@ const (
 	name   = "Synnax Core"
 	system = "macOS"
 )
+
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = ""
+
+// firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
+// signed programs by default.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return nil
+}
 
 func core() macos.Host { return macos.System() }
 
@@ -71,9 +80,17 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
+				Starting:    func() error { return nil },
 				Ready: func(ctx context.Context) error {
-					return errors.Combine(core().Update(), tool().Update(ctx))
+					return errors.Combine(core().Configure(), tool().Update(ctx))
 				},
+				GoBack:   findGoBack,
+				Resume:   func(context.Context) error { return RequestResume() },
+				Describe: describeStatus,
+				Updater: updaterForClients(
+					core().RequestUpdate,
+					core().RequestResumeNow,
+				),
 			})
 		},
 	}, &cobra.Command{
@@ -90,24 +107,32 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 			}
 			return errors.Combine(core().Answer(conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
-				Stop: func(administrator string) error {
-					if err := launch.HoldAs(
-						installation.StateDir(),
-						administrator,
-						core(),
-					); err != nil {
-						return err
-					}
-					return Stop()
-				},
-				Restart: func() error { return restart(c.Context(), io.Discard) },
+				Stop:      hold,
+				Restart:   func() error { return restart(c.Context(), io.Discard) },
 				Set: func(setting, value string) error {
 					return changeSetting(c.Context(), io.Discard, setting, value)
 				},
+				Log:         recentLog,
+				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
 }
+
+// findGoBack returns how an undo of the last update of data can put back its Core.
+// macOS had no Core service before the management tool, so an undo never removes the
+// tool.
+func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
+	return goback.Find(
+		ctx,
+		installation.Installation{Binary: core().Binary(), Data: data},
+		func(string) bool { return false },
+	)
+}
+
+// trustEnvironment does nothing, because launchd sets the environment of the control
+// job.
+func trustEnvironment() error { return nil }
 
 // requireAdministrator returns an error for a user other than root, who cannot change a
 // job of launchd.
@@ -139,30 +164,32 @@ func install(ctx context.Context, out io.Writer) error {
 	if err = os.Chmod(ConfigPath(), 0o600); err != nil {
 		return err
 	}
-	if err = core().Install(exe); err != nil {
+	if err = core().Install(out, exe); err != nil {
 		return err
 	}
 	return installTool(ctx, out, tool())
 }
 
-func uninstall(ctx context.Context, _ io.Writer) error {
+func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	if err := core().Uninstall(); err != nil {
-		return err
-	}
-	return tool().Remove(ctx)
+	return core().Uninstall(ctx, out, tool())
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves. For
+// start starts the Core service. It returns at the launch, before the Core serves. For
 // a user other than root, the control job of the service does it.
-func Start() error {
+func start() error {
 	if os.Geteuid() != 0 {
 		return core().RequestStart()
 	}
 	return core().Start()
 }
+
+// RequestResume makes the control job install the update that waits, unless something
+// records. It needs root, and it does not wait for the update, which goes on when this
+// process ends.
+func RequestResume() error { return core().RequestResume() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.
@@ -186,7 +213,11 @@ func status() (StatusInfo, error) {
 	if err != nil {
 		return StatusInfo{}, err
 	}
-	info := StatusInfo{Installed: installed, State: "Stopped", ConfigPath: ConfigPath()}
+	info := StatusInfo{
+		Installed:  installed,
+		State:      "Stopped",
+		configInfo: readConfigInfo(),
+	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
 	live := false
@@ -201,7 +232,7 @@ func status() (StatusInfo, error) {
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
 	}
-	if err = info.readFiles(core().StateDir()); err != nil {
+	if err = info.readState(core().StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

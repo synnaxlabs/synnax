@@ -16,11 +16,13 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/rack.h"
 #include "client/cpp/serial/json.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -56,7 +58,7 @@ protected:
         const auto rack = ASSERT_NIL_P(this->client->racks.create("serial_configure"));
         this->port = synnax::serial::port::Port{
             .rack = rack.key,
-            .name = "serial port",
+            .name = make_unique_name("serial port"),
             .path = "/dev/synnax-missing-port",
         };
         ASSERT_NIL(this->client->serial.ports.create(this->port));
@@ -220,7 +222,7 @@ TEST_F(SerialConfigure, FailsOnMissingPort) {
 TEST_F(SerialConfigure, RetrievesPort) {
     const auto dev = ASSERT_NIL_P(retrieve(*this->client, this->port.key.to_string()));
     EXPECT_EQ(dev.key, this->port.key.to_string());
-    EXPECT_EQ(dev.name, "serial port");
+    EXPECT_EQ(dev.name, this->port.name);
     EXPECT_EQ(dev.rack, this->port.rack);
     EXPECT_EQ(dev.props.path, "/dev/synnax-missing-port");
     EXPECT_EQ(dev.props.line.baud_rate, this->port.line.baud_rate);
@@ -260,11 +262,32 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
     ));
     ASSERT_TRUE(stored.status.has_value());
     const auto &status = stored.status.value();
-    EXPECT_EQ(status.name, "serial port");
+    EXPECT_EQ(status.name, this->port.name);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
     EXPECT_EQ(status.details.port, this->port.key);
     EXPECT_EQ(status.details.rack, this->port.rack);
     EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(SerialConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->port.rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }

@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
-	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -33,18 +32,16 @@ var _ = Describe("Rename", func() {
 	)
 
 	BeforeEach(func() {
-		server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+		server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 			return NewRoot(nil)
-		}}))
-		server.SetClient(&MockClient{})
+		}})
 		docURI = "file:///test.arc"
 	})
 
 	// open replaces server with a server on cfg, and opens content in it at docURI.
 	open := func(ctx SpecContext, cfg lsp.Config, content string) {
 		GinkgoHelper()
-		server = MustSucceed(lsp.New(cfg))
-		server.SetClient(&MockClient{})
+		server, _ = SetupTestServer(cfg)
 		OpenArcDocument(server, ctx, docURI, content)
 	}
 
@@ -99,14 +96,13 @@ var _ = Describe("Rename", func() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 				return NewRoot(nil, symbol.Symbol{
 					Name: "myGlobal",
 					Type: types.I32(),
 					Kind: symbol.KindVariable,
 				})
-			}}))
-			server.SetClient(&MockClient{})
+			}})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -175,6 +171,23 @@ var _ = Describe("Rename", func() {
 				}))
 			},
 		)
+
+		It("Should place an edit after a non-BMP character in UTF-16 units", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, `func test() {
+    x i32 := 42
+    /* 😀 */ y := x + 1
+}`)
+			result := MustSucceed(rename(ctx, 2, 18, "value"))
+			Expect(result.Changes[docURI]).To(ContainElement(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 2, Character: 18},
+					End:   protocol.Position{Line: 2, Character: 19},
+				},
+				NewText: "value",
+			}))
+		})
 
 		It("should rename function parameter", func(ctx SpecContext) {
 			content := `func multiply() {x f64, y f64} f64 {
@@ -323,14 +336,13 @@ func main() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
 				return NewRoot(nil, symbol.Symbol{
 					Name: "myGlobal",
 					Type: types.I32(),
 					Kind: symbol.KindVariable,
 				})
-			}}))
-			server.SetClient(&MockClient{})
+			}})
 
 			content := "func test() i32 {\n    return myGlobal\n}"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -645,6 +657,44 @@ func main() {
 		)
 
 		It(
+			"Should place a channel edit after a non-BMP character in UTF-16 units",
+			func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, docURI, `func test() {
+    /* 😀 */ x f32 := pt_01 + 1.0
+}`)
+				result := MustSucceed(rename(ctx, 1, 23, "pt_02"))
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 22},
+						End:   protocol.Position{Line: 1, Character: 27},
+					},
+					NewText: "pt_02",
+				}}))
+			},
+		)
+
+		It(
+			"Should prepare a quoted name after a non-BMP character in UTF-16 units",
+			func(
+				ctx SpecContext,
+			) {
+				OpenArcDocument(server, ctx, docURI, `func test() {
+    /* 😀 */ x f32 := 'stand.pt_01' + 1.0
+}`)
+				result := MustSucceed(prepareRename(ctx, 30))
+				Expect(result).To(Equal(&protocol.PrepareRenamePlaceholder{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 29},
+						End:   protocol.Position{Line: 1, Character: 34},
+					},
+					Placeholder: "pt_01",
+				}))
+			},
+		)
+
+		It(
 			"Should quote a name that a local takes after the rename",
 			func(ctx SpecContext) {
 				result := MustSucceed(rename(ctx, 2, 16, "x"))
@@ -816,5 +866,35 @@ func main() {
 			Entry("in code", protocol.Position{Line: 2, Character: 10}),
 			Entry("in a placeholder", protocol.Position{Line: 3, Character: 21}),
 		)
+
+		It("Should read the position after non-BMP characters in UTF-16 units", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, `func test() {
+    x f32 := 1.0
+    /* 😀😀 */ y := x+stand.pt_01
+}`)
+			By("Renaming the variable before the path")
+			result := MustSucceed(rename(ctx, 2, 20, "z"))
+			Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+				{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 1, Character: 4},
+						End:   protocol.Position{Line: 1, Character: 5},
+					},
+					NewText: "z",
+				},
+				{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 2, Character: 20},
+						End:   protocol.Position{Line: 2, Character: 21},
+					},
+					NewText: "z",
+				},
+			}))
+			By("Refusing the end of the folder segment")
+			Expect(rename(ctx, 2, 26, "bay")).To(BeNil())
+			Expect(renamed).ToNot(ContainElement(7))
+		})
 	})
 })

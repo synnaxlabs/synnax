@@ -115,8 +115,9 @@ describe("setpoint symbol", () => {
 
   describe("draft", () => {
     const isDirty = (container: HTMLElement): boolean =>
-      container.querySelector(".pluto-setpoint")?.classList.contains("pluto--dirty") ??
-      false;
+      container
+        .querySelector(".pluto-command-field")
+        ?.classList.contains("pluto--dirty") ?? false;
 
     it("should mark the field dirty on the first keystroke", () => {
       const { container } = render(<Primitive.Setpoint onSend={vi.fn()} value={3} />);

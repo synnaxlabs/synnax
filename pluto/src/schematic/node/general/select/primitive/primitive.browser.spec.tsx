@@ -22,7 +22,7 @@ const OPTIONS = [
 describe("select symbol draft", () => {
   const isDirty = (container: HTMLElement): boolean =>
     container
-      .querySelector(".pluto-select-symbol")
+      .querySelector(".pluto-command-field")
       ?.classList.contains("pluto--dirty") ?? false;
 
   // The clicks run in the page. A Playwright click waits on the Vitest server, which a

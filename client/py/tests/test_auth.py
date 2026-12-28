@@ -41,8 +41,8 @@ from synnax.auth.oidc.invite.client import (
 )
 from synnax.auth.password import SetUsernamePayload
 from synnax.auth.password.client import _SetResponse
-from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
+from synnax.util import DeleteRequest
 from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user, log_in
@@ -436,7 +436,7 @@ class TestAuthRenewal:
         thread.join()
         assert not auth.authenticated
         ended = transport.requests[-1]
-        assert isinstance(ended, _DeleteRequest)
+        assert isinstance(ended, DeleteRequest)
         assert ended.keys == [replacement.key]
 
 

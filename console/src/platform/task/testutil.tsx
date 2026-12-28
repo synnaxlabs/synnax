@@ -9,7 +9,7 @@
 
 import {
   channel,
-  type framer,
+  framer,
   group,
   mqtt,
   panel,
@@ -48,7 +48,7 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { describe, expect, it, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -112,13 +112,19 @@ export const createChannelReadOnlyClient = async (
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
  * @param reads - Further types the client may read, such as the servers of the task.
+ * @param commands - The tasks that the client may update and send commands to.
  */
 export const createTaskReadOnlyClient = async (
   client: Client,
   reads: resource.ID[] = [],
+  commands: resource.ID[] = [],
 ): Promise<Client> =>
   await createTestClientWithGrants(client, {
     retrieve: [...TASK_FORM_READS, ...reads],
+    ...(commands.length > 0 && {
+      create: [framer.TYPE_RESOURCE_ID],
+      update: commands,
+    }),
   });
 
 export type TaskFormValues = Record<string, unknown>;
@@ -249,6 +255,8 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
 export interface CreatedPanel {
   /** The client whose cache holds the created panel doc. */
   client: Client;
+  /** The project of the panel, which the session selects. */
+  project: project.Key;
   panelKey: panel.Key;
   /** Keys of the tabs seeded into the panel's single leaf, in order. */
   tabKeys: panel.TabKey[];
@@ -270,17 +278,19 @@ export const createSelectedPanel = async (
     name: uniqueName("panel"),
     root: { variant: "leaf", tabs },
   });
-  await client.panels.create({ ...doc, project: await createPanelProject(client) });
+  const project = await createPanelProject(client);
+  await client.panels.create({ ...doc, project });
   // Prime the query cache the way the mosaic's retrieve does, and keep the
   // answer live for the test: unsubscribed answers go stale by design.
   onTestFinished(client.panels.watch(doc.key).onChange(() => {}));
   await client.panels.retrieve(doc.key);
   act(() => {
+    store.dispatch(Session.Project.select(project));
     store.dispatch(
       Session.Panel.select({ key: doc.key, windowKey: Drift.MAIN_WINDOW }),
     );
   });
-  return { client, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
+  return { client, project, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
 };
 
 /**
@@ -552,7 +562,10 @@ const renderTaskFormTabSteps = async (
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
-    (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+    (options.task == null
+      ? ""
+      : (await client.tasks.create(options.task, undefined, { renameIfTaken: true }))
+          .key);
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
@@ -993,4 +1006,28 @@ export const expectRedeployTooltip = async (text: string): Promise<void> => {
   await waitFor(async () =>
     expect((await screen.findByRole("tooltip")).textContent).toBe(text),
   );
+};
+
+/**
+ * Declares a spec for each form that a stale running task names its device in the
+ * tooltip of Redeploy.
+ */
+export const describeRedeploy = (client: Client, forms: Forms): void => {
+  describe("Redeploy", () => {
+    it.each(Object.entries(forms))(
+      "should name the device in the tooltip of an %s task",
+      async (type, Form) => {
+        const draft = await client.tasks.create({
+          name: uniqueName("redeploy"),
+          type,
+          config: {},
+        });
+        await renderTaskFormTab(Form, { client, taskKey: draft.key });
+        await reportTaskRunning(client, draft, "stale");
+        await expectRedeployTooltip(
+          "This task or its device changed since deploy. Redeploy to apply.",
+        );
+      },
+    );
+  });
 };
