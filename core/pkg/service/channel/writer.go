@@ -315,7 +315,7 @@ func (w Writer) CreateMany(
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return w.create(ctx, channels, o)
+	return w.create(ctx, *channels, o)
 }
 
 // ChangeDataType persists dataType to the existing channel with the given key and
@@ -454,34 +454,34 @@ func (s *Service) checkDeletion(
 	return nil
 }
 
-// Rename renames the channel with the given key to newName, and checks only newName, as
-// RenameMany does. Unless allowBuiltin is true, renaming a built-in channel returns an
-// error.
+// Rename renames the channel with the given key to newName, and attaches a rename
+// action. Unless allowBuiltin is true, renaming a built-in channel returns an error. It
+// checks only the new name, so it also renames a stored channel that a newer rule
+// refuses, such as one with no data type.
 func (w Writer) Rename(
 	ctx context.Context, key Key, newName string, allowBuiltin bool,
 ) error {
-	return w.RenameMany(ctx, []Key{key}, []string{newName}, allowBuiltin)
-}
-
-// RenameMany renames the channels with the given keys to the corresponding entries in
-// newNames, which must be parallel to keys, and attaches a rename action for each one.
-// Unless allowBuiltin is true, renaming any built-in channel returns an error. It
-// checks only the new names, so it also renames a stored channel that a newer rule
-// refuses, such as one with no data type.
-func (w Writer) RenameMany(
-	ctx context.Context, keys []Key, newNames []string, allowBuiltin bool,
-) error {
-	newNames = normalizeNames(newNames)
-	if err := w.rename(ctx, keys, newNames, allowBuiltin); err != nil {
-		return err
+	newName = normalizeName(newName)
+	var place group.Sibling
+	if err := w.svc.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Channel](key)).
+		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
+			if err := w.svc.checkRename(*c, newName, allowBuiltin); err != nil {
+				return nil, validate.PathedError(err, "0")
+			}
+			if newName != c.Name {
+				if err := checkPath(c.Group, newName); err != nil {
+					return nil, validate.PathedError(err, "0", "name")
+				}
+			}
+			c.Name = newName
+			place = placeOf(*c)
+			return c, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return nameTaken(err, []group.Sibling{place})
 	}
-	for i, k := range keys {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewRenameAction(RenamePayload{Name: newNames[i]}),
-		)
-	}
+	w.dispatcher.Attach(w.tx, key, NewRenameAction(RenamePayload{Name: newName}))
 	return nil
 }
 
@@ -490,10 +490,9 @@ func (w Writer) RenameMany(
 // records to the table.
 func (w Writer) create(
 	ctx context.Context,
-	_channels *[]Channel,
+	channels []Channel,
 	opts createOptions,
 ) error {
-	channels := *_channels
 	if err := w.validateCreate(ctx, channels); err != nil {
 		return err
 	}
@@ -524,7 +523,6 @@ func (w Writer) create(
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	*_channels = channels
 	return w.attachCreates(ctx, written)
 }
 
@@ -619,16 +617,6 @@ func prepareCreate(channels []Channel) {
 	}
 }
 
-// addPosition adds at to positions, making positions on first use, so a create that
-// resets no channel allocates no set.
-func addPosition(positions set.Set[int], at int) set.Set[int] {
-	if positions == nil {
-		positions = make(set.Set[int])
-	}
-	positions.Add(at)
-	return positions
-}
-
 // resetStored resets each channel that exists in snap to its stored record. keys holds
 // the key that the request gave each channel, or is nil when the request gave none. A
 // channel whose key holds a stored channel of the same name resets to that channel. Of
@@ -639,7 +627,7 @@ func (s *Service) resetStored(
 	channels []Channel,
 	keys Keys,
 ) (set.Set[int], error) {
-	var reset set.Set[int]
+	reset := make(set.Set[int])
 	places := siblings(channels)
 	for i := range places {
 		places[i].Name = normalizeName(places[i].Name)
@@ -658,7 +646,7 @@ func (s *Service) resetStored(
 			for _, i := range keyPositions[c.Key()] {
 				if c.Name == places[i].Name {
 					channels[i] = c
-					reset = addPosition(reset, i)
+					reset.Add(i)
 				}
 			}
 		}
@@ -675,7 +663,7 @@ func (s *Service) resetStored(
 			return !reset.Contains(i)
 		}); ok {
 			channels[i] = e
-			reset = addPosition(reset, i)
+			reset.Add(i)
 		}
 	}
 	return reset, nil
@@ -694,14 +682,7 @@ func (w Writer) allocateNew(
 			newIndices = append(newIndices, i)
 		}
 	}
-	if err := w.allocateAndWrite(ctx, channels, newIndices, opts); err != nil {
-		return nil, err
-	}
-	written := make(Keys, 0, len(newIndices))
-	for _, i := range newIndices {
-		written = append(written, channels[i].Key())
-	}
-	return written, nil
+	return w.allocateAndWrite(ctx, channels, newIndices, opts)
 }
 
 func sameGroup(a, b *group.Key) bool {
@@ -736,21 +717,21 @@ func (w Writer) allocateAndWrite(
 	channels []Channel,
 	newIndices []int,
 	opts createOptions,
-) error {
+) (Keys, error) {
 	if err := w.refuseTakenNames(ctx, channels, newIndices); err != nil {
-		return err
+		return nil, err
 	}
 	if err := w.checkLimit(channels, newIndices, opts); err != nil {
-		return err
+		return nil, err
 	}
 	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
 	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	toCreate := make([]Channel, len(newIndices))
 	for j, i := range newIndices {
@@ -761,22 +742,20 @@ func (w Writer) allocateAndWrite(
 		}
 		toCreate[j] = channels[i]
 	}
-	externalCreatedKeys := make(Keys, 0, len(toCreate))
-	for _, ch := range toCreate {
-		if opts.limited(ch) {
-			externalCreatedKeys = append(externalCreatedKeys, ch.Key())
-		}
-	}
+	limited := KeysFromChannels(lo.Filter(
+		toCreate,
+		func(ch Channel, _ int) bool { return opts.limited(ch) },
+	))
 	if err := w.svc.table.NewCreate().
 		Exclusive().
 		Entries(new(lo.ToSlicePtr(toCreate))).
 		Exec(ctx, w.tx); err != nil {
 		// A request repeats no name in a folder (validateRepeatedNames), so a clash
 		// sits at one position.
-		return nameTaken(err, siblings(channels))
+		return nil, nameTaken(err, siblings(channels))
 	}
-	w.recordCreated(externalCreatedKeys, slices.ContainsFunc(toCreate, recordsClock))
-	return nil
+	w.recordCreated(limited, slices.ContainsFunc(toCreate, recordsClock))
+	return KeysFromChannels(toCreate), nil
 }
 
 // recordCreated keeps keys in the external non-virtual set when the transaction
@@ -832,12 +811,9 @@ func (w Writer) checkLimit(
 	newIndices []int,
 	opts createOptions,
 ) error {
-	externalNewCount := 0
-	for _, i := range newIndices {
-		if opts.limited(channels[i]) {
-			externalNewCount++
-		}
-	}
+	externalNewCount := lo.CountBy(newIndices, func(i int) bool {
+		return opts.limited(channels[i])
+	})
 	if externalNewCount == 0 || opts.replacesCounted {
 		return nil
 	}
@@ -987,64 +963,6 @@ func (w Writer) deleteRecords(
 	return claimed, droppedClock, nil
 }
 
-// rename renames the channels with keys to names, which must be in NFC.
-func (w Writer) rename(
-	ctx context.Context,
-	keys Keys,
-	names []string,
-	allowBuiltin bool,
-) error {
-	if len(keys) != len(names) {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"keys and names must be the same length",
-		)
-	}
-	var renamed []Channel
-	if err := gorp.BindValues(w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)), &renamed).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	byKey := lo.KeyBy(renamed, Channel.Key)
-	places := make([]group.Sibling, len(keys))
-	for i, key := range keys {
-		c := byKey[key]
-		c.Name = names[i]
-		places[i] = placeOf(c)
-	}
-	if err := validateRepeatedNames(places); err != nil {
-		return err
-	}
-	if err := checkChainedRenames(renamed, keys, places); err != nil {
-		return nameTaken(err, places)
-	}
-	at := make(map[Key]int, len(keys))
-	for i, key := range keys {
-		at[key] = i
-	}
-	if err := w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
-			i := at[c.Key()]
-			next := names[i]
-			if err := w.svc.checkRename(*c, next, allowBuiltin); err != nil {
-				return nil, validate.PathedError(err, strconv.Itoa(i))
-			}
-			if next != c.Name {
-				if err := checkPath(c.Group, next); err != nil {
-					return nil, validate.PathedError(err, strconv.Itoa(i), "name")
-				}
-			}
-			c.Name = next
-			return c, nil
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return nameTaken(err, places)
-	}
-	return nil
-}
-
 // checkRename returns a validation error when c cannot take the name next. It checks
 // only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
@@ -1093,28 +1011,6 @@ func (s *Service) CheckRename(
 	return clashError(s.cfg.Group.CheckArrivals(
 		ctx, snap, []group.Arrival{arrivalOf(c)}, nil, allowed,
 	))
-}
-
-// checkChainedRenames returns the clash of a rename of a channel to the name that
-// another channel of the same request, renamed, holds now in the same folder. places
-// holds the place that each of keys takes. The rename writes one channel at a time, so
-// without it the outcome would depend on which channel has the lower key.
-func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) error {
-	held := make(map[group.Sibling]Key, len(renamed))
-	for _, c := range renamed {
-		held[placeOf(c)] = c.Key()
-	}
-	for i, s := range places {
-		if k, ok := held[s]; ok && k != keys[i] {
-			return gorp.UniqueError{
-				Space:  group.SiblingSpace(resource.TypeChannel),
-				Holder: targetOf(k),
-				Value:  s,
-				Held:   s,
-			}
-		}
-	}
-	return nil
 }
 
 // positions maps each value in vals to the positions that hold it, in ascending order.

@@ -217,16 +217,6 @@ func (x fixture) rename(ctx context.Context, k channel.Key, name string) error {
 	})
 }
 
-func (x fixture) renameMany(
-	ctx context.Context,
-	keys []channel.Key,
-	names ...string,
-) error {
-	return x.write(ctx, func(w channel.Writer) error {
-		return w.RenameMany(ctx, keys, names, false)
-	})
-}
-
 func (x fixture) move(ctx context.Context, to *group.Key, keys ...channel.Key) error {
 	return x.write(ctx, func(w channel.Writer) error {
 		return w.SetGroup(ctx, to, keys...)
