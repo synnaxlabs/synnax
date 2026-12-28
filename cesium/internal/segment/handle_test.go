@@ -166,9 +166,9 @@ var _ = Describe("Handle", func() {
 					fs.FailSync("1.seg", nil)
 					for range 3 {
 						Expect(syncOf(h)).To(BeIdenticalTo(failed))
+						Expect(h.WriteAt([]byte("x"), 0)).Error().
+							To(BeIdenticalTo(failed))
 					}
-					Expect(h.WriteAt([]byte("x"), 0)).Error().
-						To(BeIdenticalTo(failed))
 					Expect(fs.Ops()).To(Equal([]string{"open 1.seg"}))
 					Expect(h.Close()).To(Succeed())
 				},
@@ -238,7 +238,7 @@ var _ = Describe("Handle", func() {
 			})
 
 			It("Should keep the sync of a handle that the budget closed during a "+
-				"directory sync of the handle", func() {
+				"directory sync of the handle, and sync the handle again", func() {
 				h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
 				release := fs.Hold()
 				synced := make(chan error, 1)

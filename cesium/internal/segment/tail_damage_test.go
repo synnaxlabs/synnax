@@ -53,21 +53,23 @@ var _ = Describe("Checking committed tail damage", func() {
 		}, MustSucceed(xfs.ReadFile(fs, "tail.seg"))
 	}
 
+	// The read of a full block covers its trailer too, but checks only the block. So a
+	// trailer entry flips two reads to reach the read of the trailer.
 	DescribeTable("checking a transient failure",
-		func(dt telem.DataType, size int, offset int64) {
+		func(dt telem.DataType, size int, offset int64, flips int) {
 			s, data := createTail(dt, size)
-			r := &flipReader{ReaderAt: bytes.NewReader(data), at: offset, left: 1}
+			r := &flipReader{ReaderAt: bytes.NewReader(data), at: offset, left: flips}
 			from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), r)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(damaged).To(BeFalse())
 			Expect(fullFailed).To(BeFalse())
 			Expect(from).To(BeZero())
-			Expect(r.reads).To(Equal(2))
+			Expect(r.reads).To(Equal(flips + 1))
 		},
-		Entry("rereads the tail", telem.Int64T, 8192, int64(0)),
-		Entry("rereads the preceding block", telem.Int64T, block+8, int64(0)),
-		Entry("rereads the variable trailer", telem.StringT, block, int64(block)),
-		Entry("rereads the keyframe trailer", telem.VideoT, block, int64(block)),
+		Entry("rereads the tail", telem.Int64T, 8192, int64(0), 1),
+		Entry("rereads the preceding block", telem.Int64T, block+8, int64(0), 1),
+		Entry("rereads the variable trailer", telem.StringT, block, int64(block), 2),
+		Entry("rereads the keyframe trailer", telem.VideoT, block, int64(block), 2),
 	)
 
 	DescribeTable("locating a failed block",
