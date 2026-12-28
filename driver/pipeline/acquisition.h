@@ -136,6 +136,16 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief sets authorities as set_authority does, and returns once the Core applied
+    /// them.
+    /// @returns the holder of each channel of authorities after that, or none when the
+    /// Core did not give them. The error is that of set_authority.
+    [[nodiscard]] virtual std::
+        pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+        confirm_authority(const Authorities &authorities) {
+        return {{}, this->set_authority(authorities)};
+    }
+
     /// @brief returns once the Core confirms that it stored every frame written so far.
     /// A writer that does not write to the Core has nothing to confirm.
     /// @returns x::errors::UNAUTHORIZED when the writer lacked control of a channel, so
@@ -226,11 +236,18 @@ public:
 class SynnaxWriter final : public pipeline::Writer {
     /// @brief the internal Synnax writer that this writer wraps.
     synnax::framer::Writer internal;
+    std::shared_ptr<synnax::Synnax> client;
+    /// @brief ends a read of the holders at cancel.
+    std::shared_ptr<freighter::Canceler>
+        canceler = std::make_shared<freighter::Canceler>();
     /// @brief CommitResult::unsaved of the last commit.
     bool last_unsaved = false;
 
 public:
-    explicit SynnaxWriter(synnax::framer::Writer internal);
+    SynnaxWriter(
+        synnax::framer::Writer internal,
+        std::shared_ptr<synnax::Synnax> client
+    );
 
     /// @brief implements pipeline::Writer to write the frame to Synnax.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override;
@@ -238,6 +255,11 @@ public:
     /// @brief implements pipeline::Writer to set authority.
     [[nodiscard]] x::errors::Error
     set_authority(const Authorities &authorities) override;
+
+    /// @brief implements pipeline::Writer to set authority and read the holders.
+    [[nodiscard]] std::
+        pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+        confirm_authority(const Authorities &authorities) override;
 
     /// @brief implements pipeline::Writer to commit the writes to Synnax.
     [[nodiscard]] x::errors::Error commit() override;

@@ -6223,7 +6223,7 @@ protected:
     ScriptedManager scripted;
     std::vector<double> published;
     std::mutex published_mu;
-    control::Publish publish = [this](const x::telem::Frame &fr) {
+    control::Publish publish = [this](const x::telem::Frame &fr, auto) {
         std::lock_guard lock(this->published_mu);
         this->published.push_back(fr.at<double>(BUS_KEY, 0));
     };

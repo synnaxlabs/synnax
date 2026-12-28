@@ -260,6 +260,11 @@ using ReadTimes = std::function<std::pair<spool::StoredTimes, x::errors::Error>(
     const std::shared_ptr<freighter::Canceler> &canceler
 )>;
 
+/// @brief receives the holders of the channels of an authority change once the Core
+/// applied it. Called from the forwarder thread.
+using OnHolders = std::function<
+    void(const std::vector<x::control::State<synnax::channel::Key>> &)>;
+
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
@@ -443,6 +448,9 @@ class Forwarder {
         /// @brief for a frame that the write filtered, the channels that the filter
         /// dropped.
         std::vector<std::uint32_t> dropped;
+        /// @brief for an authority change that the Core must confirm, what takes the
+        /// holders after it.
+        OnHolders on_holders;
     };
 
     /// @brief which channels of a frame the task held at its write. The spool keeps
@@ -3694,9 +3702,10 @@ class Forwarder {
         return this->outage.empty() ? x::errors::NIL : SPILL_BACKLOG;
     }
 
-    /// @brief applies op to writer, and keeps the authorities that a reopened writer
-    /// needs.
-    x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
+    /// @brief applies the op of entry to writer, and keeps the authorities that a
+    /// reopened writer needs.
+    x::errors::Error apply(::driver::pipeline::Writer &writer, const Entry &entry) {
+        const auto &op = entry.op;
         if (const auto *fr = std::get_if<x::telem::Frame>(&op)) {
             this->live_claimed = true;
             return writer.write(*fr);
@@ -3704,7 +3713,12 @@ class Forwarder {
         if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
             return this->replay_live(writer, **run);
         const auto &auth = std::get<::driver::pipeline::Authorities>(op);
-        if (const auto err = writer.set_authority(auth)) return err;
+        if (entry.extra != nullptr && entry.extra->on_holders) {
+            const auto [holders, err] = writer.confirm_authority(auth);
+            if (err) return err;
+            entry.extra->on_holders(holders);
+        } else if (const auto err = writer.set_authority(auth))
+            return err;
         auth.apply(this->config);
         return x::errors::NIL;
     }
@@ -3724,7 +3738,7 @@ class Forwarder {
                                 std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
             const auto err = lacking > 0 ? this->send_lacking(writer, lacking)
-                                         : this->apply(writer, op);
+                                         : this->apply(writer, this->batch.front());
             if (err) return err;
             const auto end = this->clock();
             this->progressed.store(
@@ -4363,17 +4377,22 @@ public:
     /// them, but they count toward the budget.
     /// @param before keeps the channels that the forwarder may write before the
     /// change, for the frames queued before it. Null uses ForwarderConfig::filter.
+    /// @param on_holders if set, the forwarder waits until the Core applied the change,
+    /// and passes it the holders. An outage or a stop before that skips the call.
     /// @returns the Core error that stopped the forwarder, if any.
     x::errors::Error set_authority(
         const ::driver::pipeline::Authorities &authorities,
-        Filter before = nullptr
+        Filter before = nullptr,
+        OnHolders on_holders = nullptr
     ) {
         Entry entry{
             .op = authorities,
             .bytes = authorities_bytes(authorities),
-            .extra = before
-                       ? std::make_unique<Extra>(Extra{.before = std::move(before)})
-                       : nullptr,
+            .extra = before || on_holders ? std::make_unique<Extra>(Extra{
+                                                .before = std::move(before),
+                                                .on_holders = std::move(on_holders),
+                                            })
+                                          : nullptr,
         };
         bool wake = false;
         Filter kept = entry.before() != nullptr ? *entry.before() : nullptr;

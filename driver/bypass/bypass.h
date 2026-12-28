@@ -293,7 +293,14 @@ public:
     /// @brief publishes a frame of origin to all subscribers with matching channel
     /// keys. Each frame delivered holds the writer of origin and the time group of
     /// each series.
-    void publish(const x::telem::Frame &frame, const Origin &origin) {
+    /// @param written when the writer wrote the frame, or null for now. A reader ages
+    /// the frame from it.
+    void publish(
+        const x::telem::Frame &frame,
+        const Origin &origin,
+        const std::optional<std::chrono::steady_clock::time_point> written =
+            std::nullopt
+    ) {
         x::telem::Frame stamped;
         // The last subscription takes the stamped frame, so a frame is copied once for
         // each subscription and not once more.
@@ -316,7 +323,8 @@ public:
                 }
                 if (!aligned) {
                     stamped = this->stamp(frame, origin);
-                    at = std::chrono::steady_clock::now();
+                    at = written.has_value() ? *written
+                                             : std::chrono::steady_clock::now();
                     aligned = true;
                 }
                 if (held != nullptr) routed(held->filter_and_push(stamped, at));

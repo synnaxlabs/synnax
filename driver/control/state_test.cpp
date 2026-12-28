@@ -395,7 +395,7 @@ TEST(StatesTest, FilterDropsTheTimeOfAGroupWithNoChannelLeft) {
 TEST(StatesTest, RouteKeepsTheTimeOfEachGroupWithAChannelLeft) {
     States states;
     hold(states, OPERATOR, 3);
-    const Publish publish = [](const x::telem::Frame &) {};
+    const Publish publish = [](const x::telem::Frame &, auto) {};
     const auto routed = states.route(grouped(), ARC, publish);
     ASSERT_TRUE(routed.kept.has_value());
     const auto &kept = routed.kept.value();
@@ -409,7 +409,7 @@ TEST(StatesTest, RouteKeepsTheTimeOfEachGroupWithAChannelLeft) {
 TEST(StatesTest, HeldFrameKeepsItsTimeAndGroups) {
     States states;
     std::vector<x::telem::Frame> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.shallow_copy());
     };
     states.hold();
@@ -440,9 +440,11 @@ TEST(StatesTest, RouteChecksAFrameThatTheSubjectMayWrite) {
     States states;
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     size_t published = 0;
-    const auto routed = states.route(sample(1), ARC, [&](const x::telem::Frame &) {
-        published++;
-    });
+    const auto routed = states.route(
+        sample(1),
+        ARC,
+        [&](const x::telem::Frame &, auto) { published++; }
+    );
     ASSERT_TRUE(routed.checked);
     ASSERT_FALSE(routed.kept.has_value());
     ASSERT_EQ(published, 1);
@@ -458,7 +460,7 @@ TEST(StatesTest, RouteKeepsTheChannelsThatTheSubjectMayWrite) {
     x::telem::Frame fr(1, x::telem::Series(1.0));
     fr.emplace(2, x::telem::Series(2.0));
     std::vector<synnax::channel::Key> published;
-    const auto routed = states.route(fr, ARC, [&](const x::telem::Frame &out) {
+    const auto routed = states.route(fr, ARC, [&](const x::telem::Frame &out, auto) {
         published = *out.channels;
     });
     ASSERT_TRUE(routed.checked);
@@ -473,9 +475,11 @@ TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
     States states;
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     size_t published = 0;
-    const auto routed = states.route(sample(1), OPERATOR, [&](const x::telem::Frame &) {
-        published++;
-    });
+    const auto routed = states.route(
+        sample(1),
+        OPERATOR,
+        [&](const x::telem::Frame &, auto) { published++; }
+    );
     ASSERT_TRUE(routed.checked);
     ASSERT_TRUE(routed.kept.has_value());
     ASSERT_TRUE(routed.kept.value().empty());
@@ -486,7 +490,7 @@ TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
 /// @brief it should not check a frame during a hold or before the first set.
 TEST(StatesTest, RouteDoesNotCheckAFrameDuringAHoldOrBeforeTheFirstSet) {
     States states;
-    const Publish publish = [](const x::telem::Frame &) {};
+    const Publish publish = [](const x::telem::Frame &, auto) {};
     states.close();
     auto routed = states.route(sample(1), ARC, publish);
     ASSERT_FALSE(routed.checked);
@@ -502,7 +506,7 @@ TEST(StatesTest, RouteDoesNotCheckAFrameDuringAHoldOrBeforeTheFirstSet) {
 TEST(StatesTest, HoldPublishesHeldFramesAfterSet) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.hold();
@@ -522,7 +526,7 @@ TEST(StatesTest, HoldPublishesHeldFramesAfterSet) {
 TEST(StatesTest, ReleaseFiltersHeldAgainstTheLastMirror) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
@@ -542,7 +546,7 @@ TEST(StatesTest, ReleaseFiltersHeldAgainstTheLastMirror) {
 TEST(StatesTest, ReleaseBeforeTheFirstSetKeepsTheBusClosed) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.close();
@@ -558,7 +562,7 @@ TEST(StatesTest, ReleaseBeforeTheFirstSetKeepsTheBusClosed) {
 TEST(StatesTest, ReleaseBeforeTheFirstSetReopensAnOpenBus) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.hold();
@@ -575,7 +579,7 @@ TEST(StatesTest, ReleaseBeforeTheFirstSetReopensAnOpenBus) {
 TEST(StatesTest, SetIgnoresAReadThatAHoldOutdated) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.set({});
@@ -745,7 +749,7 @@ TEST(StatesTest, SetIgnoresAReadPastTheLogCap) {
 TEST(StatesTest, ClosedUntilTheFirstSet) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.close();
@@ -764,7 +768,7 @@ TEST(StatesTest, ClosedUntilTheFirstSet) {
 TEST(StatesTest, HoldReleasesAtTheCapWithTheLastMirror) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
         published.push_back(fr.at<double>(1, 0));
     };
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});

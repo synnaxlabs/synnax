@@ -62,18 +62,20 @@ class Tracker {
     }
 
     /// @brief returns true when holder keeps the writes to the channel at index i out.
-    /// It follows the rule of the gate of the writer in the Core: on a shared channel,
-    /// a write goes through at the authority of the holder or above. Requires mu.
+    /// Requires mu.
     [[nodiscard]] bool blocks(const size_t i, const State &holder) const {
         if (holder.subject.key == this->subject.key) return false;
-        if (!this->shared.contains(this->writer.channels[i])) return true;
         const auto &auths = this->writer.authorities;
         auto own = x::control::AUTHORITY_ABSOLUTE;
         if (auths.size() == 1)
             own = auths[0];
         else if (!auths.empty())
             own = auths[i];
-        return holder.authority > own;
+        return !control::writes_beside(
+            this->shared.contains(this->writer.channels[i]),
+            holder.authority,
+            own
+        );
     }
 
     /// @brief checks each channel against the mirror. Requires mu.
