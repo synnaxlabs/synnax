@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -151,8 +152,8 @@ var _ = Describe("A file that another program holds for a moment", func() {
 		backup := xfs.NewMem()
 		writeOldSamples(root)
 		backUpMeta(root, backup)
-		writeOldChannels(root, metaAddedCh)
 		writePointerLog(ctx, root, rand.NewPCG(1, 2), 10)
+		writeOldChannels(root, metaAddedCh)
 		holdFirst(each)
 		Expect(cesium.RestoreMeta(disk, backup, "orphans")).To(Succeed())
 		undoneIn(root)

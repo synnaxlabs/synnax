@@ -705,6 +705,7 @@ var _ = Describe("Meta backup", func() {
 			"Should finish at the next restore after a rename or a removal fails",
 			func(ctx SpecContext, prepare func(ctx SpecContext, fs xfs.FS)) {
 				writeOld(fs)
+				prepare(ctx, fs)
 				// The backup does not know this channel, so a restore moves it.
 				writeOldChannels(fs, metaAddedCh)
 				// The delete of this one has not finished, so a restore removes it.
@@ -714,7 +715,6 @@ var _ = Describe("Meta backup", func() {
 					DataType: telem.TimestampT,
 				}
 				writeOldChannels(fs, deleted)
-				prepare(ctx, fs)
 				writeOldDeletes(fs, deleted.Key)
 				// restore copies fs and fails the call at of a restore there, or none
 				// when at is 0. It returns the copy.
