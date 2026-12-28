@@ -20,6 +20,24 @@ import (
 )
 
 var _ = Describe("Imports", func() {
+	ItImportsDevices(func(ctx SpecContext) Devices {
+		GinkgoHelper()
+		e := openEnv(ctx, db)
+		tx := DeferClose(db.OpenTx())
+		s := server.Server{
+			Rack:       e.racks.EmbeddedKey,
+			Name:       "Fridge",
+			Connection: newConnection("opc.tcp://fridge:4840"),
+		}
+		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		return Devices{
+			Tx:      tx,
+			Service: e.svc,
+			Stored:  s.ResourceID(),
+			Rack:    e.racks.EmbeddedKey.ResourceID(),
+		}
+	})
+
 	var (
 		e  env
 		tx gorp.Tx
