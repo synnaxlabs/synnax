@@ -60,6 +60,7 @@ import {
   type Status,
   type StatusDetailsZodObject,
   statusZ,
+  type Tare,
   type Where,
 } from "@/task/types.gen";
 import { LINES } from "@/task/where";
@@ -218,6 +219,8 @@ export class Task<S extends Schemas = Schemas> {
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   readonly configHash: string;
+  /** The offset that the task subtracts from each channel that has one. */
+  readonly tares: Tare[];
   status?: Status<S["statusData"]>;
 
   readonly schemas: S;
@@ -238,6 +241,7 @@ export class Task<S extends Schemas = Schemas> {
       name,
       config,
       configHash = "",
+      tares,
       internal = false,
       status,
     }: Payload<S>,
@@ -252,6 +256,7 @@ export class Task<S extends Schemas = Schemas> {
     this.type = type;
     this.config = config;
     this.configHash = configHash;
+    this.tares = tares;
     this.schemas =
       schemas ??
       ({
@@ -274,6 +279,7 @@ export class Task<S extends Schemas = Schemas> {
       type: this.type,
       config: this.config,
       configHash: this.configHash,
+      tares: this.tares,
       status: this.status,
       internal: this.internal,
     };

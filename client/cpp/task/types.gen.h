@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
@@ -27,6 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace api::task::pb {
@@ -39,12 +41,14 @@ class RetrieveResponse;
 namespace service::task::pb {
 class Command;
 class StatusDetails;
+class Tare;
 class Task;
 class Where;
 }
 
 namespace synnax::task {
 
+struct Tare;
 struct KeyedConfig;
 struct Where;
 struct Command;
@@ -85,6 +89,30 @@ struct StatusDetails {
     to_proto() const;
     static std::pair<StatusDetails, x::errors::Error>
     from_proto(const ::service::task::pb::StatusDetails &pb);
+};
+
+/// @brief Tare is an offset that a task subtracts from each value of a channel, so that
+/// the value at one time reads zero.
+struct Tare {
+    /// @brief channel is the channel whose values the offset is subtracted from.
+    ::synnax::channel::Key channel = 0;
+    /// @brief offset is what the task subtracts from each value, in its unit.
+    double offset = 0;
+    /// @brief input is the hash of all that makes the value of the channel before the
+    /// tare: the settings of its input and its scale. A task drops a tare whose input
+    /// changed.
+    std::string input;
+    /// @brief time is when the tare was taken.
+    ::x::telem::Timestamp time = x::telem::Timestamp(0);
+
+    static Tare parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::Tare;
+    [[nodiscard]] std::pair<::service::task::pb::Tare, x::errors::Error>
+    to_proto() const;
+    static std::pair<Tare, x::errors::Error>
+    from_proto(const ::service::task::pb::Tare &pb);
 };
 
 /// @brief KeyedConfig is the base for every stored task configuration record.
@@ -258,6 +286,10 @@ struct Task {
     /// and ignored on writes from clients. Compare against a status's config_hash to
     /// detect drift.
     std::string config_hash = "";
+    /// @brief tares are the tares of the channels that the task writes, at most one for
+    /// each. The Core changes them only through the tare commands of the task, and
+    /// ignores them on every other write.
+    std::vector<Tare> tares = {};
     /// @brief internal is true if this is an internal system task.
     bool internal = false;
     /// @brief status is the current execution status of the task.

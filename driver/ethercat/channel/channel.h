@@ -62,6 +62,8 @@ struct Input {
     /// @brief the calibration that the catalog gives the integer samples of the entry,
     /// applied before scale, or nullopt for none.
     std::optional<Calibration> calibration;
+    /// @brief the settings that change the readings, set by the owning task.
+    x::json::json settings;
 };
 
 /// @brief an enabled channel that writes an output entry (RxPDO, master->slave).

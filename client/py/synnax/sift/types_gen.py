@@ -102,6 +102,8 @@ class UploadDetails(BaseModel):
         positions: Holds, for each channel that the upload sends, how far Sift has
             confirmed it.
         samples: Is the number of values Sift has confirmed.
+        ended: Is true once the upload has ended. A warning on an upload that has not
+            ended means that it retries.
     """
 
     device: environment.Key
@@ -113,6 +115,7 @@ class UploadDetails(BaseModel):
     asset: str
     positions: list[Position] = Field(default_factory=list)
     samples: int = Field(default=0, ge=0, le=18446744073709551615)
+    ended: bool = False
 
 
 class StreamDetails(BaseModel):
