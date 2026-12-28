@@ -540,16 +540,20 @@ func nth(n int64, match fstestutil.Match) fstestutil.Match {
 
 // flipReads changes the first byte of read i at each offset of each file that match
 // accepts by masks[i]. The bytes on the disk do not change. Each plain Read counts as
-// one at offset 0, so a file that it flips must fit in one Read.
+// one at offset 0, so a file that it flips must fit in one Read. The spec fails when no
+// offset gets a read for each of masks.
 func flipReads(
 	disk *fstestutil.Interceptor,
 	match fstestutil.Match,
 	masks ...byte,
 ) *fstestutil.Rule {
 	GinkgoHelper()
-	var mu sync.Mutex
-	reads := make(map[string]int)
-	return disk.Add(match, func(c *fstestutil.Call, next func() error) error {
+	var (
+		mu    sync.Mutex
+		most  int
+		reads = make(map[string]int)
+	)
+	rule := disk.Add(match, func(c *fstestutil.Call, next func() error) error {
 		err := next()
 		mu.Lock()
 		defer mu.Unlock()
@@ -557,7 +561,14 @@ func flipReads(
 		if n := reads[id]; n < len(masks) && len(c.Data) > 0 {
 			c.Data[0] ^= masks[n]
 			reads[id]++
+			most = max(most, reads[id])
 		}
 		return err
 	})
+	DeferCleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(most).To(Equal(len(masks)), "too few reads of one offset to flip")
+	})
+	return rule
 }
