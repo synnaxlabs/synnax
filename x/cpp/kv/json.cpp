@@ -27,9 +27,9 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 
+namespace x::kv {
 using nlohmann::json;
 
-namespace x::kv {
 namespace {
 errors::Error
 check_minimum_permissions(const std::filesystem::path &path, const char *context) {
