@@ -88,8 +88,8 @@ Another program uses the port of the Core. The message names that program, or sa
 
 Stop that program, or give the Core another port:
 
-- **Service on Windows or macOS** -> click **Use another port** in Synnax Core Manager,
-  or run `synnax service set port 9091` as an administrator.
+- **Service on Windows or macOS** -> click **Change port** in Synnax Core Manager, or
+  run `synnax service set port 9091` as an administrator.
 - **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
   service.
 - **Core in a terminal** -> start it with another port in `--listen`.
@@ -301,7 +301,7 @@ restart of the Core. For a CA certificate that ended, see
 <Problem.Cause>
 
 On Windows, the Core cannot change its firewall rules while the Windows Firewall service
-is off, so **Let other computers connect** does not change.
+is off, so **Connections from** does not change.
 
 </Problem.Cause>
 <Problem.Fix>

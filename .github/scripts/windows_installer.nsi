@@ -343,7 +343,7 @@ Section "Uninstall"
         Pop $0
         Pop $1
         DetailPrint "$1"
-        ; The rules that `synnax service set other-computers on` adds.
+        ; The rules that `synnax service set networks all` adds.
         nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
         Pop $0
         Pop $1

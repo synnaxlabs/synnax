@@ -156,7 +156,7 @@ describe("Core.Service update", () => {
   });
 
   it.each<[installation.UpdateBlock[], RegExp[]]>([
-    [["setting_off"], [/turn on Allow updates from the Console\.$/]],
+    [["setting_off"], [/turn them on in its settings\.$/]],
     [["not_encrypted"], [/Connect with TLS, or update in Synnax Core Manager/]],
     [
       ["setting_off", "not_encrypted"],

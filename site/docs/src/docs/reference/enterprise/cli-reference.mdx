@@ -622,6 +622,14 @@ Fields of a listener:
   Default false. A Core before version 0.63 ignores this field.
 </Field.Item>
 
+<Field.Item name="networks" id="listener-networks">
+  A list of networks, such as `192.168.1.0/24`. The Core closes a connection that comes
+  in through another network. Programs on this computer can always connect. Without the
+  field, every computer that reaches the port can connect. The Core does not start with
+  an empty list, a value that is no network, or `networks` beside `loopback`. A Core
+  before version 0.63 ignores this field, and lets in every network.
+</Field.Item>
+
 </Field.List>
 
 ### OpenID Connect providers
@@ -1001,9 +1009,9 @@ These flags are only for `install`:
 
 - `--encrypt` -> write the settings that the Windows and macOS installers use for a new
   Core. The Core makes its own certificate, and only programs on this computer can
-  connect. `synnax service set other-computers on` lets in the others. When the
-  certificate folder holds only one of `ca.crt` and `ca.key`, the command installs
-  nothing and says which file is missing.
+  connect. `synnax service set networks all` lets in the others. When the certificate
+  folder holds only one of `ca.crt` and `ca.key`, the command installs nothing and says
+  which file is missing.
 - `--auto-start` -> on Linux and Windows, start the service when the computer starts.
   Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
@@ -1095,11 +1103,11 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml`. The Core restarts with it,
-except for `console-updates`:
+On Windows and macOS, changes one or more settings in `config.yaml`. The Core restarts
+one time with all of them. A change of only `console-updates` needs no restart:
 
 ```bash
-synnax service set port 9091
+synnax service set port 9091 networks 192.168.1.0/24
 ```
 
 - `port` -> the port of the Core.
@@ -1108,18 +1116,25 @@ synnax service set port 9091
   on this computer can also connect without TLS. The command makes only the files that
   are missing in the certificate folder, and never changes one that is there. When only
   one file of a pair is there, it changes nothing and says which file is missing.
-- `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
-  connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
-  removes them.
+- `networks` -> the other computers that can connect: `none`, `all`, or the ones that
+  connect through one network, such as `192.168.1.0/24`. Programs on this computer can
+  always connect. On Windows, `none` also removes the rules of the Core from Windows
+  Firewall, and each other value adds them. Version 0.62 ignores a limit to one network.
+- `disk-reserve` -> the free space, in megabytes, at which the Core stops saving data.
+  With `default`, the Core picks it. See
+  [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+- `driver` -> `on` or `off`. With `off`, the Core does not start its built-in Driver.
+- `verbose` -> `on` or `off`. With `on`, the log has more detail.
 - `console-updates` -> `on` or `off`. With `on`, an administrator can
   [update the Core from the Console](/reference/enterprise/service#update-from-the-console)
   over a connection with TLS. Default `off`. The Core does not restart.
 
-The command refuses a value that the Core cannot use, such as the port of another
-program. When the Core does not start with the new value, the command puts the old one
-back and starts the Core with it. For a Core with more than one listener, edit
-`config.yaml` instead. When `config.yaml` names a certificate of your own in `node-cert`
-or `node-key`, the command also refuses `encryption on` and `other-computers off`.
+The command changes nothing when the Core cannot use one of the values, such as the port
+of another program. When the Core does not start with the new values, the command puts
+the old ones back and starts the Core with them. For a Core with more than one listener,
+change `port`, `encryption`, and `networks` in `config.yaml` instead. When `config.yaml`
+names a certificate of your own in `node-cert` or `node-key`, the command also refuses
+`encryption on`, `networks none`, and one network.
 
 ### service status
 

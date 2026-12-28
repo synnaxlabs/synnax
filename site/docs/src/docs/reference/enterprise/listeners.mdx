@@ -134,6 +134,30 @@ clients. Leave the field out when you use one.
 
 <Divider.Divider x />
 
+## Limit a listener to some networks
+
+A listener accepts connections through every network of the computer, whatever host its
+`address` names. To accept only the ones that come in through some networks, such as the
+network of the test stand and not the one of the office, list them in `networks`:
+
+```yaml
+listen:
+  - address: core01.example.com:9090
+    cert:
+      source: auto
+    networks:
+      - 192.168.1.0/24
+```
+
+The Core closes each other connection before it reads from it. Programs on the computer
+of the Core can always connect, on any of its addresses. The Core still starts while the
+cable of a network is out, and needs no restart when the computer gets a new address in
+one of the networks.
+
+A Core before version 0.63 ignores `networks`, and lets in every network.
+
+<Divider.Divider x />
+
 ## Start errors
 
 The Core does not start when:
