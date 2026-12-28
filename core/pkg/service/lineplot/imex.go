@@ -11,6 +11,7 @@ package lineplot
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -43,8 +44,18 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeLineplot,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Links:      versions.Links,
+		Links:      slices.Concat(versions.Links, channelLinks),
 	}
+}
+
+// channelLinks are the links of an exported line plot that channelsReference keeps.
+var channelLinks = []imex.Link{
+	{Path: "channels.x1", Type: resource.TypeChannel},
+	{Path: "channels.y1.*", Type: resource.TypeChannel},
+	{Path: "channels.y2.*", Type: resource.TypeChannel},
+	{Path: "channels.y3.*", Type: resource.TypeChannel},
+	{Path: "channels.y4.*", Type: resource.TypeChannel},
+	{Path: "lines.*.y_channel", Type: resource.TypeChannel},
 }
 
 // Decode decodes env into a LinePlot that its Write creates in the project of its

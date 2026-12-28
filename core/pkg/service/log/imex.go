@@ -11,6 +11,7 @@ package log
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -40,9 +41,12 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeLog,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Links:      versions.Links,
+		Links:      append(slices.Clip(versions.Links), channelLink),
 	}
 }
+
+// channelLink is the link of an exported log that channelsReference keeps.
+var channelLink = imex.Link{Path: "channels.*.channel", Type: resource.TypeChannel}
 
 // Decode decodes env into a Log that its Write creates in the project of its import
 // (project.ViewOwner). A group must be in the same project. The key on the wire is
