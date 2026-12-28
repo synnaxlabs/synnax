@@ -178,8 +178,8 @@ class Runtime {
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
-    /// @brief the channels of each stored output group, in group order.
-    /// The writer of the outputs declares them as its time groups.
+    /// @brief the channels of each stored output group, in group order. The writer of
+    /// the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
     /// @brief the type of each output, as the program was compiled for it. The writer
     /// of the outputs names these types.

@@ -40,9 +40,8 @@ type ProgramState struct {
 }
 
 // New creates a state manager for the given program IR, with the storage of every node
-// output. It fails when a node output has a type that holds no data type, such as a
-// flow
-// over a bytes channel.
+// output. It fails when a node output has a type that holds no data type, such as the
+// type of a flow over a bytes channel.
 func New(inter ir.IR) (*ProgramState, error) {
 	s := &ProgramState{
 		ir:      inter,
@@ -260,8 +259,8 @@ const (
 	rearmOnArrival
 )
 
-// State provides node-specific access to state, handling input alignment and
-// output storage.
+// State gives one node its inputs and outputs, and tracks which input values the node
+// consumed.
 type State struct {
 	// inputs are the declared inputs in order, then the trigger edges that gate a node
 	// with no edge-fed input.

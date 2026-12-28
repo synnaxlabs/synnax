@@ -452,9 +452,9 @@ public:
     write_value(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief buffers data without timestamps, as a body write does, converted to the
-    /// data type of the channel. flush_writes stamps it when the channel is in a
-    /// group. It drops data that does not convert, and take_write_error returns the
-    /// error of the first such write.
+    /// data type of the channel. flush_writes stamps it when the channel is in a group.
+    /// It drops data that does not convert, and take_write_error returns the error of
+    /// the first such write.
     void write_value(types::ChannelKey key, const Series &data);
 
     /// @brief returns and clears the error of the first body write that did not
@@ -501,6 +501,7 @@ public:
 
     /// @brief clears the reads as clear_reads does, then flushes the writes of the
     /// cycle as flush_writes does.
+    /// @returns what flush_writes returns.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
     /// @brief flushes the writes of a cycle into out. The time of each written group
