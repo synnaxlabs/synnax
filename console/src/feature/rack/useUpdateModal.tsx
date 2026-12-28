@@ -68,7 +68,7 @@ const TaskItem = ({ task: t, children }: TaskItemProps): ReactElement => {
   return (
     <Flex.Box x align="center" justify="between" gap="large">
       <Flex.Box x align="center" gap="small" shrink>
-        <Text.Text overflow="ellipsis">
+        <Text.Text overflow="fade">
           {getIcon(t.type)}
           {t.name}
         </Text.Text>

@@ -484,14 +484,18 @@ const answerRoute = (
   answer: (body: unknown) => Response | Promise<Response>,
 ): void => {
   const real = globalThis.fetch;
-  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  const stub: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const [path] = url.split("?");
     if (!path.endsWith(route)) return await real(input, init);
     const body = await new Request(input, init).text();
     return await answer(binary.JSON_CODEC.decodeString(body));
+  };
+  // A second spy on one function is the first spy, so a second route would call itself.
+  vi.stubGlobal("fetch", stub);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
   });
-  onTestFinished(() => spy.mockRestore());
 };
 
 /** Opens a dialog from the menu of a rack, on a connected Console. */
