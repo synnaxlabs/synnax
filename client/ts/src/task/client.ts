@@ -29,12 +29,7 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  AccessDeniedError,
-  DisconnectedError,
-  NotFoundError,
-  ValidationError,
-} from "@/errors";
+import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import type { project } from "@/project";
 import { query } from "@/query";
@@ -1230,13 +1225,8 @@ export class Client extends query.Retriever<
       const held = cache.live ? owners.map((o) => statuses.ownedBy(o)) : [];
       const cached = held.filter((s) => s != null);
       if (cached.length === owners.length) return cached;
-      try {
-        return await statuses.retrieveOwned(owners);
-      } catch (e) {
-        // A command needs no read access to statuses, so its reply or timeout decides.
-        if (AccessDeniedError.matches(e)) return cached;
-        throw errors.fromUnknown(e);
-      }
+      // The Core leaves out a status that the caller cannot read, and denies nothing.
+      return await statuses.retrieveOwned(owners);
     };
     if (!cache.live) {
       const { close } = await streamStatuses(framer)({ onStatus, onError });
