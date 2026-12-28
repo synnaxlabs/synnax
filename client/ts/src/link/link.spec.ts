@@ -200,6 +200,53 @@ describe("Link", () => {
       return token;
     };
 
+    /** Sends a call through the link, and returns the body of its one answer. */
+    const post = async (
+      path: string,
+      token: string,
+      body: unknown,
+      headers: Record<string, string> = {},
+    ): Promise<unknown> => {
+      const res = await fetch(
+        `http://${target.host}:${target.port}/api/v1/link/${key}${path}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      return await res.json();
+    };
+
+    it("should act once on a call sent again with its idempotency key", async () => {
+      const token = await logIn();
+      const name = uniqueName("once");
+      const body = { labels: [{ name, color: { type: "fixed", value: "#000000" } }] };
+      const count = async (): Promise<number> =>
+        (await client.labels.retrieve({ searchTerm: name })).filter(
+          (l) => l.name === name,
+        ).length;
+      const send = async (headers?: Record<string, string>) =>
+        await post("/label/create", token, body, headers);
+      const keyed = { "Idempotency-Key": `"${uuid.create()}"` };
+      const first = await send(keyed);
+      expect(first).toMatchObject({ labels: [{ name }] });
+      await expect(send(keyed)).resolves.toEqual(first);
+      // A retry can also come in a new session on the linked Core.
+      await endSessions();
+      await expect(send(keyed)).resolves.toMatchObject({
+        type: InvalidTokenError.TYPE,
+      });
+      await expect(send(keyed)).resolves.toEqual(first);
+      await expect.poll(count).toEqual(1);
+      await send();
+      await expect.poll(count).toEqual(2);
+    });
+
     it("should pass no call with the token of a person who logged out", async () => {
       const token = await logIn();
       const { person } = await open({
@@ -207,22 +254,10 @@ describe("Link", () => {
         password: undefined,
         token,
       });
-      const create = async (name: string): Promise<unknown> => {
-        const res = await fetch(
-          `http://${target.host}:${target.port}/api/v1/link/${key}/channel/create`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              channels: [{ name, data_type: "float64", virtual: true }],
-            }),
-          },
-        );
-        return await res.json();
-      };
+      const create = async (name: string): Promise<unknown> =>
+        await post("/channel/create", token, {
+          channels: [{ name, data_type: "float64", virtual: true }],
+        });
       const [before, after] = [uniqueName("before"), uniqueName("after")];
       await expect(create(before)).resolves.toMatchObject({
         channels: [{ name: before }],
