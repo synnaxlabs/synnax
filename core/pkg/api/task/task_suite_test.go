@@ -44,10 +44,11 @@ var (
 	node   testutil.Node
 	svc    *service.Layer
 	binder *bind.Service
-	// create, dispatch, retrieve, importFile, and importBundle run their routes as the
-	// API layer binds them.
+	// create, dispatch, tare, retrieve, importFile, and importBundle run their routes
+	// as the API layer binds them.
 	create   freighter.UnaryHandler[apitask.CreateRequest, apitask.CreateResponse]
 	dispatch freighter.UnaryHandler[apitask.DispatchRequest, apitask.DispatchResponse]
+	tare     freighter.UnaryHandler[apitask.TareRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apitask.RetrieveRequest,
 		apitask.RetrieveResponse,
@@ -80,6 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	tare = bind.Write(binder, apiSvc.Tare)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:     svc.ImEx,

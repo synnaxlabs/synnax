@@ -82,9 +82,9 @@ rig/
 - **A link is a path.** A line plot names a channel as `Plant.pt_01`, and a color as
   `Alarms.High`. So the files work on every Core that has those records.
 - **A calculation is in the entry of its channel**, in the field `calculation`.
-- **A [retention rule](/reference/client/cleanup-rules) is in the file of its target**,
-  in the field `retention`: `project.json`, the `folder.json` of a folder of channels,
-  or the entry of a channel. The rule of the whole Core has a file of its own.
+- **A [retention rule](/reference/client/retention-rules) is in the file of its
+  target**, in the field `retention`: `project.json`, the `folder.json` of a folder of
+  channels, or the entry of a channel. The rule of the whole Core has a file of its own.
 - **A date is a day**, such as `2026-11-03` in the `due` field of a scale.
 - **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
   users, devices, or racks. The file of a secret holds its name and not its value.

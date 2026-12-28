@@ -282,7 +282,7 @@ var outside = set.New(
 	resource.TypeUser,
 	resource.TypeView,
 	resource.TypeNode,
-	resource.TypeCleanupRule,
+	resource.TypeRetentionRule,
 )
 
 // inTree reports whether a file can name a record of type t.
@@ -494,10 +494,10 @@ func (r *records) hasRule() (bool, error) {
 
 // listRules fills rules on the first call.
 func (r *records) listRules() error {
-	if r.listed.Contains(resource.TypeCleanupRule) {
+	if r.listed.Contains(resource.TypeRetentionRule) {
 		return nil
 	}
-	all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeCleanupRule)
+	all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeRetentionRule)
 	if err != nil {
 		return err
 	}
@@ -509,7 +509,7 @@ func (r *records) listRules() error {
 		}
 		r.rules[of] = p.ID
 	}
-	r.listed.Add(resource.TypeCleanupRule)
+	r.listed.Add(resource.TypeRetentionRule)
 	return nil
 }
 

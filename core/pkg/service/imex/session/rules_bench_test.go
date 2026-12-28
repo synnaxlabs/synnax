@@ -23,11 +23,11 @@ import (
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -71,7 +71,7 @@ func BenchmarkUnitRules(b *testing.B) {
 	ruled.Files[header] = strings.Replace(unit.Files[header], name, rule, 1)
 	benchPlan(b, node.DB, l, "new rule", ruled, 1)
 	if err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return l.Cleanup.NewWriter(tx).Create(ctx, &cleanup.Rule{
+		return l.Retention.NewWriter(tx).Create(ctx, &retention.Rule{
 			Target: new(proj.ResourceID()), Keep: new(30 * telem.Day),
 		})
 	}); err != nil {

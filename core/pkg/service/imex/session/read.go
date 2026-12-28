@@ -403,7 +403,7 @@ func (r *fileReader) addList(
 		switch {
 		case whole == nil:
 			recs = append(recs, next)
-		case next.typ == resource.TypeCleanupRule:
+		case next.typ == resource.TypeRetentionRule:
 			whole.rule = &next
 		default:
 			whole.part = &next

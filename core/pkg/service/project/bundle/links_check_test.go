@@ -155,7 +155,7 @@ var _ = Describe("Import link checks", func() {
 				},
 			})).To(Succeed())
 			s := MustSucceed(bundle.NewService(bundle.Config{
-				Cleanup:     cleanupSvc,
+				Retention:   retentionSvc,
 				Resource:    resourceSvc,
 				Project:     projectSvc,
 				Group:       groupSvc,

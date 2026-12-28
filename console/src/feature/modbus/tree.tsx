@@ -38,6 +38,7 @@ const TreeItem = Device.createStatusTreeItem({
     }),
   ],
   linkable: true,
+  children: Device.listChannels,
   location: {
     value: ({ connection }) =>
       connection.transport === "rtu"

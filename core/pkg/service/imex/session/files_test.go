@@ -793,8 +793,8 @@ var _ = Describe("Tree", func() {
 			`no project is named "Fridge"`),
 		Entry("of a type that is not in a tree", `{"type":"rack","key":"Rack 1"}`,
 			`no file can name a record of type "rack"`),
-		Entry("of a cleanup rule", `{"type":"cleanup_rule","key":"Fridge"}`,
-			`no file can name a record of type "cleanup_rule"`),
+		Entry("of a retention rule", `{"type":"retention_rule","key":"Fridge"}`,
+			`no file can name a record of type "retention_rule"`),
 		Entry("with no key", `{"type":"label"}`, "objects.0.key"),
 	)
 })

@@ -18,12 +18,12 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
+	"github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/retention/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -36,7 +36,7 @@ const ruleFilename = "retention.json"
 
 // rulePart says how the file of a channel, a folder of channels, or a project holds its
 // retention rule. A rule has no name, since its target says which one it is.
-var rulePart = imex.Part{Field: "retention", Type: resource.TypeCleanupRule}
+var rulePart = imex.Part{Field: "retention", Type: resource.TypeRetentionRule}
 
 // ruleFields are the fields that every retention rule in a file holds.
 var ruleFields = []string{"keep", "keep_longer"}
@@ -132,7 +132,7 @@ func (r *fileReader) readRule(p string, folders []string) (*fileRecord, error) {
 // liftedRule returns rec, the text of a retention rule, as a record.
 func (r *fileReader) liftedRule(rec fileRecord) (*fileRecord, error) {
 	var err error
-	rec.typ = resource.TypeCleanupRule
+	rec.typ = resource.TypeRetentionRule
 	if rec.env, err = decodeText(File{Text: rec.text}); err != nil {
 		return nil, rec.pathed(err)
 	}
@@ -149,9 +149,9 @@ func (r *fileReader) readCoreRule(unit *unitFiles, p string) error {
 	if err != nil {
 		return err
 	}
-	if env.Type != string(resource.TypeCleanupRule) {
+	if env.Type != string(resource.TypeRetentionRule) {
 		return validate.PathedError(errors.Wrapf(
-			validate.ErrValidation, "must be %q", resource.TypeCleanupRule,
+			validate.ErrValidation, "must be %q", resource.TypeRetentionRule,
 		), "type")
 	}
 	unit.rule, err = r.liftedRule(fileRecord{text: r.files[p], file: p})
@@ -281,19 +281,19 @@ func matchRules(m *matcher, base, target, core unitRecords) []*match {
 
 // openRule returns the retention rule of rec with the key of each label that it names,
 // and with no target. It returns a validation error when a name matches no label.
-func (w *writer) openRule(rec fileRecord) (cleanup.Rule, error) {
+func (w *writer) openRule(rec fileRecord) (retention.Rule, error) {
 	env, err := resolveLinks(rec.env, versions.Links, w.recs, nil)
 	if err != nil {
-		return cleanup.Rule{}, err
+		return retention.Rule{}, err
 	}
 	return versions.DecodeImExEnvelope(w.ctx, env)
 }
 
 // mayWrite reports whether the subject can delete the samples of r, which it needs to
 // write r.
-func (w *writer) mayWrite(r cleanup.Rule) bool {
+func (w *writer) mayWrite(r retention.Rule) bool {
 	return w.opts.allows != nil &&
-		w.opts.allows(access.ActionDelete, cleanup.SamplesOf(r))
+		w.opts.allows(access.ActionDelete, retention.SamplesOf(r))
 }
 
 // channelFolder returns the stored folder of channels at the path names. ok is false
@@ -309,9 +309,9 @@ func (w *writer) channelFolder(names []string) (id resource.ID, ok bool, err err
 // ruleChange is what a line does to a retention rule.
 type ruleChange struct {
 	// was is the stored rule, or the zero Rule for a new one.
-	was cleanup.Rule
+	was retention.Rule
 	// now is the rule after the change, or the zero Rule for a deleted one.
-	now cleanup.Rule
+	now retention.Rule
 }
 
 // writeRules writes each of lines, the lines of retention rules, that applies. It
@@ -352,8 +352,8 @@ func (w *unitApply) writeRule(l *unitLine) error {
 		if err != nil {
 			return err
 		}
-		if err = w.cfg.Cleanup.NewRetrieve().
-			Where(cleanup.MatchKeys(key)).
+		if err = w.cfg.Retention.NewRetrieve().
+			Where(retention.MatchKeys(key)).
 			Entry(&change.was).
 			Exec(w.ctx, w.tx); err != nil {
 			return err
@@ -392,31 +392,31 @@ func (w *unitApply) writeRule(l *unitLine) error {
 		if w.request.User != nil {
 			subject = user.ResourceID(*w.request.User)
 		}
-		return access.Denied(subject, access.ActionDelete, cleanup.SamplesOf(of))
+		return access.Denied(subject, access.ActionDelete, retention.SamplesOf(of))
 	}
 	return w.putRule(l)
 }
 
 // putRule writes the change of l to the stored rule.
 func (w *unitApply) putRule(l *unitLine) error {
-	write := w.cfg.Cleanup.NewWriter(w.tx)
+	write := w.cfg.Retention.NewWriter(w.tx)
 	if l.Change == impact.UnitChangeCreate {
 		err := write.Create(w.ctx, &l.rule.now)
-		l.id = cleanup.ResourceID(l.rule.now.Key)
+		l.id = retention.ResourceID(l.rule.now.Key)
 		return err
 	}
 	if l.Change == impact.UnitChangeDelete {
 		return write.Delete(w.ctx, l.rule.was.Key)
 	}
 	l.id = *l.Record
-	keep := cleanup.NewRemoveAction(cleanup.RemovePayload{Key: "keep"})
+	keep := retention.NewRemoveAction(retention.RemovePayload{Key: "keep"})
 	if l.rule.now.Keep != nil {
-		keep = cleanup.NewSetAction(cleanup.SetPayload{
+		keep = retention.NewSetAction(retention.SetPayload{
 			Path: []string{"keep"}, Value: *l.rule.now.Keep,
 		})
 	}
-	return write.Apply(w.ctx, l.rule.now.Key, keep, cleanup.NewSetAction(
-		cleanup.SetPayload{
+	return write.Apply(w.ctx, l.rule.now.Key, keep, retention.NewSetAction(
+		retention.SetPayload{
 			Path: []string{"keep_longer"}, Value: l.rule.now.KeepLonger,
 		},
 	))
@@ -474,7 +474,7 @@ func (w *unitApply) startKeepTest(
 		return nil, nil
 	}
 	if len(moves) == 0 && !lo.SomeBy(w.lines, func(l *unitLine) bool {
-		return l.applies() && (l.Type == resource.TypeCleanupRule ||
+		return l.applies() && (l.Type == resource.TypeRetentionRule ||
 			l.Type == resource.TypeChannel && l.Change == impact.UnitChangeRename)
 	}) {
 		return nil, nil
@@ -497,7 +497,7 @@ func (w *unitApply) startKeepTest(
 		return nil, nil
 	}
 	t.channels = channel.KeysFromChannels(channels)
-	t.before, err = w.services.CleanupRuntime.Applied(w.ctx, w.tx, t.channels...)
+	t.before, err = w.services.RetentionRuntime.Applied(w.ctx, w.tx, t.channels...)
 	return t, err
 }
 
@@ -519,7 +519,7 @@ func (w *unitApply) checkKeeps(t *keepTest) error {
 		Exec(w.ctx, w.tx); err != nil {
 		return err
 	}
-	after, err := w.services.CleanupRuntime.Applied(
+	after, err := w.services.RetentionRuntime.Applied(
 		w.ctx, w.tx, channel.KeysFromChannels(channels)...,
 	)
 	if err != nil {
@@ -564,7 +564,7 @@ func (w *unitApply) checkKeeps(t *keepTest) error {
 type keepCauses struct {
 	// deleted, created, and shortened hold the line of each rule that the apply
 	// deletes, creates, or changes to keep some data for less time.
-	deleted, created, shortened map[cleanup.Key]*unitLine
+	deleted, created, shortened map[retention.Key]*unitLine
 	// moved holds the line of each channel that got another folder, by its key.
 	moved map[string]*unitLine
 	// folders holds the line of each folder, by its path on disk.
@@ -576,9 +576,9 @@ type keepCauses struct {
 
 func (w *unitApply) newKeepCauses(t *keepTest) keepCauses {
 	c := keepCauses{
-		deleted:   make(map[cleanup.Key]*unitLine),
-		created:   make(map[cleanup.Key]*unitLine),
-		shortened: make(map[cleanup.Key]*unitLine),
+		deleted:   make(map[retention.Key]*unitLine),
+		created:   make(map[retention.Key]*unitLine),
+		shortened: make(map[retention.Key]*unitLine),
 		moved:     make(map[string]*unitLine),
 		folders:   make(map[string]*unitLine),
 		core:      make(map[string]*unitRecord),
@@ -598,7 +598,7 @@ func (w *unitApply) newKeepCauses(t *keepTest) keepCauses {
 			c.deleted[l.rule.was.Key] = l
 		case l.rule != nil && l.Change == impact.UnitChangeCreate:
 			c.created[l.rule.now.Key] = l
-		case l.rule != nil && cleanup.Shortens(l.rule.was, l.rule.now):
+		case l.rule != nil && retention.Shortens(l.rule.was, l.rule.now):
 			c.shortened[l.rule.now.Key] = l
 		case l.Type == resource.TypeChannel && l.Change == impact.UnitChangeRename &&
 			!slices.Equal(l.target.folders, l.core.folders):
@@ -696,7 +696,7 @@ func (w *copyWriter) createRule(rec fileRecord, target resource.ID) error {
 		w.leaveOut(rec, "You cannot delete the samples of its channels.")
 		return nil
 	}
-	return errors.Wrap(w.cfg.Cleanup.NewWriter(w.tx).Create(w.ctx, &rule), rec.file)
+	return errors.Wrap(w.cfg.Retention.NewWriter(w.tx).Create(w.ctx, &rule), rec.file)
 }
 
 func (w *copyWriter) leaveOut(rule fileRecord, reason string) {

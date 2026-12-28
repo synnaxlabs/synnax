@@ -18,12 +18,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -35,10 +35,10 @@ import (
 // ApplierConfig is the configuration for creating an Applier.
 type ApplierConfig struct {
 	CopierConfig
-	// CleanupRuntime finds the retention rule that applies to each channel.
+	// RetentionRuntime finds the retention rule that applies to each channel.
 	//
 	// [REQUIRED]
-	CleanupRuntime *runtime.Service
+	RetentionRuntime *runtime.Service
 	// ChannelTree renames and moves the channels and their folders, with the text that
 	// names them.
 	//
@@ -67,7 +67,7 @@ var _ config.Config[ApplierConfig] = ApplierConfig{}
 // Override implements config.Config.
 func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.CopierConfig = c.CopierConfig.Override(other.CopierConfig)
-	c.CleanupRuntime = override.Nil(c.CleanupRuntime, other.CleanupRuntime)
+	c.RetentionRuntime = override.Nil(c.RetentionRuntime, other.RetentionRuntime)
 	c.ChannelTree = override.Nil(c.ChannelTree, other.ChannelTree)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
@@ -80,7 +80,7 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 func (c ApplierConfig) Validate() error {
 	v := validate.New()
 	v.Exec(c.CopierConfig.Validate)
-	v.NotNil("cleanup_runtime", c.CleanupRuntime)
+	v.NotNil("retention_runtime", c.RetentionRuntime)
 	v.NotNil("channel_tree", c.ChannelTree)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
@@ -238,7 +238,7 @@ func (w *unitApply) writeAll(
 			return err
 		}
 	}
-	if err := w.writeRules(rules, byType[resource.TypeCleanupRule]); err != nil {
+	if err := w.writeRules(rules, byType[resource.TypeRetentionRule]); err != nil {
 		return err
 	}
 	if len(deletes) > 0 || len(moves) > 0 || lo.SomeBy(
@@ -382,7 +382,7 @@ func (w *unitApply) deletes() []resource.ID {
 	var out []resource.ID
 	for _, l := range w.lines {
 		if l.match != nil && l.target == nil && l.applies() &&
-			l.Type != resource.TypeCleanupRule {
+			l.Type != resource.TypeRetentionRule {
 			out = append(out, *l.Record)
 		}
 	}

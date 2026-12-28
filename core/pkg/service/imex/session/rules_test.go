@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -30,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -84,12 +84,12 @@ var _ = Describe("Retention rules", func() {
 		ctx SpecContext,
 		target *resource.ID,
 		keep *telem.TimeSpan,
-		longer ...cleanup.Protection,
-	) cleanup.Rule {
+		longer ...retention.Protection,
+	) retention.Rule {
 		GinkgoHelper()
-		r := cleanup.Rule{Target: target, Keep: keep, KeepLonger: longer}
+		r := retention.Rule{Target: target, Keep: keep, KeepLonger: longer}
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Cleanup.NewWriter(tx).Create(ctx, &r)
+			return c.Retention.NewWriter(tx).Create(ctx, &r)
 		})
 		return r
 	}
@@ -97,8 +97,10 @@ var _ = Describe("Retention rules", func() {
 	// kept returns how long each rule of on keeps data, by its target.
 	kept := func(ctx SpecContext, on core) map[resource.ID]string {
 		GinkgoHelper()
-		var rules []cleanup.Rule
-		Expect(on.Cleanup.NewRetrieve().Entries(&rules).Exec(ctx, on.db)).To(Succeed())
+		var rules []retention.Rule
+		Expect(
+			on.Retention.NewRetrieve().Entries(&rules).Exec(ctx, on.db),
+		).To(Succeed())
 		out := make(map[resource.ID]string, len(rules))
 		for _, r := range rules {
 			keep := "forever"
@@ -309,13 +311,13 @@ var _ = Describe("Retention rules", func() {
 				ctx,
 				new(p.ResourceID()),
 				days(90),
-				cleanup.Protection{Label: &acceptance.Key},
-				cleanup.Protection{Keep: days(180)},
+				retention.Protection{Label: &acceptance.Key},
+				retention.Protection{Keep: days(180)},
 			)
 			createRule(ctx, new(site.ResourceID()), new(36*telem.Hour))
 			createRule(ctx, new(bus.ResourceID()), nil)
 			Expect(filesOf(ctx, c, nil)["retention.json"]).To(MatchJSON(
-				`{"version": 0, "type": "cleanup_rule", "keep": "365d",
+				`{"version": 0, "type": "retention_rule", "keep": "365d",
 				"keep_longer": []}`,
 			))
 			files := filesOf(ctx, c, &p.Key)
@@ -356,7 +358,12 @@ var _ = Describe("Retention rules", func() {
 		})
 
 		It("Should give another Core the same rules", func(ctx SpecContext) {
-			createRule(ctx, nil, days(365), cleanup.Protection{Label: &acceptance.Key})
+			createRule(
+				ctx,
+				nil,
+				days(365),
+				retention.Protection{Label: &acceptance.Key},
+			)
 			createRule(ctx, new(p.ResourceID()), nil)
 			createRule(ctx, new(site.ResourceID()), days(30))
 			createRule(ctx, new(bus.ResourceID()), days(7))
@@ -451,7 +458,7 @@ var _ = Describe("Retention rules", func() {
 			Entry("the rule of the whole Core in a project", func(
 				files map[string]string,
 			) {
-				files["retention.json"] = `{"version": 0, "type": "cleanup_rule",
+				files["retention.json"] = `{"version": 0, "type": "retention_rule",
 					"keep": "30d", "keep_longer": []}`
 			}, "retention.json: is outside the folder projects/stand 3 of the unit"),
 		)
@@ -462,7 +469,7 @@ var _ = Describe("Retention rules", func() {
 			unit := applied(ctx, nil)
 			unit.Files["retention.json"] = `{"version": 0, "type": "label", "name": "A"}`
 			Expect(plan(ctx, unit)).Error().To(MatchError(ContainSubstring(
-				`retention.json: type: must be "cleanup_rule"`,
+				`retention.json: type: must be "retention_rule"`,
 			)))
 		})
 	})
@@ -486,7 +493,7 @@ var _ = Describe("Retention rules", func() {
 			res := MustSucceed(apply(ctx, unit))
 			Expect(linePaths(res)).To(ConsistOf(projectRule, siteRule, busRule))
 			for _, l := range res.Lines {
-				Expect(l.Type).To(Equal(resource.TypeCleanupRule))
+				Expect(l.Type).To(Equal(resource.TypeRetentionRule))
 				Expect(l.Side).To(Equal(impact.UnitSideFiles))
 				Expect(l.Shortened).To(BeZero())
 			}
@@ -497,16 +504,16 @@ var _ = Describe("Retention rules", func() {
 			Expect(line(res, siteRule).After).To(HaveValue(ContainSubstring(`"30d"`)))
 			Expect(line(res, busRule).Change).To(Equal(impact.UnitChangeUpdate))
 			Expect(line(res, busRule).Record).
-				To(HaveValue(Equal(cleanup.ResourceID(stored.Key))))
+				To(HaveValue(Equal(retention.ResourceID(stored.Key))))
 			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
 				site.ResourceID(): "30d", bus.ResourceID(): "forever",
 			}))
-			var now cleanup.Rule
-			Expect(c.Cleanup.NewRetrieve().
-				Where(cleanup.MatchKeys(stored.Key)).
+			var now retention.Rule
+			Expect(c.Retention.NewRetrieve().
+				Where(retention.MatchKeys(stored.Key)).
 				Entry(&now).
 				Exec(ctx, c.db)).To(Succeed())
-			Expect(now.KeepLonger).To(ConsistOf(cleanup.Protection{Keep: days(8)}))
+			Expect(now.KeepLonger).To(ConsistOf(retention.Protection{Keep: days(8)}))
 			Expect(
 				filesOf(ctx, c, &p.Key)[siteFile],
 			).To(MatchJSON(unit.Files[siteFile]))
@@ -638,7 +645,7 @@ var _ = Describe("Retention rules", func() {
 		})
 
 		It("Should delete a label with its last use in a rule", func(ctx SpecContext) {
-			createRule(ctx, nil, days(30), cleanup.Protection{Label: &acceptance.Key})
+			createRule(ctx, nil, days(30), retention.Protection{Label: &acceptance.Key})
 			unit := applied(ctx, nil)
 			delete(unit.Files, "labels/acceptance.json")
 			change(unit.Files, "retention.json", func(file map[string]any) {
@@ -657,19 +664,19 @@ var _ = Describe("Retention rules", func() {
 				ctx,
 				new(site.ResourceID()),
 				days(30),
-				cleanup.Protection{Label: &acceptance.Key},
-				cleanup.Protection{Keep: days(60)},
+				retention.Protection{Label: &acceptance.Key},
+				retention.Protection{Keep: days(60)},
 			)
 			record(ctx, bus)
 			// The rule started long ago.
 			started := telem.Now().Add(-10 * telem.Day)
 			c.write(ctx, func(tx gorp.Tx) error {
-				_, err := c.Cleanup.NewWriter(tx).SetCoverage(ctx, cleanup.Coverage{
+				_, err := c.Retention.NewWriter(tx).SetCoverage(ctx, retention.Coverage{
 					Rule: stored.Key, Starts: started,
 				})
 				return err
 			})
-			before := MustSucceed(c.Cleanup.Coverage(ctx, c.db, stored.Key))
+			before := MustSucceed(c.Retention.Coverage(ctx, c.db, stored.Key))
 			unit := applied(ctx, &p.Key)
 			setSite(unit.Files, rule(
 				"30d",
@@ -678,7 +685,7 @@ var _ = Describe("Retention rules", func() {
 			))
 			res := MustSucceed(apply(ctx, unit))
 			Expect(line(res, siteRule).Shortened).To(BeZero())
-			Expect(c.Cleanup.Coverage(ctx, c.db, stored.Key)).To(Equal(before))
+			Expect(c.Retention.Coverage(ctx, c.db, stored.Key)).To(Equal(before))
 		})
 
 		It("Should tell a rule from a channel with the name of its field", func(
@@ -696,7 +703,7 @@ var _ = Describe("Retention rules", func() {
 		})
 
 		It("Should name a rule whose label the files delete", func(ctx SpecContext) {
-			createRule(ctx, nil, days(30), cleanup.Protection{Label: &acceptance.Key})
+			createRule(ctx, nil, days(30), retention.Protection{Label: &acceptance.Key})
 			unit := applied(ctx, nil)
 			delete(unit.Files, "labels/acceptance.json")
 			Expect(plan(ctx, unit)).Error().To(SatisfyAll(
@@ -711,8 +718,8 @@ var _ = Describe("Retention rules", func() {
 			setSite(unit.Files, rule("60d"))
 			seen := MustSucceed(plan(ctx, unit))
 			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Cleanup.NewWriter(tx).Apply(ctx, stored.Key,
-					cleanup.NewSetAction(cleanup.SetPayload{
+				return c.Retention.NewWriter(tx).Apply(ctx, stored.Key,
+					retention.NewSetAction(retention.SetPayload{
 						Path: []string{"keep"}, Value: *days(40),
 					}),
 				)
@@ -751,11 +758,11 @@ var _ = Describe("Retention rules", func() {
 		)
 
 		It("Should refuse a subject that cannot read a rule", func(ctx SpecContext) {
-			var rules []cleanup.Rule
-			Expect(c.Cleanup.NewRetrieve().Entries(&rules).Exec(ctx, c.db)).
+			var rules []retention.Rule
+			Expect(c.Retention.NewRetrieve().Entries(&rules).Exec(ctx, c.db)).
 				To(Succeed())
 			Expect(rules).To(HaveLen(1))
-			id := cleanup.ResourceID(rules[0].Key)
+			id := retention.ResourceID(rules[0].Key)
 			opts := session.UnitOptions{
 				Allows:      all,
 				Retrievable: func(of resource.ID) bool { return of != id },
@@ -1015,7 +1022,7 @@ var _ = Describe("Retention rules", func() {
 		BeforeEach(func(ctx SpecContext) {
 			createRule(ctx, nil, days(365))
 			createRule(ctx, new(p.ResourceID()), days(90))
-			createRule(ctx, new(site.ResourceID()), days(30), cleanup.Protection{
+			createRule(ctx, new(site.ResourceID()), days(30), retention.Protection{
 				Label: &acceptance.Key,
 			})
 			createRule(ctx, new(bus.ResourceID()), days(7))

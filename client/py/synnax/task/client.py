@@ -44,6 +44,7 @@ from synnax.task.types_gen import (
     RetrieveRequest,
     RetrieveResponse,
     Status,
+    Tare,
     Where,
     WhereInput,
     resource_id,
@@ -96,6 +97,7 @@ class Task:
     type: str
     config: Mapping[str, object]
     config_hash: str
+    tares: Sequence[Tare]
     status: Status | None
     _cached_frame_client: framer.Client | None
 
@@ -109,6 +111,7 @@ class Task:
         type: str = "",
         config: Mapping[str, object] | None = None,
         config_hash: str = "",
+        tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
         _frame_client: framer.Client | None = None,
@@ -120,6 +123,7 @@ class Task:
         self.type = type
         self.config = config if config is not None else {}
         self.config_hash = config_hash
+        self.tares = tares
         self.internal = internal
         self.status = status
         self._cached_frame_client = _frame_client
@@ -152,6 +156,7 @@ class Task:
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
+        self.tares = task.tares
         self._cached_frame_client = task._cached_frame_client
 
     @property
@@ -761,6 +766,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -783,6 +789,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -805,6 +812,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -830,6 +838,7 @@ class Client:
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
+        devices: ID | list[ID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -878,6 +887,7 @@ class Client:
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.
         :param icds: Keeps the tasks whose config uses any of these ICDs.
+        :param devices: Keeps the tasks whose config uses any of these devices.
         :param and_: Keeps tasks that match every filter in the list.
         :param or_: Keeps tasks that match any filter in the list.
         :param not_: Keeps tasks that do not match the filter.
@@ -930,6 +940,7 @@ class Client:
                 type=t.type,
                 config=t.config,
                 config_hash=t.config_hash,
+                tares=t.tares,
                 internal=t.internal,
                 status=t.status,
                 _frame_client=self._frame_client,

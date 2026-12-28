@@ -1,6 +1,6 @@
 {
   "version": 0,
-  "type": "cleanup_rule",
+  "type": "retention_rule",
   "keep": "365d",
   "keep_longer": []
 }

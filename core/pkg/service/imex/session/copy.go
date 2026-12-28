@@ -25,11 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
@@ -86,10 +86,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
-	// Cleanup stores the retention rules of the files.
+	// Retention stores the retention rules of the files.
 	//
 	// [REQUIRED]
-	Cleanup *cleanup.Service
+	Retention *retention.Service
 	// Channel resolves the channel paths of the files.
 	//
 	// [REQUIRED]
@@ -125,7 +125,7 @@ var _ config.Config[CopierConfig] = CopierConfig{}
 // Override implements config.Config.
 func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
-	c.Cleanup = override.Nil(c.Cleanup, other.Cleanup)
+	c.Retention = override.Nil(c.Retention, other.Retention)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Resource = override.Nil(c.Resource, other.Resource)
@@ -140,7 +140,7 @@ func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 func (c CopierConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("imex", c.ImEx)
-	v.NotNil("cleanup", c.Cleanup)
+	v.NotNil("retention", c.Retention)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("resource", c.Resource)

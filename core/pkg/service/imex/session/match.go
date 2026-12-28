@@ -163,7 +163,7 @@ func folderScope(t resource.Type) resource.Type {
 	if t == resource.TypeArc {
 		return t
 	}
-	if t == resource.TypeCalculation || t == resource.TypeCleanupRule {
+	if t == resource.TypeCalculation || t == resource.TypeRetentionRule {
 		t = resource.TypeChannel
 	}
 	return group.ScopeOf(t)

@@ -27,6 +27,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
@@ -120,6 +121,32 @@ TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     ASSERT_EQ(calls.size(), 1);
     EXPECT_EQ(calls[0]["args"]["attribute"], DAQmx_Read_AutoStart);
     EXPECT_EQ(calls[0]["args"]["value"], 0);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST(ReadTaskConfigTest, testTareEndsWithTheSettings) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto other = create_analog_config(client)["channels"][0]["device"];
+    common::expect_tare_ends(
+        create_analog_config(client),
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ni::ReadTaskConfig cfg(client, parser, "ni_analog_read");
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/port", 1},
+            {"/channels/0/terminal_config", "RSE"},
+            {"/channels/0/range/upper", 2},
+            {"/channels/0/sensitivity", 5},
+            {"/channels/0/device", other},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 50}}
+    );
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.

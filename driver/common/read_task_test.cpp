@@ -21,10 +21,15 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/synnax.h"
+#include "client/cpp/task/testutil/testutil.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/common/read_task.h"
+#include "driver/common/status.h"
+#include "driver/common/tare.h"
 #include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -32,9 +37,10 @@
 namespace driver::common {
 namespace {
 /// @brief creates a mock task context with no client and an open outbox.
-std::shared_ptr<task::MockContext> create_context() {
+std::shared_ptr<task::MockContext>
+create_context(const std::shared_ptr<synnax::Synnax> &client = nullptr) {
     return std::make_shared<task::MockContext>(
-        nullptr,
+        client,
         ::driver::outbox::testutil::open({})
     );
 }
@@ -1007,51 +1013,84 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[2].message, "Task running");
 }
 
-/// @brief a source with one input that returns one float64 reading with each read, and
-/// the error of the read in a script.
+/// @brief a source that returns one float64 reading for each of its inputs with each
+/// read, and the error of the read in a script.
 class ReadingSource final : public Source {
-    Input input;
+    std::vector<Input> bound;
     std::vector<std::pair<double, x::errors::Error>> script;
     size_t reads = 0;
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
         return one_group_writer_config(
-            {this->input.ch},
+            channels_of(this->bound),
             synnax::framer::WriterMode::PersistStream
         );
     }
 
-    [[nodiscard]] std::vector<Input> inputs() const override { return {this->input}; }
+    [[nodiscard]] std::vector<Input> inputs() const override { return this->bound; }
 
 public:
-    ReadingSource(Input input, std::vector<std::pair<double, x::errors::Error>> script):
-        input(std::move(input)), script(std::move(script)) {}
+    ReadingSource(
+        std::vector<Input> bound,
+        std::vector<std::pair<double, x::errors::Error>> script
+    ):
+        bound(std::move(bound)), script(std::move(script)) {}
 
     ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         if (this->reads >= this->script.size()) return {};
         const auto &[value, err] = this->script[this->reads++];
-        fr.emplace(this->input.ch.key, x::telem::Series(value));
+        for (const auto &in: this->bound)
+            fr.emplace(in.ch.key, x::telem::Series(value));
         return {.error = err};
     }
 };
 
-/// @brief it should tare a frame that comes with a temporary read error, as it tares
-/// a frame with no error.
+/// @brief a context whose client reaches a Core that holds one task.
+struct TaredTask {
+    synnax::task::Task task;
+    std::shared_ptr<synnax::task::testutil::Store> store;
+    std::shared_ptr<task::MockContext> ctx;
+
+    /// @param tares the tares that the Core holds for the task.
+    explicit TaredTask(std::vector<synnax::task::Tare> tares = {}):
+        task{.key = x::uuid::create(), .tares = std::move(tares)},
+        store(std::make_shared<synnax::task::testutil::Store>(this->task)) {
+        const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+        client->tasks = synnax::task::testutil::client(this->store);
+        this->ctx = create_context(client);
+    }
+
+    /// @returns the variant of the answer to a command, or an empty string before it.
+    [[nodiscard]] std::string answered(const std::string &cmd) const {
+        for (const auto &status: this->ctx->snapshot())
+            if (status.details.cmd == cmd) return status.variant;
+        return "";
+    }
+};
+
+/// @brief sends a command to read_task.
+void send(ReadTask &read_task, const std::string &type, const std::string &key) {
+    x::breaker::Breaker cancel;
+    synnax::task::Command cmd{.type = type, .key = key};
+    read_task.exec(cmd, cancel);
+}
+
+/// @brief it should apply a stored tare from the first frame, to a frame that comes
+/// with a temporary read error too.
 TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}};
+    const TaredTask tared({{.channel = 1, .offset = 5, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("tare");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}},
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {5.0, errors::TEMPORARY_HARDWARE_ERROR},
                 {7.0, x::errors::NIL},
@@ -1059,8 +1098,6 @@ TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
@@ -1074,20 +1111,19 @@ TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
 TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{
+        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::INT16_T},
+        .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
+    };
+    const TaredTask tared({{.channel = 1, .offset = 1.5, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("scale");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{
-                .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::INT16_T},
-                .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
-            },
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {0.05, errors::TEMPORARY_HARDWARE_ERROR},
                 {0.5, x::errors::NIL},
@@ -1096,8 +1132,6 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 3);
@@ -1115,26 +1149,24 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
 TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{
+        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
+        .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
+        .raw_ch = synnax::channel::Channel{
+            .key = 2,
+            .name = "PT-1_raw",
+            .data_type = x::telem::FLOAT64_T,
+        },
+    };
+    const TaredTask tared({{.channel = 1, .offset = 6, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("raw");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{
-                .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
-                .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
-                .raw_ch =
-                    synnax::channel::Channel{
-                        .key = 2,
-                        .name = "PT-1_raw",
-                        .data_type = x::telem::FLOAT64_T,
-                    },
-            },
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {0.5, errors::TEMPORARY_HARDWARE_ERROR},
                 {0.75, x::errors::NIL},
@@ -1142,8 +1174,6 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
@@ -1159,6 +1189,107 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     EXPECT_EQ(writes.at(1).at<double>(2, 0), 0.75);
 }
 
+/// @brief it should tare the first frame of a task that starts when the Driver boots,
+/// and warn that another channel lost its tare.
+TEST(TestCommonReadTask, testAutoStartsWithItsTares) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    const Input in{.ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT64_T}};
+    const Input changed{
+        .ch = {.key = 2, .name = "PT-2", .data_type = x::telem::FLOAT64_T},
+        .settings = {{"port", 1}},
+    };
+    const TaredTask tared({
+        {.channel = 1, .offset = 5, .input = hash(in)},
+        {.channel = 2, .offset = 6, .input = "old"},
+    });
+    auto res = handle_config_err(
+        tared.ctx,
+        tared.task,
+        {
+            ConfigureResult{
+                .task = std::make_unique<ReadTask>(
+                    tared.task,
+                    tared.ctx,
+                    x::breaker::default_config("tare"),
+                    std::make_unique<ReadingSource>(
+                        std::vector{in, changed},
+                        std::vector<std::pair<double, x::errors::Error>>(
+                            5000,
+                            {7, x::errors::NIL}
+                        )
+                    ),
+                    factory
+                ),
+                .auto_start = true,
+            },
+            x::errors::NIL,
+        },
+        task::NO_COMMAND,
+        cancel
+    );
+    x::defer::defer stop([&] { res.first->stop(false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    EXPECT_EQ(factory->writes->at(0).at<double>(1, 0), 2.0);
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        tared.ctx->last_status().message,
+        "Tare cleared",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+}
+
+/// @brief it should tare while it runs, then clear the tare once it stopped.
+TEST(TestCommonReadTask, testTaresAndClearsByCommand) {
+    x::breaker::Breaker cancel;
+    const TaredTask tared;
+    ReadTask read_task(
+        tared.task,
+        tared.ctx,
+        x::breaker::default_config("tare"),
+        std::make_unique<ReadingSource>(
+            std::vector{Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}}},
+            std::vector<std::pair<double, x::errors::Error>>(5000, {5, x::errors::NIL})
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    send(read_task, TARE_CMD_TYPE, "tare_cmd");
+    ASSERT_EVENTUALLY_EQ(tared.answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(tared.store->tares().size(), 1);
+    EXPECT_EQ(tared.store->tares()[0].offset, 5);
+    read_task.stop("stop_cmd", true);
+    send(read_task, CLEAR_TARE_CMD_TYPE, "clear_cmd");
+    ASSERT_EVENTUALLY_EQ(tared.answered("clear_cmd"), synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(tared.store->tares().empty());
+}
+
+/// @brief it should answer a tare that waits for a value when the task stops, before
+/// the answer to the stop, and refuse a tare from then on.
+TEST(TestCommonReadTask, testAnswersATareOnStop) {
+    x::breaker::Breaker cancel;
+    const TaredTask tared;
+    ReadTask read_task(
+        tared.task,
+        tared.ctx,
+        x::breaker::default_config("tare"),
+        std::make_unique<ReadingSource>(
+            std::vector{Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}}},
+            std::vector<std::pair<double, x::errors::Error>>{}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    send(read_task, TARE_CMD_TYPE, "tare_cmd");
+    read_task.stop("stop_cmd", true);
+    EXPECT_EQ(tared.answered("tare_cmd"), synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(tared.ctx->last_status().details.cmd, "stop_cmd");
+    send(read_task, TARE_CMD_TYPE, "late_cmd");
+    EXPECT_EQ(tared.answered("late_cmd"), synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(tared.ctx->last_status().details.running);
+}
+
 /// @brief it should warn while the task runs that an integer channel drops the fraction
 /// of its scaled values, then that a value does not fit.
 TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
@@ -1172,10 +1303,10 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
         ctx,
         x::breaker::default_config("scale"),
         std::make_unique<ReadingSource>(
-            Input{
+            std::vector{Input{
                 .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::UINT8_T},
                 .curve = x::curve::LinearCurve{.slope = 1000, .offset = 0},
-            },
+            }},
             std::vector<std::pair<double, x::errors::Error>>{{2.5, x::errors::NIL}}
         ),
         factory

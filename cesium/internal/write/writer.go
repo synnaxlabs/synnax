@@ -15,9 +15,11 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"golang.org/x/sync/errgroup"
 )
 
 // Writer writes frames to one clock and the channels it times, or to several such
@@ -125,6 +127,10 @@ func (w *Writer) failUnlessLate(err error) error {
 	return w.fail(err)
 }
 
+// syncWidth is the most groups of a writer that one Sync syncs at once. Most groups
+// sync the files of a clock and of a data channel.
+const syncWidth = files.SyncWidth / 2
+
 // Sync makes the commits of the writer durable. It first waits until the stamps of its
 // commits against the stored stamps of its clock are durable, and ends with an error
 // that wraps ctx.Err() when ctx ends first: its commits then stay visible, and a later
@@ -140,19 +146,46 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	// A group that fails does not keep the groups after it from turning durable.
-	var ended, failed error
-	for _, g := range w.groups {
-		if w.closed {
-			break
+	var ended, failed, err error
+	syncAll := func(groups []*groupWriter) error {
+		// A group that fails does not keep another from turning durable.
+		for _, g := range groups {
+			if w.closed {
+				break
+			}
+			if err := g.sync(ctx); waitEnded(err) {
+				ended = errors.Join(ended, err)
+			} else {
+				failed = errors.Join(failed, err)
+			}
 		}
-		if err := g.sync(ctx); waitEnded(err) {
-			ended = errors.Join(ended, err)
-		} else {
-			failed = errors.Join(failed, err)
-		}
+		return failed
 	}
-	if failed != nil {
+	if groups := w.groups; len(groups) == 1 {
+		err = syncAll(groups)
+	} else {
+		w.lock.release(func() {
+			var beside errgroup.Group
+			beside.SetLimit(syncWidth)
+			for len(groups) > 0 {
+				// A group that a move made is behind the group that its keys left, and
+				// syncs after it, since the log must hold their older samples first.
+				end := 1
+				for end < len(groups) && groups[end].moved() {
+					end++
+				}
+				chain := groups[:end]
+				groups = groups[end:]
+				beside.Go(func() error {
+					w.lock.Lock()
+					defer w.lock.Unlock()
+					return syncAll(chain)
+				})
+			}
+			err = beside.Wait()
+		})
+	}
+	if err != nil {
 		return w.fail(errors.Join(failed, ended))
 	}
 	return ended
