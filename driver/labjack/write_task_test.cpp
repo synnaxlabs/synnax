@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -375,8 +377,12 @@ protected:
         return ch.key;
     }
 
-    /// @returns a write task with name that commands DAC0.
-    synnax::task::Task write_task(const std::string &name) {
+    /// @returns a write task with name that commands DAC0 and writes its state to
+    /// state, or to a channel of its own.
+    synnax::task::Task write_task(
+        const std::string &name,
+        const std::optional<synnax::channel::Key> state = std::nullopt
+    ) {
         return {
             .key = x::uuid::create(),
             .rack = this->rig.rack,
@@ -391,7 +397,9 @@ protected:
                      {"key", "dac0"},
                      {"port", "DAC0"},
                      {"cmd_channel", this->channel(name + "_cmd", true)},
-                     {"state_channel", this->channel(name + "_state", false)},
+                     {"state_channel",
+                      state.has_value() ? *state
+                                        : this->channel(name + "_state", false)},
                  }})},
             },
         };
@@ -427,7 +435,81 @@ protected:
         const auto s = this->ctx->latest_status(t.key);
         return s.has_value() ? s->variant : "";
     }
+
+    /// @returns the channel that the output of the task takes from field.
+    static synnax::channel::Key
+    channel_of(const synnax::task::Task &t, const std::string &field) {
+        return t.config["channels"][0][field].get<synnax::channel::Key>();
+    }
+
+    /// @brief starts press while oven controls DAC0 and commands of 5 keep coming for
+    /// press. Expects that only the commands of oven, 1 and 2, reach the device.
+    void refuse_with_no_command(
+        const synnax::task::Task &oven,
+        const synnax::task::Task &press
+    ) {
+        const auto oven_cmd = channel_of(oven, "cmd_channel");
+        const auto press_cmd = channel_of(press, "cmd_channel");
+        const auto state = channel_of(oven, "state_channel");
+        const auto first = this->configure(oven);
+        const auto second = this->configure(press);
+        x::defer::defer stop([&] {
+            first->stop(false);
+            second->stop(false);
+        });
+        auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
+            .channels = {oven_cmd, press_cmd},
+            .start = x::telem::Timestamp::now(),
+        }));
+        auto streamer = ASSERT_NIL_P(
+            this->client->telem.open_streamer({.channels = {state}})
+        );
+        const auto command = [&](const double value) {
+            ASSERT_NIL(writer.write({oven_cmd, x::telem::Series(value)}));
+            for (double got = 0; got != value;) {
+                const auto fr = ASSERT_NIL_P(streamer.read());
+                for (const auto &[key, series]: fr)
+                    if (key == state) got = series.at<double>(-1);
+            }
+        };
+        this->start(oven, *first, synnax::status::VARIANT_SUCCESS);
+        command(1);
+        std::atomic<bool> refused = false;
+        x::errors::Error write_err;
+        std::thread flood([&] {
+            while (!refused && !write_err)
+                write_err = writer.write({press_cmd, x::telem::Series(5.0)});
+        });
+        this->start(press, *second, synnax::status::VARIANT_ERROR);
+        refused = true;
+        flood.join();
+        ASSERT_NIL(write_err);
+        command(2);
+        ASSERT_NIL(streamer.close());
+        ASSERT_NIL(writer.close());
+        first->stop(false);
+        EXPECT_EQ(
+            this->dev->name_write_calls,
+            (std::vector<std::map<std::string, double>>{{{"DAC0", 1}}, {{"DAC0", 2}}})
+        );
+    }
 };
+
+/// @brief it should refuse a second task on an output and write none of its commands,
+/// when each task has a state channel of its own.
+TEST_F(OutputHoldTest, testRefusedTaskWritesNoCommand) {
+    this->refuse_with_no_command(this->write_task("oven"), this->write_task("press"));
+}
+
+/// @brief it should refuse a second task on an output and write none of its commands,
+/// when both tasks have one state channel.
+TEST_F(OutputHoldTest, testRefusedTaskWithTheStateChannelWritesNoCommand) {
+    const auto oven = this->write_task("oven");
+    this->refuse_with_no_command(
+        oven,
+        this->write_task("press", channel_of(oven, "state_channel"))
+    );
+}
 
 /// @brief it should fail the start of a second task on an output, name the task that
 /// controls it, and start the second task once the first stops.
@@ -488,8 +570,7 @@ TEST_F(OutputHoldTest, testFailedTaskGivesTheOutputBack) {
     const auto idle = this->dev.use_count();
     this->start(oven, *first, synnax::status::VARIANT_SUCCESS);
     this->dev->write_errors = {x::errors::Error("broken")};
-    const auto cmd = oven.config["channels"][0]["cmd_channel"]
-                         .get<synnax::channel::Key>();
+    const auto cmd = channel_of(oven, "cmd_channel");
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {cmd},
         .start = x::telem::Timestamp::now(),
