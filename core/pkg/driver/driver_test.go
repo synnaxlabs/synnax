@@ -841,15 +841,12 @@ var _ = Describe("Open", func() {
 		It(
 			"Should delete the new API key when it cannot save it",
 			func(ctx SpecContext) {
-				if runtime.GOOS == "windows" {
-					Skip("Windows reports another error for a write to a directory")
-				}
 				logger, _ := newTestLogger()
 				keyDir := GinkgoT().TempDir()
-				Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+				blockState(keyDir)
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
 					KeyDirname: keyDir,
-				})).Error().To(MatchError(ContainSubstring("is a directory")))
+				})).Error().To(MatchError(os.ErrExist))
 				Expect(embeddedKeys(ctx)).To(BeEmpty())
 			},
 		)
@@ -903,7 +900,7 @@ var _ = Describe("Open", func() {
 		It("Should delete the API key it could not save", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			keyDir := GinkgoT().TempDir()
-			Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+			blockState(keyDir)
 			before := embeddedKeys(ctx)
 			Expect(driver.Open(ctx, driver.Config{
 				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
@@ -917,7 +914,7 @@ var _ = Describe("Open", func() {
 				DB:              db,
 				License:         licenses,
 				RackKey:         rackKey,
-			})).Error().To(MatchError(syscall.EISDIR))
+			})).Error().To(MatchError(os.ErrExist))
 			for _, k := range embeddedKeys(ctx) {
 				Expect(before).To(ContainElement(k))
 			}
@@ -1095,6 +1092,14 @@ func writeStateKey(path, key string) {
 	conn := MustSucceed(json.Marshal(map[string]any{"api_key": key, "port": 9090}))
 	state := MustSucceed(json.Marshal(map[string]string{"conn_params": string(conn)}))
 	Expect(os.WriteFile(path, state, 0o600)).To(Succeed())
+}
+
+// blockState makes each write of the state file that the Driver keeps in keyDir fail,
+// with a folder that is not empty in the place of the new file.
+func blockState(keyDir string) {
+	GinkgoHelper()
+	Expect(os.MkdirAll(filepath.Join(keptState(keyDir)+".tmp", "full"), 0o700)).
+		To(Succeed())
 }
 
 // keptState returns the state file that the Driver keeps in keyDir.

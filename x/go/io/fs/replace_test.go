@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -84,5 +85,29 @@ var _ = Describe("ReplaceFile", func() {
 		Expect(xfs.ReplaceFile(path, strings.NewReader("one"), 0o644)).
 			To(MatchError(ContainSubstring("rename")))
 		Expect(names()).To(ConsistOf("file"))
+	})
+})
+
+var _ = Describe("Replace", func() {
+	It("Should rename a file over another one", func() {
+		disk := xfs.NewMem()
+		Expect(xfs.WriteFile(disk, "file", []byte("old"))).To(Succeed())
+		Expect(xfs.WriteFile(disk, "next", []byte("new"))).To(Succeed())
+		Expect(xfs.Replace(disk, "next", "file")).To(Succeed())
+		Expect(xfs.ReadFile(disk, "file")).To(BeEquivalentTo("new"))
+		Expect(disk.Exists("next")).To(BeFalse())
+	})
+
+	It("Should try once when no program has a file open", func() {
+		disk, tries := fstestutil.Intercept(xfs.NewMem()), 0
+		broken := errors.New("broken")
+		disk.Add(fstestutil.On(fstestutil.OpRename),
+			func(*fstestutil.Call, func() error) error {
+				tries++
+				return broken
+			},
+		)
+		Expect(xfs.Replace(disk, "next", "file")).To(MatchError(broken))
+		Expect(tries).To(Equal(1))
 	})
 })

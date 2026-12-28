@@ -12,6 +12,7 @@
 package driver
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -975,17 +976,7 @@ func (d *Driver) writeState(state, conn map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(d.statePath(), b)
-}
-
-// writeFileAtomic replaces the file at path with data, so an interrupted write leaves
-// the old file in place.
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, xfs.UserRW); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return xfs.ReplaceFile(d.statePath(), bytes.NewReader(b), xfs.UserRW)
 }
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }

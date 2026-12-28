@@ -176,7 +176,7 @@ func WriteFile(fsys FS, name string, data []byte) error {
 		err = f.Sync()
 	}
 	if err = errors.Combine(err, f.Close()); err == nil {
-		err = replace(fsys.Rename, tmp, name)
+		err = Replace(fsys, tmp, name)
 	}
 	if err != nil {
 		return errors.Combine(err, fsys.Remove(tmp))

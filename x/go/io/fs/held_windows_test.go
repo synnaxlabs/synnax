@@ -59,6 +59,11 @@ var _ = Describe("A file that another program has open", func() {
 		Entry("with WriteFile", func() error {
 			return xfs.WriteFile(disk, "file", []byte("new"))
 		}),
+		Entry("with Replace", func() error {
+			next := filepath.Join(GinkgoT().TempDir(), "next")
+			Expect(os.WriteFile(next, []byte("new"), xfs.UserRW)).To(Succeed())
+			return xfs.Replace(xfs.Default, next, path)
+		}),
 		Entry("with ReplaceFile", func() error {
 			return xfs.ReplaceFile(path, strings.NewReader("new"), xfs.UserRW)
 		}),

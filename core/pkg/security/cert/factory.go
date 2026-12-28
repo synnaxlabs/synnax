@@ -404,10 +404,10 @@ func (f *Factory) replacePair(
 	if err := write(nextCert, nextKey); err != nil {
 		return err
 	}
-	if err := f.cfg.FS.Rename(nextKey, keyPath); err != nil {
+	if err := xfs.Replace(f.cfg.FS, nextKey, keyPath); err != nil {
 		return err
 	}
-	return f.cfg.FS.Rename(nextCert, certPath)
+	return xfs.Replace(f.cfg.FS, nextCert, certPath)
 }
 
 // uncoveredHosts returns the hosts in Hosts that c is not valid for, using the same
@@ -569,7 +569,7 @@ func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
 	}); err != nil {
 		return err
 	}
-	return f.cfg.FS.Rename(next, p)
+	return xfs.Replace(f.cfg.FS, next, p)
 }
 
 func (f *Factory) withFile(p string, flag int, fn func(fs xfs.File) error) (err error) {
