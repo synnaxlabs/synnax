@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -37,7 +36,8 @@ type Compared struct {
 	// Exists reports whether the tree has the file.
 	Exists bool
 	// Equal reports whether the tree has the same records as the Core. The layout and
-	// the order of the fields make no difference, and neither does an older version.
+	// the order of the fields make no difference, and neither does an older version. A
+	// file from before trees is never equal, because only its import can lift it.
 	Equal bool
 	// Write holds the texts that make the tree have the records of the Core, by their
 	// paths: the file, the text beside it, and the names of the folders above it.
@@ -68,9 +68,10 @@ func (a *Applier) Compare(
 		extension: format.Text.Extension,
 		folder:    folder,
 		texts:     make(map[string]string, len(files)),
-		tree:      tree,
-		taken:     make(set.Set[string]),
-		given:     make(set.Set[string]),
+		// An apply also reads the line breaks of Windows as those of the Core.
+		tree:  withoutCarriageReturns(tree),
+		taken: make(set.Set[string]),
+		given: make(set.Set[string]),
 	}
 	records := make([]TreeFile, 0, len(files))
 	for _, f := range files {
@@ -363,25 +364,18 @@ func readSide(
 	skip set.Set[string],
 	lift *lifter,
 ) (side, error) {
-	r := fileReader{
-		registry: registry,
-		lift:     lift,
-		files:    files,
-		units:    map[string]*unitFiles{"": {}},
-		folders:  make(map[string]string),
-	}
+	r, paths := newFileReader(registry, files, lift)
 	s := side{
 		records: make(map[string][]*unitRecord),
 		places:  make(map[string][]*unitRecord),
 		folders: make(map[string]string),
 		names:   r.folders,
 	}
-	paths := slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
 	for _, read := range []func(string) error{r.readNames, func(p string) error {
 		if skip.Contains(p) {
 			return nil
 		}
-		return s.add(&r, p)
+		return s.add(r, p)
 	}} {
 		for _, p := range paths {
 			err := read(p)

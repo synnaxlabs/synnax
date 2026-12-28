@@ -313,6 +313,11 @@ var _ = Describe("Applier.Compare", func() {
 				To(HaveKeyWithValue(main+".arc", "a := 1\n"))
 		})
 
+		It("Should be equal with the line breaks of Windows", func(ctx SpecContext) {
+			tree[main+".arc"] = "a := 1\r\n"
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
 		It("Should be removed with its text", func(ctx SpecContext) {
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.Arc.NewWriter(tx).Delete(ctx, program.Base().Key)

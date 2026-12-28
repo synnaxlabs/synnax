@@ -144,9 +144,20 @@ var _ = Describe("Applier.Export", func() {
 		ctx SpecContext,
 	) {
 		l := createLog(ctx, first, nil)
-		_, shown := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+		files, shown := MustSucceed2(applier.Export(ctx, c.db, session.Units{
 			Projects: []project.Key{first.Key},
 		}, func(id resource.ID) bool { return id != l.ResourceID() }))
+		folders := make(map[string][]resource.ID)
+		for _, f := range files {
+			folders[f.Path] = f.Folders
+		}
+		Expect(folders).To(SatisfyAll(
+			HaveKeyWithValue(
+				"projects/stand 3/logs/feed/events.json",
+				[]resource.ID{feed.ResourceID()},
+			),
+			HaveKeyWithValue("projects/stand 3/logs/events.json", BeEmpty()),
+		))
 		Expect(shown).To(ContainElements(
 			first.ResourceID(), feed.ResourceID(), l.ResourceID(),
 		))
