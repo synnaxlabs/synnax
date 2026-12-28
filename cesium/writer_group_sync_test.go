@@ -73,9 +73,9 @@ var _ = Describe("Sync of a writer with many groups", func() {
 		key cesium.ChannelKey,
 	) []int64 {
 		GinkgoHelper()
-		var values []int64
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).
-			Get(key).Series {
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+		values := make([]int64, 0, len(series))
+		for _, s := range series {
 			values = append(values, s.Unmarshal[int64]()...)
 		}
 		return values
@@ -112,6 +112,7 @@ var _ = Describe("Sync of a writer with many groups", func() {
 				images []*fault.FS
 			)
 			image := func() {
+				GinkgoHelper()
 				defer GinkgoRecover()
 				mu.Lock()
 				defer mu.Unlock()
@@ -147,7 +148,7 @@ var _ = Describe("Sync of a writer with many groups", func() {
 				0:          errors.New("the first group failed"),
 				groups - 1: errors.New("the last group failed"),
 			}
-			var fails []OmegaMatcher
+			fails := make([]OmegaMatcher, 0, len(failed))
 			for i, err := range failed {
 				calls.Add(
 					syncsIn(data[i]),
