@@ -1488,7 +1488,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 	DescribeTable(
 		"Should remove the files at a repeat Delete of the key",
-		func(ctx SpecContext, file string) {
+		func(ctx SpecContext, file string, deleted bool) {
 			var (
 				mem       = xfs.NewMem()
 				key       = GenerateChannelKey()
@@ -1522,14 +1522,19 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				)),
 			)))
 			Expect(mem.Exists(dir)).To(BeTrue())
+			// The error can come before Run ends the removal, which leaves the key
+			// torn.
+			Eventually(db.Keys).Should(ConsistOf(SatisfyAll(
+				HaveField("Key", key), HaveField("Deleted", deleted),
+			)))
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			Eventually(db.Keys).Should(BeEmpty())
 			Expect(mem.Exists(dir)).To(BeFalse())
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
 			Expect(failed).ToNot(Receive())
 		},
-		Entry("after its Drop, which leaves the key torn", ""),
-		Entry("before its Drop, which keeps its intent", "/channel"),
+		Entry("after its Drop, which leaves the key torn", "", false),
+		Entry("before its Drop, which keeps its intent", "/channel", true),
 	)
 })
 
