@@ -268,7 +268,7 @@ export class Joins {
         this.store.join(this.store.raw(key, newest));
       if (gap !== -1) {
         this.waitMember(m);
-        // The next read starts at the block of an unread sample, so it needs no backoff.
+        // The next read starts at the block of an unread sample, so it needs no wait.
         const unread = !isUnstamped(held[gap]);
         m.fresh = !unread;
         held.slice(unread ? gap : gap + 1).forEach((t) => m.hold(t));
