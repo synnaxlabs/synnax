@@ -81,7 +81,8 @@ type (
 			Key   auth.SessionKey `json:"key"`
 			Scope *auth.Scope     `json:"scope"`
 		} `json:"session"`
-		User user.User `json:"user"`
+		// User is nil when the API key is the key of a rack.
+		User *user.User `json:"user"`
 	}
 	logoutRequest struct {
 		Keys []auth.SessionKey `json:"keys"`
@@ -98,7 +99,7 @@ type openedSession struct {
 
 // logIn logs in to the Core that client calls and returns a session that scope narrows,
 // unless it is nil. It refuses a session without the scope, which a Core that does not
-// know scopes opens.
+// know scopes opens, and the key of a rack.
 func logIn(
 	ctx context.Context,
 	client *http.Client,
@@ -116,6 +117,11 @@ func logIn(
 	if err != nil {
 		return openedSession{}, err
 	}
+	if res.User == nil {
+		return openedSession{}, errors.New(
+			"the API key of the link is not the key of a user",
+		)
+	}
 	got := res.Session.Scope
 	if scope != nil && (got == nil || got.Name != scope.Name ||
 		len(got.Permissions) != len(scope.Permissions)) {
@@ -124,6 +130,6 @@ func logIn(
 		)
 	}
 	return openedSession{
-		token: res.Token, key: res.Session.Key, user: res.User,
+		token: res.Token, key: res.Session.Key, user: *res.User,
 	}, nil
 }

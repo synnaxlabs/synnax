@@ -127,7 +127,8 @@ type runningCore struct {
 	server *httptest.Server
 	line   *cuttable
 	clock  *gatedClock
-	user   user.Key
+	// user is the user of apiKey, or zero when apiKey is the key of a rack.
+	user user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
 	// apiKey is the key that the Core accepts.
@@ -286,10 +287,11 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{
-		"token": opened, "session": session,
-		"user": user.User{Key: c.user, Name: "Backup of Core B"},
-	})
+	answer := map[string]any{"token": opened, "session": session}
+	if c.user != uuid.Nil() {
+		answer["user"] = user.User{Key: c.user, Name: "Backup of Core B"}
+	}
+	c.respond(w, http.StatusOK, answer)
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
@@ -552,6 +554,14 @@ var _ = Describe("Connections", func() {
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).
 				Should(beDown("too many rights"))
+		})
+
+		It("Should refuse the key of a rack", func(ctx SpecContext) {
+			a.user = uuid.Nil()
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(beDown("the API key of the link is not the key of a user"))
 		})
 
 		It("Should refuse a Core of another release", func(ctx SpecContext) {
