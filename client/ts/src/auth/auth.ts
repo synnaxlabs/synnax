@@ -529,11 +529,14 @@ export class Client {
   /**
    * Ends the client's own session and forgets it and the credentials, so later requests
    * fail until new credentials are set. Waits for a login in flight, then ends its
-   * session too. A session the Core already ended counts as logged out.
+   * session too. A session the Core already ended counts as logged out. A client of a
+   * linked Core ends no session, and logs in again on its next request.
    * @throws {Error} when the Core cannot be reached or rejects the delete for another
    * reason.
    */
   async logOut(): Promise<void> {
+    // the session belongs to the client that opened the link
+    if (this.loadToken != null) return await this.release();
     // a login still in flight would open a session this logout never ends
     if (!this.authState.authenticated) await this.authenticating;
     const { authState } = this;
