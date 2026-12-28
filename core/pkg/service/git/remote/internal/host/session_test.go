@@ -473,6 +473,40 @@ var _ = Describe("Session", func() {
 				To(MatchError(host.ErrSilent))
 		})
 
+		DescribeTable("Should tell why the host ends before the request of a pack",
+			func(ctx SpecContext, answer string, matcher OmegaMatcher) {
+				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+				private, public := testutil.NewKeyPair()
+				closed := make(chan struct{})
+				s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
+					defer GinkgoRecover()
+					defer close(closed)
+					MustSucceed(io.WriteString(c, "004b"+hash+
+						" refs/heads/main\x00side-band-64k\n0000"+answer))
+					Expect(c.Close()).To(Succeed())
+					// The input ends once the client knows that the command ended.
+					Expect(io.Copy(io.Discard, c)).To(BeZero())
+					return true
+				})
+				session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+					host.Key{Private: private, Host: s.HostKey}, patient))
+				Eventually(ctx, closed).Should(BeClosed())
+				Expect(session.Pack(ctx, hash, nil)).Error().To(matcher)
+			},
+			Entry("with an answer",
+				"0025ERR upload-pack: not our ref 1111",
+				SatisfyAll(
+					MatchError(host.ErrCommit),
+					MatchError(ContainSubstring("not our ref 1111")),
+				),
+			),
+			Entry("with no answer", "",
+				MatchError(ContainSubstring(
+					"the command on the host ended before it read the request",
+				)),
+			),
+		)
+
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 			private, public := testutil.NewKeyPair()

@@ -29,6 +29,8 @@ import (
 // ErrHostKey is returned when the host has another key than the one it must have.
 var ErrHostKey = errors.New("the host has another key")
 
+var errEnded = errors.New("the command on the host ended before it read the request")
+
 // Key is an SSH key pair of the client and the key of the host.
 type Key struct {
 	// Private is the private key of the client, in the PEM form of OpenSSH.
@@ -245,12 +247,25 @@ func (p *sshProtocol) UploadPack(
 	_ context.Context,
 	req *packp.UploadPackRequest,
 ) (*packp.UploadPackResponse, error) {
-	if err := p.request(req); err != nil {
-		return nil, p.conn.cause(err)
+	sent := p.send(func(w io.Writer) error {
+		if err := req.UploadRequest.Encode(w); err != nil {
+			return err
+		}
+		if err := req.UploadHaves.Encode(w, false); err != nil {
+			return err
+		}
+		return pktline.NewEncoder(w).EncodeString("done\n")
+	})
+	if sent != nil && !errors.Is(sent, errEnded) {
+		return nil, sent
 	}
 	res := packp.NewUploadPackResponse(req)
 	if err := res.Decode(io.NopCloser(p.stdout)); err != nil {
 		return nil, err
+	}
+	// Decode takes an output that holds nothing as an empty pack.
+	if sent != nil {
+		return nil, sent
 	}
 	return res, nil
 }
@@ -260,24 +275,42 @@ func (p *sshProtocol) receivePack(
 	write func(io.Writer) error,
 	read func(io.Reader) error,
 ) error {
-	if err := errors.Combine(write(p.stdin), p.stdin.Close()); err != nil {
-		return p.conn.cause(err)
+	if err := p.send(write); err != nil && !errors.Is(err, errEnded) {
+		return err
 	}
 	return read(io.LimitReader(p.stdout, maxAnswer))
 }
 
-// request sends req to the command. The errors of go-git hold no cause.
-func (p *sshProtocol) request(req *packp.UploadPackRequest) error {
-	if err := req.UploadRequest.Encode(p.stdin); err != nil {
-		return err
+// send gives the command what write writes, then ends its input. It returns errEnded
+// when the command ended before it took all of that. Its output can still say why.
+func (p *sshProtocol) send(write func(io.Writer) error) error {
+	in := input{Writer: p.stdin}
+	err := write(&in)
+	if in.ended {
+		return errEnded
 	}
-	if err := req.UploadHaves.Encode(p.stdin, false); err != nil {
-		return err
+	// A command that has all it needs can answer and end before its input does.
+	if closed := p.stdin.Close(); !errors.Is(closed, io.EOF) {
+		err = errors.Combine(err, closed)
 	}
-	if err := pktline.NewEncoder(p.stdin).EncodeString("done\n"); err != nil {
-		return err
+	if err != nil {
+		return p.conn.cause(err)
 	}
-	return p.stdin.Close()
+	return nil
+}
+
+// input is what the command reads.
+type input struct {
+	io.Writer
+	// ended reports whether the command ended before a write. The errors of go-git do
+	// not hold their cause.
+	ended bool
+}
+
+func (i *input) Write(b []byte) (int, error) {
+	n, err := i.Writer.Write(b)
+	i.ended = i.ended || errors.Is(err, io.EOF)
+	return n, err
 }
 
 // end closes the connection once. The SSH library closes one that fails by itself.

@@ -350,6 +350,43 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 			))
 		})
 
+		DescribeTable("Should give an answer that comes before the push ends",
+			func(ctx SpecContext, rest, report string, answer host.Answer) {
+				private, public := testutil.NewKeyPair()
+				pushing, closed := make(chan struct{}), make(chan struct{})
+				s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
+					defer GinkgoRecover()
+					defer close(closed)
+					MustSucceed(io.WriteString(c, "004b"+strings.Repeat("0", 40)+
+						" capabilities^{}\x00report-status\n0000"))
+					Eventually(ctx, pushing).Should(BeClosed())
+					MustSucceed(io.WriteString(c, "000e"+"unpack ok\n"+report+"0000"))
+					Expect(c.Close()).To(Succeed())
+					// The input ends once the client knows that the command ended.
+					MustSucceed(io.Copy(io.Discard, c))
+					return true
+				})
+				session := MustOpen(host.OpenSSHPush(ctx, s.Repository(),
+					host.Key{Private: private, Host: s.HostKey}, patient))
+				Expect(session.Push(ctx, host.Move{
+					Branch: "main",
+					To:     commit("1"),
+					Pack: func(w io.Writer) error {
+						close(pushing)
+						Eventually(ctx, closed).Should(BeClosed())
+						_, err := io.WriteString(w, rest)
+						return err
+					},
+				})).To(Equal(answer))
+			},
+			Entry("because it refuses the push", "PACK",
+				"0021ng refs/heads/main too large\n",
+				host.Answer{Status: "too large"}),
+			Entry("because it has the whole pack", "",
+				"0017ok refs/heads/main\n",
+				host.Answer{Moved: true}),
+		)
+
 		It("Should fail when the host stops before the push", func(ctx SpecContext) {
 			private, public := testutil.NewKeyPair()
 			closed := make(chan struct{})
