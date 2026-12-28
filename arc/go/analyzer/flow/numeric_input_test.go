@@ -40,6 +40,7 @@ var _ = Describe("Input with a numeric to f64 constraint", func() {
 		}
 	}
 	analyze := func(ctx SpecContext, source string, t types.Type) diagnostics.Diagnostics {
+		GinkgoHelper()
 		channel := func(name string, id int) symbol.Symbol {
 			return symbol.Symbol{
 				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
