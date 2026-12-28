@@ -159,10 +159,15 @@ nothing from before.
   the recording goes on.
 - **Time channels**: The delete takes the stamps that no channel uses any more. No rule
   names a time channel.
-- **Cost**: A preview of 10,000 channels with 1 million records takes 0.17 s, so 20
-  rules take about 4 s, off the live path. The first delete of a rule costs the most: 96
-  bytes of log for each channel and stretch, up to 1 GB for 10,000 channels and 1,000
-  ranges. Each later one takes about one stretch.
+- **Cost of a pass**: On a laptop, the first delete of a rule on 1,000 channels with 100
+  ranges takes 0.4 s, and 85 % of 1.7 GB returns within 2 minutes. Each later pass takes
+  0.01 s. With 10,000 channels, 1,000 ranges, and 20 rules, the first delete takes 96 s
+  and writes 6 GB of log and heads, once. Each later pass takes 0.6 s and writes 0.4 MB.
+  During that first delete, a commit of 1,000 live channels takes 33 ms at the median
+  and 240 ms at the p99, against 19 ms and 158 ms before it.
+- **Cost on the disk**: Under a rule of 1 day, a channel that records at 10 Hz writes
+  2.7 bytes for each byte that it records. Its files hold 0.9 of the size of a day of
+  raw samples on average, and 1.3 at most.
 
 ### 3.4 What a person sees
 
@@ -232,9 +237,7 @@ the rules and deletes nothing.
   recording that goes on.
 - An upgrade from v0.62.1, after which an Engineer can save a rule and an Operator
   cannot.
-- A measurement on 1,000 channels that record at 100 Hz with a rule of 1 day, and of a
-  first pass on 10,000 channels, 1,000 ranges, and 20 rules: the bytes that it writes,
-  the time of a pass, and the p99 of a write, against no rule.
+- The measurements of §3.3, before the merge.
 
 ## 7 Implementation phases
 
