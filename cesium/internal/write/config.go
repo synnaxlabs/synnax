@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -275,7 +274,7 @@ func (ws *Writers) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	groups, err := ws.openLogWriters(ctx, cfg)
+	groups, err := ws.openWriters(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -283,13 +282,10 @@ func (ws *Writers) OpenWriter(
 		lock:       groups[0].lock,
 		order:      ws.opened.Add(1),
 		autoCommit: *cfg.EnableAutoCommit,
-		guard:      ws.Guard,
+		skips:      groups[0].skips,
 		groups:     groups,
 		due:        groups[0].due,
 		writers:    ws,
-	}
-	if invariants.Enabled {
-		w.guarded = w.callSkip
 	}
 	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err
