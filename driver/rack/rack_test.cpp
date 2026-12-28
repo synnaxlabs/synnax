@@ -23,6 +23,7 @@
 #endif
 
 #include "absl/crc/crc32c.h"
+#include "absl/log/log.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
@@ -129,6 +130,32 @@ x::args::Parser piped_args(
         conn.username,
         "--password",
         conn.password,
+    });
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    EXPECT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+    return args;
+}
+
+/// @brief returns arguments that run the Driver of rack with the API key in token.
+x::args::Parser keyed_args(
+    const synnax::Synnax &client,
+    const synnax::rack::Rack &rack,
+    const std::string &token
+) {
+    const auto conn = test_client_config();
+    auto args = fresh_args({
+        "--host",
+        conn.host,
+        "--port",
+        std::to_string(conn.port),
+        "--api-key",
+        token,
+        "--renew-lead",
+        "0.95",
     });
     const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     const auto cluster_key = client.connectivity->check().cluster_key;
@@ -931,25 +958,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         synnax::rack::resource_id(rack.key),
         x::telem::MINUTE
     ));
-    const auto conn = test_client_config();
-    auto args = fresh_args({
-        "--host",
-        conn.host,
-        "--port",
-        std::to_string(conn.port),
-        "--api-key",
-        key.token,
-        "--renew-lead",
-        "0.95",
-    });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    auto args = keyed_args(client, rack, key.token);
     Rack r;
     r.start(args, [] {});
     const auto warned = [&] {
@@ -964,6 +973,30 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         std::chrono::seconds(15),
         std::chrono::milliseconds(100)
     );
+    ASSERT_NIL(r.stop());
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
+}
+
+/// @brief it should send its log lines to the Core when it logs in with an API key.
+TEST_F(RackTest, SendsItsLogToTheCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("logging rack"));
+    const auto key = ASSERT_NIL_P(
+        client.api_keys.create("logging key", synnax::rack::resource_id(rack.key))
+    );
+    auto args = keyed_args(client, rack, key.token);
+    Rack r;
+    r.start(args, [] {});
+    const auto line = "line of rack " + std::to_string(rack.key);
+    LOG(INFO) << line;
+    const auto sent = [&] {
+        const auto [res, err] = post_api(
+            "/rack/log/retrieve",
+            x::json::json{{"key", rack.key}}
+        );
+        return !err && res.dump().find(line) != std::string::npos;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(sent(), TIMEOUT, INTERVAL);
     ASSERT_NIL(r.stop());
     ASSERT_NIL(client.api_keys.del({key.key.key}));
 }

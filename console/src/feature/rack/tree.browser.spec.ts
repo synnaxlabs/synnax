@@ -559,6 +559,36 @@ describe("rack log", () => {
     expect(log.textContent).toContain("slow bus");
   });
 
+  it("should wait five seconds after each answer before it reads again", async () => {
+    // The clock measures the faked timeouts, not the time that the specs take.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const r = await createRack();
+    const reads: number[] = [];
+    answerLog().mockImplementation(() => {
+      reads.push(performance.now());
+      return Response.json({
+        entries: reads.map((_, i) => ({ ...LINE, message: `answer ${i + 1}` })),
+      });
+    });
+    await openLog(r);
+    const log = await screen.findByLabelText("Log");
+    for (let i = 1; i < 4; i++) {
+      await waitFor(() => expect(log.textContent).toContain(`answer ${i}`));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(READ_AGAIN);
+      });
+    }
+    await waitFor(() => expect(log.textContent).toContain("answer 4"));
+    const waits = reads.slice(1).map((time, i) => time - reads[i]);
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(5_000);
+  });
+
   it("should offer no log for the embedded Driver", async () => {
     const [embedded] = await client.racks.retrieve({
       where: { embedded: { eq: true } },

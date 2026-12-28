@@ -257,6 +257,7 @@ cc_test(
         "//x/cpp/kv",
         "//x/cpp/telem",
         "@abseil-cpp//absl/crc:crc32c",
+        "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",

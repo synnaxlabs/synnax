@@ -31,7 +31,7 @@ using Entries = std::vector<synnax::installation::LogEntry>;
 
 /// @brief the most bytes of log lines that a buffer holds. That is about 1000 lines, as
 /// many as the Core keeps.
-constexpr std::size_t DEFAULT_BUFFER_SIZE = 256 * 1024;
+constexpr std::size_t DEFAULT_BUFFER_SIZE = std::size_t{256} * 1024;
 
 /// @brief keeps the newest log lines of this process in memory until a Sender takes
 /// them, from construction to destruction. A full buffer drops its oldest lines and
