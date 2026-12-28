@@ -218,6 +218,21 @@ class TestOpenLink:
         assert frame is not None
         assert list(frame[virtual_channel.key]) == [1.0, 2.0]
 
+    def test_stream_calculated(
+        self, client: sy.Synnax, linked: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should stream the live results of a calculation of the linked Core."""
+        calculated = client.calculations.create(
+            name=f"calculated_{uuid4().hex}",
+            expression=f"return {virtual_channel.name} * 2",
+        )
+        with linked.open_streamer(calculated.output) as streamer:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as writer:
+                writer.write({virtual_channel.key: [1.0, 2.0]})
+                frame = streamer.read(timeout=10)
+        assert frame is not None
+        assert list(frame[calculated.output]) == [2.0, 4.0]
+
     def test_ended_session(
         self,
         client: sy.Synnax,
