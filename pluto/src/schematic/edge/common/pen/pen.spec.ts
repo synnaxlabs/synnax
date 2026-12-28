@@ -210,6 +210,113 @@ describe("Pen", () => {
     });
   });
 
+  describe("slidTo", () => {
+    it("should return the middle of the part past a 45° neighbor that shortens it", () => {
+      const points = [at(0, 0), at(50, 0), at(100, 50), at(150, 50), at(150, 100)];
+      expect(Pen.slidTo(points, 2, 40, 14)).toEqual(at(145, 90));
+    });
+
+    it("should return the middle of the part past the step at a handle", () => {
+      const first = [at(0, 0), at(20, 0), at(20, 100)];
+      expect(Pen.slidTo(first, 0, 30, 14)).toEqual(at(17, 30));
+      const last = [at(0, 0), at(0, 100), at(20, 100)];
+      expect(Pen.slidTo(last, 1, 30, 14)).toEqual(at(3, 130));
+      expect(Pen.slidTo([at(0, 0), at(100, 0)], 0, 30, 14)).toEqual(at(50, 30));
+    });
+  });
+
+  describe("nudge", () => {
+    const bent = [at(0, 0), at(50, 0), at(50, 100), at(100, 100)];
+
+    const nudge = (
+      points: xy.XY[],
+      index: number,
+      by: xy.XY,
+      corner = false,
+    ): xy.XY[] | null => Pen.nudge(points, { index, corner, by, stub: 14 });
+
+    const expectPath = (path: xy.XY[] | null, expected: xy.XY[]): void => {
+      expect(path).toHaveLength(expected.length);
+      expected.forEach((p, i) => {
+        expect(path?.[i].x).toBeCloseTo(p.x);
+        expect(path?.[i].y).toBeCloseTo(p.y);
+      });
+    };
+
+    it("should move a part sideways only", () => {
+      const moved = [at(0, 0), at(56, 0), at(56, 100), at(100, 100)];
+      expectPath(nudge(bent, 1, at(6, 0)), moved);
+      expectPath(nudge(bent, 1, at(6, 9)), moved);
+      expectPath(nudge(bent, 1, at(0, 9)), bent);
+    });
+
+    it("should move a corner on both axes", () => {
+      expectPath(nudge(bent, 1, at(6, 9), true), [
+        at(0, 0),
+        at(14, 0),
+        at(14, 9),
+        at(56, 9),
+        at(56, 100),
+        at(100, 100),
+      ]);
+    });
+
+    it("should move a 45° part by the whole step along the axis of the key", () => {
+      const slanted = [at(0, 0), at(50, 0), at(100, 50), at(150, 50)];
+      expectPath(nudge(slanted, 1, at(6, 0)), [
+        at(0, 0),
+        at(56, 0),
+        at(106, 50),
+        at(150, 50),
+      ]);
+    });
+
+    it("should join the part beside it from half a pixel away, and no further", () => {
+      const step = (y: number): xy.XY[] => [
+        at(0, 0),
+        at(20, 0),
+        at(20, 50),
+        at(60, 50),
+        at(60, y),
+        at(100, y),
+        at(100, 120),
+        at(140, 120),
+      ];
+      expectPath(nudge(step(60.4), 2, at(0, 10)), [
+        at(0, 0),
+        at(20, 0),
+        at(20, 60.4),
+        at(100, 60.4),
+        at(100, 120),
+        at(140, 120),
+      ]);
+      expect(nudge(step(60.6), 2, at(0, 10))).toHaveLength(8);
+    });
+
+    it("should stop a part a stub from either handle", () => {
+      expect(nudge(bent, 1, at(-36, 0))).not.toBeNull();
+      expect(nudge(bent, 1, at(-37, 0))).toBeNull();
+      expect(nudge(bent, 1, at(36, 0))).not.toBeNull();
+      expect(nudge(bent, 1, at(37, 0))).toBeNull();
+    });
+
+    it("should let a part that sits closer than a stub move only away", () => {
+      const near = [at(0, 0), at(10, 0), at(10, 100), at(100, 100)];
+      expect(nudge(near, 1, at(-1, 0))).toBeNull();
+      expectPath(nudge(near, 1, at(1, 0)), [
+        at(0, 0),
+        at(11, 0),
+        at(11, 100),
+        at(100, 100),
+      ]);
+    });
+
+    it("should keep a straight line with no room for a stub at each handle", () => {
+      expect(nudge([at(0, 0), at(28, 0)], 0, at(0, 6))).toBeNull();
+      expect(nudge([at(0, 0), at(29, 0)], 0, at(0, 6))).toHaveLength(6);
+    });
+  });
+
   describe("toggleCorner", () => {
     const square = [at(0, 0), at(100, 0), at(100, 100), at(200, 100)];
     const cut = [at(0, 0), at(76, 0), at(100, 24), at(100, 100), at(200, 100)];
@@ -405,5 +512,93 @@ describe("Pen", () => {
       ]);
       expect(Pen.carry([edge("e", [])], deltas)).toEqual([]);
     });
+  });
+});
+
+describe("straighten", () => {
+  const OPTIONS: Pen.StraightenOptions = { reach: 12, stub: 14 };
+
+  it("should slide the part after a step onto the part at the handle", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 0), at(100, 0), at(100, 4), at(200, 4), at(200, 90)],
+        OPTIONS,
+      ),
+    ).toEqual([at(0, 0), at(200, 0), at(200, 90)]);
+  });
+
+  it("should slide the part before a step onto the part at the handle", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 90), at(0, 4), at(100, 4), at(100, 0), at(200, 0)],
+        OPTIONS,
+      ),
+    ).toEqual([at(0, 90), at(0, 0), at(200, 0)]);
+  });
+
+  it("should slide the shorter part when no part is at a handle", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 90), at(0, 0), at(50, 0), at(50, 6), at(200, 6), at(200, 90)],
+        OPTIONS,
+      ),
+    ).toEqual([at(0, 90), at(0, 6), at(200, 6), at(200, 90)]);
+  });
+
+  it("should remove a step aside and back", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 0), at(80, 0), at(80, -10), at(120, -10), at(120, 0), at(200, 0)],
+        OPTIONS,
+      ),
+    ).toEqual([at(0, 0), at(200, 0)]);
+  });
+
+  it("should remove a 45° step", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 0), at(80, 0), at(88, 8), at(200, 8), at(200, 90)],
+        OPTIONS,
+      ),
+    ).toEqual([at(0, 0), at(200, 0), at(200, 90)]);
+  });
+
+  it("should remove a step too small to see", () => {
+    expect(
+      Pen.straighten(
+        [at(0, 0), at(0, 60), at(0.0625, 60), at(0.0625, 142), at(217, 142)],
+        { reach: 1, stub: 14 },
+      ),
+    ).toEqual([at(0, 0), at(0, 142), at(217, 142)]);
+  });
+
+  it("should keep a step between two handles", () => {
+    const step = [at(0, 0), at(100, 0), at(100, 4), at(200, 4)];
+    expect(Pen.straighten(step, OPTIONS)).toEqual(step);
+  });
+
+  it("should keep a step wider than the reach", () => {
+    const step = [at(0, 0), at(100, 0), at(100, 13), at(200, 13), at(200, 90)];
+    expect(Pen.straighten(step, OPTIONS)).toEqual(step);
+  });
+
+  it("should keep a turn back the other way", () => {
+    const turn = [at(0, 0), at(100, 0), at(100, 10), at(0, 10), at(0, 90)];
+    expect(Pen.straighten(turn, OPTIONS)).toEqual(turn);
+  });
+
+  it("should keep a step whose removal would run a part back over itself", () => {
+    const hook = [at(0, 0), at(100, 0), at(100, 8), at(200, 8), at(200, 0), at(150, 0)];
+    expect(Pen.straighten(hook, OPTIONS)).toEqual(hook);
+  });
+
+  it("should keep a step whose removal would leave no stub at a handle", () => {
+    const short = [at(0, 0), at(100, 0), at(100, 10), at(200, 10), at(200, -10)];
+    expect(Pen.straighten(short, OPTIONS)).toEqual(short);
+  });
+
+  it("should keep a step that the path may not lose", () => {
+    const step = [at(0, 0), at(100, 0), at(100, 4), at(200, 4), at(200, 90)];
+    expect(Pen.straighten(step, { ...OPTIONS, accept: () => false })).toEqual(step);
   });
 });

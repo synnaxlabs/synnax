@@ -124,20 +124,17 @@ func partDelRecover(
 	return partDelRead(ctx, db)
 }
 
-// partDelSwitch calls nudge, moves clock past the switch interval, and waits for the
-// next head in disk.
-func partDelSwitch(disk xfs.FS, clock *timetestutil.Clock, nudge func()) {
+// partDelSwitch calls nudge, moves clock past the switch interval, and waits until the
+// state takes the parts of the next head of the DB that logs to h.
+func partDelSwitch(h *heads, clock *timetestutil.Clock, nudge func()) {
 	GinkgoHelper()
 	// A switch that a clock move asked for while the log held no entry goes on at the
 	// nudge, so the head that it writes counts as new.
-	before, _ := partedNewest(disk)
+	before := h.count()
 	nudge()
 	Eventually(clock.Pending).Should(BeNumerically(">", 0))
 	clock.Advance(25 * time.Hour)
-	Eventually(func() uint64 {
-		g, _ := partedNewest(disk)
-		return g
-	}).Should(BeNumerically(">", before))
+	Eventually(h.count).Should(BeNumerically(">", before))
 }
 
 type partDelImage struct {
@@ -272,7 +269,8 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				im := &partDelImages{disk: disk}
 				clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
 				fs := &partDelFS{FS: disk, im: im}
-				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap))
+				watch, taken := watchHeads()
+				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 				stop := StartRun(db.Run)
 				keys := []cesium.ChannelKey{partDelIndex, partDelData}
 				nudges := 0
@@ -314,8 +312,8 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 					MustSucceed2(w.Commit(ctx, nil))
 				}
 				Expect(w.Close(ctx)).To(Succeed())
-				partDelSwitch(disk, clock, nudge)
-				partDelSwitch(disk, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 				_, parts := partedNewest(disk)
 				Expect(parts).To(BeNumerically(">", 0), "parts after two switches")
 				all := partDelValues(telem.TimeRange{})
@@ -329,7 +327,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 				im.set(true, true)
 				Expect(partDelRead(ctx, db)).To(Equal(rest), "a read after the delete")
-				partDelSwitch(disk, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 				Expect(
 					partDelRead(ctx, db),
 				).To(Equal(rest), "a read after the next head")

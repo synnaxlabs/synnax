@@ -7,10 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/telem/control/aether/chip";
 export * from "@/telem/control/aether/colors";
 export * from "@/telem/control/aether/controller";
-export * from "@/telem/control/aether/indicator";
-export * from "@/telem/control/aether/legend";
 export * from "@/telem/control/aether/queries";
 export * from "@/telem/control/aether/registry";
+export * from "@/telem/control/aether/states";

@@ -91,19 +91,13 @@ public:
         this->harness.ingest(this->key(name), std::move(data));
     }
 
-    /// @brief ingests a stamped batch onto the given indexed channel.
-    void ingest_indexed(
-        const std::string &index_name,
-        x::telem::Series &&stamps,
+    /// @brief ingests a stamped batch onto the given channel.
+    void ingest_timed(
         const std::string &name,
+        x::telem::Series &&stamps,
         x::telem::Series &&data
     ) {
-        this->harness.ingest_indexed(
-            this->key(index_name),
-            std::move(stamps),
-            this->key(name),
-            std::move(data)
-        );
+        this->harness.ingest_timed(this->key(name), std::move(stamps), std::move(data));
     }
 
     /// @brief ingests a u8=1 onto the given channel and ticks the scheduler long enough
@@ -1066,14 +1060,15 @@ TEST(StatefulFlowVariablesTest, PersistsAWrittenStatefulAcrossStageReEntries) {
     EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 2);
 }
 
-TEST(
-    StatefulFlowVariablesTest,
-    FoldsAnUnwrittenBoolStatefulsInitialValueIntoFlowReads
-) {
+namespace {
+/// @brief expects the bool stateful x, declared by decl with a true initial value,
+/// to send its initial value through a flow read.
+void expect_reads_true(const std::string &decl) {
     Sequence h(
         R"(
     sequence main() {
-        x bool $= true
+        )" + decl +
+            R"(
         stage s1 {
             x -> %out%
         }
@@ -1081,17 +1076,18 @@ TEST(
     %start_cmd% => main())",
         {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::BOOLEAN_T}}
     );
-
     h.trigger("start_cmd");
-    const auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 1);
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("out")), 1);
 }
 
-TEST(StatefulFlowVariablesTest, PersistsAToggledBoolStatefulAcrossStageReEntries) {
+/// @brief expects the bool stateful x, declared by decl with a false initial value,
+/// to keep each toggle across stage re-entries.
+void expect_toggle_persists(const std::string &decl) {
     Sequence h(
         R"(
     sequence main() {
-        x bool $= false
+        )" + decl +
+            R"(
         stage s1 {
             x = not(x)
             x -> %out%
@@ -1107,14 +1103,23 @@ TEST(StatefulFlowVariablesTest, PersistsAToggledBoolStatefulAcrossStageReEntries
          {"go2", x::telem::UINT8_T},
          {"go1", x::telem::UINT8_T}}
     );
-
     h.trigger("start_cmd");
-    auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 1);
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("out")), 1);
     h.trigger("go2");
     h.trigger("go1");
-    out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 0);
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("out")), 0);
+}
+}
+
+TEST(
+    StatefulFlowVariablesTest,
+    FoldsAnUnwrittenBoolStatefulsInitialValueIntoFlowReads
+) {
+    expect_reads_true("x bool $= true");
+}
+
+TEST(StatefulFlowVariablesTest, PersistsAToggledBoolStatefulAcrossStageReEntries) {
+    expect_toggle_persists("x bool $= false");
 }
 
 TEST(StatefulFlowVariablesTest, InterpolatesAToggledBoolStateful) {
@@ -3048,11 +3053,15 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveStringValueAtEachIntervalFire) {
     EXPECT_EQ(last<std::string>(out, h.key("log_ch")), "goodbye");
 }
 
-TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
+namespace {
+/// @brief expects an interval chain that reads k, declared by decl with an initial
+/// value of 5, to send the live value of k at each fire and not at each write.
+void expect_live_value_at_each_fire(const std::string &decl) {
     Sequence h(
         R"(
     sequence main() {
-        k u8 := 5
+        )" + decl +
+            R"(
         stage s1 {
             interval(300ms) -> k -> %out_ch%
             wait(100ms) => sequence {
@@ -3063,7 +3072,6 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
     %start_cmd% => main())",
         {{"start_cmd", x::telem::UINT8_T}, {"out_ch", x::telem::UINT8_T}}
     );
-
     h.trigger("start_cmd");
     auto out = h.flush();
     EXPECT_EQ(last<std::uint8_t>(out, h.key("out_ch")), 5);
@@ -3076,6 +3084,11 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
     h.advance(331 * x::telem::MILLISECOND);
     out = h.flush();
     EXPECT_EQ(last<std::uint8_t>(out, h.key("out_ch")), 9);
+}
+}
+
+TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
+    expect_live_value_at_each_fire("k u8 := 5");
 }
 
 TEST(
@@ -3120,33 +3133,7 @@ TEST(
 }
 
 TEST(MidChainVariableReadsTest, EmitsTheLiveStatefulVariableValueAtEachIntervalFire) {
-    Sequence h(
-        R"(
-    sequence main() {
-        k u8 $= 5
-        stage s1 {
-            interval(300ms) -> k -> %out_ch%
-            wait(100ms) => sequence {
-                k = 9
-            }
-        }
-    }
-    %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"out_ch", x::telem::UINT8_T}}
-    );
-
-    h.trigger("start_cmd");
-    auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out_ch")), 5);
-    h.advance(171 * x::telem::MILLISECOND);
-    h.advance(172 * x::telem::MILLISECOND);
-    h.advance(173 * x::telem::MILLISECOND);
-    out = h.flush();
-    EXPECT_FALSE(out.contains(h.key("out_ch")))
-        << "a variable write must not fire the reading chain";
-    h.advance(331 * x::telem::MILLISECOND);
-    out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out_ch")), 9);
+    expect_live_value_at_each_fire("k u8 $= 5");
 }
 
 // A reactive read variable heads a chain; each source sample must fire
@@ -3785,21 +3772,7 @@ TEST(
     ComputedStatefulInitializersTest,
     ReadsAComputedBoolStatefulsInitialValueInFlowReads
 ) {
-    Sequence h(
-        R"(
-    sequence main() {
-        x bool $= 1 > 0
-        stage s1 {
-            x -> %out%
-        }
-    }
-    %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::BOOLEAN_T}}
-    );
-
-    h.trigger("start_cmd");
-    const auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 1);
+    expect_reads_true("x bool $= 1 > 0");
 }
 
 /// @brief it should persist a toggled computed bool stateful across stage re-entries.
@@ -3807,33 +3780,7 @@ TEST(
     ComputedStatefulInitializersTest,
     PersistsAToggledComputedBoolStatefulAcrossStageReEntries
 ) {
-    Sequence h(
-        R"(
-    sequence main() {
-        x bool $= 1 < 0
-        stage s1 {
-            x = not(x)
-            x -> %out%
-            %go2% => s2
-        }
-        stage s2 {
-            %go1% => s1
-        }
-    }
-    %start_cmd% => main())",
-        {{"start_cmd", x::telem::UINT8_T},
-         {"out", x::telem::BOOLEAN_T},
-         {"go2", x::telem::UINT8_T},
-         {"go1", x::telem::UINT8_T}}
-    );
-
-    h.trigger("start_cmd");
-    auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 1);
-    h.trigger("go2");
-    h.trigger("go1");
-    out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("out")), 0);
+    expect_toggle_persists("x bool $= 1 < 0");
 }
 
 /// @brief it should persist an assigned computed stateful across nested sequence
@@ -4435,8 +4382,7 @@ Sequence new_h() {
         SRC,
         {{"start_cmd", x::telem::UINT8_T},
          {"go_cmd", x::telem::UINT8_T},
-         {"pt_idx", x::telem::TIMESTAMP_T, "", true},
-         {"pt", x::telem::FLOAT32_T, "pt_idx"},
+         {"pt", x::telem::FLOAT32_T, true},
          {"pt_seen", x::telem::FLOAT32_T}}
     );
 }
@@ -4446,10 +4392,9 @@ void ingest_pt(
     const std::vector<x::telem::Timestamp> &stamps,
     const std::vector<float> &values
 ) {
-    h.ingest_indexed(
-        "pt_idx",
-        x::telem::Series(stamps),
+    h.ingest_timed(
         "pt",
+        x::telem::Series(stamps),
         x::telem::Series(values, x::telem::FLOAT32_T)
     );
     h.settle();

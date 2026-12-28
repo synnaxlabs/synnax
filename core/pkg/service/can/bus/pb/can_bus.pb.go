@@ -349,7 +349,7 @@ type Bus struct {
 	// fd configures CAN FD. Absent when the bus carries only classic frames.
 	Fd *FD `protobuf:"bytes,6,opt,name=fd,proto3,oneof" json:"fd,omitempty"`
 	// listen_only is true when the Driver never sends or acknowledges a frame on the bus.
-	// Only read tasks can use the bus.
+	// Only read tasks that send no requests can use the bus.
 	ListenOnly bool `protobuf:"varint,7,opt,name=listen_only,json=listenOnly,proto3" json:"listen_only,omitempty"`
 	// status is the current status of the bus.
 	Status        *pb.Status `protobuf:"bytes,10,opt,name=status,proto3,oneof" json:"status,omitempty"`
@@ -1066,7 +1066,7 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"_tx_errorsB\f\n" +
 	"\n" +
 	"_rx_errorsB\v\n" +
-	"\t_bus_load\"\xb4\x02\n" +
+	"\t_bus_load\"\xba\x02\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -1080,7 +1080,7 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	" \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\x05\n" +
 	"\x03_fdB\t\n" +
 	"\a_statusJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"\">\n" +
+	"J\x04\b\v\x10\f\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.can_bus.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1095,7 +1095,7 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x12/\n" +
 	"\x02in\x18\x02 \x01(\v2\x1f.service.can_bus.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xd6\x02\n" +
+	"\x03_eq\"\xdc\x02\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.can_bus.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.can_bus.pb.WhereListR\x02or\x120\n" +
@@ -1106,7 +1106,7 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack\"7\n" +
+	"\x05_rackJ\x04\b\a\x10\b\"7\n" +
 	"\x17AdapterSocketcanPayload\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\"^\n" +
 	"\x14AdapterKvaserPayload\x12\x10\n" +

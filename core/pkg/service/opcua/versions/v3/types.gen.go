@@ -19,7 +19,8 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -35,6 +36,9 @@ type ReadChannel struct {
 	// Field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty reads the whole value.
 	Field string `json:"field" msgpack:"field"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

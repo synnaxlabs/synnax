@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -29,14 +30,16 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
+import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import type { Session } from "@/session";
+import { Session } from "@/session";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   CaptureStatuses,
   type ConsolePreloadedState,
@@ -146,6 +149,22 @@ export const createGroupItem = (
       ),
     ...params,
   });
+
+export interface SpiedGroupItems {
+  items: Tree.Items;
+  /** Called with the props of each render of the menu. */
+  menuSpy: Mock<(props: Tree.ContextMenuProps) => void>;
+}
+
+/** @returns group items whose menu shows "group service menu" and spies its props. */
+export const createSpiedGroupItems = (): SpiedGroupItems => {
+  const menuSpy = vi.fn<(props: Tree.ContextMenuProps) => void>();
+  const ContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
+    menuSpy(props);
+    return <span>group service menu</span>;
+  };
+  return { items: { group: createGroupItem({ ContextMenu }) }, menuSpy };
+};
 
 const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
   Tree.createSource(
@@ -325,6 +344,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   root: resource.ID | null;
   /** Real item overrides; every other resource type falls back to Tree.DefaultItem. */
   items?: Tree.Items;
+  /** The items that take drops on the root, by the type of the root. */
+  rootItems?: Tree.Items;
   listRoot?: Tree.TreeProps["listRoot"];
   /** Extra siblings rendered alongside the tree, e.g. CaptureStatuses. */
   extra?: ReactNode;
@@ -373,6 +394,7 @@ export const renderLiveTree = async ({
   client,
   root,
   items = {},
+  rootItems,
   listRoot,
   extra,
   projectClient = client,
@@ -387,12 +409,15 @@ export const renderLiveTree = async ({
     preloadedState,
     bindings,
   });
-  await selectTestProject(store, projectClient);
+  // The Console shows only the tree of the selected project.
+  if (root?.type === "project" && root.key !== "")
+    store.dispatch(Session.Project.select(root.key));
+  else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
     <>
       <Haul.Provider>
-        <Tree.Provider items={items} contextMenus={contextMenus}>
+        <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
           {SearchableTree == null ? (
             <Tree.Tree root={root} listRoot={listRoot} />
           ) : (
@@ -498,9 +523,9 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * Finds the tree label matching text, scrolling the tree when the row sits outside the
  * window and loading the next pages of a folder. The tree keeps only the rows near the
  * window mounted, so a label further down reaches the DOM the same way a user reaches
- * it. Tries again until the label loads or the async util timeout passes, and finds a
- * label that loaded before the timeout. Leaves the tree scrolled where the label was
- * found.
+ * it. Tries again until the label loads, or until a try that starts after the async
+ * util timeout ends with the tree at the same height. Leaves the tree scrolled where
+ * the label was found.
  */
 const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   const deadline = performance.now() + getConfig().asyncUtilTimeout;
@@ -516,11 +541,13 @@ const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   };
   let label = screen.queryByText(text, QUERY_OPTIONS);
   // One attempt on a tall tree can outlast the timeout, and a row that lands above the
-  // sweep waits for the next attempt. So the last attempt starts after the deadline.
+  // sweep waits for the next attempt. So the last attempt starts after the deadline,
+  // and no row lands during it.
   while (label == null) {
-    const last = performance.now() >= deadline;
+    const late = performance.now() >= deadline;
+    const height = rowsHeight();
     label = await attempt();
-    if (label != null || last) break;
+    if (label != null || (late && rowsHeight() === height)) break;
     await act(async () => await sleep.sleep(SWEEP_INTERVAL));
   }
   return label ?? screen.getByText(text, QUERY_OPTIONS);
@@ -536,8 +563,8 @@ export const itemName =
     el?.matches(".lyra-text:not(.lyra-tree__item)") === true && el.textContent === name;
 
 /** Finds the rendered tree row containing the given text. */
-export const findTreeRow = async (text: Matcher): Promise<Element> => {
-  const row = (await findTreeLabel(text)).closest(".lyra-tree__item");
+export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
+  const row = (await findTreeLabel(text)).closest<HTMLElement>(".lyra-tree__item");
   if (row == null) throw new Error(`tree row for ${String(text)} not found`);
   return row;
 };
@@ -650,6 +677,33 @@ export const renderTreeContextMenu = async (
   return { store: resolvedStore, props, wrapper };
 };
 
+export interface ExpectCopiesLinkOptions {
+  client: Synnax;
+  id: resource.ID;
+  name: string;
+}
+
+/**
+ * Renders the context menu on the resource, clicks "Copy link", and expects the deep
+ * link to the resource on the clipboard.
+ */
+export const expectCopiesLink = async (
+  TreeContextMenu: Tree.ContextMenu,
+  { client, id, name }: ExpectCopiesLinkOptions,
+): Promise<void> => {
+  const writeText = stubClipboardWriteText();
+  const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  await renderTreeContextMenu(TreeContextMenu, {
+    client,
+    resources: [createResource(id, name)],
+    store: await createTestStore({ preloadedState: createCoreState([core], core.key) }),
+  });
+  fireEvent.click(await screen.findByText("Copy link"));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
+  );
+};
+
 export interface RenderResourceMenuOptions {
   client: Synnax;
   /** The tree items the app provides, which the copy item reads. */
@@ -677,6 +731,8 @@ export const renderResourceMenu = async (
 
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {
   client: Synnax;
+  /** The session state before the first render, such as a selected project. */
+  preloadedState?: ConsolePreloadedState;
   /**
    * Real tree items keyed by resource type; other types fall back to Tree.DefaultItem.
    */
@@ -694,9 +750,12 @@ export interface ToolbarHandle {
  */
 export const renderToolbar = async (
   content: ReactNode,
-  { client, items, onCaughtError }: RenderToolbarOptions,
+  { client, items, onCaughtError, preloadedState }: RenderToolbarOptions,
 ): Promise<ToolbarHandle> => {
-  const { wrapper: Console, store } = await createConsoleWrapper({ client });
+  const { wrapper: Console, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+  });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Haul.Provider>
@@ -714,6 +773,21 @@ export const renderToolbar = async (
   );
   return { store };
 };
+
+/**
+ * Returns the empty space below the rows of a tree, which takes drops on the root, or
+ * null when the tree has none.
+ */
+export const queryTreeRootDrop = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".console-tree__root-drop");
+
+/** Finds the empty space below the rows of a tree, which takes drops on the root. */
+export const findTreeRootDrop = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const area = queryTreeRootDrop();
+    if (area == null) throw new Error("no root drop area");
+    return area;
+  });
 
 /** Opens the search of a tree or toolbar and types the term. */
 export const searchTree = (term: string): void => {

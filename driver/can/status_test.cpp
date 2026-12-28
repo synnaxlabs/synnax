@@ -74,7 +74,7 @@ TEST(BusStatus, NamesBus) {
          }) {
         EXPECT_EQ(s.name, "engine");
         EXPECT_EQ(s.details.bus, b.key);
-        EXPECT_EQ(s.details.rack, 7);
+        EXPECT_EQ(s.details.rack, 7U);
         EXPECT_EQ(s.owner, synnax::can::bus::resource_id(b.key));
     }
 }

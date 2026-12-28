@@ -8,14 +8,24 @@
 #  included in the file licenses/APL.txt.
 
 from x.control.authority import Authority, CrudeAuthority
-from x.control.types_gen import Concurrency, State, Subject, Transfer, Update
+from x.control.types_gen import (
+    Concurrency,
+    Reference,
+    State,
+    Subject,
+    Transfer,
+    Update,
+    WriterSubject,
+)
 
 __all__ = [
     "Authority",
     "Concurrency",
     "CrudeAuthority",
+    "Reference",
     "State",
     "Subject",
     "Transfer",
     "Update",
+    "WriterSubject",
 ]

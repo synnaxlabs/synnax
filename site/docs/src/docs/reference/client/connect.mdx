@@ -591,12 +591,13 @@ With no `ca_cert`, the client on macOS and Windows reads only the store of the o
 system, and ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`. On Linux, the client reads the
 store through OpenSSL, so these variables change the CAs that it trusts.
 
-A Core that you start with `--auto-cert` makes its own CA certificate. Give its path in
-`ca_cert`, or save it with [`sy login`](#log-in-once-with-sy-login). To find the file,
-see
+A Core that you start with `--auto-cert`, or that an installer set up, makes its own CA
+certificate. Give its path in `ca_cert`, or save it with
+[`sy login`](#log-in-once-with-sy-login). To find the file, see
 [Copy the CA certificate](/reference/enterprise/certificates#copy-the-ca-certificate).
 
-For a Core that runs with `--insecure`:
+For a Core that runs with `--insecure`, or for a Core on the same computer that the
+Windows or macOS installer set up:
 
 ```python
 client = sy.Synnax(
@@ -621,7 +622,8 @@ const client = new Synnax({
 });
 ```
 
-For a Core that runs with `--insecure`:
+For a Core that runs with `--insecure`, or for a Core on the same computer that the
+Windows or macOS installer set up:
 
 ```typescript
 const client = new Synnax({

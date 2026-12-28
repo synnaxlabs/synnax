@@ -217,14 +217,11 @@ const useMessageProps = (
   path: deep.Path<ReadRecord>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, topic, path);
   return {
     path,
     read,
     prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
   };
 };
@@ -310,8 +307,8 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -532,7 +529,7 @@ const Records: FC<RecordsProps> = ({
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const stored = storedOf(device);
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -574,7 +571,7 @@ const Records: FC<RecordsProps> = ({
         channels,
         [field],
         writtenChannels(all),
-        storedChannels,
+        dataTypes,
       )[0];
     },
     messageName: (key, held) => {
@@ -632,11 +629,16 @@ const Records: FC<RecordsProps> = ({
         : uuid.create();
     const requests: batch.Request[] = [];
     if (enumerations.length > 0)
-      requests.push(client.enumerations.createRequest(enumerations));
+      requests.push(
+        client.enumerations.createRequest(enumerations, { renameIfTaken: true }),
+      );
     if (created != null) {
       const messages = homeless.map(({ message }) => message);
       requests.push(
-        client.icds.createRequest({ key: created, name: device.name, messages }),
+        client.icds.createRequest(
+          { key: created, name: device.name, messages },
+          { renameIfTaken: true },
+        ),
       );
     }
     for (const holder of holders) {
@@ -889,6 +891,7 @@ const Records: FC<RecordsProps> = ({
         format={format}
         device={device}
         lastPayload={lastPayload}
+        scales={ICD.scalesOf(records)}
       />
     );
   } else if (rec != null && format != null && current?.kind === "message") {
@@ -1131,7 +1134,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const topics = PForm.useFieldValue(root.config.topics);
-  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+  const records = topics.flatMap((t) => t.records);
+  return ICD.useRedeployTooltip(
+    records.map(({ icd }) => icd),
+    { scales: ICD.scalesOf(records) },
+  );
 };
 
 export const Read = Task.wrapForm({

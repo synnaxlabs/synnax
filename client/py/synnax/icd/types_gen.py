@@ -11,15 +11,31 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, enumeration as enumeration_, resource
+from synnax import (
+    channel as channel_,
+    enumeration as enumeration_,
+    project as project_,
+    resource,
+    scale as scale_,
+)
 from synnax.resource import ID
-from x import filter, json, payload as payload_, telem, validate
+from x import filter, http as http_, json, payload as payload_, telem, validate
 from x.codec import Bytes
+from x.filter import shorthand
+
+HTTP_PARAMETER_LOCATION_HEADER: Literal["header"] = "header"
+
+HTTP_PARAMETER_LOCATION_QUERY: Literal["query"] = "query"
+
+HTTP_PARAMETER_LOCATION_PATH: Literal["path"] = "path"
+
+
+HTTPParameterLocation = Literal["header", "query", "path"]
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
 
@@ -319,6 +335,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        projects: Matches the ICDs in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -327,6 +344,12 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -338,6 +361,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -379,6 +403,27 @@ class BaseField(BaseModel):
     max: float | None = Field(default=None, allow_inf_nan=False)
 
 
+class HTTPParameter(BaseModel):
+    """Is a header, query, or path parameter of an HTTP request.
+
+    Attributes:
+        key: Is the unique identifier for the parameter within its message. It is unique
+            among the keys of the fields of the message too, so a write binding can fill
+            it.
+        name: Is the header name, the query parameter name, or the name between braces
+            in the path.
+        location: Is the part of the request that carries the parameter.
+        default: Is the value that the request sends when the task gives none. When
+            absent, a path parameter needs a value from the task, and a header or a
+            query parameter with no value from the task is not sent.
+    """
+
+    key: FieldKey = Field(default_factory=uuid4)
+    name: str
+    location: HTTPParameterLocation = "header"
+    default: str | None = None
+
+
 class ReadBinding(BaseModel):
     """Writes the value of one message field to a channel.
 
@@ -388,11 +433,14 @@ class ReadBinding(BaseModel):
         data_type: Is the data type of the channel that a client creates for the field.
             Absent takes the default of the field's kind. The Core ignores it once the
             channel exists.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
     """
 
     field: FieldKey
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
+    scale: scale_.Key | None = None
 
 
 class WriteBaseBinding(BaseModel):
@@ -633,6 +681,26 @@ class BinaryBaseField(BaseField):
     )
 
 
+class HTTPRequest(BaseModel):
+    """Is the HTTP request whose body is a message.
+
+    Attributes:
+        method: Is the HTTP method of the request.
+        path: Is the URL path after the base path of the server. A name between braces
+            takes the value of the path parameter with that name.
+        parameters: Are the headers, query parameters, and path parameters of the
+            request.
+        idempotent: Is true when the server takes a request sent twice as one, so a task
+            may send it again after the server may have acted on it. A GET, HEAD, PUT,
+            or DELETE request is idempotent whatever this value is.
+    """
+
+    method: http_.Method = "GET"
+    path: str = ""
+    parameters: list[HTTPParameter] = Field(default_factory=list)
+    idempotent: bool = False
+
+
 class ReadMessage(BaseModel):
     """Reads one message of an ICD.
 
@@ -869,6 +937,12 @@ class Message(BaseModel):
         payload: Is the layout of the message's payload.
         cycle_time: Is the send cycle that the protocol states for the message. When
             absent the protocol states none.
+        replies: Are the keys of the messages of the ICD that answer the message when a
+            task sends it as a request. Empty when no message answers it.
+        reply_time: Is the longest time that the device takes to answer the message.
+            When absent a task waits 100 ms.
+        http: Is the HTTP request that sends the message as its body. Set when an HTTP
+            task sends the message.
     """
 
     key: MessageKey = Field(default_factory=uuid4)
@@ -877,6 +951,11 @@ class Message(BaseModel):
     cycle_time: telem.TimeSpan | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
+    replies: list[MessageKey] = Field(default_factory=list)
+    reply_time: telem.TimeSpan | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
+    http: HTTPRequest | None = None
 
 
 class ICD(BaseModel):
@@ -891,6 +970,7 @@ class ICD(BaseModel):
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
+        project: Is the project that holds the ICD. Absent when global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -898,6 +978,7 @@ class ICD(BaseModel):
     messages: list[Message] = Field(default_factory=list)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

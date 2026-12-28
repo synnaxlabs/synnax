@@ -11,8 +11,8 @@ package cesium_test
 
 import (
 	"context"
+	"encoding/binary"
 	"strconv"
-	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -66,8 +66,8 @@ type idleFixture struct {
 	idx, data cesium.ChannelKey
 	// beforeWrite runs ahead of each write to a file of data.
 	beforeWrite func() error
-	// gate holds the syncs of the pointer log once a spec arms it.
-	gate *logGate
+	// log holds the write of the frame of the pointer log that a spec names.
+	log *holdFS
 }
 
 func newIdleFixture() *idleFixture {
@@ -76,9 +76,9 @@ func newIdleFixture() *idleFixture {
 		DeferCleanup(func() { *f = idleFixture{} })
 		f.idx, f.data = GenerateChannelKey(), GenerateChannelKey()
 		f.beforeWrite = func() error { return nil }
-		f.gate = &logGate{release: make(chan struct{})}
+		f.log = &holdFS{FS: xfs.NewMem()}
 		f.db = mustOpenDBOnFS(ctx, writeHookFS{
-			FS:     logGateFS{FS: xfs.NewMem(), gate: f.gate},
+			FS:     f.log,
 			dir:    strconv.Itoa(int(f.data)),
 			before: &f.beforeWrite,
 		})
@@ -171,14 +171,17 @@ var _ = Describe("Writer with no start", func() {
 		f.expectStored(ctx, 1, 2, 4, 3)
 	})
 
-	It("Should let a delete run until its first write", func(ctx SpecContext) {
+	It("Should let a delete run before and after its first write", func(
+		ctx SpecContext,
+	) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
 		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
+		f.expectStored(ctx, []int64{}...)
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
 		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
-			To(MatchError(ContainSubstring("held by another writer")))
+			To(Succeed())
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
 		f.expectStored(ctx, 2)
@@ -240,14 +243,17 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		"a delete", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		release := sync.OnceFunc(func() { close(f.gate.release) })
-		DeferCleanup(release)
-		f.gate.after(0)
+		// The delete claims its range before it logs the Tombstones that name it.
+		f.log.hold(binary.LittleEndian.AppendUint64(
+			binary.LittleEndian.AppendUint64(nil, uint64(f.at(0))),
+			uint64(f.at(20)),
+		))
+		DeferCleanup(f.log.unhold)
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
-		Eventually(f.gate.reached.Load).Should(BeNumerically(">", 0))
+		Eventually(f.log.waiting).Should(Receive())
 		writeCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		wrote := make(chan error, 1)
@@ -255,7 +261,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		Consistently(wrote, 50*time.Millisecond).ShouldNot(Receive())
 		cancel()
 		Eventually(wrote).Should(Receive(MatchError(context.Canceled)))
-		release()
+		f.log.unhold()
 		Eventually(deleted).Should(Receive(BeNil()))
 		f.fill(ctx, 3, f.at(11))
 		f.fill(ctx, 4, f.at(9))

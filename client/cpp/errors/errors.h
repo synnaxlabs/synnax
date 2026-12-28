@@ -25,6 +25,10 @@ inline const x::errors::Error LICENSE_MISSING = LICENSE.sub("missing");
 /// @brief the Core refuses requests because its license has expired.
 inline const x::errors::Error LICENSE_EXPIRED = LICENSE.sub("expired");
 
+/// @brief the Core did not store a write, because its disk is full. Send the write
+/// again later. A writer that also streams goes on instead: CommitResult::unsaved.
+inline const x::errors::Error DISK_FULL = x::errors::SY.sub("storage").sub("full");
+
 /// @brief a keyed create whose key an earlier create that still runs holds. Wait,
 /// then send it again.
 inline const x::errors::Error IN_PROGRESS = x::errors::SY.sub(

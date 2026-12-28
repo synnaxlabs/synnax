@@ -8,9 +8,11 @@
       "name": "fixture_lj_ain2",
       "neg_chan": 3,
       "port": "AIN2",
-      "range": 4.5,
+      "range": 10,
       "scale": {
+        "input_unit": "V",
         "offset": -1.125,
+        "output_unit": "",
         "slope": 2.25,
         "type": "linear"
       },
@@ -34,9 +36,6 @@
       "name": "fixture_lj_tc",
       "neg_chan": 5,
       "port": "AIN4",
-      "scale": {
-        "type": "none"
-      },
       "thermocouple_type": "E",
       "type": "thermocouple",
       "units": "F"

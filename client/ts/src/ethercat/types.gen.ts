@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { etherCATSlave } from "@/ethercat/slave";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
@@ -96,10 +97,10 @@ const entryReadChannelZSchema = baseReadChannelZ.extend({
    */
   calibrated: z.boolean().default(false),
   /**
-   * scale is the scale applied to raw samples after acquisition. A scaled channel
-   * writes to a float Synnax channel.
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
    */
-  scale: task.scaleZ.prefault({ type: "none" }),
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type EntryReadChannelZSchema = typeof entryReadChannelZSchema;
 export interface EntryReadChannelZ extends EntryReadChannelZSchema {}
@@ -253,7 +254,7 @@ const readConfigZSchema = task.readConfigZ
         100000000,
     {
       path: ["sampleRate"],
-      message:
+      error:
         "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
     },
   );

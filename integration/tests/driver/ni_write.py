@@ -9,14 +9,12 @@
 
 """NI write task integration tests."""
 
-from typing import TypedDict
+from typing import TypedDict, override
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.ni_task import NIAnalogWriteTaskCase, NIDigitalWriteTaskCase
-from tests.driver.task import (
-    create_channel,
-    create_index,
-)
+from tests.driver.task import delete_scales
 from x import spatial
 from x.telem import to_float
 
@@ -25,8 +23,6 @@ def _do_channels(
     client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.DOChannel]:
     """Create two digital output channels on port 0, lines 0 and 1."""
-    cmd_idx = create_index(client, "ni_do_cmd_time")
-    state_idx = create_index(client, "ni_do_state_time")
     return [
         sy.ni.DOChannel(
             device=devices["SYMod1"].key,
@@ -34,14 +30,12 @@ def _do_channels(
                 client,
                 name=f"ni_do_cmd_{i}",
                 data_type=sy.DataType.UINT8,
-                index=cmd_idx.key,
-            ),
+            ).key,
             state_channel=create_channel(
                 client,
                 name=f"ni_do_state_{i}",
                 data_type=sy.DataType.UINT8,
-                index=state_idx.key,
-            ),
+            ).key,
             port=0,
             line=i,
         )
@@ -88,8 +82,6 @@ def _ao_pair(
     client: sy.Synnax,
     prefix: str,
     port: int,
-    cmd_idx: sy.Channel,
-    state_idx: sy.Channel,
 ) -> _AOPair:
     """Create the float64 channels <prefix>_cmd_<port> and <prefix>_state_<port> of an
     analog output, and return them as the cmd_channel and state_channel arguments."""
@@ -98,14 +90,12 @@ def _ao_pair(
             client,
             name=f"{prefix}_cmd_{port}",
             data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
+        ).key,
         state_channel=create_channel(
             client,
             name=f"{prefix}_state_{port}",
             data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        ).key,
     )
 
 
@@ -114,45 +104,45 @@ def _ao_voltage_channels(
 ) -> list[sy.ni.AOVoltageChannel]:
     """Create three voltage output channels on E102Mod4 (NI 9263).
 
-    Port 0: MapScale (-10V..+10V → 0%..100%) — user writes percent
+    Port 0: Map scale (-10V..+10V → 0%..100%) — user writes percent
     Port 1: No scale — user writes volts (-10 to +10)
-    Port 2: LinearScale (slope=5 %/V, intercept=50) — user writes percent
+    Port 2: Linear scale (slope=5 %/V, offset=50) — user writes percent
     """
-    cmd_idx = create_index(client, "ni_ao_volt_cmd_time")
-    state_idx = create_index(client, "ni_ao_volt_state_time")
-    map_scale = sy.ni.MapScale(
-        pre_scaled_min=-10,
-        pre_scaled_max=10,
-        scaled_min=0,
-        scaled_max=100,
-        pre_scaled_units="Volts",
+    volts = spatial.ClosedBounds(lower=-10, upper=10)
+    map_scale = client.scales.create(
+        name="ni_ao_volt_map",
+        input_unit="V",
+        output_unit="pct",
+        curve=sy.curve.map((-10, 10), (0, 100)),
+        rename_if_taken=True,
     )
-    # slope=5: each volt = 5%, y_intercept=50: 0V = 50%
-    lin_scale = sy.ni.LinearScale(
-        slope=5,
-        y_intercept=50,
-        pre_scaled_units="Volts",
-        scaled_units="Volts",
+    # each volt = 5%, 0V = 50%
+    lin_scale = client.scales.create(
+        name="ni_ao_volt_lin",
+        input_unit="V",
+        output_unit="pct",
+        curve=sy.curve.linear(5, 50),
+        rename_if_taken=True,
     )
     map_scaled = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        **_ao_pair(client, "ni_ao_volt", 0, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_volt", 0),
         port=0,
-        range=spatial.ClosedBounds(lower=0, upper=100),
-        custom_scale=map_scale,
+        range=volts,
+        scale=map_scale.key,
     )
     nominal = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        **_ao_pair(client, "ni_ao_volt", 1, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_volt", 1),
         port=1,
-        range=spatial.ClosedBounds(lower=-10, upper=10),
+        range=volts,
     )
     lin_scaled = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        **_ao_pair(client, "ni_ao_volt", 2, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_volt", 2),
         port=2,
-        range=spatial.ClosedBounds(lower=0, upper=100),
-        custom_scale=lin_scale,
+        range=volts,
+        scale=lin_scale.key,
     )
     return [map_scaled, nominal, lin_scaled]
 
@@ -162,50 +152,60 @@ def _ao_current_channels(
 ) -> list[sy.ni.AOCurrentChannel]:
     """Create three current output channels on E102Mod5 (NI 9265).
 
-    Port 0: MapScale (4mA..20mA → 0%..100%) — user writes percent
+    Port 0: Map scale (4mA..20mA → 0%..100%) — user writes percent
     Port 1: No scale — user writes amps (0.004 to 0.020)
-    Port 2: LinearScale (slope=6250 %/A, intercept=-25) — user writes percent
+    Port 2: Linear scale (slope=6250 %/A, offset=-25) — user writes percent
     """
-    cmd_idx = create_index(client, "ni_ao_curr_cmd_time")
-    state_idx = create_index(client, "ni_ao_curr_state_time")
-    map_scale = sy.ni.MapScale(
-        pre_scaled_min=0.004,
-        pre_scaled_max=0.020,
-        scaled_min=0,
-        scaled_max=100,
-        pre_scaled_units="Amps",
+    amps = spatial.ClosedBounds(lower=0.004, upper=0.020)
+    map_scale = client.scales.create(
+        name="ni_ao_curr_map",
+        input_unit="A",
+        output_unit="pct",
+        curve=sy.curve.map((0.004, 0.020), (0, 100)),
+        rename_if_taken=True,
     )
-    # slope=6250: each amp = 6250%, y_intercept=-25: 0.004A = 0%
-    lin_scale = sy.ni.LinearScale(
-        slope=6250,
-        y_intercept=-25,
-        pre_scaled_units="Amps",
-        scaled_units="Amps",
+    # each amp = 6250%, 0.004A = 0%
+    lin_scale = client.scales.create(
+        name="ni_ao_curr_lin",
+        input_unit="A",
+        output_unit="pct",
+        curve=sy.curve.linear(6250, -25),
+        rename_if_taken=True,
     )
     map_scaled = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        **_ao_pair(client, "ni_ao_curr", 0, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_curr", 0),
         port=0,
-        range=spatial.ClosedBounds(lower=0, upper=100),
-        custom_scale=map_scale,
+        range=amps,
+        scale=map_scale.key,
     )
     nominal = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        **_ao_pair(client, "ni_ao_curr", 1, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_curr", 1),
         port=1,
-        range=spatial.ClosedBounds(lower=0.004, upper=0.020),
+        range=amps,
     )
     lin_scaled = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        **_ao_pair(client, "ni_ao_curr", 2, cmd_idx, state_idx),
+        **_ao_pair(client, "ni_ao_curr", 2),
         port=2,
-        range=spatial.ClosedBounds(lower=0, upper=100),
-        custom_scale=lin_scale,
+        range=amps,
+        scale=lin_scale.key,
     )
     return [map_scaled, nominal, lin_scaled]
 
 
-class _NIAnalogWriteVoltageBase(NIAnalogWriteTaskCase):
+class _NIAnalogWriteBase(NIAnalogWriteTaskCase):
+    """Deletes the scales of the task with its channels."""
+
+    @override
+    def release_channels(self) -> None:
+        super().release_channels()
+        assert self.tsk is not None
+        delete_scales(self.client, self.tsk.config.channels)
+
+
+class _NIAnalogWriteVoltageBase(_NIAnalogWriteBase):
     """Shared channel setup for voltage output tests on E102Mod4 (NI 9263)."""
 
     device_locations = ["E102Mod4"]
@@ -217,7 +217,7 @@ class _NIAnalogWriteVoltageBase(NIAnalogWriteTaskCase):
         return _ao_voltage_channels(client, devices)
 
 
-class _NIAnalogWriteCurrentBase(NIAnalogWriteTaskCase):
+class _NIAnalogWriteCurrentBase(_NIAnalogWriteBase):
     """Shared channel setup for current output tests on E102Mod5 (NI 9265)."""
 
     device_locations = ["E102Mod5"]
@@ -232,7 +232,7 @@ class _NIAnalogWriteCurrentBase(NIAnalogWriteTaskCase):
 class NIAnalogWriteVoltage(_NIAnalogWriteVoltageBase):
     """Write voltage on NI 9263 (E102Mod4).
 
-    Port 0: MapScale (%) | Port 1: nominal (V) | Port 2: LinearScale (%)
+    Port 0: map scale (%) | Port 1: nominal (V) | Port 2: linear scale (%)
     """
 
     task_name = "NI Analog Write Voltage"
@@ -243,7 +243,7 @@ class NIAnalogWriteVoltage(_NIAnalogWriteVoltageBase):
 class NIAnalogWriteCurrent(_NIAnalogWriteCurrentBase):
     """Write current on NI 9265 (E102Mod5).
 
-    Port 0: MapScale (%) | Port 1: nominal (A) | Port 2: LinearScale (%)
+    Port 0: map scale (%) | Port 1: nominal (A) | Port 2: linear scale (%)
     """
 
     task_name = "NI Analog Write Current"
@@ -261,10 +261,9 @@ def _send_oob_and_assert_state_kept(
 ) -> None:
     """Send out-of-bounds values and verify the state channels keep the old values.
 
-    NI-DAQmx refuses an analog value outside the range of its channel. The task
-    skips the command and shows a warning. This helper writes OOB command values,
-    then reads the state channels and asserts the state does NOT match the
-    commanded OOB values.
+    The task skips a command outside the range of its channel and shows a warning. This
+    helper writes OOB command values, then reads the state channels and asserts the
+    state does NOT match the commanded OOB values.
     """
     commanded = [
         ch for ch in tsk.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)
@@ -272,22 +271,14 @@ def _send_oob_and_assert_state_kept(
     cmd_keys = [ch.cmd_channel for ch in commanded]
     state_keys = [ch.state_channel for ch in commanded]
 
-    channels = client.channels.retrieve(cmd_keys)
-    index_keys = list({ch.index for ch in channels if ch.index != 0})
-    all_writer_keys = cmd_keys + index_keys
-
     with client.open_streamer(state_keys) as streamer:
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=all_writer_keys,
+            channels=cmd_keys,
             name=f"{task_name}_oob_writer",
             enable_auto_commit=True,
         ) as writer:
-            cmd_frame = {
-                key: float(v) for key, v in zip(cmd_keys, oob_values, strict=True)
-            }
-            cmd_frame.update({k: sy.Timestamp.now() for k in index_keys})
-            writer.write(cmd_frame)
+            writer.write(["time", *cmd_keys], [sy.Timestamp.now(), *oob_values])
 
             received: dict[int, float] = {}
             timer = sy.Timer()
@@ -318,7 +309,7 @@ def _send_oob_and_assert_state_kept(
                     )
 
 
-class _NIAnalogWriteOOBBase(NIAnalogWriteTaskCase):
+class _NIAnalogWriteOOBBase(_NIAnalogWriteBase):
     """Base for OOB analog write tests — sends out-of-bounds values and verifies
     that the state keeps the old values.
     """

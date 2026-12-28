@@ -18,40 +18,6 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (p Poll) EncodeOrc(w *orc.Writer) error {
-	w.Bool(p.Query != nil)
-	if p.Query != nil {
-		w.WriteWithLen(p.Query)
-	}
-	w.Float64(float64(p.Rate))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (p *Poll) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			p.Query, err = r.ReadWithLen()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	{
-		rawV, err := r.Float64()
-		if err != nil {
-			return err
-		}
-		p.Rate = telem.Rate(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(re.Key)
 	w.Bool(re.Disabled)
@@ -65,17 +31,22 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.Bool(re.StartRequest != nil)
 	if re.StartRequest != nil {
-		w.WriteWithLen(re.StartRequest)
-	}
-	if re.Poll != nil {
 		w.Bool(true)
-		if err := re.Poll.EncodeOrc(w); err != nil {
+		if err := re.StartRequest.EncodeOrc(w); err != nil {
 			return err
 		}
 	} else {
 		w.Bool(false)
+	}
+	w.Bool(re.Requests != nil)
+	if re.Requests != nil {
+		w.Uint32(uint32(len(re.Requests)))
+		for i := range re.Requests {
+			if err := re.Requests[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -116,10 +87,11 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			re.StartRequest, err = r.ReadWithLen()
-			if err != nil {
+			var hv icd.WriteMessage
+			if err = hv.DecodeOrc(r); err != nil {
 				return err
 			}
+			re.StartRequest = &hv
 		}
 	}
 	{
@@ -128,12 +100,46 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv Poll
-			if err = hv.DecodeOrc(r); err != nil {
+			n, err := r.CollectionLen()
+			if err != nil {
 				return err
 			}
-			re.Poll = &hv
+			re.Requests = make([]Request, n)
+			for i := range re.Requests {
+				if err = re.Requests[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rv Request) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
+	if err := rv.Message.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Float64(float64(rv.Rate))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Request) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
+	if err = rv.Message.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		rv.Rate = telem.Rate(rawV)
 	}
 	return nil
 }

@@ -49,7 +49,7 @@ export interface Shape {
   containers: json.InferredContainer[];
   /** The last value heard at each pointer. */
   samples: Map<string, string>;
-  /** The pointer of the timestamp that indexes the messages. */
+  /** The pointer of the timestamp that times the messages. */
   index?: string;
   /** The pointer of the field or container that only the messages of the shape hold. */
   present?: string;

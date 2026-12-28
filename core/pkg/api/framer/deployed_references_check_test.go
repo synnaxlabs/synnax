@@ -81,7 +81,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			return svc.Arc.NewWriter(tx).Create(ctx, &d.arc)
 		})).To(Succeed())
 		d.task = task.Task{
-			Rack:   d.rack.Key,
+			Rack:   new(d.rack.Key),
 			Name:   "deployed_check",
 			Type:   arc.TaskType,
 			Config: msgpack.EncodedJSON{"arc_key": d.arc.Base().Key.String()},

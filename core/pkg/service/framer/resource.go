@@ -13,6 +13,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/control"
 )
 
 // ResourceIDs returns the resource.ID for each key.
@@ -20,4 +21,9 @@ func ResourceIDs(ks channel.Keys) []resource.ID {
 	return lo.Map(ks, func(key channel.Key, _ int) resource.ID {
 		return resource.ID{Type: resource.TypeFramer, Key: key.String()}
 	})
+}
+
+// SubjectReference returns id as the source or the owner of a control subject.
+func SubjectReference(id resource.ID) *control.Reference {
+	return &control.Reference{Type: string(id.Type), Key: id.Key}
 }

@@ -11,7 +11,7 @@ import { UnexpectedError } from "@synnaxlabs/client";
 
 import FRAG_SHADER from "@/vis/render/clear/frag.glsl?raw";
 import VERT_SHADER from "@/vis/render/clear/vert.glsl?raw";
-import type { Context } from "@/vis/render/context";
+import type { GLContext } from "@/vis/render/GLContext";
 import { GLProgram } from "@/vis/render/GLProgram";
 
 const POSITIONS = new Float32Array([0, 0, 0, 0, 0, 0]);
@@ -24,7 +24,7 @@ const POSITIONS = new Float32Array([0, 0, 0, 0, 0, 0]);
 export class Program extends GLProgram {
   private readonly vao: WebGLVertexArrayObject;
 
-  constructor(ctx: Context) {
+  constructor(ctx: GLContext) {
     super(ctx, VERT_SHADER, FRAG_SHADER);
     const { gl } = ctx;
     const buffer = gl.createBuffer();

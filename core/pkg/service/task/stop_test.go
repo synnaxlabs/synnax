@@ -175,7 +175,7 @@ var _ = Describe("Stopper", func() {
 				if err := svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
 				}
-				t.Rack = r.Key
+				t.Rack = new(r.Key)
 				return svc.Task.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
 			setRunning(ctx, t, running)

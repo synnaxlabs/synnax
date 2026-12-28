@@ -30,6 +30,7 @@ var _ = Describe("SetReads checks", func() {
 	) {
 		node, channels, svc := openService(ctx)
 		virtual := func(name string) channel.Channel {
+			GinkgoHelper()
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
@@ -48,6 +49,7 @@ var _ = Describe("SetReads checks", func() {
 		rec := &Recorder[calculation.Key, calculation.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		readsSets := func() [][]channel.Key {
+			GinkgoHelper()
 			var sets [][]channel.Key
 			for _, s := range rec.Snapshot() {
 				for _, act := range s.Actions {

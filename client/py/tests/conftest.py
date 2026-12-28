@@ -17,6 +17,7 @@ import pytest
 import synnax as sy
 from tests.channel import RetrieveCounter
 from tests.proxy import Proxy
+from tests.rack import create_silent_racks
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -68,7 +69,7 @@ def fresh_client() -> Iterator[sy.Synnax]:
 @pytest.fixture(scope="session")
 def empty_role(client: sy.Synnax) -> sy.Role:
     """A role with no policies, for users that need no permissions."""
-    return client.access.roles.create(sy.Role(name="Empty"))
+    return client.access.roles.create(sy.Role(name=f"Empty {random_name()}"))
 
 
 @pytest.fixture
@@ -132,19 +133,10 @@ def stalled_keep_alive_client(stalled_proxy: Proxy) -> sy.Synnax:
 
 
 @pytest.fixture
-def indexed_pair(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
-    v = random_name()
-    idx = client.channels.create(
-        name=f"test_{v}_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
+def stored_channel(client: sy.Synnax) -> sy.Channel:
+    return client.channels.create(
+        name=f"test_{random_name()}_data", data_type=sy.DataType.FLOAT64
     )
-    data = client.channels.create(
-        name=f"test_{v}_data",
-        index=idx.key,
-        data_type=sy.DataType.FLOAT64,
-    )
-    return idx, data
 
 
 @pytest.fixture
@@ -164,8 +156,28 @@ def task_targets(client: sy.Synnax) -> TaskTargets:
 
 @pytest.fixture
 def rack(client: sy.Synnax) -> sy.Rack:
-    """A new rack that no Driver serves, so a test can answer task commands."""
+    """A new rack that no Driver serves."""
     return client.racks.create(name=random_name())
+
+
+@pytest.fixture(scope="session")
+def silent_racks(client: sy.Synnax) -> list[sy.Rack]:
+    """Two racks that no Driver serves and that the Core has reported as down, so a test
+    can answer task commands on them. A test must not bring them back to life, because
+    the next outage would end the command wait of another test."""
+    return create_silent_racks(client, 2)
+
+
+@pytest.fixture(scope="session")
+def silent_rack(silent_racks: list[sy.Rack]) -> sy.Rack:
+    """The first of the silent racks."""
+    return silent_racks[0]
+
+
+@pytest.fixture
+def logix_rack(client: sy.Synnax) -> sy.Rack:
+    """A new rack that runs Logix, as the Core needs for a Logix controller."""
+    return client.racks.create(sy.Rack(name=random_name(), integrations=["logix"]))
 
 
 @pytest.fixture
@@ -174,7 +186,9 @@ def create_routing_key(client: sy.Synnax) -> Callable[[], UUID]:
     its key. A task config can only name a secret that exists."""
 
     def create() -> UUID:
-        return client.secrets.create(name="PagerDuty routing key", value="1" * 32).key
+        return client.secrets.create(
+            name=f"PagerDuty routing key {random_name()}", value="1" * 32
+        ).key
 
     return create
 

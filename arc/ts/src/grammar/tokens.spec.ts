@@ -9,16 +9,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Token, tokens } from "@/index";
+import { tokens } from "@/index";
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 describe("tokens", () => {
   it("should give every token type a hex color for each theme", () => {
-    Object.values(tokens).forEach((token: Token) => {
+    for (const token of Object.values(tokens)) {
       expect(token.dark).toMatch(HEX_COLOR);
       expect(token.light).toMatch(HEX_COLOR);
-    });
+    }
   });
 
   it("should assign each scope to one token type only", () => {
@@ -29,8 +29,7 @@ describe("tokens", () => {
   it("should limit every specific scope to the Arc language", () => {
     const scopes = Object.values(tokens).flatMap((t) => t.scopes);
     const generic = new Set(["comment", "constant.numeric"]);
-    scopes
-      .filter((scope) => !generic.has(scope))
-      .forEach((scope) => expect(scope).toMatch(/\.arc$/));
+    for (const scope of scopes)
+      if (!generic.has(scope)) expect(scope).toMatch(/\.arc$/);
   });
 });

@@ -16,6 +16,8 @@ import {
   useRef,
 } from "react";
 
+import { OccupiedContext, useOccupied } from "@/schematic/node/common/handle/occupied";
+
 export interface BoundaryProps extends PropsWithChildren<{}> {
   orientation: location.Outer;
   refreshDeps?: unknown;
@@ -47,7 +49,8 @@ const Refresh = ({
   children,
 }: RefreshProps): ReactElement => {
   useRefresh(nodeID, refreshDeps, orientation);
-  return <>{children}</>;
+  const occupied = useOccupied(nodeID);
+  return <OccupiedContext value={occupied}>{children}</OccupiedContext>;
 };
 
 // React Flow measures on resize. A port can move inside a fixed frame, and waiting

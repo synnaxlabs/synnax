@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -364,9 +365,11 @@ x::errors::Error JSON::Field::append_float(double v, x::telem::Series &dst) cons
     return this->sample.append_float(v, dst);
 }
 
-std::pair<JSON, x::errors::Error>
-JSON::create(const std::vector<JSONMessage> &messages) {
-    auto [router, router_err] = Router::create(messages);
+std::pair<JSON, x::errors::Error> JSON::create(
+    const std::vector<JSONMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
+    auto [router, router_err] = Router::create(messages, replies);
     if (router_err) return {JSON{}, router_err};
     JSON j;
     j.router = std::move(router);
@@ -427,9 +430,9 @@ x::errors::Error JSON::extract(const std::string_view doc) {
 }
 
 std::pair<std::optional<std::size_t>, x::errors::Error>
-JSON::decode(const std::string_view doc) {
+JSON::decode(const std::string_view doc, const std::optional<std::size_t> reply) {
     if (const auto err = this->extract(doc)) return {std::nullopt, err};
-    auto [message, err] = this->router.find(this->values);
+    auto [message, err] = this->router.find(this->values, reply);
     if (err || !message.has_value()) return {message, err};
     auto &m = this->messages[*message];
     m.decode(this->values);
@@ -848,9 +851,7 @@ JSONEncoder::create(const JSONMessage &message) {
             if (fallback.err)
                 return fail(fallback.err.wrap("field " + b.name + ": default"));
             if (!fallback.defined())
-                return fail(
-                    invalid("field " + b.name + ": needs a channel or a default")
-                );
+                return {JSONEncoder{}, unfilled(message.name, b.name, message.filler)};
             tf.literal = fallback.text;
             fields.push_back(std::move(tf));
             e.slots.push_back({.fallback = std::move(fallback)});
@@ -897,7 +898,7 @@ x::errors::Error JSONEncoder::encode(
             auto &f = this->fields[*s.binding];
             const auto &sample = samples[*s.binding];
             if (!f.sample.empty() && !sample.empty() &&
-                f.bytes(sample, 0) == f.sample) {
+                sample.data_type() == f.sample_type && f.bytes(sample, 0) == f.sample) {
                 out += f.text;
                 return x::errors::NIL;
             }
@@ -922,6 +923,7 @@ x::errors::Error JSONEncoder::check(
     if (auto err = f.append(s, i, this->text))
         return err.wrap("message " + this->name + ": field " + f.name);
     f.sample.assign(f.bytes(s, i));
+    f.sample_type = s.data_type();
     f.text.assign(this->text);
     return x::errors::NIL;
 }

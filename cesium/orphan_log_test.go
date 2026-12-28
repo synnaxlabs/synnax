@@ -27,17 +27,8 @@ var _ = Describe("Orphan pass", func() {
 	It("Should end before a Delete removes the directory of a torn key", func(
 		ctx SpecContext,
 	) {
-		open := func(fs xfs.FS) *cesium.DB {
-			GinkgoHelper()
-			return MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-		}
 		disk := xfs.NewMem()
-		db := open(disk)
+		db := openDBOnFS(ctx, disk)
 		stop := GoRun(ctx, db.Run)
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
@@ -55,7 +46,7 @@ var _ = Describe("Orphan pass", func() {
 		}
 		release := sync.OnceFunc(func() { close(gate.release) })
 		DeferCleanup(release)
-		db = open(gate)
+		db = openDBOnFS(ctx, gate)
 		Expect(db.Keys()).To(ContainElement(HaveField("Key", cesium.ChannelKey(1))))
 		gate.armed.Store(true)
 		stop = GoRun(ctx, db.Run)

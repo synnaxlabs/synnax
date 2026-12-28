@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax import kafka
 from tests.driver.kafka_task import (
     KafkaWriteTaskCase,
@@ -19,27 +19,18 @@ from tests.driver.kafka_task import (
     open_consumer,
     wait_for_record,
 )
-from tests.driver.task import (
-    StatusWatch,
-    create_channel,
-    create_index,
-    is_running,
-    status_text,
-)
+from tests.driver.task import StatusWatch, is_running, status_text
 
 # Each command that the bounds case sends out of range, with the reason it is refused.
 REFUSALS = [(150.0, "150 is above the max 100"), (-5.0, "-5 is below the min 0")]
 
 
 def write_commands(client: sy.Synnax, commands: list[tuple[sy.Channel, float]]) -> None:
-    """Write each command in one frame, with the time now on its index."""
+    """Write each command in one frame, with the time now."""
     now = sy.Timestamp.now()
-    frame: dict[int, float | sy.Timestamp] = {}
-    for ch, value in commands:
-        frame[ch.index] = now
-        frame[ch.key] = value
-    with client.open_writer(start=now, channels=list(frame)) as writer:
-        writer.write(frame)
+    keys = [ch.key for ch, _ in commands]
+    with client.open_writer(start=now, channels=keys) as writer:
+        writer.write(["time", *keys], [now, *(value for _, value in commands)])
 
 
 def warning_of(description: str) -> Callable[[sy.task.Status], bool]:
@@ -64,13 +55,11 @@ class KafkaWriteJSON(KafkaWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
-        idx = create_index(client, "kafka_valve_cmd_time")
         cmd = create_channel(
             client,
             name="kafka_valve_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             create_target(
                 client,
@@ -118,14 +107,12 @@ class KafkaWriteTargets(KafkaWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
-        idx = create_index(client, "kafka_targets_cmd_time")
         pump, heater, alarm = (
             create_channel(
                 client,
                 name=f"kafka_{name}_cmd",
                 data_type=sy.DataType.FLOAT64,
-                index=idx.key,
-            )
+            ).key
             for name in ("pump", "heater", "alarm")
         )
         return [
@@ -173,7 +160,7 @@ class KafkaWriteEachChannel(KafkaWriteTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
         x, y = (
-            create_indexed_pair(
+            create_channel(
                 client, f"kafka_point_{axis}_cmd", data_type=sy.DataType.FLOAT64
             ).key
             for axis in ("x", "y")
@@ -232,13 +219,11 @@ class KafkaWriteBounds(KafkaWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
-        idx = create_index(client, "kafka_limit_cmd_time")
         cmd = create_channel(
             client,
             name="kafka_limit_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             create_target(
                 client,

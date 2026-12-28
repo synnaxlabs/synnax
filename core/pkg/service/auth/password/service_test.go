@@ -216,6 +216,26 @@ var _ = Describe("Service", func() {
 			return svc.NewWriter(tx).Set(ctx, alice, username, hash(svc, "secret"))
 		})).To(Succeed())
 	})
+	Describe("Observe", func() {
+		It("Should notify after a committed change", func(ctx SpecContext) {
+			changed := make(chan password.Key, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[password.Key, *password.Password],
+			) {
+				for c := range r {
+					changed <- c.Key
+				}
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetHash(ctx, alice, hash(svc, "other"))
+			})).To(Succeed())
+			var p password.Password
+			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
+				Exec(ctx, db)).To(Succeed())
+			Eventually(changed).Should(Receive(Equal(p.Key)))
+		})
+	})
 	Describe("Authenticate", func() {
 		It("Should return the identity the password proves", func(ctx SpecContext) {
 			identity := MustSucceed(svc.Authenticate(ctx, proof(username, "secret")))

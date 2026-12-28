@@ -31,6 +31,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -48,6 +49,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -64,6 +66,7 @@ var (
 	db             *gorp.DB
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
+	calcSvc        *calculation.Service
 	channelSvc     *channel.Service
 	framerSvc      *framer.Service
 	statusSvc      *status.Service
@@ -71,6 +74,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
@@ -112,6 +116,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	core := testutil.NewNode(ctx)
 	host = core.Identity.HostKey
 	db = core.DB
+	controlSvc = core.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -143,10 +148,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groups,
 	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Framer:  core.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          db,
@@ -162,6 +166,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -170,6 +175,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,
@@ -266,6 +272,8 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
+// OnSubscribed implements mochi.Hook. The broker calls it, so the offset keeps a
+// failure on this line.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
@@ -274,8 +282,10 @@ func (h *subscribeHook) OnSubscribed(
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {
-		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
-			To(Succeed())
+		ExpectWithOffset(
+			0,
+			b.server.Publish(early.topic, []byte(early.payload), false, 0),
+		).To(Succeed())
 	}
 	// Mochi sends the retained messages of an inline subscription without
 	// OnRetainPublished.

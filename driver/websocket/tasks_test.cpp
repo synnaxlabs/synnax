@@ -205,9 +205,10 @@ protected:
     /// start_request each time it connects.
     void create_text_read(const std::string &start_request = "") {
         const auto v = bus::testutil::text_field("v", 1);
-        const auto ic = text_icd(v);
+        auto ic = text_icd(v);
         auto entry = bus::testutil::read_entry(ic, v, 2);
-        entry.start_request.assign(start_request.begin(), start_request.end());
+        if (!start_request.empty())
+            entry.start_request = bus::testutil::add_line(ic, start_request);
         this->create_read(entry, ic);
     }
 };
@@ -248,7 +249,7 @@ TEST_F(WebSocketTasks, SendsStartRequestAgainAfterReconnect) {
 /// @brief it should send the start request of a binary entry as a binary frame.
 TEST_F(WebSocketTasks, SendsStartRequestOfBinaryEntryAsBinary) {
     synnax::icd::UnsignedBinaryField v;
-    const auto ic = binary_icd(v);
+    auto ic = binary_icd(v);
     synnax::bus::ReadEntry entry{
         .icd = ic.key,
         .messages = {{
@@ -256,7 +257,7 @@ TEST_F(WebSocketTasks, SendsStartRequestOfBinaryEntryAsBinary) {
             .bindings = {{.field = v.key, .channel = 2}},
         }},
     };
-    entry.start_request = {0x01, 0x02};
+    entry.start_request = bus::testutil::add_bytes(ic, {0x01, 0x02});
     this->create_read(entry, ic);
     ASSERT_TRUE(this->reader->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->dev.messages().size(), 1);

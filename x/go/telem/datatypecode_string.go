@@ -42,9 +42,9 @@ const _DataTypeCode_name = "DataTypeCodeUnknownDataTypeCodeUint8DataTypeCodeUint
 var _DataTypeCode_index = [...]uint16{0, 19, 36, 54, 72, 90, 106, 123, 140, 157, 176, 195, 216, 232, 250, 267, 283, 302, 319}
 
 func (i DataTypeCode) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_DataTypeCode_index)-1 {
+	if i < 0 || i > 17 {
 		return "DataTypeCode(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _DataTypeCode_name[_DataTypeCode_index[idx]:_DataTypeCode_index[idx+1]]
 }
