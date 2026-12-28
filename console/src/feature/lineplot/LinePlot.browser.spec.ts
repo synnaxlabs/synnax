@@ -57,7 +57,7 @@ describe("LinePlot legend", () => {
       additionalRegistry: STUB_REGISTRY,
       preloadedState: (key) => createPreloadedState(key),
     });
-    const before = await client.lineplots.retrieve({ key });
+    const before = await client.linePlots.retrieve({ key });
     await screen.findByText(range.name);
     await screen.findByText(data.name);
     fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
@@ -65,7 +65,7 @@ describe("LinePlot legend", () => {
       target: { value: "00ff00" },
     });
     await waitFor(async () => {
-      const { lines, ranges } = await client.lineplots.retrieve({ key });
+      const { lines, ranges } = await client.linePlots.retrieve({ key });
       expect(lines.map((l) => l.color)).toEqual([
         { type: "fixed", value: color.construct("#00ff00") },
       ]);
