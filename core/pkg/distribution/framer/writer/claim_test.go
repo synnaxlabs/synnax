@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -164,6 +165,20 @@ var _ = Describe("Delete claim on a stored channel", func() {
 		}
 	})
 
+	// openAsync opens a writer of cfg in the background and returns the channel that
+	// receives the error of the open, closing the writer when the open succeeds.
+	openAsync := func(ctx context.Context) <-chan error {
+		opened := make(chan error, 1)
+		go func() {
+			w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
+			if err == nil {
+				err = w.Close()
+			}
+			opened <- err
+		}()
+		return opened
+	}
+
 	It("Should refuse a claim on a stored channel that a writer holds", func(
 		ctx SpecContext,
 	) {
@@ -176,14 +191,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			"removed the channel",
 		func(ctx SpecContext) {
 			release := MustSucceed(db.svc.ClaimDelete(keys))
-			opened := make(chan error, 1)
-			go func() {
-				w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
-				if err == nil {
-					err = w.Close()
-				}
-				opened <- err
-			}()
+			opened := openAsync(ctx)
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			db.dropRecord(key)
@@ -192,6 +200,29 @@ var _ = Describe("Delete claim on a stored channel", func() {
 				ctx,
 				opened,
 			).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+		},
+	)
+
+	It(
+		"Should fail as not found, and hold no channel, when a delete removes the "+
+			"time_of source while the open waits",
+		func(ctx SpecContext) {
+			source := db.createStored(ctx, telem.Int64T)
+			cfg.TimeOf = channel.Key(source)
+			release := MustSucceed(db.svc.ClaimDelete(keys))
+			opened := openAsync(ctx)
+			Consistently(opened).ShouldNot(Receive())
+			Expect(db.Delete([]cesium.ChannelKey{source})).To(Succeed())
+			db.dropRecord(source)
+			release()
+			var err error
+			Eventually(ctx, opened).Should(Receive(&err))
+			Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(
+				MustBeOK(errors.AsType[channel.Error](err)).Key,
+			).To(Equal(cfg.TimeOf))
+			release = MustSucceed(db.svc.ClaimDelete(keys))
+			release()
 		},
 	)
 })

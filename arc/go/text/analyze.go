@@ -4283,10 +4283,12 @@ type stepInfo struct {
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
 // Named stages and nested sequences keep their source-level name; anonymous
-// flow and single-invocation steps receive a synthesized "step_N" key, or "$step_N"
-// when a sibling has the name step_N. The step of a variable gets its key later.
+// flow and single-invocation steps receive a synthesized "step_N" key, or a new key
+// from kg when a sibling has the name step_N. The step of a variable gets its key
+// later.
 func collectStepKeys(
 	items []parser.IBodyItemContext,
+	kg *keyGenerator,
 	stepVariable func(parser.IBodyItemContext) *symbol.Symbol,
 ) []stepInfo {
 	var (
@@ -4309,9 +4311,10 @@ func collectStepKeys(
 		named := key != ""
 		if !named {
 			key = fmt.Sprintf("step_%d", i)
-			// A declared name has no "$", so the key cannot match one.
+			// A declared name has no "$", so the key cannot match one. The key
+			// generator keeps it apart from the key of the copy of a variable.
 			if names.Contains(key) {
-				key = "$" + key
+				key = kg.generate("$step", "")
 			}
 		}
 		steps = append(steps, stepInfo{key: key, item: item, named: named})
@@ -4434,9 +4437,13 @@ func lowerSequence(
 	}
 	ctx = ctx.WithScope(seqScope)
 	items := parser.BodyItems(ctx.AST.Body())
-	steps := collectStepKeys(items, func(item parser.IBodyItemContext) *symbol.Symbol {
-		return stepVariable(ctx, item)
-	})
+	steps := collectStepKeys(
+		items,
+		kg,
+		func(item parser.IBodyItemContext) *symbol.Symbol {
+			return stepVariable(ctx, item)
+		},
+	)
 	frame := shell.pushSeq(seqName, steps)
 	frame.body, frame.escalatesCompletion = seqScope, step
 	defer shell.popSeq()
