@@ -32,6 +32,9 @@ var TaskConfigLadder = imex.Ladder[TaskConfig]{
 	First:  v1.Version,
 	Latest: Latest,
 	Omit:   []string{"alerts.*.status"},
+	Links: []imex.Link{
+		{Path: "routing_key", Type: "secret"},
+	},
 	Decode: decodeTaskConfig,
 }
 

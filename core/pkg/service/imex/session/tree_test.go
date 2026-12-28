@@ -288,19 +288,24 @@ var _ = Describe("Tree files", func() {
 				To(BeAssignableToTypeOf(impact.PlanChangedError{}))
 		})
 
-		It("Should name the matched record when the subject cannot retrieve it", func(
-			ctx SpecContext,
-		) {
-			stored := createLog(ctx, &feed.Key)
-			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
-			for _, refused := range []resource.ID{
-				stored.ResourceID(), feed.ResourceID(),
-			} {
-				f.Options.Retrievable = func(id resource.ID) bool { return id != refused }
+		DescribeTable(
+			"Should name the matched record when the subject cannot retrieve",
+			func(
+				ctx SpecContext, refused func(stored log.Log) resource.ID,
+			) {
+				stored := createLog(ctx, &feed.Key)
+				f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
+				f.Options.Retrievable = func(id resource.ID) bool {
+					return id != refused(stored)
+				}
 				Expect(MustSucceed(plan(ctx, f)).Records).
 					To(Equal([]resource.ID{stored.ResourceID()}))
-			}
-		})
+			},
+			Entry("the record", func(stored log.Log) resource.ID {
+				return stored.ResourceID()
+			}),
+			Entry("its group", func(log.Log) resource.ID { return feed.ResourceID() }),
+		)
 
 		It("Should update a task and keep what its file leaves out", func(
 			ctx SpecContext,

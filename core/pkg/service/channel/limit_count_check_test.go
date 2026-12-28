@@ -89,6 +89,22 @@ var _ = Describe("Channel limit count", func() {
 		Expect(create(ctx, &next)).To(Succeed())
 	})
 
+	It("Should keep counting a stored channel when a writer that holds it refuses its "+
+		"delete", func(ctx SpecContext) {
+		stored, next := newStored(), newStored()
+		Expect(create(ctx, &stored)).To(Succeed())
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: control.Subject{Name: "holder"},
+			Keys:           channel.Keys{stored.Key()},
+			Start:          telem.SecondTS,
+		}))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return chSvc.NewWriter(tx).Delete(ctx, stored.Key(), false)
+		})).To(MatchError(cesium.ErrOpen))
+		Expect(w.Close()).To(Succeed())
+		Expect(create(ctx, &next)).To(limitExceeded)
+	})
+
 	It("Should let a channel be deleted, and free its place in the count, after a "+
 		"commit that would make it a built-in fails", func(ctx SpecContext) {
 		ch := newStored()
