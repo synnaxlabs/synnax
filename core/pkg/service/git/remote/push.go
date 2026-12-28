@@ -130,9 +130,12 @@ func (p *pusher) push(ctx context.Context, t target) (PushVariant, error) {
 		return nil, err
 	}
 	if a.Moved {
-		return PushedPush{Commit: to}, p.storeTaken(ctx, t, own, Taken{
+		if err = p.storeTaken(ctx, t, own, Taken{
 			From: head, To: to, Folder: t.remote.Folder,
-		})
+		}); err != nil {
+			return nil, err
+		}
+		return PushedPush{Commit: to}, nil
 	}
 	// A host also refuses a branch that somebody moved during the push.
 	t.head = head
@@ -171,7 +174,7 @@ func (p *pusher) join(
 	case base == head:
 		return own, nil, nil
 	}
-	err = p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err = p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		to, conflicts, err = p.cfg.Git.NewWriter(tx).Merge(ctx, git.Merge{
 			Author:  p.author,
 			Message: "Merge changes from Synnax into " + t.remote.Branch,
@@ -180,8 +183,10 @@ func (p *pusher) join(
 			From:    own,
 		})
 		return err
-	})
-	return to, conflicts, err
+	}); err != nil {
+		return "", nil, err
+	}
+	return to, conflicts, nil
 }
 
 // send asks the host to make the move m. The host holds the commit held, so the push
@@ -272,7 +277,7 @@ func (p *pusher) pushBranch(
 	); page != "" {
 		branch.PullRequestURL = &page
 	}
-	return branch, p.finish(ctx, t, func(ctx context.Context, tx gorp.Tx) error {
+	if err = p.finish(ctx, t, func(ctx context.Context, tx gorp.Tx) error {
 		w := p.cfg.Git.NewWriter(tx)
 		now, err := w.RemoteHead(ctx, t.remote.Branch)
 		if errors.Is(err, query.ErrNotFound) {
@@ -282,7 +287,10 @@ func (p *pusher) pushBranch(
 			return err
 		}
 		return w.Reset(ctx, t.remote.Branch, own, now)
-	})
+	}); err != nil {
+		return PushBranch{}, err
+	}
+	return branch, nil
 }
 
 // storeTaken moves the branches of the Core that held taken.From and own, and records

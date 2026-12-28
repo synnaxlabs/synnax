@@ -262,7 +262,7 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 			Entry("when it could not store the commits",
 				func(w http.ResponseWriter, _ *http.Request) {
 					MustSucceed(io.WriteString(
-						w, "0026\x01001dunpack index-pack failed\n00000000",
+						w, "0026\x01001d"+"unpack index-pack failed\n00000000",
 					))
 				},
 				MatchError(ContainSubstring(
@@ -271,14 +271,14 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 			),
 			Entry("when it says nothing about the branch",
 				func(w http.ResponseWriter, _ *http.Request) {
-					MustSucceed(io.WriteString(w, "0017\x01000eunpack ok\n00000000"))
+					MustSucceed(io.WriteString(w, "0017\x01000e"+"unpack ok\n00000000"))
 				},
 				MatchError(ContainSubstring(`did not say if it moved "main"`)),
 			),
 		)
 
 		It("Should keep the answer of a host that then stops", func(ctx SpecContext) {
-			const report = "000eunpack ok\n0017ok refs/heads/main\n0000"
+			const report = "000e" + "unpack ok\n0017ok refs/heads/main\n0000"
 			s := repository.ServeHTTPS(answering(
 				"git-receive-pack",
 				func(w http.ResponseWriter, r *http.Request) {

@@ -23,7 +23,7 @@ func PullRequestURL(
 	isGitHub bool,
 	into, branch, words string,
 ) string {
-	name := strings.ToLower(repository.Hostname())
+	name := pageHost(strings.ToLower(repository.Hostname()))
 	if !isGitHub && !isGitHubCloud(name) {
 		for word := range strings.FieldsSeq(words) {
 			page, err := url.Parse(word)
@@ -49,4 +49,19 @@ func PullRequestURL(
 		page.Host = repository.Host
 	}
 	return page.String()
+}
+
+// pageHost returns the host with the pages of the repositories on the host with name,
+// in lower case. The two differ where a service takes SSH on the port of HTTPS.
+func pageHost(name string) string {
+	switch name {
+	case "ssh.github.com":
+		return "github.com"
+	case "altssh.gitlab.com":
+		return "gitlab.com"
+	case "altssh.bitbucket.org":
+		return "bitbucket.org"
+	default:
+		return name
+	}
 }

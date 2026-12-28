@@ -154,7 +154,10 @@ func (f *fetcher) update(
 		}
 		return "", err
 	}
-	return head, f.follow(ctx, t, head)
+	if err = f.follow(ctx, t, head); err != nil {
+		return "", err
+	}
+	return head, nil
 }
 
 // download stores the objects that head reaches and that the Core lacks.

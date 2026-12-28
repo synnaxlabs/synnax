@@ -33,6 +33,8 @@ var _ = Describe("PullRequestURL", func() {
 		},
 		Entry("over HTTPS", "https://github.com/fridge/rig.git", false, github),
 		Entry("over SSH", "ssh://git@github.com:22/fridge/rig.git", false, github),
+		Entry("over SSH on the port of HTTPS",
+			"ssh://git@ssh.github.com:443/fridge/rig.git", false, github),
 		Entry(
 			"with data residency",
 			"https://fridge.ghe.com/fridge/rig",
@@ -64,5 +66,19 @@ var _ = Describe("PullRequestURL", func() {
 		Entry("with no TLS", "See http://git.example.com/new", ""),
 		Entry("that is no address", "See https://%zz and git.example.com", ""),
 		Entry("in no words", "", ""),
+	)
+
+	DescribeTable("Should give the page of a service over SSH on the port of HTTPS",
+		func(repository, words, expected string) {
+			Expect(page(repository, false, "main", words)).To(Equal(expected))
+		},
+		Entry("of GitLab",
+			"ssh://git@altssh.gitlab.com:443/fridge/rig.git",
+			"visit: https://gitlab.com/fridge/rig/-/merge_requests/new",
+			"https://gitlab.com/fridge/rig/-/merge_requests/new"),
+		Entry("of Bitbucket",
+			"ssh://git@altssh.bitbucket.org:443/fridge/rig.git",
+			"visit: https://bitbucket.org/fridge/rig/pull-requests/new",
+			"https://bitbucket.org/fridge/rig/pull-requests/new"),
 	)
 })

@@ -571,10 +571,10 @@ Milestone 2 adds a Git repository to the Core.
   other change to the unit since the stored one. For a unit with no stored commit, this
   holds when the branch had no files of the unit. A range attached next then holds it.
   In every other case the stored commit stays: before the push, while a pull request is
-  open, and when the branch held another change. The next pull then keeps the Console
-  edits that are not on the branch, since only the Core changed them. It finds the
-  merged ones equal, so they do not conflict. If the stored commit moved before the
-  merge, that pull would undo the edits.
+  open, when the branch held another change, and when the answer of the host to a push
+  was lost. The next pull then keeps the Console edits that are not on the branch, since
+  only the Core changed them. It finds the merged ones equal, so they do not conflict.
+  If the stored commit moved before the merge, that pull would undo the edits.
 - **Review**: Review happens in pull requests on the Git host. The Core adds no approval
   step.
 - **Stored commits**: The Core stores commit hashes, never branch names. So it never
