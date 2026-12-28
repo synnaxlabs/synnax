@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/output"
@@ -1100,14 +1101,15 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or an index name that the methods declare.
+// or an index name that the methods declare. Two letters that form a Go keyword get a
+// "Val" suffix.
 func receiverName(name string, indexes []string) string {
 	r := strings.ToLower(name[:1])
 	if r != "v" && !slices.Contains(indexes, r) {
 		return r
 	}
 	if len(name) > 1 {
-		return strings.ToLower(name[:2])
+		return keywords.Escape(strings.ToLower(name[:2]))
 	}
 	return r + r
 }
