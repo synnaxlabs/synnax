@@ -225,15 +225,18 @@ func (c *runningCore) routes(name string) http.Handler {
 		case <-r.Context().Done():
 		}
 	})
-	mux.HandleFunc("GET /half", func(w http.ResponseWriter, _ *http.Request) {
-		defer GinkgoRecover()
-		conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
-		defer func() { Expect(conn.Close()).To(Succeed()) }()
-		MustSucceed(io.WriteString(conn, *c.half.Load()))
-		// Only the end of the link ends the answer.
-		Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.ErrUnexpectedEOF))
-	})
+	mux.HandleFunc("GET /half", c.sendHalf)
 	return mux
+}
+
+// sendHalf sends c.half. Only the end of the link ends the answer.
+func (c *runningCore) sendHalf(w http.ResponseWriter, _ *http.Request) {
+	GinkgoHelper()
+	defer GinkgoRecover()
+	conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+	defer func() { Expect(conn.Close()).To(Succeed()) }()
+	MustSucceed(io.WriteString(conn, *c.half.Load()))
+	Expect(conn.Read(make([]byte, 1))).Error().To(MatchError(io.ErrUnexpectedEOF))
 }
 
 func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
@@ -450,7 +453,12 @@ func (c *runningCore) copyFrom(
 	if err != nil {
 		return err
 	}
-	res, err := c.link.Transport(key).RoundTrip(req)
+	return copyAnswer(c.link.Transport(key), req, dst)
+}
+
+// copyAnswer copies the body of the answer to req to dst.
+func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
+	res, err := t.RoundTrip(req)
 	if err != nil {
 		return err
 	}
