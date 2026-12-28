@@ -181,9 +181,10 @@ const createDisk = (
   { usage, timestamps }: Sizes,
   colors: color.Color[],
 ): Disk => {
+  // The smaller items go last, also when they are large together.
   const items = topsOf(tree, usage)
     .map((item) => addTimestamps(item, timestamps.get(item.key) ?? 0))
-    .sort(LARGEST_FIRST);
+    .sort((a, b) => Number(a.id == null) - Number(b.id == null) || LARGEST_FIRST(a, b));
   // An item keeps its color when it outgrows another one.
   const keys = items.flatMap(({ key, id }) => (id == null ? [] : [key])).sort();
   const colorOf = ({ key, id }: Item): string =>
@@ -214,7 +215,8 @@ const createDisk = (
   return disk;
 };
 
-const REFRESH = TimeSpan.seconds(10);
+// With 10,000 channels, each time takes the Core about a second of work.
+const REFRESH = TimeSpan.seconds(30);
 
 export interface DiskResult {
   /** Absent until it loads. */

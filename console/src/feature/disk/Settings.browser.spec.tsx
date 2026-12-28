@@ -44,11 +44,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Disk } from "@/feature/disk";
 import { Modals } from "@/platform/modals";
+import { findButton } from "@/platform/modals/testutil";
 import { createTestSavedData } from "@/platform/saved-data/testutil";
 import {
   createConsoleWrapper,
   getBySelector,
   openContextMenu,
+  queryIcon,
   readMenuLabels,
   resizePage,
 } from "@/testutil";
@@ -69,7 +71,7 @@ const READS = [
   status.TYPE_RESOURCE_ID,
 ];
 
-const POLICIES = [
+const EDITS: TestPolicy[] = [
   { name: "create", objects: [retention.TYPE_RESOURCE_ID], actions: ["create"] },
   {
     name: "update",
@@ -86,7 +88,7 @@ const POLICIES = [
     objects: [framer.TYPE_RESOURCE_ID, retention.TYPE_RESOURCE_ID],
     actions: ["delete"],
   },
-] satisfies TestPolicy[];
+];
 
 /**
  * Creates a user who can read the samples of only these channels. The Core holds the
@@ -94,7 +96,10 @@ const POLICIES = [
  */
 const createReader = async (
   channels: channel.Channel[],
-  reads: resource.ID[] = READS,
+  {
+    reads = READS,
+    edits = EDITS,
+  }: { reads?: resource.ID[]; edits?: TestPolicy[] } = {},
 ): Promise<Synnax> => {
   // The Core sends each change to a record on a channel of its own.
   const signals = await client.channels.retrieve({ where: { builtin: { eq: true } } });
@@ -103,7 +108,7 @@ const createReader = async (
   );
   return await createTestClientWithPolicy(client, [
     { name: "retrieve", objects: [...reads, ...samples], actions: ["retrieve"] },
-    ...POLICIES,
+    ...edits,
   ]);
 };
 
@@ -232,6 +237,7 @@ describe("Disk.Settings", () => {
     const count = Number(/^\d+/.exec(cellsOf(rest)[0] ?? "")?.[0]);
     // Every folder is there once: on its own, or in the line of the rest.
     expect(namesOf()).toHaveLength(30 - count + 1);
+    expect(namesOf().at(-1)).toBe(`${count} smaller folders`);
     const size = Size.bytes(160 * count).toString("semantic");
     expect(cellsOf(rest).slice(1)).toEqual([size, ""]);
   });
@@ -273,8 +279,10 @@ describe("Disk.Settings", () => {
     const channels = await createChannels(1, { group: folder.key });
     await renderDisk(await createReader(channels));
     const line = await findLine(folder.name);
+    const rule = within(line).getByRole("button", { name: "Never" });
+    await waitFor(() => expect(queryIcon(rule, "edit")).toBeTruthy());
     await act(async () => {
-      fireEvent.click(within(line).getByRole("button", { name: "Never" }));
+      fireEvent.click(rule);
     });
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/^Applies to/)).toBeTruthy();
@@ -292,6 +300,24 @@ describe("Disk.Settings", () => {
     await waitFor(() =>
       expect(readMenuLabels()).toEqual([["Retention rule"], ["Delete data"]]),
     );
+  });
+
+  it("should only show the rules to a user who cannot change them", async () => {
+    const folder = await createFolder();
+    const channels = await createChannels(1, { group: folder.key });
+    const target = group.resourceID(folder.key);
+    await createRule({ target, keep: TimeSpan.days(90) });
+    await renderDisk(await createReader(channels, { edits: [] }));
+    const line = await findLine(folder.name);
+    const rule = await within(line).findByRole("button", { name: "90 days" });
+    // The menu shows once the rights of the user are known.
+    await openContextMenu(() => line);
+    await waitFor(() => expect(readMenuLabels()).toEqual([["Retention rule"]]));
+    expect(queryIcon(rule, "edit")).toBeNull();
+    await act(async () => {
+      fireEvent.click(rule);
+    });
+    await waitFor(() => expect(findButton("Close")).toBeTruthy());
   });
 
   it("should show the disk status of the Core in place of the forecast", async () => {
@@ -338,7 +364,7 @@ describe("Disk.Settings", () => {
     const folder = await createFolder();
     const channels = await createChannels(1, { group: folder.key });
     const reads = READS.filter((id) => id !== color.TYPE_RESOURCE_ID);
-    await renderDisk(await createReader(channels, reads));
+    await renderDisk(await createReader(channels, { reads }));
     expect(cellsOf(await findLine(folder.name))[1]).toBe("160 B");
   });
 

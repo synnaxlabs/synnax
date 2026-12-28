@@ -122,7 +122,8 @@
   will be full, what fills it over time, and which folders hold it.
 - Each folder at the top level has one series color, the same in the bar, the chart, and
   the list. Gray is what no folder names: the smaller folders, other files on the disk,
-  and free space. More than 16 folders share one "smaller folders" line.
+  and free space. With more than 16 folders, the smaller ones share the last line, "25
+  smaller folders".
 - A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
 - The list sorts by size. Projects are a level of their own only when there is more than
   one place at the top. A folder opens to its 12 largest channels, and "more" shows the

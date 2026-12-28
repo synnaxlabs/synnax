@@ -57,6 +57,7 @@ export interface ListProps extends LightProps {
 /** Lists what fills the disk, the largest first, with when its data is deleted. */
 export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
   const { tops, total, deleted, space } = disk;
+  const most = Math.max(...tops.map(({ size }) => size));
   const menuProps = Menu.useContextMenu();
   const menu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement | null => {
     const item = key == null ? undefined : find(key, tops);
@@ -106,7 +107,7 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
             key={top.key}
             item={top}
             top={top}
-            most={tops[0].size}
+            most={most}
             depth={0}
             tree={tree}
             lit={lit}

@@ -56,6 +56,10 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+    }
 }
 
 .console-disk-list__caret {
