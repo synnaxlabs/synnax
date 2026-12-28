@@ -117,9 +117,12 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
   const { set, remove } = Form.useContext();
   const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
   const isPreview = Task.useIsPreview();
+  // A box that is cleared and checked again keeps its channel.
+  const [last, setLast] = useState<scale.RawReadings>({ channel: 0 });
   const handleChange = (save: boolean): void => {
-    if (save) set(rawPath, { channel: 0 });
-    else remove(rawPath);
+    if (save) return set(rawPath, last);
+    if (raw != null) setLast(raw);
+    remove(rawPath);
   };
   return (
     <Input.Item label="Save raw reading" padHelpText={false}>
@@ -285,7 +288,9 @@ export const Section = ({
           autoFocus={current.key === created?.key}
         />
       )}
-      {rawPath != null && <RawReadings rawPath={rawPath} name={channelName} />}
+      {rawPath != null && (
+        <RawReadings key={channel} rawPath={rawPath} name={channelName} />
+      )}
       {discarded != null && (
         <Discard
           key={discarded.key}

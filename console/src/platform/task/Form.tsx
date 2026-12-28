@@ -332,7 +332,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           openProject,
         );
         if (inputs != null)
-          await bindRawChannels(client, taskKey, inputs(config), inputs(newConfig));
+          await bindRawChannels(client, inputs(config), inputs(newConfig));
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.
         form.batch(() => {

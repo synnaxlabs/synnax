@@ -395,6 +395,24 @@ describe("Scale.Section", () => {
       await waitFor(async () => expect(await rawOf()).toBeUndefined());
     });
 
+    it("should give the channel back when the box is checked again", async () => {
+      const [main, raw] = await createPair(false);
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      await renderSection(tsk, { rawPath });
+      await screen.findByText(raw.name);
+      const box = screen.getByRole("checkbox", { name: "Save raw reading" });
+      fireEvent.click(box);
+      await waitFor(() => expect(screen.queryByText(raw.name)).toBeNull());
+      fireEvent.click(box);
+      await screen.findByText(raw.name);
+      await client.tasks.settled(tsk.key);
+      const { config } = await createTestClient().tasks.retrieve({
+        key: tsk.key,
+        schemas,
+      });
+      expect(config.channels[0].raw).toEqual({ channel: raw.key });
+    });
+
     it("should name the channel of the readings after the channel of the values", async () => {
       const [main] = await createPair(false);
       const tsk = await createTask({ channel: main.key, raw: { channel: 0 } });

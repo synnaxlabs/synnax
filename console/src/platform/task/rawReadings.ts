@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  resource,
-  type scale,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
+import type { channel, scale, Synnax } from "@synnaxlabs/client";
 import { DataType, payload, unique } from "@synnaxlabs/x";
 
 import { firstFree, numberedNames } from "@/platform/task/numberedNames";
@@ -84,45 +78,25 @@ const rawChannelOf = (ch: channel.Channel): RawChannel | undefined => {
 };
 
 /**
- * @returns whether ch can serve as raw, because an earlier deploy made it for the same
- * input and nothing but the task writes it.
- */
-const canTakeBack = (ch: channel.Channel, raw: RawChannel, taskID: string): boolean =>
-  new RegExp(numberedNames([raw.name])).test(ch.name) &&
-  ch.group === raw.group &&
-  ch.project === raw.project &&
-  ch.virtual === raw.virtual &&
-  ch.dataType.equals(raw.dataType) &&
-  !ch.calculated &&
-  !(ch.uses ?? []).some(
-    ({ id, direction }) => direction === "write" && resource.idToString(id) !== taskID,
-  );
-
-/**
  * Gives each input that saves its raw readings a channel for them, beside the channel
  * of its values. An input keeps the one it has, unless the deploy gave it another
- * channel of values. An input that saves its raw readings again takes its old channel
- * back.
+ * channel of values. A new channel whose name is taken gets a number, such as `_2`.
  *
  * @param before - The inputs as they were before the deploy gave them channels.
  * @param after - The inputs with their channels. Each binding is updated in place.
  */
 export const bindRawChannels = async (
   client: Synnax,
-  taskKey: task.Key,
   before: ReadInput[],
   after: ReadInput[],
 ): Promise<void> => {
   const former = new Map(before.map(({ key, binding }) => [key, binding.channel]));
-  const written = new Set<channel.Key>();
   const unbound: { binding: ReadBinding; channel: channel.Key }[] = [];
   for (const { key, binding } of after) {
     const { channel = 0, raw } = binding;
-    if (channel === 0) continue;
-    written.add(channel);
-    if (raw == null) continue;
-    if (raw.channel !== 0 && former.get(key) === channel) written.add(raw.channel);
-    else unbound.push({ binding, channel });
+    if (channel === 0 || raw == null) continue;
+    if (raw.channel === 0 || former.get(key) !== channel)
+      unbound.push({ binding, channel });
   }
   if (unbound.length === 0) return;
   const channels = await client.channels.retrieve(
@@ -133,27 +107,16 @@ export const bindRawChannels = async (
   if (names.length === 0) return;
   const holders = await client.channels.retrieve({
     where: { name: { regex: numberedNames(names) } },
-    includeUses: true,
   });
   const taken = new Set(holders.map(({ name }) => name));
-  const taskID = resource.idToString(task.resourceID(taskKey));
   const creates: { binding: ReadBinding; raw: RawChannel }[] = [];
   for (const { binding, channel } of unbound) {
     const raw = raws.get(channel);
     if (raw == null) continue;
-    const old = holders.find(
-      (ch) => !written.has(ch.key) && canTakeBack(ch, raw, taskID),
-    );
-    if (old != null) {
-      written.add(old.key);
-      binding.raw = { channel: old.key };
-      continue;
-    }
     const name = firstFree(raw.name, (n) => taken.has(n));
     taken.add(name);
     creates.push({ binding, raw: { ...raw, name } });
   }
-  if (creates.length === 0) return;
   // One request, so a deploy that fails here leaves no channel behind.
   const created = await client.channels.create(creates.map(({ raw }) => raw));
   creates.forEach(({ binding }, i) => {

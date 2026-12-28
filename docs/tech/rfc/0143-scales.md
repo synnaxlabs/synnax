@@ -238,7 +238,9 @@ channel yet". An absent `raw` is off, and a zero in it is a channel that the nex
 from the Console makes. A start with a zero fails.
 
 Open: SY-8070 decides the name and the folder of the channels that a deploy creates. The
-default is the name of the input's channel with `_raw`, in the same folder.
+default is the name of the input's channel with `_raw`, in the same folder. `_raw`
+replaces a `_scaled` at the end of the name. A deploy never takes over an existing
+channel by its name: a taken name gets a number, such as `_raw_2`.
 
 ### 3.6 Tare
 
