@@ -1130,21 +1130,16 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 		} else {
 			for _, w := range l.want[next:n] {
 				first := !resumed && l.arrival(w.stamp).at <= ready+together
-				if first && i > 0 {
+				switch {
+				case first && i > 0:
 					known = w.stamp
-				}
-				if !first && (i > 0 || !resumed) {
+				case !first && (i > 0 || !resumed):
 					l.expectLate(got, i, w.stamp)
 				}
 			}
 			next, stamp = n+1, o.stamp
 		}
-		least, most := l.bounds(stamp, known)
-		if o.value < least || o.value > most {
-			Fail(fmt.Sprintf(
-				"%v at %v s, which is not from %v to %v", o.value, o.stamp, least, most,
-			))
-		}
+		l.expectBounded(o, stamp, known)
 	}
 	if cut {
 		return
@@ -1156,6 +1151,17 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	Expect(
 		got[len(got)-1].value,
 	).To(Equal(l.want[len(l.want)-1].value), "the last value")
+}
+
+// expectBounded checks that the value of o is in the bounds at stamp and known.
+func (l liveRule) expectBounded(o useOutput, stamp, known float64) {
+	GinkgoHelper()
+	least, most := l.bounds(stamp, known)
+	if o.value < least || o.value > most {
+		Fail(fmt.Sprintf(
+			"%v at %v s, which is not from %v to %v", o.value, o.stamp, least, most,
+		))
+	}
 }
 
 // expectLateValue checks output i of got, at a stamp with no output: a calculation that

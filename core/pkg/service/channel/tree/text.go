@@ -319,13 +319,6 @@ func (s *Service) planSource(
 	); err != nil {
 		return holderText{}, false, err
 	}
-	notes := make(set.Set[impact.Note])
-	if len(refused) > 0 {
-		notes.Add(impact.NoteFormatSplit)
-	}
-	if !parsed {
-		notes.Add(impact.NoteUnparsed)
-	}
 	rebinds, err := s.rebinds(
 		ctx,
 		snap,
@@ -337,11 +330,25 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
+	ht.notes = notesOf(len(refused) > 0, !parsed, rebinds)
+	return ht, true, nil
+}
+
+// notesOf returns the notes, in order, of a text with a path that no edit can keep
+// (split), a text that does not parse (unparsed), and a text with a bare name that
+// binds to another channel after the change (rebinds).
+func notesOf(split, unparsed, rebinds bool) []impact.Note {
+	notes := make(set.Set[impact.Note])
+	if split {
+		notes.Add(impact.NoteFormatSplit)
+	}
+	if unparsed {
+		notes.Add(impact.NoteUnparsed)
+	}
 	if rebinds {
 		notes.Add(impact.NoteBareRebind)
 	}
-	ht.notes = slices.Sorted(maps.Keys(notes))
-	return ht, true, nil
+	return slices.Sorted(maps.Keys(notes))
 }
 
 // editPaths returns the edits that keep each path of src, the text of the record id, on
