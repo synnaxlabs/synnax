@@ -7,9 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package launch starts the Core service and waits until the Core serves, and blocks
-// its start with a hold. It works on the state folder of the service, and reaches the
-// service manager of the operating system through a Gate and the fields of a Config.
 package launch_test
 
 import (
@@ -143,6 +140,43 @@ var _ = Describe("RequestRestart", func() {
 		Expect(launch.RequestRestart(ctx, out, request, cfg)).
 			To(MatchError(HavePrefix("the Core stopped, and it did not start again")))
 	}, SpecTimeout(time.Minute))
+
+	It("Should wait through a state that it cannot read", func(ctx SpecContext) {
+		path := filepath.Join(dir, "core.json")
+		state := MustSucceed(os.ReadFile(path))
+		Expect(launch.RequestRestart(ctx, out, func() error {
+			go func() {
+				defer GinkgoRecover()
+				time.Sleep(20 * time.Millisecond)
+				Expect(os.WriteFile(path, state, 0o644)).To(Succeed())
+				become(installation.PhaseRunning, installation.Cause{})
+			}()
+			return os.WriteFile(path, state[:len(state)/2], 0o644)
+		}, cfg)).To(Succeed())
+	}, SpecTimeout(time.Minute))
+
+	It("Should say that it cannot read the state of a Core that does not start", func(
+		ctx SpecContext,
+	) {
+		cfg.Quiet = 10 * time.Millisecond
+		Expect(launch.RequestRestart(ctx, out, func() error {
+			return os.WriteFile(filepath.Join(dir, "core.json"), []byte("{"), 0o644)
+		}, cfg)).To(MatchError(And(
+			HavePrefix("the Core stopped, and it did not start again"),
+			ContainSubstring("failed to read "),
+		)))
+	}, SpecTimeout(time.Minute))
+
+	It("Should ask for nothing while an update goes on", func(ctx SpecContext) {
+		Expect(installation.WriteUpdate(dir, installation.Update{
+			Phase: installation.UpdatePhaseRunning,
+			Step:  installation.UpdateStepStop,
+			To:    new("0.64.0"),
+		})).To(Succeed())
+		Expect(launch.RequestRestart(ctx, out, request, cfg)).
+			To(MatchError("an update or an undo of the Core is in progress"))
+		Expect(requests).To(BeZero())
+	})
 
 	It("Should ask for nothing while a hold is on", func(ctx SpecContext) {
 		Expect(launch.Hold(dir, "ana", g)).To(Succeed())

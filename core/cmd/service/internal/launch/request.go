@@ -7,9 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package launch starts the Core service and waits until the Core serves, and blocks
-// its start with a hold. It works on the state folder of the service, and reaches the
-// service manager of the operating system through a Gate and the fields of a Config.
 package launch
 
 import (
@@ -59,16 +56,15 @@ func awaitProcess(ctx context.Context, cfg Config, before *installation.State) e
 	asked := time.Now()
 	var stopped time.Time
 	for {
-		state, err := installation.ReadState(cfg.Dir)
-		if err != nil {
-			return err
-		}
+		// As in awaitServe, a state that cannot be read counts as no state.
+		state, stateErr := installation.ReadState(cfg.Dir)
 		if state != nil && (before == nil || state.Process != before.Process ||
 			state.Started != before.Started) {
 			return nil
 		}
 		serves := false
 		if state != nil && state.Phase == installation.PhaseRunning {
+			var err error
 			if serves, err = state.Live(); err != nil {
 				return err
 			}
@@ -78,10 +74,12 @@ func awaitProcess(ctx context.Context, cfg Config, before *installation.State) e
 			return errors.New(
 				"the Core did not restart. Run `synnax service log` to see why",
 			)
-		case !serves && stopped.IsZero():
+		case serves:
+			stopped = time.Time{}
+		case stopped.IsZero():
 			stopped = time.Now()
-		case !serves && time.Since(stopped) > cfg.Quiet:
-			return withHint("the Core stopped, and it did not start again", nil)
+		case time.Since(stopped) > cfg.Quiet:
+			return withHint("the Core stopped, and it did not start again", stateErr)
 		}
 		select {
 		case <-ctx.Done():

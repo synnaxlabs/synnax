@@ -60,7 +60,7 @@ func StepText(step installation.Step) string {
 	}
 }
 
-// Config is the configuration of Launch.
+// Config is the configuration of a start or a restart of the service.
 type Config struct {
 	// Dir is the state folder.
 	//
