@@ -441,6 +441,7 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
 httprequest
 httpserverversions
