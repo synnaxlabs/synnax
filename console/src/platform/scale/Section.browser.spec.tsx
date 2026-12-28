@@ -163,7 +163,8 @@ describe("Scale.Section", () => {
     await awaitEditableForm();
     await clickNewScale();
     const s = await awaitScaleOf(client, tsk.key);
-    expect(s.name).toMatch(/^New scale( \(\d+\))?$/);
+    // The picker lists it beside "New scale", so it needs a name of its own.
+    expect(s.name).toMatch(/^Untitled( \(\d+\))?$/);
   });
 
   it("should delete a new scale that nobody edited once the input leaves it", async () => {
@@ -211,7 +212,9 @@ describe("Scale.Section", () => {
     await waitFor(async () =>
       expect((await awaitScaleOf(client, tsk.key)).key).toBe(other.key),
     );
-    await client.scales.dispatch(
+    const editor = createTestClient();
+    await editor.scales.retrieve(key);
+    await editor.scales.dispatch(
       key,
       scale.set({ path: ["outputUnit"], value: "psi" }),
     );
