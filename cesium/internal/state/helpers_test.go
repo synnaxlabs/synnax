@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -403,4 +404,80 @@ func preloadOf(
 		}
 		return pre, nil
 	}
+}
+
+// hookErrs holds the errors that the hooks of the log owner get from the state.
+type hookErrs struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (h *hookErrs) add(err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.errs = append(h.errs, err)
+}
+
+func (h *hookErrs) err() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return errors.Join(h.errs...)
+}
+
+// runLogged runs a state with no data over log 1 of fs, a prepared file, which takes
+// its
+// entries. prepare makes each next log file. stop stops both, and expects no error of
+// their hooks. It also runs at the end of the spec.
+func runLogged(
+	fs xfs.FS,
+	prepare func(next uint64) error,
+) (s *state.State, l *log.Log, stop func()) {
+	GinkgoHelper()
+	var (
+		errs hookErrs
+		wg   sync.WaitGroup
+		// The state stops after the log, so the entries that the log writes as it stops
+		// reach the state.
+		logDone = make(chan struct{})
+		cfg     = config(&appended{})
+	)
+	cfg.After = logDone
+	cfg.Append = func(e *log.Entry) { l.Append(e) }
+	cfg.OnHead = func(uint64, *state.Snapshot) {}
+	s = MustSucceed(state.Open(cfg, head(1, 1)))
+	l = MustSucceed(log.Start(log.Config{
+		FS:       fs,
+		Executor: cfg.Executor,
+		OnDurable: func(seq uint64, records []log.Record) {
+			errs.add(s.Durable(seq, records))
+		},
+		OnRefused: func(records []log.Record, err error) {
+			errs.add(s.Refused(records, err))
+		},
+		Prepare:    func(next uint64) { go func() { l.Prepared(next, prepare(next)) }() },
+		OnSwitched: func(g uint64) { errs.add(s.Switch(g)) },
+		DB:         7,
+		Generation: 1,
+		Sequence:   1,
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	wg.Go(func() { errs.add(s.Run(ctx)) })
+	wg.Go(func() {
+		errs.add(l.Run(ctx))
+		close(logDone)
+	})
+	stop = sync.OnceFunc(func() {
+		cancel()
+		wg.Wait()
+		Expect(errs.err()).To(Succeed())
+	})
+	DeferCleanup(stop)
+	return s, l, stop
+}
+
+// appendTo appends an entry of r to l.
+func appendTo(l *log.Log, r log.Record) log.Ack {
+	var e log.Entry
+	e.Add(r)
+	return l.Append(&e)
 }
