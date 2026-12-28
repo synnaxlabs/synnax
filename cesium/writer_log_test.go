@@ -163,6 +163,21 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(stream.Close(ctx)).To(Succeed())
 	})
 
+	It("Should claim the time from a first write before the start of the writer", func(
+		ctx SpecContext,
+	) {
+		w := openWriter(ctx, 30*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(chs...),
+			Clock:    idx,
+			Channels: keys,
+			Start:    12 * telem.SecondTS,
+			Bounded:  true,
+		})).Error().To(MatchError(ContainSubstring("held by another writer")))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
 	It("Should let a persist-only writer fill the time between the stretches of a "+
 		"live writer", func(ctx SpecContext) {
 		w := openWriter(ctx, 10*telem.SecondTS)
