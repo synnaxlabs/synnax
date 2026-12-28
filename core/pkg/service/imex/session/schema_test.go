@@ -26,8 +26,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/defaults"
+	schemas "github.com/synnaxlabs/x/jsonschema"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// formatImporter is an Importer that only gives its format.
+type formatImporter struct {
+	imex.Importer
+	format imex.Format
+}
+
+func (i formatImporter) Format(string) imex.Format { return i.format }
 
 var _ = Describe("Schema", Ordered, func() {
 	var (
@@ -130,6 +139,8 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a variant of a list", "modbus_read",
 			`"name":"Read","channels":[{"type":"coil","key":"a","address":1}]`),
 		Entry("a record that is a union", "secret", `"name":"a","source":"file"`),
+		Entry("a list with no calculation and no version for one", "channel",
+			`"channels":[{"name":"a","data_type":"float32"}]`),
 		Entry("a panel with a tab of another project", "panel",
 			`"name":"Operations","root":{"variant":"leaf","tabs":[{`+
 				`"variant":"resource","resource":{"type":"log","key":"Events",`+
@@ -212,6 +223,10 @@ var _ = Describe("Schema", Ordered, func() {
 			"additional properties 'data_type' not allowed"),
 		Entry("a calculation of another version", "channel",
 			`"calculation_version":7,"channels":[]`, "at '/calculation_version'"),
+		Entry("a calculation with no version", "channel",
+			`"channels":[{"name":"a","data_type":"float32"},{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return 1"}}]`,
+			"missing property 'calculation_version'"),
 	)
 
 	DescribeTable("Should accept a file that holds no record", func(text string) {
@@ -238,5 +253,43 @@ var _ = Describe("Schema", Ordered, func() {
 			"at '/type'"),
 		Entry("of a calculation with no channel",
 			`{"version":0,"type":"calculation","name":"double"}`, "at '/type'"),
+	)
+
+	DescribeTable("Should refuse a format that does not fit the schema of its record",
+		func(format imex.Format, message string) {
+			registry := imex.NewService()
+			Expect(registry.RegisterImporter("log", formatImporter{format: format})).
+				To(Succeed())
+			Expect(session.Schema(registry)).Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry("with a record that has no schema",
+			imex.Format{Definition: "log.Missing"},
+			`there is no schema "log.Missing"`),
+		Entry("that takes away a field that the record lacks",
+			imex.Format{Definition: "log.Log", Absent: []string{"chanels"}},
+			`log.Log has no field "chanels" to take away`),
+		Entry("that adds a field that the record has",
+			imex.Format{
+				Definition: "log.Log",
+				Added:      map[string]*schemas.Schema{"channels": {}},
+			},
+			`log.Log has the added field "channels"`),
+		Entry("with a text in a field that the record lacks",
+			imex.Format{Definition: "log.Log", Text: imex.TextFile{
+				Extension: ".arc",
+				Path:      "source.text.raw",
+				Union:     "source.mode",
+				Variant:   "text",
+			}},
+			`the schema holds no variant "text" at source.mode`),
+		Entry("with a text in a variant that the union lacks",
+			imex.Format{Definition: "arc.Arc.module", Text: imex.TextFile{
+				Extension: ".arc",
+				Path:      "source.words.raw",
+				Union:     "source.mode",
+				Variant:   "words",
+			}},
+			`the schema holds no variant "words" at source.mode`),
 	)
 })

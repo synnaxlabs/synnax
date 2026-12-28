@@ -44,7 +44,10 @@ func (s *Service) TreeSchema(
 		return TreeSchemaResponse{}, err
 	}
 	encoded, err := json.Marshal(schema, jsontext.WithIndent("  "))
-	return TreeSchemaResponse{Text: string(encoded) + "\n"}, err
+	if err != nil {
+		return TreeSchemaResponse{}, err
+	}
+	return TreeSchemaResponse{Text: string(encoded) + "\n"}, nil
 }
 
 // TreeExportResponse holds the files of a tree by their paths from its root. The HTTP

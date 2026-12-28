@@ -91,10 +91,13 @@ func (b *builder) schemaOf(ref resolution.TypeRef) (*jsonschema.Schema, error) {
 		return b.array(ref)
 	case "Map":
 		values, err := b.schemaOf(ref.TypeArgs[len(ref.TypeArgs)-1])
+		if err != nil {
+			return nil, err
+		}
 		return &jsonschema.Schema{
 			Types:                jsonschema.Types{jsonschema.TypeObject},
 			AdditionalProperties: values,
-		}, err
+		}, nil
 	}
 	typ, ok := ref.Resolve(b.table)
 	if !ok {
@@ -184,8 +187,11 @@ func (b *builder) define(
 	default:
 		err = errors.Newf("a schema cannot state a %T", form)
 	}
+	if err != nil {
+		return nil, errors.Wrap(err, name)
+	}
 	def.Description = describe(typ.Name, doc.Get(typ.Domains))
-	return out, errors.Wrap(err, name)
+	return out, nil
 }
 
 // nameOf returns the name of ref in defs.
