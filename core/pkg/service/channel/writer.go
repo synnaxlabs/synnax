@@ -811,10 +811,12 @@ func (w Writer) recordCreated(keys Keys, madeClock bool) {
 	}
 	created.count += len(keys)
 	w.svc.mu.Unlock()
+	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
+		added = true
 		return nil
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
@@ -822,7 +824,8 @@ func (w Writer) recordCreated(keys Keys, madeClock bool) {
 		if created.tx == w.tx {
 			created.tx, created.count = nil, 0
 		}
-		if !committed {
+		// With no commit, another transaction can have the released keys by now.
+		if added && !committed {
 			w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		}
 		w.svc.mu.Unlock()

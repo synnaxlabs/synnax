@@ -2149,6 +2149,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
 			resource.TypeArc:     arcDeleter(l.Arc),
 			resource.TypeProject: projectDeleter(l.Project, l.Tree),
+			resource.TypeCertificate: certificateDeleter(
+				l.Certificate, cfg.Distribution.DB,
+			),
 		}, plainDeleters(l, cfg.Distribution.DB)),
 	}); err != nil {
 		return nil, err
