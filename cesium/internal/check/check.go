@@ -176,16 +176,16 @@ func (c *Checker) Run(ctx context.Context) error {
 	}
 	for {
 		again, err := c.round(ctx)
-		if err == nil {
-			c.l.Debug("finished a round of the check pass")
-			// The compactor waits for the checks of each segment of an old data file.
-			c.e.Rewrites.Signal()
-			if !again {
-				return nil
-			}
-			err = c.reads.Wait(ctx, c.e.Clock.Now().Add(c.retry))
-		}
 		if err != nil {
+			return err
+		}
+		c.l.Debug("finished a round of the check pass")
+		// The compactor waits for the checks of each segment of an old data file.
+		c.e.Rewrites.Signal()
+		if !again {
+			return nil
+		}
+		if err = c.reads.Wait(ctx, c.e.Clock.Now().Add(c.retry)); err != nil {
 			return err
 		}
 	}

@@ -663,7 +663,8 @@ func (e *Engine) Run(ctx context.Context, work Background) error {
 	return e.finish(errors.Join(logErr, stateErr))
 }
 
-// ExecWait runs job on the executor, and returns its error once it ends.
+// ExecWait runs job on the executor, and returns its error once it ends. No job may
+// call it, since the executor can run one job at a time.
 func (e *Engine) ExecWait(job func() error) error {
 	done := make(chan error, 1)
 	e.Exec(func() { done <- job() })
