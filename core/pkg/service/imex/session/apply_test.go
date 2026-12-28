@@ -1167,6 +1167,24 @@ var _ = Describe("Applier", func() {
 			Expect(plots(ctx)).To(HaveKey("Flow"))
 		})
 
+		It("Should take the token of a plan of the same files with the line breaks of "+
+			"Windows", func(ctx SpecContext) {
+			p := c.createProject(ctx, "Stand 3")
+			createAutomation(ctx, c, p, "interlock")
+			unit := applied(ctx, p)
+			edit(unit.Files, standFolder+"/arc/interlock.arc", "x := 1", "x := 2")
+			seen := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
+			windows := func(files map[string]string) map[string]string {
+				return lo.MapValues(files, func(text, _ string) string {
+					return strings.ReplaceAll(text, "\n", "\r\n")
+				})
+			}
+			unit.Files, unit.BaseFiles = windows(unit.Files), windows(unit.BaseFiles)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{Token: seen.Token}))
+			Expect(line(res, "arc/interlock.json").AfterText).
+				To(HaveValue(Equal("x := 2\n")))
+		})
+
 		It("Should refuse the token of a plan that shows a deleted task as stopped",
 			func(ctx SpecContext) {
 				p := c.createProject(ctx, "Stand 3")

@@ -118,13 +118,21 @@ func (a *Applier) Find(
 	if named != nil && (len(applied) == 0 || slices.Contains(applied, *named)) {
 		return FoundUnit{Project: named, Commit: commits[*named]}, nil
 	}
-	if named != nil {
-		return FoundUnit{Candidates: append(applied, *named)}, nil
+	return FoundUnit{Candidates: candidatesOf(named, applied, candidates)}, nil
+}
+
+// candidatesOf returns the projects that a person picks from. named is the project with
+// the name in the files, applied are those that last applied from their folder, and
+// moved are those whose folder is no longer in the tree.
+func candidatesOf(named *project.Key, applied, moved []project.Key) []project.Key {
+	switch {
+	case named != nil:
+		return append(applied, *named)
+	case len(applied) > 1:
+		return applied
+	default:
+		return moved
 	}
-	if len(applied) > 1 {
-		return FoundUnit{Candidates: applied}, nil
-	}
-	return FoundUnit{Candidates: candidates}, nil
 }
 
 // picked returns the unit of the project that a person picked. commits holds the last
