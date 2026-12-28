@@ -53,24 +53,7 @@ var (
 		VoltageExcitSource: v4.ExcitationSource("Internal"),
 		VoltageExcitVal:    2.5,
 	}
-	fullyPopulatedTable = v4.Table{
-		ElectricalVals:  []float64{1.5},
-		ElectricalUnits: v4.ElectricalUnits("mVoltsPerVolt"),
-		PhysicalVals:    []float64{3.5},
-	}
-	fullyPopulatedTwoPointLin = v4.TwoPointLin{
-		FirstElectricalVal:  1.5,
-		SecondElectricalVal: 2.5,
-		ElectricalUnits:     v4.ElectricalUnits("mVoltsPerVolt"),
-		FirstPhysicalVal:    4.5,
-		SecondPhysicalVal:   5.5,
-	}
-	fullyPopulatedResistance       = v4.Resistance{ResistanceConfig: v4.ResistanceConfig("2Wire")}
-	fullyPopulatedBridgePolynomial = v4.BridgePolynomial{
-		ForwardCoeffs:   []float64{1.5},
-		ReverseCoeffs:   []float64{2.5},
-		ElectricalUnits: v4.ElectricalUnits("mVoltsPerVolt"),
-	}
+	fullyPopulatedResistance    = v4.Resistance{ResistanceConfig: v4.ResistanceConfig("2Wire")}
 	fullyPopulatedBaseAOChannel = v4.BaseAOChannel{
 		Key:      "test_1",
 		Disabled: false,
@@ -148,24 +131,6 @@ var _ = Describe("Codec", func() {
 				ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 				ExtShuntResistorVal: 2.5,
 			}}),
-			Entry("ai_force_bridge_table variant", v4.AIChannel{Variant: v4.AIForceBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
-			}}),
-			Entry("ai_force_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AIForceBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
-			}}),
 			Entry("ai_force_iepe variant", v4.AIChannel{Variant: v4.AIForceIEPEChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
@@ -181,24 +146,6 @@ var _ = Describe("Codec", func() {
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
 				MicSensitivity:    1.5,
 				MaxSndPressLevel:  2.5,
-			}}),
-			Entry("ai_pressure_bridge_table variant", v4.AIChannel{Variant: v4.AIPressureBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
-			}}),
-			Entry("ai_pressure_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AIPressureBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 			}}),
 			Entry("ai_resistance variant", v4.AIChannel{Variant: v4.AIResistanceChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -242,24 +189,6 @@ var _ = Describe("Codec", func() {
 				ThermocoupleType: v4.ThermocoupleType("J"),
 				CJC:              v4.CJC{Variant: v4.BuiltinCJC{}},
 			}}),
-			Entry("ai_torque_bridge_table variant", v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-			}}),
-			Entry("ai_torque_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AITorqueBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-			}}),
 			Entry("ai_velocity_iepe variant", v4.AIChannel{Variant: v4.AIVelocityIEPEChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
@@ -300,29 +229,11 @@ var _ = Describe("Codec", func() {
 				ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 				ExtShuntResistorVal: 2.5,
 			}}),
-			Entry("ai_force_bridge_polynomial variant", v4.AIChannel{Variant: v4.AIForceBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
-			}}),
 			Entry("ai_freq_voltage variant", v4.AIChannel{Variant: v4.AIFreqVoltageChannel{
 				BaseAIChannel:  fullyPopulatedBaseAIChannel,
 				MinMaxVal:      fullyPopulatedMinMaxVal,
 				ThresholdLevel: 1.5,
 				Hysteresis:     2.5,
-			}}),
-			Entry("ai_pressure_bridge_polynomial variant", v4.AIChannel{Variant: v4.AIPressureBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 			}}),
 			Entry("ai_thermistor_iex variant", v4.AIChannel{Variant: v4.AIThermistorIExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -344,15 +255,6 @@ var _ = Describe("Codec", func() {
 				B:                 3.5,
 				C:                 4.5,
 				R1:                5.5,
-			}}),
-			Entry("ai_torque_bridge_polynomial variant", v4.AIChannel{Variant: v4.AITorqueBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
 			}}),
 			Entry("ai_voltage_rms variant", v4.AIChannel{Variant: v4.AIVoltageRMSChannel{
 				BaseAIChannel: fullyPopulatedBaseAIChannel,
@@ -1471,38 +1373,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v4.AIChannel{Variant: v4.AIForceIEPEChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
@@ -1525,38 +1395,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
 			MicSensitivity:    1.5,
 			MaxSndPressLevel:  2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1642,38 +1480,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v4.AIChannel{Variant: v4.AIVelocityIEPEChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
@@ -1749,43 +1555,11 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v4.AIChannel{Variant: v4.AIFreqVoltageChannel{
 			BaseAIChannel:  fullyPopulatedBaseAIChannel,
 			MinMaxVal:      fullyPopulatedMinMaxVal,
 			ThresholdLevel: 1.5,
 			Hysteresis:     2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1821,22 +1595,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			B:                 3.5,
 			C:                 4.5,
 			R1:                5.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

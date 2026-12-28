@@ -131,9 +131,6 @@ var _ = Describe("Custom scales", func() {
 		Entry("a map that falls",
 			v3.MapScale{PreScaledMax: 10, ScaledMin: 100, ScaledMax: 0},
 			0.0, 75.0, spatial.ClosedBounds{Lower: 2.5, Upper: 10}),
-		Entry("a map with one value",
-			v3.MapScale{PreScaledMax: 10, ScaledMin: 5, ScaledMax: 5},
-			0.0, 10.0, spatial.ClosedBounds{Lower: 0, Upper: 10}),
 		Entry("a table, at and between its points",
 			v3.TableScale{
 				PreScaledVals: []float64{0, 5, 10}, ScaledVals: []float64{0, 200, 500},
@@ -164,6 +161,8 @@ var _ = Describe("Custom scales", func() {
 			))
 		},
 		Entry("a flat line", v3.LinearScale{}, 0.0, 1.0),
+		Entry("a flat map",
+			v3.MapScale{PreScaledMax: 10, ScaledMin: 5, ScaledMax: 5}, 0.0, 10.0),
 		Entry("an empty range", v3.LinearScale{Slope: 50}, 5.0, 5.0),
 		Entry("a range past a table",
 			v3.TableScale{
@@ -215,7 +214,7 @@ var _ = Describe("Custom scales", func() {
 			}}
 		}
 		By("Taking the units of the scale, as DAQmx does")
-		Expect(migrate(ctx, v3.AIForceBridgeTableChannel{
+		Expect(migrate(ctx, v3.AIForceIEPEChannel{
 			Units:       v3.ForceUnitsNewtons,
 			CustomScale: custom(v3.UnitsPounds),
 		}).Channels[0].Variant).To(HaveField("Units", v4.ForceUnitsPounds))
@@ -224,7 +223,7 @@ var _ = Describe("Custom scales", func() {
 			CustomScale: custom(v3.UnitsInches),
 		}).Channels[0].Variant).To(HaveField("Units", v4.CILinearPositionUnitsInches))
 		By("Keeping its own units when its type does not have those of the scale")
-		Expect(migrate(ctx, v3.AIForceBridgeTableChannel{
+		Expect(migrate(ctx, v3.AIForceIEPEChannel{
 			Units:       v3.ForceUnitsNewtons,
 			CustomScale: custom(v3.UnitsVolts),
 		}).Channels[0].Variant).To(HaveField("Units", v4.ForceUnitsNewtons))

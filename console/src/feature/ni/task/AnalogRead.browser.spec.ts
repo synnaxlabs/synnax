@@ -39,7 +39,6 @@ import {
   findDialogTriggerByText,
   findIconButton,
   getIconButton,
-  getInputTable,
   getLabeledInput,
 } from "@/testutil";
 
@@ -150,15 +149,9 @@ describe("AnalogRead", () => {
       ["ai_charge", "Charge units"],
       ["ai_current", "Shunt resistor location"],
       ["ai_current_rms", "Shunt resistor location"],
-      ["ai_force_bridge_polynomial", "Forward coefficients"],
-      ["ai_force_bridge_table", "Force units"],
-      ["ai_force_bridge_two_point_lin", "Physical value one"],
       ["ai_force_iepe", "Current excitation source"],
       ["ai_freq_voltage", "Threshold level"],
       ["ai_microphone", "Microphone sensitivity"],
-      ["ai_pressure_bridge_polynomial", "Reverse coefficients"],
-      ["ai_pressure_bridge_table", "Pressure units"],
-      ["ai_pressure_bridge_two_point_lin", "Electrical value two"],
       ["ai_resistance", "Resistance configuration"],
       ["ai_rtd", "RTD type"],
       ["ai_strain_gauge", "Gage factor"],
@@ -166,9 +159,6 @@ describe("AnalogRead", () => {
       ["ai_thermistor_iex", "Steinhart-Hart A"],
       ["ai_thermistor_vex", "Reference resistor"],
       ["ai_thermocouple", "Thermocouple type"],
-      ["ai_torque_bridge_polynomial", "Forward coefficients"],
-      ["ai_torque_bridge_table", "Torque units"],
-      ["ai_torque_bridge_two_point_lin", "Electrical value one"],
       ["ai_velocity_iepe", "Velocity units"],
       ["ai_voltage", "Terminal configuration"],
       ["ai_voltage_rms", "Terminal configuration"],
@@ -342,42 +332,6 @@ describe("AnalogRead", () => {
     const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-  });
-
-  it("should persist coefficients added and removed through the polynomial editor", async () => {
-    const dev = await createNIDevice(client);
-    const { container, draft } = await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_force_bridge_polynomial", 0, {
-          device: dev.key,
-          forwardCoeffs: [1, 2, 3],
-        }),
-      ],
-    });
-    await screen.findByText("Forward coefficients");
-    const forward = getInputTable("Forward coefficients");
-    expect(forward.rows).toHaveLength(3);
-    fireEvent.click(getIconButton(forward.rows[1], "close"));
-    await waitFor(() =>
-      expect(getInputTable("Forward coefficients").rows).toHaveLength(2),
-    );
-    fireEvent.click(getInputTable("Reverse coefficients").add);
-    await waitFor(() =>
-      expect(getInputTable("Reverse coefficients").rows).toHaveLength(1),
-    );
-    commitFieldInput(getInputTable("Reverse coefficients").cell(0), "7.5");
-
-    await deployAndAwaitTask(client, container, draft.key);
-    const created = await client.tasks.retrieve({
-      key: draft.key,
-      schemas: NI.Task.ANALOG_READ_SCHEMAS,
-    });
-    const [channel] = created.config.channels;
-    assert(channel.type === "ai_force_bridge_polynomial");
-    // The middle coefficient goes, not the last one.
-    expect(channel.forwardCoeffs).toEqual([1, 3]);
-    expect(channel.reverseCoeffs).toEqual([7.5]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

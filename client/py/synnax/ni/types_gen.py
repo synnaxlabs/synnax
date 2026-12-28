@@ -40,13 +40,6 @@ BRIDGE_CONFIG_QUARTER_BRIDGE: Literal["QuarterBridge"] = "QuarterBridge"
 
 BridgeConfig = Literal["FullBridge", "HalfBridge", "QuarterBridge"]
 
-ELECTRICAL_UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
-
-ELECTRICAL_UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
-
-
-ElectricalUnits = Literal["mVoltsPerVolt", "VoltsPerVolt"]
-
 RESISTANCE_CONFIG_WIRE_2: Literal["2Wire"] = "2Wire"
 
 RESISTANCE_CONFIG_WIRE_3: Literal["3Wire"] = "3Wire"
@@ -186,6 +179,13 @@ FORCE_UNITS_KILOGRAM_FORCE: Literal["KilogramForce"] = "KilogramForce"
 
 ForceUnits = Literal["Newtons", "Pounds", "KilogramForce"]
 
+ELECTRICAL_UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
+
+ELECTRICAL_UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
+
+
+ElectricalUnits = Literal["mVoltsPerVolt", "VoltsPerVolt"]
+
 SHUNT_RESISTOR_LOCATION_DEFAULT: Literal["Default"] = "Default"
 
 SHUNT_RESISTOR_LOCATION_INTERNAL: Literal["Internal"] = "Internal"
@@ -203,28 +203,6 @@ FORCE_SENSITIVITY_UNITS_M_VOLTS_PER_POUND: Literal["mVoltsPerPound"] = "mVoltsPe
 
 
 ForceSensitivityUnits = Literal["mVoltsPerNewton", "mVoltsPerPound"]
-
-PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH: Literal["PoundsPerSquareInch"] = (
-    "PoundsPerSquareInch"
-)
-
-PRESSURE_UNITS_PASCALS: Literal["Pascals"] = "Pascals"
-
-PRESSURE_UNITS_BAR: Literal["Bar"] = "Bar"
-
-
-PressureUnits = Literal["PoundsPerSquareInch", "Pascals", "Bar"]
-
-TORQUE_UNITS_NEWTON_METERS: Literal["NewtonMeters"] = "NewtonMeters"
-
-TORQUE_UNITS_INCH_OUNCES: Literal["InchOunces"] = "InchOunces"
-
-TORQUE_UNITS_INCH_POUNDS: Literal["InchPounds"] = "InchPounds"
-
-TORQUE_UNITS_FOOT_POUNDS: Literal["FootPounds"] = "FootPounds"
-
-
-TorqueUnits = Literal["NewtonMeters", "InchOunces", "InchPounds", "FootPounds"]
 
 TEMPERATURE_UNITS_DEG_C: Literal["DegC"] = "DegC"
 
@@ -498,20 +476,6 @@ class Bridge(BaseModel):
     nominal_bridge_resistance: float = 1
 
 
-class BridgePolynomial(BaseModel):
-    """Scales bridge electrical output to physical units with a polynomial.
-
-    Attributes:
-        forward_coeffs: Are the coefficients mapping electrical to physical values.
-        reverse_coeffs: Are the coefficients mapping physical to electrical values.
-        electrical_units: Are the electrical output units of the bridge.
-    """
-
-    forward_coeffs: list[float] = Field(default_factory=list)
-    reverse_coeffs: list[float] = Field(default_factory=list)
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-
-
 class Resistance(BaseModel):
     """Configures the wiring of a resistance measurement.
 
@@ -521,39 +485,6 @@ class Resistance(BaseModel):
     """
 
     resistance_config: ResistanceConfig = "2Wire"
-
-
-class Table(BaseModel):
-    """Scales bridge electrical output to physical units with a lookup table.
-
-    Attributes:
-        electrical_vals: Are the electrical breakpoints of the calibration table.
-        electrical_units: Are the units of the electrical breakpoints.
-        physical_vals: Are the physical values corresponding to each electrical
-            breakpoint.
-    """
-
-    electrical_vals: list[float] = Field(default_factory=list)
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-    physical_vals: list[float] = Field(default_factory=list)
-
-
-class TwoPointLin(BaseModel):
-    """Scales bridge electrical output to physical units between two calibration points.
-
-    Attributes:
-        first_electrical_val: Is the first electrical calibration point.
-        second_electrical_val: Is the second electrical calibration point.
-        electrical_units: Are the units of the electrical calibration points.
-        first_physical_val: Is the physical value at the first electrical point.
-        second_physical_val: Is the physical value at the second electrical point.
-    """
-
-    first_electrical_val: float = 0
-    second_electrical_val: float = 1
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-    first_physical_val: float = 0
-    second_physical_val: float = 1
 
 
 class BaseAIChannel(Scaled):
@@ -1059,26 +990,6 @@ class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal):
     ext_shunt_resistor_val: float = 1
 
 
-class AIForceBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
-):
-    """Reads force from a bridge with a calibration table."""
-
-    type: Literal["ai_force_bridge_table"] = "ai_force_bridge_table"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
-class AIForceBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
-):
-    """Reads force from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_force_bridge_two_point_lin"] = "ai_force_bridge_two_point_lin"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
 class AIForceIEPEChannel(
     BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
@@ -1095,28 +1006,6 @@ class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation):
     type: Literal["ai_microphone"] = "ai_microphone"
     mic_sensitivity: float = 0
     max_snd_press_level: float = 0
-
-
-class AIPressureBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
-):
-    """Reads pressure from a bridge with a calibration table."""
-
-    type: Literal["ai_pressure_bridge_table"] = "ai_pressure_bridge_table"
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
-
-
-class AIPressureBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
-):
-    """Reads pressure from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_pressure_bridge_two_point_lin"] = (
-        "ai_pressure_bridge_two_point_lin"
-    )
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
 
 
 class AIResistanceChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
@@ -1168,26 +1057,6 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
-class AITorqueBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
-):
-    """Reads torque from a bridge with a calibration table."""
-
-    type: Literal["ai_torque_bridge_table"] = "ai_torque_bridge_table"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
-class AITorqueBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
-):
-    """Reads torque from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_torque_bridge_two_point_lin"] = "ai_torque_bridge_two_point_lin"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
 class AIVelocityIEPEChannel(
     BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
@@ -1232,32 +1101,12 @@ class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     ext_shunt_resistor_val: float = 1
 
 
-class AIForceBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
-):
-    """Reads force from a bridge with polynomial calibration."""
-
-    type: Literal["ai_force_bridge_polynomial"] = "ai_force_bridge_polynomial"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
 class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal):
     """Reads frequency from a voltage signal."""
 
     type: Literal["ai_freq_voltage"] = "ai_freq_voltage"
     threshold_level: float = 0
     hysteresis: float = 0
-
-
-class AIPressureBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
-):
-    """Reads pressure from a bridge with polynomial calibration."""
-
-    type: Literal["ai_pressure_bridge_polynomial"] = "ai_pressure_bridge_polynomial"
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
 
 
 class AIThermistorIExChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
@@ -1281,16 +1130,6 @@ class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcita
     r1: float = 0
 
 
-class AITorqueBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
-):
-    """Reads torque from a bridge with polynomial calibration."""
-
-    type: Literal["ai_torque_bridge_polynomial"] = "ai_torque_bridge_polynomial"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
 class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads RMS voltage."""
 
@@ -1312,30 +1151,21 @@ AIChannel = Annotated[
     | AIAccelChannel
     | AIBridgeChannel
     | AICurrentChannel
-    | AIForceBridgeTableChannel
-    | AIForceBridgeTwoPointLinChannel
     | AIForceIEPEChannel
     | AIMicrophoneChannel
-    | AIPressureBridgeTableChannel
-    | AIPressureBridgeTwoPointLinChannel
     | AIResistanceChannel
     | AIRTDChannel
     | AIStrainGaugeChannel
     | AITempBuiltinChannel
     | AIThermocoupleChannel
-    | AITorqueBridgeTableChannel
-    | AITorqueBridgeTwoPointLinChannel
     | AIVelocityIEPEChannel
     | AIAccel4WireDCVoltageChannel
     | AIAccelChargeChannel
     | AIChargeChannel
     | AICurrentRMSChannel
-    | AIForceBridgePolynomialChannel
     | AIFreqVoltageChannel
-    | AIPressureBridgePolynomialChannel
     | AIThermistorIExChannel
     | AIThermistorVExChannel
-    | AITorqueBridgePolynomialChannel
     | AIVoltageRMSChannel
     | AIVoltageWithExcitChannel,
     Field(discriminator="type"),

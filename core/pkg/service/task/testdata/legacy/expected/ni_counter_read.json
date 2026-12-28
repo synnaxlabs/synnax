@@ -51,7 +51,7 @@
       "name": "fixture_ci_period",
       "port": 2,
       "range": {
-        "lower": 0.0005,
+        "lower": 8.33e-7,
         "upper": 0.00074983333333
       },
       "scale": {

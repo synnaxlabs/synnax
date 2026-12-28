@@ -236,9 +236,14 @@ func MigrateCounterReadConfig(
 
 // MigrateAIChannel lifts a v3 analog input channel to v4. A channel that had a custom
 // scale takes the units and the range of its reading, and its scale goes to the inline
-// scales of the config.
+// scales of the config. So does the calibration of a force, pressure, or torque bridge,
+// which becomes a plain bridge.
 func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) {
-	ch, err := autoMigrateAIChannel(ctx, old)
+	reading := old
+	if cal, ok := calibrationOf(old.Variant); ok {
+		reading.Variant = cal.bridge
+	}
+	ch, err := autoMigrateAIChannel(ctx, reading)
 	if err != nil {
 		return AIChannel{}, err
 	}
@@ -391,10 +396,8 @@ func logRange(l changeLog, old, migrated any) {
 	if !ok || (o.MinVal == 0 && o.MaxVal == 0) {
 		return
 	}
-	if s, scaled := inputScaleOf(old); scaled {
-		if _, ok := s.readingRange(old); ok {
-			return
-		}
+	if s, scaled := inputScaleOf(old); scaled && s.readings.Validate() == nil {
+		return
 	}
 	n, ok := embedded[MinMaxVal](migrated, "MinMaxVal")
 	if !ok || (o.MinVal == n.Range.Lower && o.MaxVal == n.Range.Upper) {

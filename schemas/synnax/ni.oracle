@@ -213,37 +213,6 @@ ForceSensitivityUnits enum {
     @doc value "are the units of a force IEPE sensor's sensitivity rating."
 }
 
-PressureUnits enum {
-    pounds_per_square_inch = "PoundsPerSquareInch" {
-        @doc value "is pounds per square inch."
-    }
-    pascals                = "Pascals" {
-        @doc value "is pascals."
-    }
-    bar                    = "Bar" {
-        @doc value "is bar."
-    }
-
-    @doc value "are the engineering units for a pressure measurement."
-}
-
-TorqueUnits enum {
-    newton_meters = "NewtonMeters" {
-        @doc value "is newton meters."
-    }
-    inch_ounces   = "InchOunces" {
-        @doc value "is inch-ounces."
-    }
-    inch_pounds   = "InchPounds" {
-        @doc value "is inch-pounds."
-    }
-    foot_pounds   = "FootPounds" {
-        @doc value "is foot-pounds."
-    }
-
-    @doc value "are the engineering units for a torque measurement."
-}
-
 ResistanceConfig enum {
     wire_2 = "2Wire" {
         @doc value "uses two wires."
@@ -565,72 +534,12 @@ Bridge struct {
     @go marshal
 }
 
-BridgePolynomial struct {
-    forward_coeffs   float64[] = [] {
-        @doc value "are the coefficients mapping electrical to physical values."
-    }
-    reverse_coeffs   float64[] = [] {
-        @doc value "are the coefficients mapping physical to electrical values."
-    }
-    electrical_units ElectricalUnits = m_volts_per_volt {
-        @doc value "are the electrical output units of the bridge."
-    }
-
-    @doc value  "scales bridge electrical output to physical units with a polynomial."
-    @go marshal
-}
-
 Resistance struct {
     resistance_config ResistanceConfig = wire_2 {
         @doc value "selects the number of wires used for the resistance measurement."
     }
 
     @doc value  "configures the wiring of a resistance measurement."
-    @go marshal
-}
-
-Table struct {
-    electrical_vals  float64[] = [] {
-        @doc value "are the electrical breakpoints of the calibration table."
-    }
-    electrical_units ElectricalUnits = m_volts_per_volt {
-        @doc value "are the units of the electrical breakpoints."
-    }
-    physical_vals    float64[] = [] {
-        @doc value """
-            are the physical values corresponding to each electrical breakpoint.
-        """
-    }
-
-    @doc value  "scales bridge electrical output to physical units with a lookup table."
-    @go marshal
-}
-
-TwoPointLin struct {
-    first_electrical_val  float64 = 0 {
-        @default group "electrical"
-        @doc value     "is the first electrical calibration point."
-    }
-    second_electrical_val float64 = 1 {
-        @default group "electrical"
-        @doc value     "is the second electrical calibration point."
-    }
-    electrical_units      ElectricalUnits = m_volts_per_volt {
-        @doc value "are the units of the electrical calibration points."
-    }
-    first_physical_val    float64 = 0 {
-        @default group "physical"
-        @doc value     "is the physical value at the first electrical point."
-    }
-    second_physical_val   float64 = 1 {
-        @default group "physical"
-        @doc value     "is the physical value at the second electrical point."
-    }
-
-    @doc value  """
-        scales bridge electrical output to physical units between two calibration
-        points.
-    """
     @go marshal
 }
 
@@ -704,26 +613,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads a current."
     }
-    ai_force_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads force from a bridge with a calibration table."
-    }
-    ai_force_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads force from a bridge with two-point linear calibration."
-    }
     ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             ForceUnits = newtons {
             @doc value "are the units of the force measurement."
@@ -743,26 +632,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         }
 
         @doc value "reads sound pressure from a microphone."
-    }
-    ai_pressure_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads pressure from a bridge with a calibration table."
-    }
-    ai_pressure_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads pressure from a bridge with two-point linear calibration."
     }
     ai_resistance extends MinMaxVal, Resistance, CurrentExcitation {
         @doc value "reads a resistance."
@@ -823,26 +692,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from a thermocouple."
     }
-    ai_torque_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads torque from a bridge with a calibration table."
-    }
-    ai_torque_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads torque from a bridge with two-point linear calibration."
-    }
     ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             VelocityUnits = meters_per_second {
             @doc value "are the units of the velocity measurement."
@@ -895,16 +744,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads RMS current."
     }
-    ai_force_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads force from a bridge with polynomial calibration."
-    }
     ai_freq_voltage extends MinMaxVal {
         threshold_level float64 = 0 {
             @doc value "is the voltage level at which a cycle is counted."
@@ -914,16 +753,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         }
 
         @doc value "reads frequency from a voltage signal."
-    }
-    ai_pressure_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads pressure from a bridge with polynomial calibration."
     }
     ai_thermistor_iex extends MinMaxVal, Resistance, CurrentExcitation {
         units TemperatureUnits = deg_c {
@@ -959,16 +788,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         }
 
         @doc value "reads temperature from a voltage-excited thermistor."
-    }
-    ai_torque_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads torque from a bridge with polynomial calibration."
     }
     ai_voltage_rms extends MinMaxVal, Terminal {
         @doc value "reads RMS voltage."

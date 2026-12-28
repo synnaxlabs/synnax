@@ -63,20 +63,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Scale)
 						}
-					case AIForceBridgeTableChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
 					case AIForceIEPEChannel:
 						if v2.Scale != nil {
 							if targets == nil {
@@ -85,20 +71,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, *v2.Scale)
 						}
 					case AIMicrophoneChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AIPressureBridgeTableChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v2.Scale != nil {
 							if targets == nil {
 								targets = make([]scale.Key, 0, len(e.Channels))
@@ -140,20 +112,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Scale)
 						}
-					case AITorqueBridgeTableChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
 					case AIVelocityIEPEChannel:
 						if v2.Scale != nil {
 							if targets == nil {
@@ -189,21 +147,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Scale)
 						}
-					case AIForceBridgePolynomialChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
 					case AIFreqVoltageChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v2.Scale != nil {
 							if targets == nil {
 								targets = make([]scale.Key, 0, len(e.Channels))
@@ -218,13 +162,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, *v2.Scale)
 						}
 					case AIThermistorVExChannel:
-						if v2.Scale != nil {
-							if targets == nil {
-								targets = make([]scale.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Scale)
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v2.Scale != nil {
 							if targets == nil {
 								targets = make([]scale.Key, 0, len(e.Channels))
@@ -268,27 +205,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
-					case AIForceBridgeTableChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
 					case AIForceIEPEChannel:
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
 					case AIMicrophoneChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AIPressureBridgeTableChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
@@ -312,14 +233,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
-					case AITorqueBridgeTableChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
 					case AIVelocityIEPEChannel:
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
@@ -340,15 +253,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
-					case AIForceBridgePolynomialChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
 					case AIFreqVoltageChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
@@ -357,10 +262,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
 					case AIThermistorVExChannel:
-						if v9.Scale != nil && *v9.Scale == t {
-							return []string{"channels", strconv.Itoa(i7), "scale"}
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v9.Scale != nil && *v9.Scale == t {
 							return []string{"channels", strconv.Itoa(i7), "scale"}
 						}
@@ -399,32 +300,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Scale = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgeTableChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIForceBridgeTwoPointLinChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIForceIEPEChannel:
 						if v4.Scale != nil && *v4.Scale == t {
 							v4.Scale = nil
 						}
 						e.Channels[i3].Variant = v4
 					case AIMicrophoneChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTableChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTwoPointLinChannel:
 						if v4.Scale != nil && *v4.Scale == t {
 							v4.Scale = nil
 						}
@@ -454,16 +335,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Scale = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTableChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTwoPointLinChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIVelocityIEPEChannel:
 						if v4.Scale != nil && *v4.Scale == t {
 							v4.Scale = nil
@@ -489,17 +360,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Scale = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgePolynomialChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIFreqVoltageChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgePolynomialChannel:
 						if v4.Scale != nil && *v4.Scale == t {
 							v4.Scale = nil
 						}
@@ -510,11 +371,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i3].Variant = v4
 					case AIThermistorVExChannel:
-						if v4.Scale != nil && *v4.Scale == t {
-							v4.Scale = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgePolynomialChannel:
 						if v4.Scale != nil && *v4.Scale == t {
 							v4.Scale = nil
 						}
@@ -551,27 +407,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
-					case AIForceBridgeTableChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
 					case AIForceIEPEChannel:
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
 					case AIMicrophoneChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AIPressureBridgeTableChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
@@ -595,14 +435,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
-					case AITorqueBridgeTableChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
 					case AIVelocityIEPEChannel:
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
@@ -623,15 +455,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
-					case AIForceBridgePolynomialChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
 					case AIFreqVoltageChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
@@ -640,10 +464,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return true
 						}
 					case AIThermistorVExChannel:
-						if v11.Scale != nil && *v11.Scale == t {
-							return true
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v11.Scale != nil && *v11.Scale == t {
 							return true
 						}
@@ -695,20 +515,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgeTableChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIForceBridgeTwoPointLinChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIForceIEPEChannel:
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
@@ -717,20 +523,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i5].Variant = v6
 					case AIMicrophoneChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTableChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTwoPointLinChannel:
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
 								*v6.Scale = t
@@ -772,20 +564,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTableChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTwoPointLinChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIVelocityIEPEChannel:
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
@@ -821,21 +599,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgePolynomialChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIFreqVoltageChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgePolynomialChannel:
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
 								*v6.Scale = t
@@ -850,13 +614,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i5].Variant = v6
 					case AIThermistorVExChannel:
-						if v6.Scale != nil {
-							if t, ok := to[*v6.Scale]; ok {
-								*v6.Scale = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgePolynomialChannel:
 						if v6.Scale != nil {
 							if t, ok := to[*v6.Scale]; ok {
 								*v6.Scale = t
@@ -920,20 +677,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, v2.Channel)
 						}
-					case AIForceBridgeTableChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
 					case AIForceIEPEChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
@@ -942,20 +685,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, v2.Channel)
 						}
 					case AIMicrophoneChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AIPressureBridgeTableChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
 								targets = make([]channel.Key, 0, len(e.Channels))
@@ -997,20 +726,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, v2.Channel)
 						}
-					case AITorqueBridgeTableChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
 					case AIVelocityIEPEChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
@@ -1046,21 +761,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, v2.Channel)
 						}
-					case AIForceBridgePolynomialChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
 					case AIFreqVoltageChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
 								targets = make([]channel.Key, 0, len(e.Channels))
@@ -1075,13 +776,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, v2.Channel)
 						}
 					case AIThermistorVExChannel:
-						if v2.Channel != 0 {
-							if targets == nil {
-								targets = make([]channel.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, v2.Channel)
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
 								targets = make([]channel.Key, 0, len(e.Channels))
@@ -1125,27 +819,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
-					case AIForceBridgeTableChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
 					case AIForceIEPEChannel:
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
 					case AIMicrophoneChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AIPressureBridgeTableChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
@@ -1169,14 +847,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
-					case AITorqueBridgeTableChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
 					case AIVelocityIEPEChannel:
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
@@ -1197,15 +867,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
-					case AIForceBridgePolynomialChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
 					case AIFreqVoltageChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
@@ -1214,10 +876,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
 					case AIThermistorVExChannel:
-						if v9.Channel == t {
-							return []string{"channels", strconv.Itoa(i7), "channel"}
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v9.Channel == t {
 							return []string{"channels", strconv.Itoa(i7), "channel"}
 						}
@@ -1256,32 +914,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgeTableChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AIForceBridgeTwoPointLinChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
 					case AIForceIEPEChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
 					case AIMicrophoneChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTableChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTwoPointLinChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
@@ -1311,16 +949,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTableChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTwoPointLinChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
 					case AIVelocityIEPEChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
@@ -1346,17 +974,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgePolynomialChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
 					case AIFreqVoltageChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgePolynomialChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
@@ -1367,11 +985,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i3].Variant = v4
 					case AIThermistorVExChannel:
-						if v4.Channel == t {
-							v4.Channel = 0
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgePolynomialChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
@@ -1408,27 +1021,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Channel == t {
 							return true
 						}
-					case AIForceBridgeTableChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v11.Channel == t {
-							return true
-						}
 					case AIForceIEPEChannel:
 						if v11.Channel == t {
 							return true
 						}
 					case AIMicrophoneChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AIPressureBridgeTableChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v11.Channel == t {
 							return true
 						}
@@ -1452,14 +1049,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Channel == t {
 							return true
 						}
-					case AITorqueBridgeTableChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v11.Channel == t {
-							return true
-						}
 					case AIVelocityIEPEChannel:
 						if v11.Channel == t {
 							return true
@@ -1480,15 +1069,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Channel == t {
 							return true
 						}
-					case AIForceBridgePolynomialChannel:
-						if v11.Channel == t {
-							return true
-						}
 					case AIFreqVoltageChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v11.Channel == t {
 							return true
 						}
@@ -1497,10 +1078,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return true
 						}
 					case AIThermistorVExChannel:
-						if v11.Channel == t {
-							return true
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v11.Channel == t {
 							return true
 						}
@@ -1544,32 +1121,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgeTableChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AIForceBridgeTwoPointLinChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
 					case AIForceIEPEChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIMicrophoneChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTableChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTwoPointLinChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
 						}
@@ -1599,16 +1156,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTableChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTwoPointLinChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
 					case AIVelocityIEPEChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
@@ -1634,17 +1181,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgePolynomialChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
 					case AIFreqVoltageChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgePolynomialChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
 						}
@@ -1655,11 +1192,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i5].Variant = v6
 					case AIThermistorVExChannel:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgePolynomialChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
 						}
@@ -1716,20 +1248,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Device)
 						}
-					case AIForceBridgeTableChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
 					case AIForceIEPEChannel:
 						if v2.Device != nil {
 							if targets == nil {
@@ -1738,20 +1256,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, *v2.Device)
 						}
 					case AIMicrophoneChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AIPressureBridgeTableChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v2.Device != nil {
 							if targets == nil {
 								targets = make([]device.Key, 0, len(e.Channels))
@@ -1793,20 +1297,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Device)
 						}
-					case AITorqueBridgeTableChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
 					case AIVelocityIEPEChannel:
 						if v2.Device != nil {
 							if targets == nil {
@@ -1842,21 +1332,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 							targets = append(targets, *v2.Device)
 						}
-					case AIForceBridgePolynomialChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
 					case AIFreqVoltageChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v2.Device != nil {
 							if targets == nil {
 								targets = make([]device.Key, 0, len(e.Channels))
@@ -1871,13 +1347,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							targets = append(targets, *v2.Device)
 						}
 					case AIThermistorVExChannel:
-						if v2.Device != nil {
-							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
-							}
-							targets = append(targets, *v2.Device)
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v2.Device != nil {
 							if targets == nil {
 								targets = make([]device.Key, 0, len(e.Channels))
@@ -1921,27 +1390,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
-					case AIForceBridgeTableChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
 					case AIForceIEPEChannel:
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					case AIMicrophoneChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AIPressureBridgeTableChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
@@ -1965,14 +1418,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
-					case AITorqueBridgeTableChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
 					case AIVelocityIEPEChannel:
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
@@ -1993,15 +1438,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
-					case AIForceBridgePolynomialChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
 					case AIFreqVoltageChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
@@ -2010,10 +1447,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					case AIThermistorVExChannel:
-						if v9.Device != nil && *v9.Device == t {
-							return []string{"channels", strconv.Itoa(i7), "device"}
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
@@ -2052,32 +1485,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgeTableChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIForceBridgeTwoPointLinChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIForceIEPEChannel:
 						if v4.Device != nil && *v4.Device == t {
 							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
 					case AIMicrophoneChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTableChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgeTwoPointLinChannel:
 						if v4.Device != nil && *v4.Device == t {
 							v4.Device = nil
 						}
@@ -2107,16 +1520,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTableChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgeTwoPointLinChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIVelocityIEPEChannel:
 						if v4.Device != nil && *v4.Device == t {
 							v4.Device = nil
@@ -2142,17 +1545,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
-					case AIForceBridgePolynomialChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
 					case AIFreqVoltageChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AIPressureBridgePolynomialChannel:
 						if v4.Device != nil && *v4.Device == t {
 							v4.Device = nil
 						}
@@ -2163,11 +1556,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i3].Variant = v4
 					case AIThermistorVExChannel:
-						if v4.Device != nil && *v4.Device == t {
-							v4.Device = nil
-						}
-						e.Channels[i3].Variant = v4
-					case AITorqueBridgePolynomialChannel:
 						if v4.Device != nil && *v4.Device == t {
 							v4.Device = nil
 						}
@@ -2204,27 +1592,11 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
-					case AIForceBridgeTableChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AIForceBridgeTwoPointLinChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
 					case AIForceIEPEChannel:
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
 					case AIMicrophoneChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AIPressureBridgeTableChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AIPressureBridgeTwoPointLinChannel:
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
@@ -2248,14 +1620,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
-					case AITorqueBridgeTableChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AITorqueBridgeTwoPointLinChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
 					case AIVelocityIEPEChannel:
 						if v11.Device != nil && *v11.Device == t {
 							return true
@@ -2276,15 +1640,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
-					case AIForceBridgePolynomialChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
 					case AIFreqVoltageChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AIPressureBridgePolynomialChannel:
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
@@ -2293,10 +1649,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							return true
 						}
 					case AIThermistorVExChannel:
-						if v11.Device != nil && *v11.Device == t {
-							return true
-						}
-					case AITorqueBridgePolynomialChannel:
 						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
@@ -2348,20 +1700,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgeTableChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIForceBridgeTwoPointLinChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIForceIEPEChannel:
 						if v6.Device != nil {
 							if t, ok := to[*v6.Device]; ok {
@@ -2370,20 +1708,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i5].Variant = v6
 					case AIMicrophoneChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTableChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgeTwoPointLinChannel:
 						if v6.Device != nil {
 							if t, ok := to[*v6.Device]; ok {
 								*v6.Device = t
@@ -2425,20 +1749,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTableChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgeTwoPointLinChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIVelocityIEPEChannel:
 						if v6.Device != nil {
 							if t, ok := to[*v6.Device]; ok {
@@ -2474,21 +1784,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 							}
 						}
 						e.Channels[i5].Variant = v6
-					case AIForceBridgePolynomialChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
 					case AIFreqVoltageChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AIPressureBridgePolynomialChannel:
 						if v6.Device != nil {
 							if t, ok := to[*v6.Device]; ok {
 								*v6.Device = t
@@ -2503,13 +1799,6 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, *AnalogReadConfig]
 						}
 						e.Channels[i5].Variant = v6
 					case AIThermistorVExChannel:
-						if v6.Device != nil {
-							if t, ok := to[*v6.Device]; ok {
-								*v6.Device = t
-							}
-						}
-						e.Channels[i5].Variant = v6
-					case AITorqueBridgePolynomialChannel:
 						if v6.Device != nil {
 							if t, ok := to[*v6.Device]; ok {
 								*v6.Device = t

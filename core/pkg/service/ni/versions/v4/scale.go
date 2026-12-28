@@ -10,13 +10,11 @@
 package v4
 
 import (
-	"math"
 	"reflect"
 
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -67,52 +65,88 @@ func scalesOf[C any](channels []C, variantOf func(C) any) *scale.InlineList {
 // inputScale is the scale that a v3 input held.
 type inputScale struct {
 	scale.Inline
-	// reverse holds the coefficients of the polynomial that turns a scaled value back
-	// into a reading. Only a polynomial scale has them.
-	reverse []float64
+	// readings is the range of the input in the unit of its reading. It is not valid
+	// when no range of readings has the values of the old one.
+	readings spatial.ClosedBounds
 }
 
 // inputScaleOf returns the scale of variant, a v3 analog or counter input, or false
-// when the input has none.
+// when the input has none. The calibration of a bridge input and its custom scale
+// become one scale.
 func inputScaleOf(variant any) (inputScale, bool) {
+	var (
+		s     inputScale
+		steps []step
+	)
+	cal, calibrated := calibrationOf(variant)
+	if calibrated {
+		steps = []step{cal.step}
+		s.InputUnit, s.OutputUnit = string(cal.bridge.Units), cal.units
+	}
+	if custom, ok := customScaleOf(variant); ok {
+		if calibrated {
+			steps = append(steps, conversion(cal.physicalUnits, custom.input))
+		} else {
+			s.InputUnit = custom.input
+		}
+		steps = append(steps, custom.step)
+		s.OutputUnit = custom.output
+	} else if calibrated {
+		steps = append(steps, conversion(cal.physicalUnits, cal.units))
+	}
+	if len(steps) == 0 {
+		return inputScale{}, false
+	}
+	s.Channel, _ = embedded[string](variant, "Key")
+	if limits, ok := embedded[v3.MinMaxVal](variant, "MinMaxVal"); ok {
+		s.readings = readingsOf(steps, limits)
+	}
+	s.Curve = compose(steps, s.readings)
+	return s, true
+}
+
+// customScale is the custom scale of a v3 input.
+type customScale struct {
+	step          step
+	input, output string
+}
+
+func customScaleOf(variant any) (customScale, bool) {
 	custom, ok := embedded[v3.CustomScale](variant, "CustomScale")
 	if !ok {
-		return inputScale{}, false
+		return customScale{}, false
 	}
-	var (
-		s             inputScale
-		common        task.Scale
-		input, output string
-	)
 	switch c := custom.CustomScale.Variant.(type) {
 	case v3.LinearScale:
-		common.Variant = task.LinearScale{Slope: c.Slope, Offset: c.YIntercept}
-		input, output = string(c.PreScaledUnits), c.ScaledUnits
+		return customScale{
+			step:  newStep(task.LinearScale{Slope: c.Slope, Offset: c.YIntercept}),
+			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+		}, true
 	case v3.MapScale:
-		common.Variant = task.MapScale{
-			PreScaledMin: c.PreScaledMin,
-			PreScaledMax: c.PreScaledMax,
-			ScaledMin:    c.ScaledMin,
-			ScaledMax:    c.ScaledMax,
-		}
-		input, output = string(c.PreScaledUnits), c.ScaledUnits
+		return customScale{
+			step: newStep(task.MapScale{
+				PreScaledMin: c.PreScaledMin,
+				PreScaledMax: c.PreScaledMax,
+				ScaledMin:    c.ScaledMin,
+				ScaledMax:    c.ScaledMax,
+			}),
+			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+		}, true
 	case v3.TableScale:
-		common.Variant = task.TableScale{
-			PreScaledVals: c.PreScaledVals,
-			ScaledVals:    c.ScaledVals,
-		}
-		input, output = string(c.PreScaledUnits), c.ScaledUnits
+		return customScale{
+			step: newStep(task.TableScale{
+				PreScaledVals: c.PreScaledVals,
+				ScaledVals:    c.ScaledVals,
+			}),
+			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+		}, true
 	case v3.PolynomialScale:
-		common.Variant = task.PolynomialScale{Coeffs: c.ForwardCoeffs}
-		s.reverse = c.ReverseCoeffs
-		input, output = string(c.PreScaledUnits), c.ScaledUnits
+		return customScale{
+			step:  newPolynomialStep(c.ForwardCoeffs, c.ReverseCoeffs),
+			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+		}, true
 	}
-	key, _ := embedded[string](variant, "Key")
-	if s.Inline, ok = scale.NewInline(key, common); !ok {
-		return inputScale{}, false
-	}
-	s.InputUnit, s.OutputUnit = input, output
-	return s, true
+	return customScale{}, false
 }
 
 // unscale returns migrated, the v4 form of old, with the units and the range of its
@@ -131,7 +165,7 @@ func unscale[V any](old any, migrated V) V {
 	// changes.
 	if _, duty := old.(v3.CIDutyCycleChannel); !duty {
 		if r, ok := embeddedRange(ptr); ok {
-			if r.Range, ok = s.readingRange(old); !ok {
+			if r.Range = s.readings; r.Range.Validate() != nil {
 				r.Range = wideRange(migrated)
 			}
 		}
@@ -151,82 +185,6 @@ func setUnits(ptr reflect.Value, name string) {
 	if as[interface{ IsValid() bool }](units.Interface()).IsValid() {
 		field.Set(units)
 	}
-}
-
-// readingRange returns the range of old in the unit of its reading, or false when no
-// valid range of readings has the values of the old one.
-func (s inputScale) readingRange(old any) (spatial.ClosedBounds, bool) {
-	o, ok := embedded[v3.MinMaxVal](old, "MinMaxVal")
-	if !ok || s.Curve == nil {
-		return spatial.ClosedBounds{}, false
-	}
-	lower, upper := min(o.MinVal, o.MaxVal), max(o.MinVal, o.MaxVal)
-	switch c := s.Curve.Variant.(type) {
-	case curve.LinearCurve:
-		lower, upper = (lower-c.Offset)/c.Slope, (upper-c.Offset)/c.Slope
-	case curve.MapCurve:
-		lower, upper = readingsWithin([]curve.Breakpoint{
-			{PreScaled: c.PreScaled.Lower, Scaled: c.Scaled.Lower},
-			{PreScaled: c.PreScaled.Upper, Scaled: c.Scaled.Upper},
-		}, lower, upper)
-	case curve.TableCurve:
-		lower, upper = readingsWithin(c.Breakpoints, lower, upper)
-	case curve.PolynomialCurve:
-		if len(s.reverse) == 0 {
-			return spatial.ClosedBounds{}, false
-		}
-		ends := []float64{lower, upper}
-		curve.Evaluate(
-			curve.Curve{Variant: curve.PolynomialCurve{Coeffs: s.reverse}}, ends,
-		)
-		lower, upper = ends[0], ends[1]
-	}
-	r := spatial.ClosedBounds{Lower: min(lower, upper), Upper: max(lower, upper)}
-	if r.Validate() != nil {
-		return spatial.ClosedBounds{}, false
-	}
-	// The error of the math could put a bound that is at the end of a device range past
-	// it.
-	precision := math.Pow10(
-		11 - int(math.Log10(max(math.Abs(r.Lower), math.Abs(r.Upper)))),
-	)
-	r.Lower, r.Upper = roundTo(r.Lower, precision), roundTo(r.Upper, precision)
-	return r, r.Validate() == nil
-}
-
-// roundTo returns v rounded to a multiple of 1/precision.
-func roundTo(v, precision float64) float64 {
-	if rounded := math.Round(v*precision) / precision; rounded != 0 {
-		return rounded
-	}
-	// A negative zero reads as -0 in a form.
-	return 0
-}
-
-// readingsWithin returns the lowest and the highest reading between the first and the
-// last of points whose value is from lower to upper. The two are infinite when no
-// reading has such a value.
-func readingsWithin(
-	points []curve.Breakpoint,
-	lower, upper float64,
-) (lowest, highest float64) {
-	lowest, highest = math.Inf(1), math.Inf(-1)
-	include := func(reading float64) {
-		lowest, highest = min(lowest, reading), max(highest, reading)
-	}
-	for i, p := range points {
-		if lower <= p.Scaled && p.Scaled <= upper {
-			include(p.PreScaled)
-		}
-		prev := points[max(i-1, 0)]
-		for _, end := range []float64{lower, upper} {
-			if (prev.Scaled < end) != (p.Scaled < end) {
-				part := (end - prev.Scaled) / (p.Scaled - prev.Scaled)
-				include(prev.PreScaled + part*(p.PreScaled-prev.PreScaled))
-			}
-		}
-	}
-	return lowest, highest
 }
 
 // wideRange returns a range that does not cut the signal of variant, a v4 input whose

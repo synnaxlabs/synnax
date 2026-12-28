@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(
   (): { engine: "web" | "tauri"; files: Map<string, string> } => ({
@@ -99,10 +99,11 @@ const renderWithScale = async (customScale: NI.Task.Scale) => {
     NI.Task.ANALOG_WRITE_SCHEMAS,
     { renameIfTaken: true },
   );
-  return await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_WRITE_TYPE], {
+  const result = await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_WRITE_TYPE], {
     client,
     taskKey: draft.key,
   });
+  return { ...result, draft };
 };
 
 describe("CustomScaleForm", () => {
@@ -120,6 +121,40 @@ describe("CustomScaleForm", () => {
     await waitFor(() =>
       expect(screen.getAllByText("Forward coefficients").length).toBeGreaterThan(0),
     );
+  });
+
+  it("should store coefficients added and removed in the polynomial editor", async () => {
+    const { draft } = await renderWithScale({
+      ...(NI.Task.createScale("polynomial") as Extract<
+        NI.Task.Scale,
+        { type: "polynomial" }
+      >),
+      forwardCoeffs: [1, 2, 3],
+    });
+    await screen.findByText("Forward coefficients");
+    const forward = getInputTable("Forward coefficients");
+    expect(forward.rows).toHaveLength(3);
+    fireEvent.click(getIconButton(forward.rows[1], "close"));
+    await waitFor(() =>
+      expect(getInputTable("Forward coefficients").rows).toHaveLength(2),
+    );
+    fireEvent.click(getInputTable("Reverse coefficients").add);
+    await waitFor(() =>
+      expect(getInputTable("Reverse coefficients").rows).toHaveLength(1),
+    );
+    commitFieldInput(getInputTable("Reverse coefficients").cell(0), "7.5");
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+      });
+      const [channel] = config.channels;
+      assert(channel.type === "ao_voltage");
+      assert(channel.customScale.type === "polynomial");
+      // The middle coefficient goes, not the last one.
+      expect(channel.customScale.forwardCoeffs).toEqual([1, 3]);
+      expect(channel.customScale.reverseCoeffs).toEqual([7.5]);
+    });
   });
 
   it("should populate the column selects from a loaded table CSV", async () => {

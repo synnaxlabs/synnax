@@ -365,32 +365,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AIForceBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIForceBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_two_point_lin")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIForceIEPEChannel:
 		c, ok := c.Guard("type", "ai_force_iepe")
 		if !ok {
@@ -406,32 +380,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		return nil
 	case AIMicrophoneChannel:
 		c, ok := c.Guard("type", "ai_microphone")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_two_point_lin")
 		if !ok {
 			return nil
 		}
@@ -508,32 +456,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AITorqueBridgeTableChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_table")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AITorqueBridgeTwoPointLinChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_two_point_lin")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIVelocityIEPEChannel:
 		c, ok := c.Guard("type", "ai_velocity_iepe")
 		if !ok {
@@ -599,34 +521,8 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		}
 		aic.Variant = v
 		return nil
-	case AIForceBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_force_bridge_polynomial")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
 	case AIFreqVoltageChannel:
 		c, ok := c.Guard("type", "ai_freq_voltage")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AIPressureBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_pressure_bridge_polynomial")
 		if !ok {
 			return nil
 		}
@@ -653,19 +549,6 @@ func (aic *AIChannel) Patch(c patch.Cursor) error {
 		return nil
 	case AIThermistorVExChannel:
 		c, ok := c.Guard("type", "ai_thermistor_vex")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(aic, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		aic.Variant = v
-		return nil
-	case AITorqueBridgePolynomialChannel:
-		c, ok := c.Guard("type", "ai_torque_bridge_polynomial")
 		if !ok {
 			return nil
 		}
@@ -719,17 +602,9 @@ func (aic *AIChannel) PatchKey() string {
 		return v.BaseAIChannel.Key
 	case AICurrentChannel:
 		return v.BaseAIChannel.Key
-	case AIForceBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AIForceBridgeTwoPointLinChannel:
-		return v.BaseAIChannel.Key
 	case AIForceIEPEChannel:
 		return v.BaseAIChannel.Key
 	case AIMicrophoneChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgeTwoPointLinChannel:
 		return v.BaseAIChannel.Key
 	case AIResistanceChannel:
 		return v.BaseAIChannel.Key
@@ -741,10 +616,6 @@ func (aic *AIChannel) PatchKey() string {
 		return v.Key
 	case AIThermocoupleChannel:
 		return v.BaseAIChannel.Key
-	case AITorqueBridgeTableChannel:
-		return v.BaseAIChannel.Key
-	case AITorqueBridgeTwoPointLinChannel:
-		return v.BaseAIChannel.Key
 	case AIVelocityIEPEChannel:
 		return v.BaseAIChannel.Key
 	case AIAccel4WireDCVoltageChannel:
@@ -755,17 +626,11 @@ func (aic *AIChannel) PatchKey() string {
 		return v.BaseAIChannel.Key
 	case AICurrentRMSChannel:
 		return v.BaseAIChannel.Key
-	case AIForceBridgePolynomialChannel:
-		return v.BaseAIChannel.Key
 	case AIFreqVoltageChannel:
-		return v.BaseAIChannel.Key
-	case AIPressureBridgePolynomialChannel:
 		return v.BaseAIChannel.Key
 	case AIThermistorIExChannel:
 		return v.BaseAIChannel.Key
 	case AIThermistorVExChannel:
-		return v.BaseAIChannel.Key
-	case AITorqueBridgePolynomialChannel:
 		return v.BaseAIChannel.Key
 	case AIVoltageRMSChannel:
 		return v.BaseAIChannel.Key
@@ -790,23 +655,11 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AICurrentChannel:
 		h.String("ai_current")
 		v.HashContent(h)
-	case AIForceBridgeTableChannel:
-		h.String("ai_force_bridge_table")
-		v.HashContent(h)
-	case AIForceBridgeTwoPointLinChannel:
-		h.String("ai_force_bridge_two_point_lin")
-		v.HashContent(h)
 	case AIForceIEPEChannel:
 		h.String("ai_force_iepe")
 		v.HashContent(h)
 	case AIMicrophoneChannel:
 		h.String("ai_microphone")
-		v.HashContent(h)
-	case AIPressureBridgeTableChannel:
-		h.String("ai_pressure_bridge_table")
-		v.HashContent(h)
-	case AIPressureBridgeTwoPointLinChannel:
-		h.String("ai_pressure_bridge_two_point_lin")
 		v.HashContent(h)
 	case AIResistanceChannel:
 		h.String("ai_resistance")
@@ -823,12 +676,6 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AIThermocoupleChannel:
 		h.String("ai_thermocouple")
 		v.HashContent(h)
-	case AITorqueBridgeTableChannel:
-		h.String("ai_torque_bridge_table")
-		v.HashContent(h)
-	case AITorqueBridgeTwoPointLinChannel:
-		h.String("ai_torque_bridge_two_point_lin")
-		v.HashContent(h)
 	case AIVelocityIEPEChannel:
 		h.String("ai_velocity_iepe")
 		v.HashContent(h)
@@ -844,23 +691,14 @@ func (aic *AIChannel) HashContent(h *content.Hash) {
 	case AICurrentRMSChannel:
 		h.String("ai_current_rms")
 		v.HashContent(h)
-	case AIForceBridgePolynomialChannel:
-		h.String("ai_force_bridge_polynomial")
-		v.HashContent(h)
 	case AIFreqVoltageChannel:
 		h.String("ai_freq_voltage")
-		v.HashContent(h)
-	case AIPressureBridgePolynomialChannel:
-		h.String("ai_pressure_bridge_polynomial")
 		v.HashContent(h)
 	case AIThermistorIExChannel:
 		h.String("ai_thermistor_iex")
 		v.HashContent(h)
 	case AIThermistorVExChannel:
 		h.String("ai_thermistor_vex")
-		v.HashContent(h)
-	case AITorqueBridgePolynomialChannel:
-		h.String("ai_torque_bridge_polynomial")
 		v.HashContent(h)
 	case AIVoltageRMSChannel:
 		h.String("ai_voltage_rms")
@@ -1143,200 +981,6 @@ func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aifbtc *AIForceBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aifbtc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aifbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtc.MinMaxVal.Range, c, func(def *AIForceBridgeTableChannel) {
-				aifbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbtc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aifbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aifbtc.Table.ElectricalUnits, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aifbtc.Table.PhysicalVals, c.Next())
-	case "units":
-		return patch.Defaulted(&aifbtc.Units, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbtc.PhysicalUnits, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbtc *AIForceBridgeTableChannel) HashContent(h *content.Hash) {
-	if aifbtc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aifbtc.BaseAIChannel.Name)
-	h.Bool(aifbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbtc.BaseAIChannel.Port))
-	if aifbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtc.BaseAIChannel.Device)[:])
-	}
-	aifbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbtc.Bridge.BridgeConfig))
-	h.Float(aifbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aifbtc.Table.ElectricalVals))
-	for i0 := range aifbtc.Table.ElectricalVals {
-		h.Float(aifbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aifbtc.Table.ElectricalUnits))
-	h.Len(len(aifbtc.Table.PhysicalVals))
-	for i0 := range aifbtc.Table.PhysicalVals {
-		h.Float(aifbtc.Table.PhysicalVals[i0])
-	}
-	h.String(string(aifbtc.Units))
-	h.String(string(aifbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aifbtplc *AIForceBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aifbtplc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aifbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbtplc.MinMaxVal.Range, c, func(def *AIForceBridgeTwoPointLinChannel) {
-				aifbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aifbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aifbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aifbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "units":
-		return patch.Defaulted(&aifbtplc.Units, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbtplc.PhysicalUnits, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbtplc *AIForceBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	if aifbtplc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtplc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aifbtplc.BaseAIChannel.Name)
-	h.Bool(aifbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbtplc.BaseAIChannel.Port))
-	if aifbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbtplc.BaseAIChannel.Device)[:])
-	}
-	aifbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbtplc.Bridge.BridgeConfig))
-	h.Float(aifbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aifbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aifbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aifbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aifbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aifbtplc.TwoPointLin.SecondPhysicalVal)
-	h.String(string(aifbtplc.Units))
-	h.String(string(aifbtplc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
@@ -1471,200 +1115,6 @@ func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
 	h.Float(aimc.CurrentExcitation.CurrentExcitVal)
 	h.Float(aimc.MicSensitivity)
 	h.Float(aimc.MaxSndPressLevel)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aipbtc *AIPressureBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aipbtc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aipbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtc.MinMaxVal.Range, c, func(def *AIPressureBridgeTableChannel) {
-				aipbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbtc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aipbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aipbtc.Table.ElectricalUnits, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aipbtc.Table.PhysicalVals, c.Next())
-	case "units":
-		return patch.Defaulted(&aipbtc.Units, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbtc.PhysicalUnits, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbtc *AIPressureBridgeTableChannel) HashContent(h *content.Hash) {
-	if aipbtc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aipbtc.BaseAIChannel.Name)
-	h.Bool(aipbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbtc.BaseAIChannel.Port))
-	if aipbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtc.BaseAIChannel.Device)[:])
-	}
-	aipbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbtc.Bridge.BridgeConfig))
-	h.Float(aipbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aipbtc.Table.ElectricalVals))
-	for i0 := range aipbtc.Table.ElectricalVals {
-		h.Float(aipbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aipbtc.Table.ElectricalUnits))
-	h.Len(len(aipbtc.Table.PhysicalVals))
-	for i0 := range aipbtc.Table.PhysicalVals {
-		h.Float(aipbtc.Table.PhysicalVals[i0])
-	}
-	h.String(string(aipbtc.Units))
-	h.String(string(aipbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aipbtplc *AIPressureBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aipbtplc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aipbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbtplc.MinMaxVal.Range, c, func(def *AIPressureBridgeTwoPointLinChannel) {
-				aipbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aipbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aipbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aipbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "units":
-		return patch.Defaulted(&aipbtplc.Units, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbtplc.PhysicalUnits, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbtplc *AIPressureBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	if aipbtplc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtplc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aipbtplc.BaseAIChannel.Name)
-	h.Bool(aipbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbtplc.BaseAIChannel.Port))
-	if aipbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbtplc.BaseAIChannel.Device)[:])
-	}
-	aipbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbtplc.Bridge.BridgeConfig))
-	h.Float(aipbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aipbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aipbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aipbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aipbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aipbtplc.TwoPointLin.SecondPhysicalVal)
-	h.String(string(aipbtplc.Units))
-	h.String(string(aipbtplc.PhysicalUnits))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -1994,200 +1444,6 @@ func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
 	h.String(string(aitc.Units))
 	h.String(string(aitc.ThermocoupleType))
 	aitc.CJC.HashContent(h)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aitbtc *AITorqueBridgeTableChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aitbtc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aitbtc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbtc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbtc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbtc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbtc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbtc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtc.MinMaxVal.Range, c, func(def *AITorqueBridgeTableChannel) {
-				aitbtc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbtc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbtc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbtc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbtc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbtc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "electrical_vals":
-		return patch.Value(&aitbtc.Table.ElectricalVals, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aitbtc.Table.ElectricalUnits, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Table.ElectricalUnits = def.Table.ElectricalUnits
-		})
-	case "physical_vals":
-		return patch.Value(&aitbtc.Table.PhysicalVals, c.Next())
-	case "units":
-		return patch.Defaulted(&aitbtc.Units, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbtc.PhysicalUnits, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbtc *AITorqueBridgeTableChannel) HashContent(h *content.Hash) {
-	if aitbtc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aitbtc.BaseAIChannel.Name)
-	h.Bool(aitbtc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbtc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbtc.BaseAIChannel.Port))
-	if aitbtc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtc.BaseAIChannel.Device)[:])
-	}
-	aitbtc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbtc.Bridge.BridgeConfig))
-	h.Float(aitbtc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbtc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbtc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aitbtc.Table.ElectricalVals))
-	for i0 := range aitbtc.Table.ElectricalVals {
-		h.Float(aitbtc.Table.ElectricalVals[i0])
-	}
-	h.String(string(aitbtc.Table.ElectricalUnits))
-	h.Len(len(aitbtc.Table.PhysicalVals))
-	for i0 := range aitbtc.Table.PhysicalVals {
-		h.Float(aitbtc.Table.PhysicalVals[i0])
-	}
-	h.String(string(aitbtc.Units))
-	h.String(string(aitbtc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aitbtplc *AITorqueBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aitbtplc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aitbtplc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbtplc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbtplc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbtplc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbtplc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbtplc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbtplc.MinMaxVal.Range, c, func(def *AITorqueBridgeTwoPointLinChannel) {
-				aitbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbtplc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbtplc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbtplc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbtplc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbtplc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "first_electrical_val":
-		return patch.Value(&aitbtplc.TwoPointLin.FirstElectricalVal, c.Next())
-	case "second_electrical_val":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.SecondElectricalVal, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.SecondElectricalVal = def.TwoPointLin.SecondElectricalVal
-		})
-	case "electrical_units":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.ElectricalUnits, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.ElectricalUnits = def.TwoPointLin.ElectricalUnits
-		})
-	case "first_physical_val":
-		return patch.Value(&aitbtplc.TwoPointLin.FirstPhysicalVal, c.Next())
-	case "second_physical_val":
-		return patch.Defaulted(&aitbtplc.TwoPointLin.SecondPhysicalVal, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.TwoPointLin.SecondPhysicalVal = def.TwoPointLin.SecondPhysicalVal
-		})
-	case "units":
-		return patch.Defaulted(&aitbtplc.Units, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbtplc.PhysicalUnits, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbtplc *AITorqueBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
-	if aitbtplc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtplc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aitbtplc.BaseAIChannel.Name)
-	h.Bool(aitbtplc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbtplc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbtplc.BaseAIChannel.Port))
-	if aitbtplc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbtplc.BaseAIChannel.Device)[:])
-	}
-	aitbtplc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbtplc.Bridge.BridgeConfig))
-	h.Float(aitbtplc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbtplc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbtplc.VoltageExcitation.VoltageExcitVal)
-	h.Float(aitbtplc.TwoPointLin.FirstElectricalVal)
-	h.Float(aitbtplc.TwoPointLin.SecondElectricalVal)
-	h.String(string(aitbtplc.TwoPointLin.ElectricalUnits))
-	h.Float(aitbtplc.TwoPointLin.FirstPhysicalVal)
-	h.Float(aitbtplc.TwoPointLin.SecondPhysicalVal)
-	h.String(string(aitbtplc.Units))
-	h.String(string(aitbtplc.PhysicalUnits))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -2539,101 +1795,6 @@ func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aifbpc *AIForceBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aifbpc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aifbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aifbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aifbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aifbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aifbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aifbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aifbpc.MinMaxVal.Range, c, func(def *AIForceBridgePolynomialChannel) {
-				aifbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aifbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aifbpc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aifbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aifbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aifbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aifbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aifbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aifbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "units":
-		return patch.Defaulted(&aifbpc.Units, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aifbpc.PhysicalUnits, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aifbpc *AIForceBridgePolynomialChannel) HashContent(h *content.Hash) {
-	if aifbpc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbpc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aifbpc.BaseAIChannel.Name)
-	h.Bool(aifbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aifbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aifbpc.BaseAIChannel.Port))
-	if aifbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aifbpc.BaseAIChannel.Device)[:])
-	}
-	aifbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aifbpc.Bridge.BridgeConfig))
-	h.Float(aifbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aifbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aifbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aifbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aifbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aifbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aifbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aifbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aifbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aifbpc.BridgePolynomial.ElectricalUnits))
-	h.String(string(aifbpc.Units))
-	h.String(string(aifbpc.PhysicalUnits))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "scale":
@@ -2687,101 +1848,6 @@ func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
 	aifvc.MinMaxVal.Range.HashContent(h)
 	h.Float(aifvc.ThresholdLevel)
 	h.Float(aifvc.Hysteresis)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aipbpc *AIPressureBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aipbpc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aipbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aipbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aipbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aipbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aipbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aipbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aipbpc.MinMaxVal.Range, c, func(def *AIPressureBridgePolynomialChannel) {
-				aipbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aipbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aipbpc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aipbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aipbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aipbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aipbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aipbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aipbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "units":
-		return patch.Defaulted(&aipbpc.Units, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aipbpc.PhysicalUnits, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aipbpc *AIPressureBridgePolynomialChannel) HashContent(h *content.Hash) {
-	if aipbpc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbpc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aipbpc.BaseAIChannel.Name)
-	h.Bool(aipbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aipbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aipbpc.BaseAIChannel.Port))
-	if aipbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aipbpc.BaseAIChannel.Device)[:])
-	}
-	aipbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aipbpc.Bridge.BridgeConfig))
-	h.Float(aipbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aipbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aipbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aipbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aipbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aipbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aipbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aipbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aipbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aipbpc.BridgePolynomial.ElectricalUnits))
-	h.String(string(aipbpc.Units))
-	h.String(string(aipbpc.PhysicalUnits))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -2939,101 +2005,6 @@ func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
 	h.Float(aitvec.B)
 	h.Float(aitvec.C)
 	h.Float(aitvec.R1)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (aitbpc *AITorqueBridgePolynomialChannel) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "scale":
-		return patch.OptionalValue(&aitbpc.BaseAIChannel.Scaled.Scale, c.Next())
-	case "key":
-		return patch.Value(&aitbpc.BaseAIChannel.Key, c.Next())
-	case "name":
-		return patch.Value(&aitbpc.BaseAIChannel.Name, c.Next())
-	case "disabled":
-		return patch.Value(&aitbpc.BaseAIChannel.Disabled, c.Next())
-	case "channel":
-		return patch.Value(&aitbpc.BaseAIChannel.Channel, c.Next())
-	case "port":
-		return patch.Value(&aitbpc.BaseAIChannel.Port, c.Next())
-	case "device":
-		return patch.OptionalValue(&aitbpc.BaseAIChannel.Device, c.Next())
-	case "range":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&aitbpc.MinMaxVal.Range, c, func(def *AITorqueBridgePolynomialChannel) {
-				aitbpc.MinMaxVal.Range = def.MinMaxVal.Range
-			})
-		}
-		return aitbpc.MinMaxVal.Range.Patch(c)
-	case "bridge_config":
-		return patch.Defaulted(&aitbpc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
-		})
-	case "nominal_bridge_resistance":
-		return patch.Defaulted(&aitbpc.Bridge.NominalBridgeResistance, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Bridge.NominalBridgeResistance = def.Bridge.NominalBridgeResistance
-		})
-	case "voltage_excit_source":
-		return patch.Defaulted(&aitbpc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
-		})
-	case "voltage_excit_val":
-		return patch.Value(&aitbpc.VoltageExcitation.VoltageExcitVal, c.Next())
-	case "forward_coeffs":
-		return patch.Value(&aitbpc.BridgePolynomial.ForwardCoeffs, c.Next())
-	case "reverse_coeffs":
-		return patch.Value(&aitbpc.BridgePolynomial.ReverseCoeffs, c.Next())
-	case "electrical_units":
-		return patch.Defaulted(&aitbpc.BridgePolynomial.ElectricalUnits, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.BridgePolynomial.ElectricalUnits = def.BridgePolynomial.ElectricalUnits
-		})
-	case "units":
-		return patch.Defaulted(&aitbpc.Units, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.Units = def.Units
-		})
-	case "physical_units":
-		return patch.Defaulted(&aitbpc.PhysicalUnits, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.PhysicalUnits = def.PhysicalUnits
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (aitbpc *AITorqueBridgePolynomialChannel) HashContent(h *content.Hash) {
-	if aitbpc.BaseAIChannel.Scaled.Scale == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbpc.BaseAIChannel.Scaled.Scale)[:])
-	}
-	h.String(aitbpc.BaseAIChannel.Name)
-	h.Bool(aitbpc.BaseAIChannel.Disabled)
-	h.Uint(uint64(aitbpc.BaseAIChannel.Channel))
-	h.Uint(uint64(aitbpc.BaseAIChannel.Port))
-	if aitbpc.BaseAIChannel.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*aitbpc.BaseAIChannel.Device)[:])
-	}
-	aitbpc.MinMaxVal.Range.HashContent(h)
-	h.String(string(aitbpc.Bridge.BridgeConfig))
-	h.Float(aitbpc.Bridge.NominalBridgeResistance)
-	h.String(string(aitbpc.VoltageExcitation.VoltageExcitSource))
-	h.Float(aitbpc.VoltageExcitation.VoltageExcitVal)
-	h.Len(len(aitbpc.BridgePolynomial.ForwardCoeffs))
-	for i0 := range aitbpc.BridgePolynomial.ForwardCoeffs {
-		h.Float(aitbpc.BridgePolynomial.ForwardCoeffs[i0])
-	}
-	h.Len(len(aitbpc.BridgePolynomial.ReverseCoeffs))
-	for i0 := range aitbpc.BridgePolynomial.ReverseCoeffs {
-		h.Float(aitbpc.BridgePolynomial.ReverseCoeffs[i0])
-	}
-	h.String(string(aitbpc.BridgePolynomial.ElectricalUnits))
-	h.String(string(aitbpc.Units))
-	h.String(string(aitbpc.PhysicalUnits))
 }
 
 // Patch applies the path action at c, which is not done, to the value.

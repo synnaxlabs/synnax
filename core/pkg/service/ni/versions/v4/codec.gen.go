@@ -81,44 +81,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.ShuntResistorLoc))
 		w.Float64(float64(v.ExtShuntResistorVal))
-	case AIForceBridgeTableChannel:
-		w.String("ai_force_bridge_table")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Table.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
-	case AIForceBridgeTwoPointLinChannel:
-		w.String("ai_force_bridge_two_point_lin")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIForceIEPEChannel:
 		w.String("ai_force_iepe")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -151,44 +113,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.Float64(float64(v.MicSensitivity))
 		w.Float64(float64(v.MaxSndPressLevel))
-	case AIPressureBridgeTableChannel:
-		w.String("ai_pressure_bridge_table")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Table.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
-	case AIPressureBridgeTwoPointLinChannel:
-		w.String("ai_pressure_bridge_two_point_lin")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIResistanceChannel:
 		w.String("ai_resistance")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -269,44 +193,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.CJC.EncodeOrc(w); err != nil {
 			return err
 		}
-	case AITorqueBridgeTableChannel:
-		w.String("ai_torque_bridge_table")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Table.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
-	case AITorqueBridgeTwoPointLinChannel:
-		w.String("ai_torque_bridge_two_point_lin")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIVelocityIEPEChannel:
 		w.String("ai_velocity_iepe")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -387,25 +273,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.ShuntResistorLoc))
 		w.Float64(float64(v.ExtShuntResistorVal))
-	case AIForceBridgePolynomialChannel:
-		w.String("ai_force_bridge_polynomial")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIFreqVoltageChannel:
 		w.String("ai_freq_voltage")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -416,25 +283,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.Float64(float64(v.ThresholdLevel))
 		w.Float64(float64(v.Hysteresis))
-	case AIPressureBridgePolynomialChannel:
-		w.String("ai_pressure_bridge_polynomial")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIThermistorIExChannel:
 		w.String("ai_thermistor_iex")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -472,25 +320,6 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		w.Float64(float64(v.B))
 		w.Float64(float64(v.C))
 		w.Float64(float64(v.R1))
-	case AITorqueBridgePolynomialChannel:
-		w.String("ai_torque_bridge_polynomial")
-		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Bridge.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.String(string(v.Units))
-		w.String(string(v.PhysicalUnits))
 	case AIVoltageRMSChannel:
 		w.String("ai_voltage_rms")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
@@ -619,70 +448,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		aic.Variant = v
-	case "ai_force_bridge_table":
-		var v AIForceBridgeTableChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Table.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = ForceUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = ForceUnits(rawV)
-		}
-		aic.Variant = v
-	case "ai_force_bridge_two_point_lin":
-		var v AIForceBridgeTwoPointLinChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = ForceUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = ForceUnits(rawV)
-		}
-		aic.Variant = v
 	case "ai_force_iepe":
 		var v AIForceIEPEChannel
 		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
@@ -731,70 +496,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.MaxSndPressLevel, err = r.Float64(); err != nil {
 			return err
-		}
-		aic.Variant = v
-	case "ai_pressure_bridge_table":
-		var v AIPressureBridgeTableChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Table.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = PressureUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = PressureUnits(rawV)
-		}
-		aic.Variant = v
-	case "ai_pressure_bridge_two_point_lin":
-		var v AIPressureBridgeTwoPointLinChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = PressureUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = PressureUnits(rawV)
 		}
 		aic.Variant = v
 	case "ai_resistance":
@@ -956,70 +657,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		aic.Variant = v
-	case "ai_torque_bridge_table":
-		var v AITorqueBridgeTableChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Table.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = TorqueUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = TorqueUnits(rawV)
-		}
-		aic.Variant = v
-	case "ai_torque_bridge_two_point_lin":
-		var v AITorqueBridgeTwoPointLinChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.TwoPointLin.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = TorqueUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = TorqueUnits(rawV)
-		}
-		aic.Variant = v
 	case "ai_velocity_iepe":
 		var v AIVelocityIEPEChannel
 		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
@@ -1157,38 +794,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		aic.Variant = v
-	case "ai_force_bridge_polynomial":
-		var v AIForceBridgePolynomialChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = ForceUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = ForceUnits(rawV)
-		}
-		aic.Variant = v
 	case "ai_freq_voltage":
 		var v AIFreqVoltageChannel
 		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
@@ -1202,38 +807,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.Hysteresis, err = r.Float64(); err != nil {
 			return err
-		}
-		aic.Variant = v
-	case "ai_pressure_bridge_polynomial":
-		var v AIPressureBridgePolynomialChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = PressureUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = PressureUnits(rawV)
 		}
 		aic.Variant = v
 	case "ai_thermistor_iex":
@@ -1299,38 +872,6 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.R1, err = r.Float64(); err != nil {
 			return err
-		}
-		aic.Variant = v
-	case "ai_torque_bridge_polynomial":
-		var v AITorqueBridgePolynomialChannel
-		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.MinMaxVal.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.Bridge.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.VoltageExcitation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.BridgePolynomial.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Units = TorqueUnits(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.PhysicalUnits = TorqueUnits(rawV)
 		}
 		aic.Variant = v
 	case "ai_voltage_rms":

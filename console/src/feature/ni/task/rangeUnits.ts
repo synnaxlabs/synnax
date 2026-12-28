@@ -48,13 +48,6 @@ const MEASURE_UNIT_SYMBOLS = {
   Newtons: "N",
   Pounds: "lb",
   KilogramForce: "kgf",
-  PoundsPerSquareInch: "psi",
-  Pascals: "Pa",
-  Bar: "bar",
-  NewtonMeters: "N·m",
-  InchOunces: "in·oz",
-  InchPounds: "in·lb",
-  FootPounds: "ft·lb",
   MetersPerSecond: "m/s",
   InchesPerSecond: "in/s",
 } as const satisfies Record<MeasureUnits, string>;
