@@ -137,7 +137,7 @@ var _ = Describe("Backlog writer", func() {
 	})
 
 	DescribeTable("Should let a persist only writer fill the gaps that a live writer "+
-		"leaves while it stays open",
+		"leaves when it ends its domains and stays open",
 		func(ctx SpecContext, autoCommit, skipsLate bool) {
 			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
 			cfg.EnableAutoCommit, cfg.SkipsLate = new(autoCommit), new(skipsLate)
@@ -161,9 +161,11 @@ var _ = Describe("Backlog writer", func() {
 			}
 			goOn(10, 11)
 			goOn(12)
+			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
 			goOn(16, 17)
 			fill(13, 14, 15)
 			goOn(18)
+			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
 			goOn(23)
 			goOn(24)
 			fill(19, 20)
@@ -183,6 +185,19 @@ var _ = Describe("Backlog writer", func() {
 		Entry("and commits each write", true, false),
 		Entry("and skips late samples", true, true),
 	)
+
+	It("Should refuse a persist only writer in a gap of a domain that goes on", func(
+		ctx SpecContext,
+	) {
+		live := DeferClose(MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistStream),
+		)))
+		Expect(live.Write(samples(live, 10, 16))).To(BeTrue())
+		commit(live)
+		Expect(svc.Open(ctx, config(13*telem.SecondTS, writer.ModePersistOnly))).
+			Error().To(MatchError(validate.ErrValidation))
+	})
 
 	It("Should let a persist only writer of a task write its outage between two live "+
 		"writers of the task with no start", func(ctx SpecContext) {
