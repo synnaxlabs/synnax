@@ -53,7 +53,6 @@ var _ = Describe("Writer on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
@@ -683,10 +682,10 @@ var _ = Describe("Writer on the pointer log", func() {
 		"Should name a data channel in an error of the time of a write",
 		func(
 			ctx SpecContext,
-			start telem.TimeStamp,
 			at []cesium.ChannelKey,
 			series []telem.Series,
 			msg string,
+			start telem.TimeStamp,
 		) {
 			w := openWriter(ctx, start)
 			order := make([]cesium.ChannelKey, len(at))
@@ -699,63 +698,31 @@ var _ = Describe("Writer on the pointer log", func() {
 			))
 			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		},
-		Entry(
-			"out of order",
-			10*telem.SecondTS,
-			[]cesium.ChannelKey{0, 1},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(11, 11), telem.NewSeriesV[int64](1, 2),
-			},
-			"time out of order: timestamp 1970-01-01T00:00:11Z at sample 1",
-		),
-		Entry(
-			"the largest stamp",
-			10*telem.SecondTS,
-			[]cesium.ChannelKey{0, 1},
-			[]telem.Series{
+		Entry("out of order", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesSecondsTSV(11, 11), telem.NewSeriesV[int64](1, 2),
+		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1",
+			10*telem.SecondTS),
+		Entry("the largest stamp", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
+		}, "stamp end of time must be before end of time", 10*telem.SecondTS),
+		Entry("the largest stamp in a writer that starts at it",
+			[]cesium.ChannelKey{0, 1}, []telem.Series{
 				telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
-			},
-			"stamp end of time must be before end of time",
-		),
-		Entry(
-			"the largest stamp in a writer that starts at it",
-			telem.TimeStampMax,
-			[]cesium.ChannelKey{0, 1},
-			[]telem.Series{
-				telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
-			},
-			"stamp end of time must be before end of time",
-		),
-		Entry(
-			"another data type",
-			10*telem.SecondTS,
-			[]cesium.ChannelKey{0, 1},
-			[]telem.Series{
-				telem.NewSeriesV[float32](11), telem.NewSeriesV[int64](1),
-			},
-			"time: invalid data type, expected timestamp, got float32",
-		),
-		Entry(
-			"another length",
-			10*telem.SecondTS,
-			[]cesium.ChannelKey{1, 0},
-			[]telem.Series{
-				telem.NewSeriesV[int64](1, 2), telem.NewSeriesSecondsTSV(11),
-			},
-			"frame must have the same length for all series. The rest of the series in "+
-				"the frame have length 2, while the series for the time has length 1",
-		),
-		Entry(
-			"two series of time",
-			10*telem.SecondTS,
-			[]cesium.ChannelKey{0, 0, 1},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(11), telem.NewSeriesSecondsTSV(12),
-				telem.NewSeriesV[int64](1),
-			},
-			"frame must have exactly one series per channel, found more than one for "+
-				"the time",
-		),
+			}, "stamp end of time must be before end of time", telem.TimeStampMax),
+		Entry("another data type", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesV[float32](11), telem.NewSeriesV[int64](1),
+		}, "time: invalid data type, expected timestamp, got float32",
+			10*telem.SecondTS),
+		Entry("another length", []cesium.ChannelKey{1, 0}, []telem.Series{
+			telem.NewSeriesV[int64](1, 2), telem.NewSeriesSecondsTSV(11),
+		}, "frame must have the same length for all series. The rest of the series in "+
+			"the frame have length 2, while the series for the time has length 1",
+			10*telem.SecondTS),
+		Entry("two series of time", []cesium.ChannelKey{0, 0, 1}, []telem.Series{
+			telem.NewSeriesSecondsTSV(11), telem.NewSeriesSecondsTSV(12),
+			telem.NewSeriesV[int64](1),
+		}, "frame must have exactly one series per channel, found more than one for "+
+			"the time", 10*telem.SecondTS),
 	)
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
@@ -928,7 +895,6 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	// open opens fs with files that are full at sizeCap.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
@@ -992,8 +958,7 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 		write(ctx, w, withData, seconds...)
 		return commit(ctx, w)
 	}
-	// live returns the samples of data.
-	live := func(ctx context.Context) []uint8 {
+	read := func(ctx context.Context) []uint8 {
 		GinkgoHelper()
 		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
 	}
@@ -1008,13 +973,13 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 	stored := func(ctx context.Context) []uint8 {
 		GinkgoHelper()
 		reopen(ctx, sizeCap)
-		return live(ctx)
+		return read(ctx)
 	}
 
 	DescribeTable(
 		"Should refuse a commit that goes on past the time of another "+
 			"writer of the clock, and store the samples of the next writer there",
-		func(ctx SpecContext, size telem.Size, written, committed bool, refusal string) {
+		func(ctx SpecContext, size telem.Size, written, committed bool, reason string) {
 			reopen(ctx, size)
 			w := MustSucceed(openWriter(ctx, true, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
@@ -1031,21 +996,21 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			}
 			Expect(commit(ctx, w)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(refusal)),
+				MatchError(ContainSubstring(reason)),
 			))
 			Expect(w.Close(ctx)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(refusal)),
+				MatchError(ContainSubstring(reason)),
 			))
 			if !committed {
 				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
 				Expect(other.Close(ctx)).To(Succeed())
 			}
-			Expect(live(ctx)).To(Equal([]uint8{30, 31, 32}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32}))
 			next := MustSucceed(openWriter(ctx, true, 80, idx, data))
 			Expect(store(ctx, next, true, 80, 81)).To(Succeed())
 			Expect(next.Close(ctx)).To(Succeed())
-			Expect(live(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
 		Entry("that stored samples before the write", fullClock, false, true,
@@ -1091,7 +1056,7 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			)
 			Expect(store(ctx, w, true, 99, 100)).To(refused)
 			Expect(w.Close(ctx)).To(refused)
-			Expect(live(ctx)).To(Equal(want))
+			Expect(read(ctx)).To(Equal(want))
 			Expect(stored(ctx)).To(Equal(want))
 		},
 		Entry("whose data a delete took, from a live writer", fullAll, false, true),
@@ -1114,14 +1079,14 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			)
 			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused)
 			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused)
-			Expect(live(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
 				nil,
 				telem.NewRangeSeconds(40, 60),
 			)).To(Succeed())
-			Expect(live(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
 		Entry("that only persisted", fullClock, true),
@@ -1187,18 +1152,18 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 		),
 	)
 
-	// brk is a break between two live sessions: the samples of the first, the samples
-	// that it missed, and the first sample of the next.
-	type brk struct {
+	// outage is a break between two live sessions: the samples of the first, the
+	// samples that it missed, and the first sample of the next.
+	type outage struct {
 		before, missed []telem.TimeStamp
 		next           telem.TimeStamp
 	}
-	steady := brk{
+	steady := outage{
 		before: []telem.TimeStamp{10, 11, 12},
 		missed: []telem.TimeStamp{13, 14},
 		next:   15,
 	}
-	uneven := brk{
+	uneven := outage{
 		before: []telem.TimeStamp{10, 11, 14},
 		missed: []telem.TimeStamp{15},
 		next:   16,
@@ -1206,41 +1171,43 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 	DescribeTable("Should store the samples that a break between two live sessions "+
 		"missed",
 		// at is the number of steps of the next session before the missed samples come.
-		func(ctx SpecContext, size telem.Size, b brk, at int) {
+		func(ctx SpecContext, size telem.Size, o outage, at int) {
 			reopen(ctx, size)
-			first := MustSucceed(openWriter(ctx, false, b.before[0], idx, data))
-			Expect(store(ctx, first, true, b.before...)).To(Succeed())
+			first := MustSucceed(openWriter(ctx, false, o.before[0], idx, data))
+			Expect(store(ctx, first, true, o.before...)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
-			next := MustSucceed(openWriter(ctx, false, b.next, idx, data))
-			steps := []func(){
-				func() { write(ctx, next, true, b.next) },
-				func() { Expect(commit(ctx, next)).To(Succeed()) },
-				func() {
-					Expect(store(ctx, next, true, b.next+1)).To(Succeed())
-					Expect(next.Close(ctx)).To(Succeed())
-				},
-			}
-			for _, step := range slices.Insert(steps, at, func() {
-				late := MustSucceed(openWriter(ctx, true, b.missed[0], idx, data))
-				Expect(store(ctx, late, true, b.missed...)).To(Succeed())
+			next := MustSucceed(openWriter(ctx, false, o.next, idx, data))
+			storeMissed := func(step int) {
+				GinkgoHelper()
+				if step != at {
+					return
+				}
+				late := MustSucceed(openWriter(ctx, true, o.missed[0], idx, data))
+				Expect(store(ctx, late, true, o.missed...)).To(Succeed())
 				Expect(late.Close(ctx)).To(Succeed())
-			}) {
-				step()
 			}
+			storeMissed(0)
+			write(ctx, next, true, o.next)
+			storeMissed(1)
+			Expect(commit(ctx, next)).To(Succeed())
+			storeMissed(2)
+			Expect(store(ctx, next, true, o.next+1)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			storeMissed(3)
 			stamps := slices.Concat(
-				b.before,
-				b.missed,
-				[]telem.TimeStamp{b.next, b.next + 1},
+				o.before,
+				o.missed,
+				[]telem.TimeStamp{o.next, o.next + 1},
 			)
 			values := make([]uint8, len(stamps))
-			for i, t := range stamps {
-				values[i] = uint8(t)
-				stamps[i] = t * telem.SecondTS
+			for i, s := range stamps {
+				values[i] = uint8(s)
 			}
 			expectAll := func() {
 				GinkgoHelper()
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
-				Expect(DataOf(fr.Get(idx))).To(Equal(telem.NewSeries(stamps).Data))
+				Expect(DataOf(fr.Get(idx))).
+					To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
 				Expect(DataOf(fr.Get(data))).To(Equal(values))
 			}
 			expectAll()
