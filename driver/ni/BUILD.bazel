@@ -61,6 +61,7 @@ cc_library(
         "//client/cpp/ni/device",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/ni/channel",
         "//driver/ni/daqmx",
@@ -95,6 +96,8 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/errors",
         "//driver/ni",

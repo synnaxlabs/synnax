@@ -74,6 +74,7 @@ arcdirectory
 arcjoin
 arclang
 arcparser
+arcpb
 arcstatus
 arctask
 arctext
@@ -496,6 +497,7 @@ labelversions
 labjack
 labjackdevice
 labjackdeviceversions
+labjackv
 lastexitcode
 launchpadcontent
 legacydevice
@@ -727,10 +729,12 @@ qstr
 qualifiedname
 quser
 rackless
+rackpb
 racktask
 racktestutil
 rackversions
 randn
+rangerpb
 rangerv
 rangerversions
 rawfile
@@ -804,6 +808,7 @@ sarif
 satteri
 sayf
 scalepb
+scaletestutil
 schem
 schemadiff
 schematicv
@@ -858,6 +863,7 @@ starassign
 statedeclare
 statefuls
 statused
+statuspb
 statusv
 statusversions
 stderrors
@@ -927,6 +933,7 @@ tareable
 taskconfig
 taskkill
 tasklegacy
+taskpb
 taskreporter
 taskset
 tasktestutil

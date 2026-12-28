@@ -31,6 +31,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { latestSample } from "@synnaxlabs/pluto/ether";
 import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -569,7 +570,13 @@ const renderTaskFormTabSteps = async (
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
-  const { wrapper } = await createConsoleWrapper({ client: as, store });
+  const { wrapper } = await createConsoleWrapper({
+    client: as,
+    store,
+    // A running task shows the newest value of an input.
+    additionalRegistry: latestSample.REGISTRY,
+    telemetry: true,
+  });
   const tab: panel.Tab = {
     variant: "resource",
     key: uuid.create(),

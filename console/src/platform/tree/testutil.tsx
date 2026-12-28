@@ -30,7 +30,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
@@ -149,6 +149,22 @@ export const createGroupItem = (
       ),
     ...params,
   });
+
+export interface SpiedGroupItems {
+  items: Tree.Items;
+  /** Called with the props of each render of the menu. */
+  menuSpy: Mock<(props: Tree.ContextMenuProps) => void>;
+}
+
+/** @returns group items whose menu shows "group service menu" and spies its props. */
+export const createSpiedGroupItems = (): SpiedGroupItems => {
+  const menuSpy = vi.fn<(props: Tree.ContextMenuProps) => void>();
+  const ContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
+    menuSpy(props);
+    return <span>group service menu</span>;
+  };
+  return { items: { group: createGroupItem({ ContextMenu }) }, menuSpy };
+};
 
 const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
   Tree.createSource(
