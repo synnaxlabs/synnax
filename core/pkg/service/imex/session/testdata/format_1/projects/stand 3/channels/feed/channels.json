@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "type": "channel",
+  "calculation_version": 0,
+  "channels": [
+    {
+      "name": "margin",
+      "data_type": "float64",
+      "virtual": true,
+      "description": "Channel margin",
+      "calculation": {
+        "expression": "return Plant.flow_peak - Plant.flow",
+        "operations": [],
+        "primary": "Plant.flow_peak"
+      }
+    }
+  ]
+}

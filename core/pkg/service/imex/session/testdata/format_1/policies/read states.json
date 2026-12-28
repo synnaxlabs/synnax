@@ -12,6 +12,8 @@
       "key": "Valve state"
     }
   ],
-  "actions": ["retrieve"],
+  "actions": [
+    "retrieve"
+  ],
   "role": "Shift lead"
 }
