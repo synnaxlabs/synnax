@@ -295,11 +295,7 @@ func (rp *repairer) fileLimit() (uint64, error) {
 }
 
 // replayEach applies the records of the entry of sequence after a bad frame one at a
-// time. It lists those that break a rule, and lists as unplaced the bytes of each slot
-// of a Commit that the state leaves out, unless their file is gone, as when a later
-// delete took the whole segment. A Reserve below the limits of the rebuild is not
-// listed: the rebuild raised the limits above every later Reserve. Neither is a
-// Tombstone of a key whose every segment is in a later part, which holds what it left.
+// time, and lists those that it skips.
 func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 	records, stale, err := rp.retake(records)
 	if err != nil {
@@ -309,6 +305,20 @@ func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 	if err != nil {
 		return err
 	}
+	return rp.skip(sequence, records, skipped)
+}
+
+// skip lists skipped, the records of the entry of sequence that the state left out. It
+// lists as unplaced the bytes of each slot of a Commit that the state leaves out,
+// unless their file is gone, as when a later delete took the whole segment. A Reserve
+// below the limits of the rebuild is not listed: the rebuild raised the limits above
+// every later Reserve. Neither is a Tombstone of a key whose every segment is in a
+// later part, which holds what it left.
+func (rp *repairer) skip(
+	sequence uint64,
+	records []log.Record,
+	skipped []state.Skipped,
+) error {
 	for _, s := range skipped {
 		if r, ok := s.Record.(*log.Reserve); ok &&
 			r.Segments <= rp.all.limits.Segments &&
@@ -335,7 +345,7 @@ func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 			if !ok {
 				key, _, _ = rp.state.ReplaySegment(p.Segment)
 			}
-			_, err = rp.statSegment(key, p.Segment, 0)
+			_, err := rp.statSegment(key, p.Segment, 0)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}

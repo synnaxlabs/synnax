@@ -95,14 +95,7 @@ func RepairRoot(
 		}
 		return rp.rep, nil
 	}
-	if err = rp.find(ctx); errors.Is(err, state.ErrRefused) {
-		if rp, err = openRepair(cfg); err != nil {
-			return Report{}, err
-		}
-		rp.rep.Refused = true
-		err = rp.find(ctx)
-	}
-	if err != nil {
+	if err = rp.find(ctx); err != nil {
 		return Report{}, err
 	}
 	if !rp.rep.needed() {
@@ -353,13 +346,13 @@ func bury(s *state.Snapshot) []RepairSegment {
 }
 
 // find reads the logs: it applies each entry before the first bad frame to the state,
-// and lists the bad frames and their records. With a bad part, the state lacks the
-// records of that part, which an entry can name, so find applies each record alone,
-// as after a bad frame, once it knows every later entry. It does the same when the
-// report is Refused.
+// as an open does, but skips and lists each record that the state refuses, and lists
+// the bad frames and their records. With a bad part, the state lacks the records of
+// that part, which an entry can name, so find applies each record as after a bad frame,
+// once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
-	strict := len(rp.rep.BadParts) == 0 && !rp.rep.Refused
+	strict := len(rp.rep.BadParts) == 0
 	var err error
 	rp.rep.BadFrames, rp.rep.Lost, err = rp.r.walk(
 		ctx,
@@ -371,7 +364,12 @@ func (rp *repairer) find(ctx context.Context) error {
 				if !strict {
 					return nil
 				}
-				return rp.state.Replay(sequence, records)
+				skipped, err := rp.state.ReplayEach(sequence, records)
+				if err != nil {
+					return err
+				}
+				rp.rep.Refused = rp.rep.Refused || len(skipped) > 0
+				return rp.skip(sequence, records, skipped)
 			}
 			if gap == 1 {
 				rp.gap.add(records)

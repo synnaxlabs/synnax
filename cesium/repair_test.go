@@ -1341,6 +1341,24 @@ var _ = Describe("Repair", func() {
 		},
 	)
 
+	// unknown creates a segment of a format version that no Core knows.
+	unknown := &log.Create{Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15}
+	// expectUnknown expects a repair to refuse unknown without a question and without a
+	// change of a file.
+	expectUnknown := func(ctx context.Context) {
+		GinkgoHelper()
+		before := snapshotFS(fs)
+		Expect(repair(ctx, func(cesium.Report) bool {
+			defer GinkgoRecover()
+			Fail("the repair asked")
+			return true
+		})).Error().To(And(
+			beMarked(log.ErrUnknown),
+			Not(beMarked(cesium.ErrRecordRefused)),
+		))
+		Expect(snapshotFS(fs)).To(Equal(before))
+	}
+
 	It("Should skip a record that the state refuses, and keep every sample",
 		func(ctx SpecContext) {
 			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12},
@@ -1364,12 +1382,43 @@ var _ = Describe("Repair", func() {
 		},
 	)
 
+	It("Should keep every sample of a segment that one log compacted twice, when it "+
+		"skips a refused record", func(ctx SpecContext) {
+		capped = []cesium.Option{
+			cesium.WithFileSizeCap(2*extra + 64),
+			cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.25}),
+		}
+		session(ctx, func(db *cesium.DB) {
+			commitFrames(ctx, db, keys, 10*telem.SecondTS,
+				frameAt(keys, append(dense(10, 11), dense(12, 13)...)))
+			for _, at := range []telem.TimeStamp{10, 12} {
+				ids := segmentIDs(data)
+				Expect(ids).To(HaveLen(1))
+				del(ctx, db, keys, at, at+1)
+				Eventually(func() []uint64 { return segmentIDs(data) }).
+					Should(SatisfyAll(HaveLen(1), Not(Equal(ids))))
+			}
+		})
+		var copies int
+		walkLog(1, func(r log.Record) {
+			if c, ok := r.(*log.Create); ok && c.Key == data {
+				copies++
+			}
+		}, func(int64, int64) {})
+		Expect(copies).To(Equal(3))
+		testutil.AppendRefusedSeal(fs)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Seal")))
+		Expect(rep.Unrecovered).To(BeEmpty())
+		expectRead(ctx, seconds(11, 13), []int64{11, 13})
+	})
+
 	It("Should set aside the file of a segment whose Create the state refuses", func(
 		ctx SpecContext,
 	) {
 		write(ctx, []telem.TimeStamp{10, 11})
 		const lost = 1 << 40
-		testutil.AppendRecord(fs, &log.Create{
+		testutil.AppendRecord(fs, 1, &log.Create{
 			Segment: lost, Key: data, Clock: idx, Version: 1,
 		})
 		name, b := segmentPath(data, lost), []byte("samples")
@@ -1391,20 +1440,11 @@ var _ = Describe("Repair", func() {
 			if refused {
 				testutil.AppendRefusedSeal(fs)
 			}
-			testutil.AppendRecord(fs, &log.Create{
-				Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15,
-			})
+			testutil.AppendRecord(fs, 1, unknown)
 			before := snapshotFS(fs)
-			Expect(repair(ctx, func(cesium.Report) bool {
-				defer GinkgoRecover()
-				Fail("the repair asked")
-				return true
-			})).Error().To(And(
-				beMarked(log.ErrUnknown),
-				Not(beMarked(cesium.ErrRecordRefused)),
-			))
 			Expect(open(ctx)).Error().To(beMarked(opens))
 			Expect(snapshotFS(fs)).To(Equal(before))
+			expectUnknown(ctx)
 		},
 		Entry("alone", false, log.ErrUnknown),
 		Entry("after a record that the state refuses", true, cesium.ErrRecordRefused),
@@ -2689,6 +2729,15 @@ var _ = Describe("Repair", func() {
 					Size: telem.Int64T.Density().Size(9),
 				}))
 			})
+
+		It("Should offer nothing for a segment of a format version that it does not "+
+			"know when the part fails its checks", func(ctx SpecContext) {
+			parted(ctx, later(ctx))
+			part[4096+8] ^= 0xFF
+			Expect(xfs.WriteFile(fs, partFile, part)).To(Succeed())
+			testutil.AppendRecord(fs, logGen, unknown)
+			expectUnknown(ctx)
+		})
 
 		It(
 			"Should list a part that fails its checks, write nothing when declined, and "+
@@ -6163,6 +6212,16 @@ var _ = Describe("Repair", func() {
 			Expect(rep.Skipped).To(BeEmpty())
 			expectAll(ctx)
 		})
+
+		It(
+			"Should offer nothing for a segment of a format version that it does not know",
+			func(ctx SpecContext) {
+				write(ctx, []telem.TimeStamp{10, 11})
+				testutil.AppendRecord(fs, 1, unknown)
+				breakHeads()
+				expectUnknown(ctx)
+			},
+		)
 
 		// breakPart changes a byte of the header sector of part.
 		breakPart := func(part string) {

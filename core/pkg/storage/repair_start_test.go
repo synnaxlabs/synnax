@@ -424,6 +424,21 @@ var _ = Describe("A start on damaged time-series files", func() {
 			Entry("after a read fault of the head that passed", true),
 		)
 
+		It("Should skip and report the record when no head passes its checks", func(
+			ctx SpecContext,
+		) {
+			refuse()
+			head := filepath.Join(dir, "cesium", firstHead)
+			b := MustSucceed(xfs.ReadFile(xfs.Default, head))
+			b[24] ^= 0xFF
+			writeFile(head, string(b))
+			Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
+			Expect(h.all()).To(ConsistOf(repaired(HaveField(
+				"Skipped",
+				HaveExactElements(HaveField("Kind", "Seal")),
+			))))
+		})
+
 		It("Should fail an update without the command, and open after a repair", func(
 			ctx SpecContext,
 		) {

@@ -445,6 +445,27 @@ var _ = Describe("Tombstone", func() {
 					To(SatisfyAll(refused(), fell))
 			})
 
+			It("Should take the raise in ReplayEach, as Replay does, when a later "+
+				"Tombstone of the entry takes out the pointer that it reaches", func() {
+				entry := []log.Record{raise(), &log.Tombstone{
+					Key: 6, Start: 30, End: 41, Left: cutOf(2, 40), Right: cutOf(3, 50),
+				}}
+				replayed := func(replay func(*state.State)) []state.Segment {
+					GinkgoHelper()
+					s := MustSucceed(state.Open(oldConfig(&appended{}), beside()))
+					replay(s)
+					return segments(s.EndReplay().Channels[1])
+				}
+				Expect(replayed(func(s *state.State) {
+					Expect(s.ReplayEach(10, entry)).To(BeEmpty())
+				})).To(Equal(replayed(func(s *state.State) {
+					Expect(s.Replay(10, entry)).To(Succeed())
+				})))
+				replayed(func(s *state.State) {
+					Expect(s.ReplayEach(10, entry[:1])).To(HaveLen(1))
+				})
+			})
+
 			It("Should refuse the raise of a delete with a FallError", func() {
 				s := open()
 				d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 10, 71))

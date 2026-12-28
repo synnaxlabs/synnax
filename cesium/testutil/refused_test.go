@@ -51,7 +51,7 @@ var _ = Describe("AppendRecord", func() {
 		db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
 		id := cesium.WithIdentity(db.Identity().DB)
 		Expect(db.Close(ctx)).To(Succeed())
-		testutil.AppendRecord(fs, &log.Restart{})
+		testutil.AppendRecord(fs, 1, &log.Restart{})
 		db = MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs), id))
 		Expect(db.Close(ctx)).To(Succeed())
 		testutil.AppendRecord(
