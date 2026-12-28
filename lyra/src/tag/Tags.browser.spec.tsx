@@ -633,6 +633,42 @@ describe("Stepped tags", () => {
     expect(count(second)).toBeNull();
   });
 
+  it("should fit its groups when they show after they mount hidden", async () => {
+    const list = (hidden: boolean): ReactElement => (
+      <div style={{ width: "330px", display: hidden ? "none" : "block" }}>
+        <Tag.StepProvider>
+          {renderGroup(LABELS)}
+          {renderGroup(LABELS.slice(0, 3))}
+        </Tag.StepProvider>
+      </div>
+    );
+    const { container, rerender } = await renderThemed(list(true));
+    await fit();
+    await rerender(list(false));
+    await fit();
+    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    expect(stacked(all)).toBe(true);
+    const tags = all.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
+    expect(visible(all).at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      tags.getBoundingClientRect().right,
+    );
+  });
+
+  it("should not let a hidden group set the step of the others", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: "330px" }}>
+        <Tag.StepProvider>
+          {renderGroup(LABELS)}
+          <div style={{ display: "none" }}>{renderGroup(LABELS.slice(0, 3))}</div>
+        </Tag.StepProvider>
+      </div>,
+    );
+    await fit();
+    const [all] = container.querySelectorAll<HTMLElement>("[data-testid=group]");
+    expect(named(all)).toEqual(LABELS);
+    expect(count(all)).toBeNull();
+  });
+
   it("should keep a pressed group on the shared step", async () => {
     const [all, three] = await renderStepped(150);
     expect(count(all)).toBe(`${LABELS.length} labels`);
