@@ -243,7 +243,7 @@ describe("Scale.Editor", () => {
     };
     const key = await createScale({ curve });
     await renderEditor(key);
-    commit("Reading (V) 1", "5");
+    commit("Raw (V) 1", "5");
     expect(
       await screen.findByText("Each raw reading must be higher than the one before it"),
     ).toBeTruthy();

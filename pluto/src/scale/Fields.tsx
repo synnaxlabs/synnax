@@ -53,8 +53,8 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
   const rawUnit = Form.useFieldValue(formPath.rawUnit);
   const scaledUnit = Form.useFieldValue(formPath.scaledUnit);
   const stored = pointsOf(value);
-  // The scale stores its points in order of raw reading. The lines keep the order that the
-  // user typed them in, so a line never moves under the cursor.
+  // The scale stores its points in order of raw reading. The lines keep the order that
+  // the user typed them in, so a line never moves under the cursor.
   const [typed, setTyped] = useState(stored);
   const points = same(sorted(typed), stored) ? typed : stored;
   const change = (index: number, next: Partial<Point>): void => {
@@ -420,8 +420,9 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
 };
 
 /**
- * The fields that turn a raw reading into a scaled value, one on each line of the stacked sections
- * around them: the scaled unit and the curve. The input gives the other unit.
+ * The fields that turn a raw reading into a scaled value, one on each line of the
+ * stacked sections around them: the scaled unit and the curve. The input gives the raw
+ * unit.
  */
 export const InlineFields = ({
   autoFocus = false,

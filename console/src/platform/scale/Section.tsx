@@ -149,7 +149,7 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
 interface LiveInputProps
   extends Omit<LiveValueProps, "raw">, Required<Pick<Paths, "rawPath">> {}
 
-/** The live value of an input, which starts at the reading when the task saves it. */
+/** The live value of an input, after its raw reading when the task saves it. */
 const LiveInput = ({ rawPath, ...rest }: LiveInputProps): ReactElement => {
   const { channel: raw = 0 } = Form.useFieldValue(rawPath, { optional: true }) ?? {};
   return <LiveValue key={raw} raw={raw === 0 ? undefined : raw} {...rest} />;
@@ -180,10 +180,10 @@ export interface SectionProps extends Paths {
 }
 
 /**
- * How the reading of an input becomes the value of its channel, or how a command
+ * How the raw reading of an input becomes the value of its channel, or how a command
  * becomes the signal of an output. The fields of the scale save to the scale itself.
- * The header shows the newest value while the task runs, and the reading behind it when
- * the task saves it.
+ * The header shows the newest value while the task runs, and the raw reading behind it
+ * when the task saves it.
  */
 export const Section = ({
   path,

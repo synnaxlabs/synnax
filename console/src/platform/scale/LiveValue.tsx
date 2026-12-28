@@ -23,9 +23,9 @@ const CLASS = "live-value";
 
 const INTERVAL = TimeSpan.milliseconds(200);
 
-/** How the next deploy scales the readings. */
+/** How the next deploy scales the raw readings. */
 export interface NextScale {
-  /** Absent when the value is the reading. */
+  /** Absent when the value is the raw reading. */
   curve?: curve.Curve;
   unit: string;
 }
@@ -36,11 +36,11 @@ export interface NextScale {
  */
 const nextValue = (
   { curve: c, unit }: NextScale,
-  reading: number,
+  raw: number,
   value: number,
   tare: number,
 ): string | undefined => {
-  const next = c == null ? reading : curve.evaluate(c, reading);
+  const next = c == null ? raw : curve.evaluate(c, raw);
   const scaled = value + tare;
   // The difference of two equal values that are not finite is NaN.
   if (Object.is(next, scaled) || Math.abs(next - scaled) <= 10 ** -digitsOf(next))
@@ -68,7 +68,7 @@ export interface LiveValueProps {
 
 /**
  * The newest value of a channel, with its unit. Nothing until the channel has one. With
- * raw readings, it starts at the reading, as "0.5509 V → 6.2 psi", and says what a
+ * raw readings, it starts at the raw one, as "0.5509 V → 6.2 psi", and says what a
  * deploy makes of the same reading.
  */
 export const LiveValue = ({

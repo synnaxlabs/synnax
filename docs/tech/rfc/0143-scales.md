@@ -10,11 +10,14 @@ Plan review: 2026-12-27, the scale record stands, and phases 6 and 7 wait for ph
 
 ## 0 Summary
 
-A scale turns the reading of a sensor, such as 2.5 V, into a value, such as 250 psi. It
-becomes a record in the Library that also serves as the calibration sheet of the sensor.
-Every numeric input of a read task can use one. Synnax does the math itself, so a scale
-gives the same value on every device, and NI-DAQmx does it no more. An input can also
-save its raw reading, and a tare stays until someone clears it.
+A scale turns the raw reading of a sensor, such as 2.5 V, into a scaled value, such as
+250 psi. It becomes a record in the Library that also serves as the calibration sheet of
+the sensor. Every numeric input of a read task can use one. Synnax does the math itself,
+so a scale gives the same value on every device, and NI-DAQmx does it no more. An input
+can also save its raw reading, and a tare stays until someone clears it.
+
+`raw` and `scaled` name the two sides of a scale everywhere: in the record, the clients,
+the form, and the docs.
 
 The work is seven pull requests.
 
@@ -28,7 +31,7 @@ The work is seven pull requests.
   LabJack reads 728 psi.
 - **A calibration has no home**: The numbers sit in a task, with no serial number and no
   date. A new calibration means a search through the tasks that use the sensor.
-- **The reading is lost**: Synnax stores only the scaled value. A wrong scale that
+- **The raw reading is lost**: Synnax stores only the scaled value. A wrong scale that
   clips, or that gives one value for two readings, cannot be undone later.
 - **A tare is lost**: The Driver holds it in memory (`driver/common/tare.h`), so a
   deploy or a restart of the Driver removes it with no word.
@@ -40,11 +43,11 @@ It relies on principles 2, 4, 10, 11, and 12 of `docs/agents`, and adds four rul
 1. **Three questions, three places**: An ICD field says what number the device sent. A
    scale says what the calibration sheet of the sensor says. A calculation says what
    follows from channels that exist.
-2. **One reading in, one value out**: A scale never reads a second channel. That is a
-   calculation.
+2. **One raw reading in, one scaled value out**: A scale never reads a second channel.
+   That is a calculation.
 3. **A value never hides a fault**: A straight line goes on past its two points, so an
    overpressure shows as one, and a dead sensor does not read a healthy zero.
-4. **The reading is never changed**: A raw channel has no scale and no tare.
+4. **The raw reading is never changed**: A raw channel has no scale and no tare.
 
 ## 3 Design
 
@@ -55,8 +58,8 @@ It relies on principles 2, 4, 10, 11, and 12 of `docs/agents`, and adds four rul
 Scale struct {
     key           Key = create
     name          string
-    raw_unit    string = ""     // the unit of the reading, such as "V"
-    scaled_unit   string = ""     // the unit of the value, such as "psi"
+    raw_unit      string = ""     // the unit of the raw reading, such as "V"
+    scaled_unit   string = ""     // the unit of the scaled value, such as "psi"
     curve         curve.Curve     // schemas/x/curve.oracle
     serial_number string = ""     // @search
     calibrated    telem.TimeStamp?
@@ -123,9 +126,9 @@ sy.ni.AIVoltageChannel(port=0, channel=chamber.key, scale=pt_104.key)
 
 - A table stops because nothing says which way its curve goes on.
 - Every write of a record refuses a curve with no defined result: a map with two equal
-  readings, a table with fewer than two points or with readings that do not increase, a
-  polynomial with no coefficients, and a number that is not finite. The schema holds
-  these rules, so the Core and each client apply the same ones.
+  raw readings, a table with fewer than two points or with readings that do not
+  increase, a polynomial with no coefficients, and a number that is not finite. The
+  schema holds these rules, so the Core and each client apply the same ones.
 - `x/cpp/curve` serves the Driver. `x/go/curve` serves the MQTT and Kafka tasks, which
   the Core runs. Both pass one shared file of test values.
 - The math and the tare use `float64`, then convert to the data type of the channel. On
@@ -142,7 +145,7 @@ equal as `float32`. Only a map past its ends differs, by rule 3.
 Every read task that the Driver runs goes through `common::ReadTask`
 (`driver/common/read_task.h`), which already applies the tare. It takes the channel, the
 raw channel, and the curve of each input, and does four steps on each frame: copy the
-reading to the raw channel, apply the curve, subtract the tare, and convert to the data
+raw reading to its channel, apply the curve, subtract the tare, and convert to the data
 type of the channel. The copies in `driver/labjack/read_task.h` and
 `driver/ethercat/read_task.h` go away. The gain and offset that an EtherCAT module holds
 stay in its source, because they say what the device sent.
@@ -155,7 +158,7 @@ the samples of a scaled input. An input with no scale costs nothing new.
 In the Core, MQTT uses the Go `ReadTask` (`core/pkg/service/driver/read_task.go`), but
 Kafka builds its own columns (`core/pkg/service/kafka/column.go`). Both read each field
 through one ICD reader (`core/pkg/service/icd/read`), which applies the curve. For an
-input that saves its reading, it reads the field a second time with no curve, so the
+input that saves its raw reading, it reads the field a second time with no curve, so the
 Core needs no copy step. A Sparkplug B tag has no ICD, so MQTT decodes its value a
 second time itself. They have no tare today and gain none here.
 
@@ -164,10 +167,10 @@ The Driver reads the records when it configures the task, as it reads ICDs
 
 **An edit waits for a deploy.** The Core hashes a task config with the shared items that
 it uses (`HashReferences` and `HashedTables` in `core/pkg/service/task/config`). Each
-integration adds the curve and the input unit of its scales, through one helper, as
+integration adds the curve and the raw unit of its scales, through one helper, as
 `device.Hash` does for devices. So an edit marks each task that uses the scale as
 changed, and a running test keeps its numbers until someone deploys. The name, the
-output unit, the serial number, and the dates are not in the hash. A restart of the
+scaled unit, the serial number, and the dates are not in the hash. A restart of the
 Driver configures each task from what is saved, as it does today for every setting, so
 it counts as a deploy.
 
@@ -175,10 +178,10 @@ it counts as a deploy.
 
 The **Scaling** section of an input holds a scale picker, and under it the fields of the
 scale that is picked. These fields edit the record, as the ICD fields of a task do. The
-section says how many other inputs and tasks share the scale, and shows the live reading
-and value when the channels of the task carry them. It is in every read form. The
-reference is the channel list of HBK's test software, which shows the sensor and the
-zero value beside each reading.
+section says how many other inputs and tasks share the scale, and shows the live raw
+reading and scaled value when the channels of the task carry them. It is in every read
+form. The reference is the channel list of HBK's test software, which shows the sensor
+and the zero value beside each reading.
 
 - **New scale** makes a record in place, named after the channel. The form saves as the
   user types, so the input uses the record at once. When the user picks another scale or
@@ -209,12 +212,11 @@ still take a scale, which runs on the value that DAQmx gives. So a thermocouple 
 has a place for its correction and its dates too.
 
 **Ranges.** `MinMaxVal.range` is "in scaled units" today, so its meaning changes when a
-user adds a scale. It becomes a range in the unit of the reading, such as volts. On a
-simulated PXIe-4303, both forms picked the same hardware range for each curve and signal
-size that was tried. The limits of RFC 0110 then apply to scaled inputs too. Outputs
-share the struct, but DAQmx still scales them until phase 5. So the range of a scaled
-output stays in the unit of its command until then, and phase 5 moves it to volts or
-amperes.
+user adds a scale. It becomes a range in the raw unit, such as volts. On a simulated
+PXIe-4303, both forms picked the same hardware range for each curve and signal size that
+was tried. The limits of RFC 0110 then apply to scaled inputs too. Outputs share the
+struct, but DAQmx still scales them until phase 5. So the range of a scaled output stays
+in the unit of its command until then, and phase 5 moves it to volts or amperes.
 
 **Before phase 3 merges**: A cRIO runs 32 inputs at 10 kHz with a polynomial of degree
 5, and the math takes at most 2% of one core.
@@ -225,13 +227,13 @@ type differs, it stays in DAQmx.
 
 ### 3.5 Raw readings
 
-An input can save its reading to a second channel. It is off by default. The reading is
-the number that goes into the scale: volts or mV/V from an analog input, a register from
-Modbus, or a decoded field of an ICD. It is not the counts of an NI or LabJack
-converter. The raw channel shares the time of the input's channel. It has the same data
-type, or `float64` when that type is an integer, because volts need the fraction. To
-repair data after a bad calibration, a user makes a calculation from the raw channel.
-The recorded value stays as it was.
+An input can save its raw reading to a second channel. It is off by default. The raw
+reading is the number that goes into the scale: volts or mV/V from an analog input, a
+register from Modbus, or a decoded field of an ICD. It is not the counts of an NI or
+LabJack converter. The raw channel shares the time of the input's channel. It has the
+same data type, or `float64` when that type is an integer, because volts need the
+fraction. To repair data after a bad calibration, a user makes a calculation from the
+raw channel. The recorded value stays as it was.
 
 `raw` is a struct and not a bare key, because a link of zero cannot say "on, with no
 channel yet". An absent `raw` is off, and a zero in it is a channel that the next deploy
@@ -331,13 +333,13 @@ too.
   of 1,000 points across the range. Each command in the range still gives the same
   volts.
 - **Unfinished curves**: 0.62.1 stores a curve that gives no value, because the task
-  form saves each edit: a table with fewer than two points or with more readings than
-  values, a polynomial with no coefficients, a map with two equal readings, or an output
-  polynomial with no reverse coefficients. The step puts the points of a table in order
-  of reading. If its two lists differ in length, or the curve still breaks the rules in
-  3.1, the step makes no record, disables the input or output, and logs the task and the
-  channel. So the upgrade never fails on such a curve, and no channel of scaled values
-  gets a raw reading.
+  form saves each edit: a table with fewer than two points or with more raw readings
+  than scaled values, a polynomial with no coefficients, a map with two equal raw
+  readings, or an output polynomial with no reverse coefficients. The step puts the
+  points of a table in order of raw reading. If its two lists differ in length, or the
+  curve still breaks the rules in 3.1, the step makes no record, disables the input or
+  output, and logs the task and the channel. So the upgrade never fails on such a curve,
+  and no channel of scaled values gets a raw reading.
 - **What a user can see**: An NI map no longer stops at its ends, and a scaled integer
   channel on a LabJack no longer cuts its slope. Any other change is a rounding error,
   or the step of a table of 1,000 points. The release notes say so.
