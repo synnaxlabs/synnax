@@ -36,7 +36,8 @@ too. This file holds what is only here.
 
 ## Window
 
-- 420 by 668 px, not resizable, on the standard l0 background with no nebula.
+- 420 by 668 px on macOS, and 420 by 626 px below the title bar on Windows. It is not
+  resizable, on the standard l0 background with no nebula.
 - The top is the logo in a ring, the name with the version, the state, and Restart,
   Stop, and Open Console. They stay in view. Only the icon of Stop is red.
 - The facts stand below in l1 cards, 9 px from the edges of the window: the update, the
