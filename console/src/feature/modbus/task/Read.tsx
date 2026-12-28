@@ -146,6 +146,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
             planned ?? (primitive.isNonZero(ch.name) ? ch.name : (defaultName ?? ""))
           }
           channels={path.config.channels}
+          tareable
         />
       )}
     </>

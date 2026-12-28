@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -22,6 +23,8 @@
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/curve.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/errors/errors.h"
@@ -36,6 +39,9 @@ struct Input {
     std::optional<synnax::scale::Key> scale;
     /// @brief where the task saves the readings, or nullopt when it does not.
     std::optional<synnax::scale::RawReadings> raw;
+    /// @brief all the settings that change what a reading holds, such as the port and
+    /// its range. The tare of the input ends when one of them changes.
+    x::json::json settings;
     /// @brief the curve of scale, set by bind_curves.
     std::optional<x::curve::Curve> curve;
     /// @brief the channel of raw, set by bind_raw_channels.
@@ -48,6 +54,24 @@ struct Input {
     }
 };
 
+/// @returns the settings of an input from its entry in the config of a task: the entry
+/// without the fields that leave its readings as they are, such as its name.
+[[nodiscard]] inline x::json::json reading_settings(x::json::json entry) {
+    for (const auto *field:
+         {"key", "name", "node_name", "disabled", "channel", "scale", "raw"})
+        entry.erase(field);
+    return entry;
+}
+
+/// @brief does the same for an entry that does not name its device.
+/// @param device the key of the device that the task reads.
+[[nodiscard]] inline x::json::json
+reading_settings(x::json::json entry, const std::string &device) {
+    auto out = reading_settings(std::move(entry));
+    out["device"] = device;
+    return out;
+}
+
 /// @returns the channel of each of inputs, in order.
 [[nodiscard]] inline std::vector<synnax::channel::Channel>
 channels_of(const std::vector<Input> &inputs) {
@@ -56,6 +80,12 @@ channels_of(const std::vector<Input> &inputs) {
     for (const auto &in: inputs)
         out.push_back(in.ch);
     return out;
+}
+
+/// @returns names after the word "channel" or "channels", for a message.
+[[nodiscard]] inline std::string list_channels(const std::set<std::string> &names) {
+    return (names.size() == 1 ? "channel " : "channels ") +
+           x::strings::join({names.begin(), names.end()}, ", ");
 }
 
 /// @brief sets the curve of each input that names a scale.

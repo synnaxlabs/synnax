@@ -310,7 +310,7 @@ interface FieldDetailsProps
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
   const prefix = usePrefix(device.name, rest.path);
-  return <ICD.FieldDetails {...rest} prefix={prefix} />;
+  return <ICD.FieldDetails {...rest} prefix={prefix} tareable />;
 };
 
 interface EndpointDetailsProps {

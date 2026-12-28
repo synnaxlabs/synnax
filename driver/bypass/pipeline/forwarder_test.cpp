@@ -1266,13 +1266,16 @@ TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
     server->allow(5000);
     Forwarder forwarder(server, {.channels = {1}}, {.commit_interval = x::telem::HOUR});
     size_t written = 0;
+    size_t reused = 0;
     const auto write = [&] {
         auto fr = x::telem::Frame(
             1,
             x::telem::Series(std::vector<float>(1000, static_cast<float>(written++)))
         );
         EXPECT_NIL(forwarder.write(fr));
-        return fr.channels != nullptr;
+        if (fr.channels == nullptr) return false;
+        reused++;
+        return true;
     };
     while (server->live_commits.load() == 0) {
         write();
@@ -1280,11 +1283,10 @@ TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
     }
     const auto sent = server->committed.load();
     ASSERT_GT(sent, size_t{1024} * 1024 / 4000);
-    // The forwarder thread gives the frames back when it waits for the next one.
+    // The forwarder thread gives the frames back when it waits for the next one. The
+    // last write above can already reuse one.
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
-    size_t reused = 1;
-    while (reused < sent && write())
-        reused++;
+    while (reused < sent && write()) {}
     ASSERT_EQ(reused, sent);
     ASSERT_NIL(forwarder.close());
 }
