@@ -591,6 +591,35 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 
 			DescribeTable(
+				"Should read from the start of the bounds after a Prev reaches it",
+				func(ctx SpecContext, back, forward telem.TimeSpan) {
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name:       "rewound_output_" + strconv.Itoa(int(back)),
+							DataType:   telem.Float32T,
+							Expression: "return sensor_1",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{dataCh1.Key(), calculation.Key()},
+						Bounds: telem.TimeRange{End: 20 * telem.SecondTS},
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(forward)).To(BeTrue())
+					stored := iter.Value().Get(dataCh1.Key())
+					Expect(stored.Series).ToNot(BeEmpty())
+					calculated := iter.Value().Get(calculation.Key())
+					Expect(merged(calculated.Series)).
+						To(MatchSeriesData(merged(stored.Series)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan, iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second, 2*telem.Second),
+			)
+
+			DescribeTable(
 				"Should exit on cancel when nothing reads its responses",
 				func(
 					ctx SpecContext,
