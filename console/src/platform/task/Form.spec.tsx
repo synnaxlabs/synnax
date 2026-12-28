@@ -896,7 +896,11 @@ describe("wrapForm", () => {
     it("should deploy again after the Driver failed to configure the task", async () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: rack.key });
+      const draft = await client.tasks.create(
+        { ...INITIAL_VALUES, rack: rack.key },
+        undefined,
+        { renameIfTaken: true },
+      );
       const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
         async (_client, config) => [config, rack.key],
       );
@@ -1238,7 +1242,9 @@ describe("deploy with the form closed", () => {
 
   it("should throw the first field that fails a check of the form", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>();
     const Renderer = createRenderer({
       onConfigure,
@@ -1254,7 +1260,9 @@ describe("deploy with the form closed", () => {
   it("should store what onConfigure fills and pin that config", async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
-    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     onTestFinished(() => streamer.close());
     const Renderer = createRenderer({
@@ -1279,7 +1287,9 @@ describe("deploy with the form closed", () => {
 
   it("should configure with the open project", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
       async (_client, config) => [config, 0],
     );
@@ -1290,7 +1300,9 @@ describe("deploy with the form closed", () => {
 
   it("should not start a task whose config changes while it configures", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const Renderer = createRenderer({
       onConfigure: async (_client, config) => {
         await client.tasks.dispatch(
@@ -1310,7 +1322,9 @@ describe("deploy with the form closed", () => {
 
   it("should not start a task once its signal aborts", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const controller = new AbortController();
     const Renderer = createRenderer({
       onConfigure: async (_client, config) => {
@@ -1326,7 +1340,9 @@ describe("deploy with the form closed", () => {
   // Renders the form beside a button that deploys its task as a list does.
   const renderBesideList = async (deploy: () => Promise<void>) => {
     const client = createTestClient();
-    const draft = await client.tasks.create(INITIAL_VALUES);
+    const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      renameIfTaken: true,
+    });
     const Form = createRenderer({ Form: DeviceStatusProbe });
     const Beside: FC<Task.FormTabProps> = (props) => {
       const runDeploy = Task.useDeploy();
